@@ -225,7 +225,9 @@ julia --project=@runic -e 'using Runic; exit(Runic.main(ARGS))' -- --inplace src
   (`type` = `feat`/`fix`/`refactor`/`test`/`docs`/`chore`; `scope` optional).
 - Blank line, then a body wrapped at ~72 chars explaining *what* changed and *why* — bullets for
   multiple distinct changes, naming the files touched.
-- Trailers: attribute the model that wrote the change as co-author.
+- Trailers: attribute the model that wrote the change with an `Assisted-by:` trailer, never
+  `Co-Authored-By:`. Do not add a session link (`Claude-Session:` or a `claude.ai/code/session_…`
+  URL) to a commit message or PR description.
 
 Claude:
 
@@ -234,10 +236,10 @@ Claude:
 
 <body>
 
-Co-Authored-By: Claude <Model> <noreply@anthropic.com>
+Assisted-by: Claude <Model> <noreply@anthropic.com>
 ```
 
-`<Model>` is the exact model, e.g. `Opus 5`, `Sonnet 5`, `Fable 5`.
+`<Model>` is the exact model and version, e.g. `Opus 5.5`, `Sonnet 5.5`, `Fable 5.2`.
 
 Gemini:
 
@@ -246,14 +248,14 @@ Gemini:
 
 <body>
 
-Co-Authored-By: Gemini <model> <gemini@localhost>
+Assisted-by: Gemini <model> <gemini@localhost>
 ```
 
 Replace `<model>` with the exact model name, e.g.:
 
 ```
-Co-Authored-By: Gemini 3.7 Flash <gemini@localhost>
-Co-Authored-By: Gemini 2.5 Pro <gemini@localhost>
+Assisted-by: Gemini 3.7 Flash <gemini@localhost>
+Assisted-by: Gemini 2.5 Pro <gemini@localhost>
 ```
 
 ## Known issues
