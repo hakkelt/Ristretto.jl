@@ -2,7 +2,9 @@ docs/build
 # Pages and notebooks docs/make.jl generates from docs/literate/.
 docs/src/tutorials/
 *.cov
+*.jl.mem
 Manifest.toml
+Manifest-v*.toml
 .serena/
 # SLURM job output. The benchmark SLURM scripts themselves are tracked (benchmark/slurm/).
 /benchmark/**/slurm_*.txt
