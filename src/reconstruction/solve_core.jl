@@ -4,7 +4,7 @@
 Shared driver behind the single-variable and `Component` iterative reconstructions: k-space/warm-start
 scaling, the operator-norm step-size estimate, model building (via `build`), solver setup and
 solve, solution extraction, and inverse scaling. `build(𝒜, y; x₀)` must return `(model, vars,
-auxiliaries)` as `build_model_with_variables`/`build_model` do; `vars` is either a single `Variable`
+auxiliaries)` as `build_model` does; `vars` is either a single `Variable`
 (single-variable path) or a `Tuple` of them (component path), and every step below that differs by
 shape dispatches on that (`_scale_x0`, `_inv_scale`, `_max_abs`, `_n_vars`, `_extract_solution`).
 
@@ -625,7 +625,7 @@ end
 # oscillates. Summing over terms of different variables overstates the constant of the joint
 # gradient (whose Hessian is block diagonal), which only costs step length.
 #
-# `build_model`/`build_model_with_variables` put the least-squares data term first.
+# `build_model` puts the least-squares data term first.
 _smooth_regularization_lipschitz(model, fidelity) =
     sum(_term_gradient_lipschitz, _regularization_terms(model, fidelity); init = 0.0)
 

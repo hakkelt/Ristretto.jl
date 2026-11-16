@@ -9,7 +9,7 @@
         𝒜 = Eye(x)
         y = 𝒜 * x .+ 0.01 .* randn(size(x))
         reg = L1Image(0.2)
-        terms = build_model(𝒜, y, reg; threaded)
+        terms, _, _ = build_model(𝒜, y, reg; threaded)
 
         model_val = eval_term(terms)
 
@@ -31,7 +31,7 @@ end
         𝒜 = Eye(x)
         y = copy(x)
         regs = (L1Image(0.1), L2Image(0.05))
-        terms = build_model(𝒜, y, regs; threaded)
+        terms, _, _ = build_model(𝒜, y, regs; threaded)
 
         model_val = eval_term(terms)
 
@@ -55,7 +55,7 @@ end
         y = rand(8, 8)
         𝒜 = Eye(x)
         reg = L2Image(0.3)
-        terms = build_model(𝒜, y, reg; threaded)
+        terms, _, _ = build_model(𝒜, y, reg; threaded)
 
         model_val = eval_term(terms)
 
@@ -89,7 +89,7 @@ end
         𝒜 = Ristretto.NamedDimsOp{(:x, :y), (:x, :y)}(Eye(x))
         y = NamedDimsArray(copy(x), (:x, :y))
         reg = L1Image(0.15)
-        terms = build_model(𝒜, y, reg; threaded)
+        terms, _, _ = build_model(𝒜, y, reg; threaded)
 
         model_val = eval_term(terms)
 
@@ -111,8 +111,11 @@ end
         𝒜 = Eye(x)
         y = copy(x)
         reg = L2Image(0.2)
-        t1 = build_model(𝒜, y, reg; threaded)
-        t2 = build_model(𝒜, y, (reg,); threaded)
+        t1, x1, aux1 = build_model(𝒜, y, reg; threaded)
+        t2, x2, aux2 = build_model(𝒜, y, (reg,); threaded)
+        @test x1 isa Ristretto.StructuredOptimization.Variable
+        @test ~x1 == ~x2 == 𝒜' * y
+        @test aux1 == aux2 == ()
         @test isapprox(eval_term(t1), eval_term(t2); atol = 1.0e-12)
     end
 end

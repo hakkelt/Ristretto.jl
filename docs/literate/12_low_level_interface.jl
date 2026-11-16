@@ -153,18 +153,19 @@ println("‖𝒜‖ (converged from below):  ", round(L_lower, digits = 5))
 # ## 3. `build_model` — what `reconstruct` builds
 #
 # `build_model` returns the `StructuredOptimization` problem `reconstruct` would solve, so you can
-# inspect it, hand it to a solver yourself, or modify it.
+# inspect it, hand it to a solver yourself, or modify it. It returns the terms, the image variable
+# and the auxiliary variables the regularizers introduced.
 
-terms = build_model(𝒜, y, (L1Wavelet2D(2.0f-3),))
+terms, x_var, auxiliaries = build_model(𝒜, y, (L1Wavelet2D(2.0f-3),))
 for t in terms
     println(t)
 end
 
 #-
-## The variant that also returns the variables is what you need when a regularizer introduces
-## auxiliary variables of its own (`TotalGeneralizedVariation2D` does): the image is then not at a
-## predictable position in the solver's variable tuple.
-terms_tgv, x_var, auxiliaries = Ristretto.build_model_with_variables(
+## Read the solution from the image variable: when a regularizer introduces auxiliary variables
+## of its own (`TotalGeneralizedVariation2D` does), the image is not at a predictable position in
+## the solver's variable tuple.
+terms_tgv, x_var, auxiliaries = build_model(
     𝒜, y, (TotalGeneralizedVariation2D(1.0f-3),)
 )
 println("image variable:      ", size(~x_var))

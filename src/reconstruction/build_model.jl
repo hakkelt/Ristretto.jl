@@ -1,31 +1,46 @@
 """
-    build_model(𝒜::AbstractOperator, y::AbstractArray, reg::Regularization; threaded::Bool)
-    build_model(𝒜::AbstractOperator, y::AbstractArray, regs::Tuple; threaded::Bool)
+    build_model(𝒜::AbstractOperator, y::AbstractArray, reg::Regularization; threaded = true, x₀ = nothing, fidelity = L2Loss())
+    build_model(𝒜::AbstractOperator, y::AbstractArray, regs::Tuple; threaded = true, x₀ = nothing, fidelity = L2Loss())
 
-Builds a StructuredOptimization.jl model from the encoding operator, the measured data and one or more regularizations.
+Build a StructuredOptimization.jl model from the encoding operator, the measured data and one or
+more regularizations.
 
 # Arguments
-- `𝒜::AbstractOperator`: The encoding operator.
-- `y::AbstractArray`: The measured data.
-- `reg::Regularization`: The regularization term.
-- `threaded::Bool`: Whether to use threading.
-- `x₀::Union{Nothing,AbstractArray}`: An optional initial guess for the variable (default is 𝒜' * y).
+- `𝒜::AbstractOperator`: the encoding operator.
+- `y::AbstractArray`: the measured data.
+- `reg::Regularization` or `regs::Tuple`: the regularization terms; `()` for none.
+- `threaded::Bool`: whether the regularization operators use threading.
+- `x₀::Union{Nothing,AbstractArray}`: the initial value of the image variable (default `𝒜' * y`).
+  It is copied.
+- `fidelity::DataFidelity`: the data term, see [`L2Loss`](@ref), [`HardConsistency`](@ref) and
+  [`NoFidelity`](@ref).
 
 # Returns
-- `terms::Tuple`: The terms defining the optimization problem.
+`(terms, x, auxiliaries)`:
+- `terms`: the terms of the optimization problem, the data term first;
+- `x::Variable`: the image variable. Read the solution from `~x` after the solve;
+- `auxiliaries::Tuple`: the extra variables the regularizations introduced (see
+  [`materialize_with_auxiliaries`](@ref)), usually empty. With one, the position of the image
+  in the solver's own variable tuple is not defined, which is why `x` is returned.
 
 # Example
 ```julia
-julia> using Ristretto, StructuredOptimization
+julia> using Ristretto, Ristretto.StructuredOptimization
 julia> x = rand(8, 8)
 julia> 𝒜 = Eye(x)
 julia> y = 𝒜 * x .+ 0.01 .* rand
 julia> reg = L1Image(0.2)
-julia> terms = build_model(𝒜, y, reg; threaded=false)
+julia> terms, x̂, _ = build_model(𝒜, y, reg; threaded=false)
+julia> solve(terms, FISTA(maxit = 50))
+julia> ~x̂
 ```
 """
-function build_model(𝒜::AbstractOperator, y::AbstractArray, reg::Regularization; threaded::Bool = true, x₀::Union{Nothing, AbstractArray} = nothing)
-    return build_model(𝒜, y, (reg,); threaded, x₀)
+function build_model(
+        𝒜::AbstractOperator, y::AbstractArray, reg::Regularization;
+        threaded::Bool = true, x₀::Union{Nothing, AbstractArray} = nothing,
+        fidelity::DataFidelity = L2Loss(),
+    )
+    return build_model(𝒜, y, (reg,); threaded, x₀, fidelity)
 end
 
 """
@@ -206,22 +221,12 @@ function build_model(
         threaded::Bool = true, x₀::Union{Nothing, AbstractArray} = nothing,
         fidelity::DataFidelity = L2Loss(),
     )
-    terms, _, _ = build_model_with_variables(𝒜, y, regs; threaded, x₀, fidelity)
-    return terms
+    return _build_model(𝒜, y, regs; threaded, x₀, fidelity)
 end
 
-"""
-	build_model_with_variables(𝒜, y, regs; threaded, x₀, fidelity)
-
-Same as [`build_model`](@ref), but also returns the variables the model was built from:
-`(terms, x, auxiliary_variables)`, where `x` is the image variable and `auxiliary_variables` is a tuple of
-the extra variables the regularizations introduced (see [`materialize_with_auxiliaries`](@ref)).
-
-Callers that need the solution must read it from `x` rather than from the solver's returned variable tuple:
-once a regularization contributes auxiliary variables, the position of the image variable in that tuple is
-an implementation detail of `extract_variables`, not something to rely on.
-"""
-function build_model_with_variables(
+# `build_model` plus the block-diagonal preconditioning a `ChambollePock` solve with default step
+# sizes writes its data term for (`_ChambollePockPreconditioner`).
+function _build_model(
         𝒜::AbstractOperator, y::AbstractArray, regs::Tuple;
         threaded::Bool = true, x₀::Union{Nothing, AbstractArray} = nothing,
         fidelity::DataFidelity = L2Loss(), preconditioner = nothing,
@@ -270,7 +275,7 @@ function build_model_with_variables(
 end
 
 """
-    build_model(𝒜::AbstractOperator, y::AbstractArray, components::Tuple{Vararg{Component}}; threaded, x₀s, fidelity)
+    build_model(𝒜::AbstractOperator, y::AbstractArray, components::Tuple{Vararg{Component}}; threaded = true, x₀s, fidelity = L2Loss())
 
 Builds a multi-variable StructuredOptimization.jl model for image decomposition: one
 `Variable` per component, with data fidelity term (default `‖𝒜*(x₁ + x₂ + …) - y‖²`).

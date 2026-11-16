@@ -61,7 +61,7 @@ compensation when the acquisition carries none, `AbstractOperators.estimate_opno
 ``W^{1/2}𝒜``) about 0.4 s on that case; 50 iterations reached in 1.2 s what 200 Vũ-Condat
 iterations (1.1 s) did not.
 
-`steps` is filled in by [`build_model_with_variables`](@ref), which is where the regularization
+`steps` is filled in by `_build_model`, which is where the regularization
 operators first exist.
 """
 mutable struct _ChambollePockPreconditioner{W}

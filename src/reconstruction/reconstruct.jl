@@ -185,7 +185,7 @@ function _reconstruct(
     elseif method isa IterativeReconstruction
         bound_regs = bind_dimensions(method.regularization, get_image_dims(acq_data))
         preconditioner = _chambolle_pock_preconditioner(method, acq_data; density_weights)
-        build = (𝒜, y; x₀) -> build_model_with_variables(
+        build = (𝒜, y; x₀) -> _build_model(
             𝒜, y, bound_regs;
             threaded = config.threaded, x₀,
             fidelity = method.fidelity, preconditioner,

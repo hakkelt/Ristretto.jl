@@ -101,7 +101,7 @@ Materialize every regularization in `regs` against the variable `x`, returning
 concatenated auxiliary variables of all of them (see [`materialize_with_auxiliaries`](@ref)).
 
 The terms are returned as a list rather than already summed because callers differ in what they do with
-them: `build_model_with_variables` needs to know whether any auxiliary variable exists *before* it picks
+them: `build_model` needs to know whether any auxiliary variable exists *before* it picks
 the form of the data term the regularization terms are added to.
 """
 function materialize_all(regs, x::Variable; threaded::Bool)

@@ -30,14 +30,14 @@ by hand (§3–4).
 
 ## Building the Model Yourself
 
-`reconstruct` assembles the optimization problem through `build_model`. The variant that also
-hands back the variables is useful when a regularization introduces auxiliary variables of its
-own — [`TotalGeneralizedVariation2D`](@ref) is the example — because the solver's variable
-ordering is then no longer a reliable way to find the image.
+`reconstruct` assembles the optimization problem through `build_model`, which returns the terms
+together with the image variable and any auxiliary variables. Read the solution from the image
+variable: when a regularization introduces auxiliary variables of its own —
+[`TotalGeneralizedVariation2D`](@ref) is the example — the solver's variable ordering is no
+longer a reliable way to find the image.
 
 ```@docs
 build_model
-Ristretto.build_model_with_variables
 Ristretto.materialize
 Ristretto.materialize_with_auxiliaries
 ```

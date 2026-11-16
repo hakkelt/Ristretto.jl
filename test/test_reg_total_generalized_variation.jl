@@ -84,7 +84,7 @@ end
 
     # ADMM settles within 200 iterations here: the errors below move in the fourth digit beyond.
     function denoise(reg, noisy; maxit = 200)
-        model, x, _ = Ristretto.build_model_with_variables(
+        model, x, _ = Ristretto.build_model(
             Eye(noisy), noisy, (reg,); threaded = false, x₀ = copy(noisy),
         )
         solve(model, ADMM(; maxit, rho = 1.0))
@@ -160,7 +160,7 @@ end
 
     # It must also beat plain first-order TV on this ramp-plus-edge image, which is the whole point of
     # splitting the image into a cartoon and a ramp part.
-    tv_model, tv_x, _ = Ristretto.build_model_with_variables(
+    tv_model, tv_x, _ = Ristretto.build_model(
         Eye(noisy), noisy, (TotalVariation2D(0.05),); threaded = false, x₀ = copy(noisy),
     )
     solve(tv_model, ADMM(maxit = 200, rho = 1.0))
@@ -201,11 +201,11 @@ end
     @test norm(img_recon - img_true) / norm(img_true) < 0.6
 
     # TGV is the term that contributes an auxiliary variable; a first-order TV term is not.
-    _, _, tgv_aux = Ristretto.build_model_with_variables(
+    _, _, tgv_aux = Ristretto.build_model(
         get_encoding_operator(acq), acq.kspace_data, (TotalGeneralizedVariation2D(0.005),); threaded = false,
     )
     @test length(tgv_aux) == 1
-    tv_terms, _, tv_aux = Ristretto.build_model_with_variables(
+    tv_terms, _, tv_aux = Ristretto.build_model(
         get_encoding_operator(acq), acq.kspace_data, (TotalVariation2D(0.001),); threaded = false,
     )
     @test tv_aux == ()
@@ -294,7 +294,7 @@ end
 
 
     function denoise(reg, noisy; maxit = 100)
-        model, x, _ = Ristretto.build_model_with_variables(
+        model, x, _ = Ristretto.build_model(
             Eye(noisy), noisy, (reg,); threaded = false, x₀ = copy(noisy),
         )
         solve(model, ADMM(; maxit, rho = 1.0))
