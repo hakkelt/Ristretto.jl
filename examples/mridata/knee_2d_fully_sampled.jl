@@ -34,7 +34,7 @@ save_image("mridata_knee2d_direct", x)
 Ψ = noise_covariance(raw)
 acq = Ψ === nothing ? acq : prewhiten(acq, Ψ)
 
-acq, _ = compress_coils(acq, 8; method = SVDCompression())  # returns (acquisition, mixing matrix)
+acq = compress_coils(acq, 8; method = SVDCompression())
 acq = estimate_sensitivities(acq)
 
 xs = reconstruct(acq)

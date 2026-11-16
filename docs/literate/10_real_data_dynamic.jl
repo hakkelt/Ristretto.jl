@@ -125,7 +125,7 @@ println("round-trip error: ", norm(round_trip - coil_cropped) / norm(coil_croppe
 #-
 ## Fifteen channels is more than this problem needs; compressing to six virtual coils cuts the
 ## cost of every iterative reconstruction below by more than half at no visible cost in quality.
-acq_cine, _ = compress_coils(acq_cine, 6; method = SVDCompression())
+acq_cine = compress_coils(acq_cine, 6; method = SVDCompression())
 ksp_cine = unname(acq_cine.kspace_data)
 nkx, nky, ncoil, nframes = size(ksp_cine)
 println("after coil compression: ", size(ksp_cine))

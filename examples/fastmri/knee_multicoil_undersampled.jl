@@ -34,7 +34,7 @@ x = reconstruct(acq)
 report("direct, all coils", x)
 save_image("fastmri_knee_multicoil_test_direct", x)
 
-acq, _ = compress_coils(acq, 8; method = SVDCompression())  # returns (acquisition, mixing matrix)
+acq = compress_coils(acq, 8; method = SVDCompression())
 acq = estimate_sensitivities(acq)
 
 xs = reconstruct(acq)

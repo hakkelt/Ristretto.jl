@@ -361,9 +361,11 @@ end
 # ### Coil compression
 #
 # With four channels there is little to gain, but the mechanics are the same as on a 32-channel
-# array: `compress_coils` returns the compressed acquisition and the compression matrix.
+# array: `coil_compression_matrix` computes the compression matrix and `compress_coils` applies
+# it. (`compress_coils(acq_espirit, 2)` does both in one call.)
 
-acq_compressed, C = compress_coils(acq_espirit, 2; method = SVDCompression())
+C = coil_compression_matrix(acq_espirit, 2; method = SVDCompression())
+acq_compressed = compress_coils(acq_espirit, C)
 println("compression matrix: ", size(C), "  (virtual x physical)")
 println("channels: ", size(acq_espirit.kspace_data, :coil), " -> ", size(acq_compressed.kspace_data, :coil))
 

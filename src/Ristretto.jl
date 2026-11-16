@@ -105,7 +105,7 @@ export Header, settag!, gettag, tags
 # Preprocessing
 export density_compensation, PipeMenonDCF, VoronoiDCF, correct_dcf_edges
 export prewhiten, estimate_noise_covariance
-export compress_coils, SVDCompression, GeometricCompression
+export compress_coils, coil_compression_matrix, SVDCompression, GeometricCompression
 export estimate_sensitivities, SelfCalibrating, AdaptiveCombine, ESPIRiT
 export normalize_sensitivity_maps
 export correct_gradient_delays, estimate_gradient_delays, OpposingSpokes, RING

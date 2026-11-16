@@ -38,7 +38,7 @@ x = reconstruct(acq)
 report("direct 3D, all coils", x)
 save_image("mridata_knee3d_direct", x; z = 96)  # one axial partition
 
-acq, _ = compress_coils(acq, 4; method = SVDCompression())  # returns (acquisition, mixing matrix)
+acq = compress_coils(acq, 4; method = SVDCompression())
 acq = estimate_sensitivities(acq)
 println("  maps: $(size(acq.sensitivity_maps))")
 

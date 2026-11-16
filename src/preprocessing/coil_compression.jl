@@ -49,8 +49,7 @@ _rewrap_like(ref::AbstractArray, data::AbstractArray) =
     _apply_slicewise_compression(hybrid, C, c_idx) -> Array
 
 Apply a per-readout-slice compression matrix `C` of size `(n_virtual, Nc, Nx)` to `hybrid`
-(readout on dim 1, coils on `c_idx`), returning the compressed hybrid-space array. Shared by
-`GeometricCompression` calibration and `compress_coils_with_matrix(::AbstractArray)`.
+(readout on dim 1, coils on `c_idx`), returning the compressed hybrid-space array.
 """
 function _apply_slicewise_compression(hybrid::AbstractArray, C::AbstractArray, c_idx::Int)
     Nc = size(hybrid, c_idx)
@@ -110,102 +109,114 @@ function _dominant_coil_vectors(flat::AbstractMatrix, n::Int)
 end
 
 """
-    compress_coils(acq::AcquisitionInfo, n_virtual::Int; method = SVDCompression(), coil_dim = nothing)
-    compress_coils(data::AbstractArray, n_virtual::Int; method = SVDCompression(), coil_dim = nothing)
+    coil_compression_matrix(acq::AcquisitionInfo, n_virtual; method = SVDCompression(), coil_dim = nothing)
+    coil_compression_matrix(data::AbstractArray, n_virtual; method = SVDCompression(), coil_dim = nothing)
 
-Compresses multi-coil k-space data (and sensitivity maps if present) to `n_virtual` channels.
-Returns a tuple `(compressed_acq, compression_matrix)` or `(compressed_data, compression_matrix)`.
-For `SVDCompression`, `compression_matrix` has size `(n_virtual, n_coils)`.
-For `GeometricCompression`, `compression_matrix` has size `(n_virtual, n_coils, Nx)`.
+Compute the matrix that compresses the coils of multi-coil k-space data to `n_virtual` channels,
+without applying it. [`compress_coils`](@ref) applies it, to these data or to others acquired with
+the same coil array (a calibration scan and the scan it calibrates, say).
+
+For `SVDCompression` the matrix has size `(n_virtual, n_coils)`; for `GeometricCompression`, which
+has one matrix per position along the readout, `(n_virtual, n_coils, n_readout)`.
+
+`coil_dim` names or indexes the coil axis; by default it is the `:coil` dimension of named data,
+else dimension 4 of data with four or more dimensions and dimension 3 otherwise.
 """
-function compress_coils(
-        acq::AcquisitionInfo,
-        n_virtual::Int;
-        method::CoilCompression = SVDCompression(),
-        coil_dim = nothing,
+function coil_compression_matrix(
+        acq::AcquisitionInfo, n_virtual::Integer;
+        method::CoilCompression = SVDCompression(), coil_dim = nothing,
     )
-    # The geometric matrices come from per-readout spectra, formed on the host.
-    if _is_device(acq) && !(method isa SVDCompression)
-        host_acq, C = compress_coils(Adapt.adapt(Array, acq), n_virtual; method, coil_dim)
-        return _to_storage_of(acq, host_acq), C
-    end
     _reject_partitioned(acq.kspace_data, "coil compression")
-    compressed_ksp, C = compress_coils(acq.kspace_data, n_virtual; method, coil_dim)
-    compressed_sens = if !isnothing(acq.sensitivity_maps)
-        first(compress_coils_with_matrix(acq.sensitivity_maps, C; coil_dim))
-    else
-        nothing
-    end
-    return AcquisitionInfo(acq; kspace_data = compressed_ksp, sensitivity_maps = compressed_sens), C
+    return coil_compression_matrix(acq.kspace_data, n_virtual; method, coil_dim)
 end
 
-function compress_coils(
-        data::AbstractArray,
-        n_virtual::Int;
-        method::CoilCompression = SVDCompression(),
-        coil_dim = nothing,
+function coil_compression_matrix(
+        data::AbstractArray, n_virtual::Integer;
+        method::CoilCompression = SVDCompression(), coil_dim = nothing,
     )
     c_idx = _resolve_coil_dim(data, coil_dim)
-
     Nc = size(data, c_idx)
     @argcheck 1 <= n_virtual <= Nc "n_virtual ($n_virtual) must be between 1 and coil count ($Nc)"
+    return _coil_compression_matrix(method, data, Int(n_virtual), c_idx)
+end
 
-    if method isa SVDCompression
-        perm = _front_perm(c_idx, ndims(data))
-        perm_data = permutedims(unname(data), perm)
-        flat_data = reshape(perm_data, Nc, :)
-        C = Matrix(_dominant_coil_vectors(flat_data, n_virtual)') # (n_virtual, Nc)
-        return compress_coils_with_matrix(data, C; coil_dim)
-    end
-    # The geometric matrices come from per-readout spectra, formed on the host.
-    if _is_device(data)
-        compressed, C = compress_coils(_adapt_any(Array, data), n_virtual; method, coil_dim)
-        return _to_storage_of(data, compressed), C
-    end
-    if method isa GeometricCompression
-        raw = unname(data)
-        Nx = size(raw, 1)
-        hybrid = ifft(ifftshift(raw, 1), 1)
+function _coil_compression_matrix(::SVDCompression, data::AbstractArray, n_virtual::Int, c_idx::Int)
+    Nc = size(data, c_idx)
+    flat_data = reshape(permutedims(unname(data), _front_perm(c_idx, ndims(data))), Nc, :)
+    return Matrix(_dominant_coil_vectors(flat_data, n_virtual)') # (n_virtual, Nc)
+end
 
-        C_3d = zeros(eltype(raw), n_virtual, Nc, Nx)
-        V_prev = nothing
+function _coil_compression_matrix(::GeometricCompression, data::AbstractArray, n_virtual::Int, c_idx::Int)
+    # The per-readout spectra are formed on the host.
+    raw = _adapt_any(Array, unname(data))
+    Nc = size(raw, c_idx)
+    Nx = size(raw, 1)
+    hybrid = ifft(ifftshift(raw, 1), 1)
 
-        slice_ndims = ndims(raw) - 1
-        slice_c_idx = c_idx - 1
-        perm_slice = _front_perm(slice_c_idx, slice_ndims)
+    C = zeros(eltype(raw), n_virtual, Nc, Nx)
+    V_prev = nothing
+    perm_slice = _front_perm(c_idx - 1, ndims(raw) - 1)
 
-        for ix in 1:Nx
-            slice_data = selectdim(hybrid, 1, ix)
-            flat_slice = reshape(permutedims(slice_data, perm_slice), Nc, :)
+    for ix in 1:Nx
+        flat_slice = reshape(permutedims(selectdim(hybrid, 1, ix), perm_slice), Nc, :)
 
-            F = svd(flat_slice)
-            V_cur = Matrix(F.U[:, 1:n_virtual])
+        F = svd(flat_slice)
+        V_cur = Matrix(F.U[:, 1:n_virtual])
 
-            if !isnothing(V_prev)
-                P = svd(V_prev' * V_cur)
-                R = P.U * P.Vt
-                V_cur = V_cur * R'
-            end
-            V_prev = V_cur
-            C_3d[:, :, ix] = Matrix(V_cur')
+        if !isnothing(V_prev)
+            P = svd(V_prev' * V_cur)
+            R = P.U * P.Vt
+            V_cur = V_cur * R'
         end
-
-        # Apply here, reusing the k-space `hybrid` we already transformed, instead of letting
-        # `compress_coils_with_matrix` recompute the same `ifft(ifftshift(...))`.
-        comp_data = fftshift(fft(_apply_slicewise_compression(hybrid, C_3d, c_idx), 1), 1)
-        return _rewrap_like(data, comp_data), C_3d
-    else
-        throw(ArgumentError("Unknown coil compression method: $(typeof(method))"))
+        V_prev = V_cur
+        C[:, :, ix] = Matrix(V_cur')
     end
+    return C
 end
 
-# Device data is compressed slice-wise on the host and moved back; `C` is returned as it was given.
-function _compress_on_host(data, C, coil_dim)
-    compressed = first(compress_coils_with_matrix(_adapt_any(Array, data), _to_host(C); coil_dim))
-    return _to_storage_of(data, compressed), C
+_coil_compression_matrix(method::CoilCompression, data, n_virtual, c_idx) =
+    throw(ArgumentError("Unknown coil compression method: $(typeof(method))"))
+
+"""
+    compress_coils(acq::AcquisitionInfo, n_virtual::Integer; method = SVDCompression(), coil_dim = nothing)
+    compress_coils(data::AbstractArray, n_virtual::Integer; method = SVDCompression(), coil_dim = nothing)
+    compress_coils(acq::AcquisitionInfo, C::AbstractArray; coil_dim = nothing)
+    compress_coils(data::AbstractArray, C::AbstractArray; coil_dim = nothing)
+
+Compress multi-coil k-space data to fewer virtual channels and return the compressed acquisition
+(or array). An acquisition's sensitivity maps, if it has any, are compressed with the same matrix.
+
+With a channel count `n_virtual` the compression matrix is computed from the data by `method`
+([`SVDCompression`](@ref) or [`GeometricCompression`](@ref)). With a matrix `C`, as returned by
+[`coil_compression_matrix`](@ref), that matrix is applied: `(n_virtual, n_coils)` for one matrix for
+the whole data set, `(n_virtual, n_coils, n_readout)` for one per readout position.
+
+`coil_dim` names or indexes the coil axis; by default it is the `:coil` dimension of named data,
+else dimension 4 of data with four or more dimensions and dimension 3 otherwise.
+
+# Example
+```julia
+acq = compress_coils(acq, 8)                      # compute and apply
+
+C = coil_compression_matrix(calibration, 8)       # compute once ...
+acq = compress_coils(acq, C)                      # ... apply to another scan
+```
+"""
+function compress_coils(
+        x::Union{AcquisitionInfo, AbstractArray}, n_virtual::Integer;
+        method::CoilCompression = SVDCompression(), coil_dim = nothing,
+    )
+    return compress_coils(x, coil_compression_matrix(x, n_virtual; method, coil_dim); coil_dim)
 end
 
-function compress_coils_with_matrix(data::AbstractArray, C::AbstractMatrix; coil_dim = nothing)
+function compress_coils(acq::AcquisitionInfo, C::AbstractArray; coil_dim = nothing)
+    _reject_partitioned(acq.kspace_data, "coil compression")
+    compressed_ksp = compress_coils(acq.kspace_data, C; coil_dim)
+    compressed_sens = isnothing(acq.sensitivity_maps) ? nothing : compress_coils(acq.sensitivity_maps, C; coil_dim)
+    return AcquisitionInfo(acq; kspace_data = compressed_ksp, sensitivity_maps = compressed_sens)
+end
+
+function compress_coils(data::AbstractArray, C::AbstractMatrix; coil_dim = nothing)
     c_idx = _resolve_coil_dim(data, coil_dim)
 
     Nc = size(data, c_idx)
@@ -223,16 +234,18 @@ function compress_coils_with_matrix(data::AbstractArray, C::AbstractMatrix; coil
     comp_perm = reshape(comp_flat, out_perm_size)
     comp_data = permutedims(comp_perm, inv_perm)
 
-    return _rewrap_like(data, comp_data), C
+    return _rewrap_like(data, comp_data)
 end
 
-function compress_coils_with_matrix(data::AbstractArray, C::AbstractArray; coil_dim = nothing)
-    @argcheck ndims(C) == 3 "Slice-wise compression matrix must have 3 dimensions (n_virtual, n_coils, n_readout)"
-    _is_device(data) && return _compress_on_host(data, C, coil_dim)
+function compress_coils(data::AbstractArray, C::AbstractArray; coil_dim = nothing)
+    @argcheck ndims(C) == 3 "the compression matrix must have 2 dimensions (n_virtual, n_coils) or 3 (n_virtual, n_coils, n_readout), got $(ndims(C))"
+    # Device data is compressed slice-wise on the host and moved back.
+    if _is_device(data)
+        return _to_storage_of(data, compress_coils(_adapt_any(Array, data), _to_host(C); coil_dim))
+    end
     c_idx = _resolve_coil_dim(data, coil_dim)
 
     Nc = size(data, c_idx)
-    n_virtual = size(C, 1)
     Nx = size(data, 1)
     @argcheck size(C, 2) == Nc "Compression matrix columns ($(size(C, 2))) must match coil count ($Nc)"
     @argcheck size(C, 3) == Nx "Compression matrix readout dimension ($(size(C, 3))) must match data readout dimension ($Nx)"
@@ -244,5 +257,5 @@ function compress_coils_with_matrix(data::AbstractArray, C::AbstractArray; coil_
     comp_hybrid = _apply_slicewise_compression(hybrid, C, c_idx)
     comp_data = is_image_space ? comp_hybrid : fftshift(fft(comp_hybrid, 1), 1)
 
-    return _rewrap_like(data, comp_data), C
+    return _rewrap_like(data, comp_data)
 end

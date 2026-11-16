@@ -71,8 +71,15 @@ end
     )
     acq_sim = simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
 
-    acq_comp, C = compress_coils(acq_sim, Nv; method = SVDCompression())
+    acq_comp = compress_coils(acq_sim, Nv; method = SVDCompression())
+    @test acq_comp isa CartesianAcquisitionInfo
+    C = coil_compression_matrix(acq_sim, Nv; method = SVDCompression())
     @test size(C) == (Nv, Nc)
+    @test C * C' ≈ I
+    @test coil_compression_matrix(acq_sim.kspace_data, Nv) == C
+    @test compress_coils(acq_sim, C).kspace_data == acq_comp.kspace_data
+    @test compress_coils(acq_sim, C).sensitivity_maps == acq_comp.sensitivity_maps
+    @test compress_coils(acq_sim.kspace_data, Nv) == acq_comp.kspace_data
     @test size(acq_comp.kspace_data, :coil) == Nv
     @test size(acq_comp.sensitivity_maps, :coil) == Nv
     @test dimnames(acq_comp.kspace_data) == (:kx, :ky, :coil)
@@ -84,8 +91,10 @@ end
     @test isapprox(rec_comp, rec_orig; rtol = 0.05)
 
     # GeometricCompression
-    acq_geom, C_geom = compress_coils(acq_sim, Nv; method = GeometricCompression())
+    acq_geom = compress_coils(acq_sim, Nv; method = GeometricCompression())
+    C_geom = coil_compression_matrix(acq_sim, Nv; method = GeometricCompression())
     @test size(C_geom) == (Nv, Nc, Nx)
+    @test compress_coils(acq_sim, C_geom).kspace_data == acq_geom.kspace_data
     @test size(acq_geom.kspace_data, :coil) == Nv
     @test size(acq_geom.sensitivity_maps, :coil) == Nv
     rec_geom = reconstruct(acq_geom, DirectReconstruction(); verbosity = Silent())
@@ -94,7 +103,17 @@ end
     for method in (SVDCompression(), GeometricCompression())
         test_on_devices(a -> compress_coils(a, Nv; method), acq_sim; backends = all_backends())
     end
-    test_on_devices(k -> Ristretto.compress_coils_with_matrix(k, C), acq_sim.kspace_data; backends = all_backends())
+    for method in (SVDCompression(), GeometricCompression())
+        test_on_devices(a -> compress_coils(a, coil_compression_matrix(a, Nv; method)), acq_sim; backends = all_backends())
+    end
+    test_on_devices(k -> compress_coils(k, C), acq_sim.kspace_data; backends = all_backends())
+    test_on_devices(k -> compress_coils(k, C_geom), acq_sim.kspace_data; backends = all_backends())
+
+    # Preprocessing steps compose: each returns the acquisition alone.
+    @test compress_coils(prewhiten(acq_sim, Matrix{ComplexF32}(I, Nc, Nc)), Nv) isa CartesianAcquisitionInfo
+    @test_throws "n_virtual (9) must be between 1 and coil count (8)" compress_coils(acq_sim, Nc + 1)
+    @test_throws "must match coil count" compress_coils(acq_sim, C[:, 1:(Nc - 1)])
+    @test_throws "the compression matrix must have 2 dimensions" compress_coils(acq_sim.kspace_data, zeros(ComplexF32, Nv, Nc, Nx, 2))
 end
 
 @testitem "Sensitivity map estimation: SelfCalibrating, AdaptiveCombine, ESPIRiT" tags = [:acquisition, :encoding, :simulation, :gpu] setup = [SyntheticCoils, GpuEnvSetup, GpuHelpers] begin

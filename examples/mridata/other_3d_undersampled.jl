@@ -42,7 +42,7 @@ println("  $(length(imaging.profiles)) imaging profiles, $(length(raw.profiles) 
 acq = AcquisitionInfo(imaging)
 describe(acq)
 
-acq, _ = compress_coils(acq, 4; method = SVDCompression())  # returns (acquisition, mixing matrix)
+acq = compress_coils(acq, 4; method = SVDCompression())
 println("  compressed to $(size(acq.kspace_data, :coil)) virtual coils")
 
 x = reconstruct(acq)

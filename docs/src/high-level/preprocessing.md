@@ -38,11 +38,17 @@ Coil compression transforms multi-coil array data with $N_c$ channels into a sma
 whole data set; `GeometricCompression` (Zhang et al. 2013) computes one per position along the
 fully sampled readout and aligns them, which keeps more signal for the same number of virtual coils.
 
+`compress_coils(acq, n)` returns the compressed acquisition, like every other preprocessing step, so
+the steps chain. `coil_compression_matrix(acq, n)` returns the matrix alone, and
+`compress_coils(acq, C)` applies a given one — to compress a scan with the matrix computed from its
+calibration scan, for example.
+
 ```@docs
 CoilCompression
 SVDCompression
 GeometricCompression
 compress_coils
+coil_compression_matrix
 ```
 
 ### When to use:

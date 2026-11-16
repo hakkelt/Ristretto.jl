@@ -44,7 +44,7 @@ acq = Ψ === nothing ? acq : prewhiten(acq, Ψ)
 Ψ === nothing || println("  prewhitened with a $(size(Ψ)) noise covariance")
 
 # 24 channels are more than this matrix needs; compress before the iterative solve.
-acq, _ = compress_coils(acq, 8; method = SVDCompression())  # returns (acquisition, mixing matrix)
+acq = compress_coils(acq, 8; method = SVDCompression())
 
 # Maps come from one frame and are used for the whole series. That is what a cine wants — the
 # coils do not move, and one map set keeps every frame on the same intensity scale, which

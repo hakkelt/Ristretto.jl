@@ -34,7 +34,7 @@ save_image("ocmr_cine_fully_sampled_direct", x)
 
 # One cardiac frame is enough for the parallel-imaging part of the example.
 acq1 = AcquisitionInfo(first_slab(raw))
-acq1, _ = compress_coils(acq1, 6; method = SVDCompression())  # returns (acquisition, mixing matrix)
+acq1 = compress_coils(acq1, 6; method = SVDCompression())
 acq1 = estimate_sensitivities(acq1)
 
 xs = reconstruct(acq1)

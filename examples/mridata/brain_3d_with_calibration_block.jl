@@ -46,7 +46,7 @@ acq = AcquisitionInfo(imaging)
 describe(acq)
 
 # 18 channels down to 4 before anything touches the whole volume.
-acq, _ = compress_coils(acq, 4; method = SVDCompression())  # returns (acquisition, mixing matrix)
+acq = compress_coils(acq, 4; method = SVDCompression())
 
 x = reconstruct(acq)
 report("direct 3D", x)

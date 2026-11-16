@@ -42,7 +42,7 @@ report("direct, all coils/slices/phases", x)
 save_image("cmrx300_cine_lax_direct", x)
 
 acq1 = AcquisitionInfo(first_slab(raw))
-acq1, _ = compress_coils(acq1, 8; method = SVDCompression())  # returns (acquisition, mixing matrix)
+acq1 = compress_coils(acq1, 8; method = SVDCompression())
 acq1 = estimate_sensitivities(acq1)
 
 xs = reconstruct(acq1)
