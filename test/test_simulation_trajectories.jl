@@ -78,6 +78,7 @@ end
         # One corner holds a quarter of the noise samples and still measures the same noise.
         @test isapprox(estimate_snr(noisy; corners = 1), estimate_snr(noisy); rtol = 0.15)
         @test isapprox(estimate_snr(noisy; corners = (1, 4)), estimate_snr(noisy); rtol = 0.15)
+        @test_throws "`corners` must be :all, an Integer or a collection of Integers, got :first" estimate_snr(noisy; corners = :first)
     end
 
     @testset "a noiseless image has no background noise" begin
@@ -465,6 +466,8 @@ end
 
     acq2 = AcquisitionInfo(nothing; trajectory = traj, image_size = (16, 16))
     @test isnothing(acq2.kspace_data)
+
+    @test_throws "a non-Cartesian acquisition has no subsampling operator" Ristretto.get_subsampling_operator(acq1)
 end
 
 @testitem "subsampling: tuple of indexing expressions (default idiom)" tags = [:acquisition, :simulation] begin

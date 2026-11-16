@@ -471,7 +471,7 @@ function _get_subsampled_dims_count(subsampling::AbstractArray)
     if all(==(dim_counts[1]), dim_counts)
         return dim_counts[1]
     else
-        return error("Inconsistent subsampling dimensions inferred: $(dim_counts)")
+        throw(ArgumentError("the subsampling patterns cover different numbers of dimensions: $(dim_counts)"))
     end
 end
 
@@ -503,7 +503,7 @@ function _get_img_size_from_subsampling(subsampling::AbstractArray, ksp)
     elseif all(==(guessed_sizes[1]), guessed_sizes)
         return guessed_sizes[1]
     else
-        return error("Inconsistent image sizes inferred from subsampling masks: $(guessed_sizes)")
+        throw(ArgumentError("the subsampling masks imply different image sizes: $(guessed_sizes)"))
     end
 end
 

@@ -132,6 +132,17 @@ supertype.
 `get_encoding_operator`, `get_fourier_operator`, `get_sensitivity_map_operator`,
 `get_subsampling_operator`. Do not use `get_` for a plain field access.
 
+**Rule 5.3 — A Symbol names a member of a closed option set; a type names a strategy users can
+extend.** `structure = :s`, `shift = :random`, `complex_handling = :magnitude`, `fft_planning = :measure`
+are Symbols because the package fixes the list. `Scaling`, `Verbosity`, `Subsampling`,
+`GradientDelay` are types because a user can add a member. Every Symbol option is validated
+where it enters — in the constructor of the type that stores it, or at the top of the function
+that takes it — with an `ArgumentError` that lists the allowed values.
+
+**Rule 5.4 — Invalid input throws `ArgumentError`** (through `@argcheck`), or `DimensionMismatch`
+when shapes or dimension names disagree. `error(...)` and `@assert` are not used on anything a
+caller can reach; `nothing` means "absent", never "failed".
+
 ## 6. What is exported, what is `public`, what is neither
 
 The exported set targets a **non-expert user**: someone assembling a reconstruction from the

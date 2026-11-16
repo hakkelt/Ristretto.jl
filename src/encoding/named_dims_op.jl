@@ -98,7 +98,7 @@ get_normal_op(L::NamedDimsOp{D, C}) where {D, C} = NamedDimsOp{D, D}(get_normal_
 
 can_be_combined(::NamedDimsOp, ::NamedDimsOp) = true
 function combine(L::NamedDimsOp{D1, C1}, R::NamedDimsOp{D2, C2}) where {D1, D2, C1, C2}
-    @assert D1 == C2 "Domain of $L must match codomain of $R"
+    @argcheck D1 == C2 DimensionMismatch("the domain dimensions $D1 of the left operator must match the codomain dimensions $C2 of the right one")
     if can_be_combined(L.L, R.L)
         return NamedDimsOp{D2, C1}(combine(L.L, R.L))
     else

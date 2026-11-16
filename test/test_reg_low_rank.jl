@@ -337,7 +337,7 @@ end
     @testset "Constructor" begin
         @test LocallyLowRank(0.1; block_size = 4).shift == :none
         @test LocallyLowRank(0.1; block_size = 4, shift = :random).shift == :random
-        @test_throws ArgumentError LocallyLowRank(0.1; block_size = 4, shift = :sometimes)
+        @test_throws "shift must be :none, :fixed or :random, got :sometimes" LocallyLowRank(0.1; block_size = 4, shift = :sometimes)
     end
 
     @testset "a shifted grid is exactly the unshifted grid on a circularly shifted image" begin
@@ -395,7 +395,7 @@ end
         @test_throws ArgumentError MultiScaleLowRank(0.1; block_sizes = ())
         @test_throws ArgumentError MultiScaleLowRank(0.1; block_sizes = (4, 0))
         @test_throws ArgumentError MultiScaleLowRank(0.1; block_sizes = (4, 8), weights = [1.0])
-        @test_throws ArgumentError MultiScaleLowRank(0.1; block_sizes = (4,), shift = :maybe)
+        @test_throws "shift must be :none, :fixed or :random, got :maybe" MultiScaleLowRank(0.1; block_sizes = (4,), shift = :maybe)
 
         reg_vec = MultiScaleLowRank([0.1, 0.2]; block_sizes = (4, 8))
         @test reg_vec.λ == [0.1, 0.2]

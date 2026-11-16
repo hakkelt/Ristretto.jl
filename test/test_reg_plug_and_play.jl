@@ -12,7 +12,7 @@ using TestItems
         @test reg.complex_handling == :magnitude
         @test reg.spatial_dims === nothing
         @test_throws ArgumentError PlugAndPlay(soft_threshold; strength = -1)
-        @test_throws ArgumentError PlugAndPlay(soft_threshold; complex_handling = :real)
+        @test_throws "complex_handling must be :split, :magnitude or :native, got :real" PlugAndPlay(soft_threshold; complex_handling = :real)
         @test_throws ArgumentError PlugAndPlay(soft_threshold; spatial_dims = 0)
     end
 

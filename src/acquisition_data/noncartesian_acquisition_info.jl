@@ -218,5 +218,5 @@ function Base.show(io::IO, ::MIME"text/plain", info::NonCartesianAcquisitionInfo
 end
 
 function get_subsampling_operator(::NonCartesianAcquisitionInfo; threaded::Bool = true)
-    error("Subsampling operator is not applicable to non-Cartesian trajectories")
+    throw(ArgumentError("a non-Cartesian acquisition has no subsampling operator: its trajectory is part of the Fourier operator"))
 end

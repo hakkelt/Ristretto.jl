@@ -238,6 +238,8 @@ end
         @test get_time_dim(:time, (:x, :y, :time)) == 3
         @test_throws ArgumentError get_time_dim(nothing, 1:4)  # no NamedDims, no time_dim
         @test_throws ArgumentError get_time_dim(nothing, (:x, :y, :z))  # no :time dimension
+        @test_throws "time_dim = 5 is out of bounds for an image with 4 dimensions" get_time_dim(5, 1:4)
+        @test_throws ArgumentError get_time_dim(0, 1:4)
     end
 
     @testset "get_fourier_kspace_dims - 2D" begin

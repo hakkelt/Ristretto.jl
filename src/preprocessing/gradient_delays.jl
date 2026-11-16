@@ -103,7 +103,15 @@ Base.@kwdef struct RING <: GradientDelay
     pairs::Int = 1
     init::Symbol = :auto
     phase::Bool = false
+    function RING(fov, region, upsampling, pairs, init, phase)
+        @argcheck pairs >= 1 "RING needs at least one partner spoke per spoke"
+        @argcheck upsampling >= 1 "RING upsampling must be positive"
+        @argcheck init in _RING_INITS "RING init must be one of $_RING_INITS, got $(repr(init))"
+        return new(fov, region, upsampling, pairs, init, phase)
+    end
 end
+
+const _RING_INITS = (:auto, :intersections, :opposing, :grid)
 
 """
     correct_gradient_delays(acq::NonCartesianAcquisitionInfo; method = RING())
@@ -348,9 +356,6 @@ function _maximise_1d(f, grid, fgrid, step; iters = 40)
 end
 
 function _estimate_delays_core(traj::AbstractArray, ksp::AbstractArray, method::RING, image_width::Integer)
-    @argcheck method.pairs >= 1 "RING needs at least one partner spoke per spoke"
-    @argcheck method.upsampling >= 1 "RING upsampling must be positive"
-    @argcheck method.init in (:auto, :intersections, :opposing, :grid) "RING init must be :auto, :intersections, :opposing or :grid (got :$(method.init))"
     angles, dr, xs, P = _spoke_profiles(traj, ksp, method.fov, image_width)
     init = method.init
     if init === :auto

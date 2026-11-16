@@ -201,7 +201,9 @@ end
     for init in (:auto, :intersections, :opposing, :grid)
         @test maximum(abs, tensor(estimate_gradient_delays(acq; method = RING(; init))) - S) < 0.01 * dr
     end
-    @test_throws ArgumentError estimate_gradient_delays(acq; method = RING(; init = :nearest))
+    @test_throws "RING init must be one of (:auto, :intersections, :opposing, :grid), got :nearest" RING(; init = :nearest)
+    @test_throws "RING needs at least one partner spoke" RING(; pairs = 0)
+    @test_throws "RING upsampling must be positive" RING(; upsampling = 0)
 
     # A per-spoke phase ψx cos θ + ψy sin θ (B0 eddy currents) breaks the plain RING condition;
     # fitting it alongside the tensor recovers S.

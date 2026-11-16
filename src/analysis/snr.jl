@@ -149,6 +149,7 @@ function _corner_boxes(sz::Dims, box, corners)
     elseif corners isa Integer
         (Int(corners),)
     else
+        @argcheck !(corners isa Symbol) "`corners` must be :all, an Integer or a collection of Integers, got $(repr(corners))"
         @argcheck !isempty(corners) "`corners` selects no corner to measure the noise in"
         Int.(corners)
     end

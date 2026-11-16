@@ -26,7 +26,7 @@ function get_time_dim(time_dim, image_dims)
         time_dim = findfirst(==(time_dim_name), image_dims)
         @argcheck !isnothing(time_dim) "Dimension $(time_dim_name) not found in image_dims ($(image_dims))"
     end
-    @assert 1 <= time_dim <= length(image_dims) "time_dim out of bounds"
+    @argcheck 1 <= time_dim <= length(image_dims) "time_dim = $time_dim is out of bounds for an image with $(length(image_dims)) dimensions"
     return time_dim
 end
 
@@ -68,7 +68,7 @@ function get_nonfourier_kspace_dims(acq_info::AcquisitionInfo)
         return dimnames(ksp)[(skipped_dims_count + 1):end]
     else
         batch_dim_count = ndims(ksp) - skipped_dims_count
-        @assert batch_dim_count >= 0 "kspace_data has fewer dimensions than expected"
+        @argcheck batch_dim_count >= 0 "kspace_data has $(ndims(ksp)) dimensions, fewer than the $skipped_dims_count the sampling and coil dimensions need"
         return (skipped_dims_count + 1):(skipped_dims_count + batch_dim_count)
     end
 end

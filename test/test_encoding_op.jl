@@ -964,3 +964,23 @@ end
     @test gather5(full5, y5) == y5
     test_on_devices(gather5, full5, y5; backends = all_backends())
 end
+
+@testitem "operator layer rejects inconsistent input" tags = [:encoding, :operators] begin
+    using Ristretto
+    using Ristretto: AbstractOperators, NamedDimsOp
+    using Ristretto.AbstractOperators: Eye
+
+    A = NamedDimsOp{(:a,), (:a,)}(Eye(Float64, (4,)))
+    B = NamedDimsOp{(:b,), (:b,)}(Eye(Float64, (4,)))
+    @test_throws DimensionMismatch AbstractOperators.combine(A, B)
+    @test_throws "the domain dimensions (:a,) of the left operator" AbstractOperators.combine(A, B)
+
+    # One pattern per frame: the frames must agree on the image size and on how many
+    # dimensions they subsample.
+    @test_throws "the subsampling masks imply different image sizes" Ristretto._get_img_size_from_subsampling(
+        [trues(8, 8), trues(8, 6)], nothing
+    )
+    @test_throws "the subsampling patterns cover different numbers of dimensions" Ristretto._get_subsampled_dims_count(
+        [trues(8, 8), (:, trues(8))]
+    )
+end

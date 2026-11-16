@@ -26,7 +26,7 @@ using TestItems
         @test_throws ArgumentError StructuredLowRank(max_rank = 0, window = (5, 5))
         @test_throws ArgumentError StructuredLowRank(λ = 0.1, window = (5,))
         @test_throws ArgumentError StructuredLowRank(λ = 0.1, window = (5, 0))
-        @test_throws ArgumentError StructuredLowRank(λ = 0.1, window = (5, 5), structure = :hankel)
+        @test_throws "structure must be one of (:c, :s, :g), got :hankel" StructuredLowRank(λ = 0.1, window = (5, 5), structure = :hankel)
 
         # the LORAKS phase structures
         @test StructuredLowRank(λ = 0.1, window = (5, 5), structure = :s).structure === :s

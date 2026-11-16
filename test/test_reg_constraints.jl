@@ -48,7 +48,7 @@ using TestItems
     end
 
     @testset "invalid complex_handling is rejected" begin
-        @test_throws ArgumentError NonNegative(; complex_handling = :bogus)
+        @test_throws "complex_handling must be :error or :real, got :bogus" NonNegative(; complex_handling = :bogus)
         @test_throws ArgumentError BoxConstraint(0.0, 1.0; complex_handling = :bogus)
     end
 

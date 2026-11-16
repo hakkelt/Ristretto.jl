@@ -30,7 +30,7 @@ end
 
 # The two constraints take the same option, so they validate it in one place.
 function _checked_complex_handling(complex_handling::Symbol)
-    @argcheck complex_handling in (:error, :real) "complex_handling must be :error or :real, got $complex_handling"
+    @argcheck complex_handling in (:error, :real) "complex_handling must be :error or :real, got :$complex_handling"
     return complex_handling
 end
 
