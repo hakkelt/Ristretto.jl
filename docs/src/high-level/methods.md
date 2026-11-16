@@ -271,8 +271,8 @@ The remaining hooks the package uses internally to lower a method and to size th
 variable (`lower`, `variable_dims`, `variable_size`, `output_dims`) are not part of the public API:
 they are only ever overridden along the closed signal-model axis, which is not an extension point.
 
-The encoding operator a method lowers to is built by an internal hook that dispatches on the
-method's signal model:
+The encoding operator a method lowers to is built by a hook that dispatches on the method's
+signal model:
 
 ```@docs
 Ristretto.model_encoding_operator

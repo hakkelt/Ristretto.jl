@@ -36,6 +36,7 @@ get_encoding_operator
 get_fourier_operator
 get_sensitivity_map_operator
 Ristretto.get_subsampling_operator
+Ristretto.get_subsampled_fourier_operator
 ```
 
 ## Encoding Operators
@@ -108,6 +109,8 @@ The pattern takes any of these forms:
 | linear or Cartesian indices | `Vector{Int}`, `Vector{CartesianIndex{2}}` |
 | one pattern per axis | `(1:64, mask_ky)`, `(1:64, mask_ky, 1:2:32)` |
 | a mask over two axes and a pattern for the third | `(mask_xy, 1:2:32)`, `(1:64, mask_yz)` |
+
+`get_subsampled_fourier_operator` builds the product `𝒫 * ℱ` in one call.
 
 ## Contourlet Operators
 

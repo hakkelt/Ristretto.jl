@@ -159,6 +159,20 @@ NoScaling
 ```
 
 Choose one with `reconstruct(acq, method; scaling = BartScaling())`, or in a `ReconstructionConfig`.
+
+A rule of your own is a subtype of `Ristretto.Scaling` with one method of `Ristretto.get_scale`:
+
+```julia
+struct MedianScaling <: Ristretto.Scaling end
+Ristretto.get_scale(::MedianScaling, acq, x₀, 𝒜) = median(abs, unname(x₀))
+
+reconstruct(acq, method; scaling = MedianScaling())
+```
+
+```@docs
+Ristretto.Scaling
+Ristretto.get_scale
+```
 `disable_inverse_scale_output = true` returns the image in the scaled units instead of the data's.
 
 ## Several Terms and Components

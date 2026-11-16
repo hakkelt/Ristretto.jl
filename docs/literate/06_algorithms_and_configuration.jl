@@ -890,7 +890,7 @@ using FFTW
 @show BLAS.get_num_threads()
 @show FFTW.get_num_threads()
 @show get(ENV, "KMP_BLOCKTIME", "unset")
-@show Ristretto.serial_blas_threshold_bytes()
+@show get(ENV, "RISTRETTO_SERIAL_BLAS_THRESHOLD_BYTES", "unset")
 
 # ## 9. A convergence comparison
 #

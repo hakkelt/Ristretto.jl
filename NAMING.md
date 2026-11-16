@@ -179,10 +179,13 @@ subtype, or implement.
 - the regularizer interface: `get_operator`, `materialize`, `materialize_with_auxiliaries`,
   `materialize_all`, `get_affected_dims`, `scale_regularization`, `bind_dimensions`, `calculate`;
 - the method interface hook a new method may override: `check_applicable`;
+- the scaling interface: `get_scale`, the one function a custom `Scaling` implements;
 - low-level operator construction, documented under `docs/src/low-level/`:
   `get_encoding_operator`, `get_fourier_operator`, `get_sensitivity_map_operator`,
-  `get_subsampling_operator`, `build_encoding_operator`, `signal_model_operator`, `NamedDimsOp`,
-  `DFT`, `DEFAULT_ALGORITHMS`.
+  `get_subsampling_operator`, `get_subsampled_fourier_operator`, `build_encoding_operator`,
+  `signal_model_operator`, `model_encoding_operator`, `NamedDimsOp`, `DFT`, `DEFAULT_ALGORITHMS`;
+- the operator and proximal functions this package defines and documents there for use in a
+  hand-built model: `StackedNSCTOp`, `BlockNuclearNorm`, `DenoiserProx`.
 
 Every `public` name carries a docstring and appears in the API reference. `public` is a promise of
 stability, so do not mark something public merely because it happens to be useful internally.
@@ -191,8 +194,9 @@ stability, so do not mark something public merely because it happens to be usefu
 override or call it. Test that by asking: *is there a caller this package does not own?* Internal
 by this test: `lower`, `variable_dims`, `variable_size`, `output_dims` (overridden only on the
 closed signal-model axis, which is not an open extension point), and every proximal-operator
-implementation detail (`hard_consistency_prox`, `DenoiserProx`, `BlockNuclearNorm`,
-`HankelLowRankProx`, `SPIRiTConsistencyOp`, `StackedNSCTOp`).
+implementation detail without a documented use of its own (`hard_consistency_prox`,
+`HankelLowRankProx`, `SPIRiTConsistencyOp`), and the thread-budget helpers (`with_serial_blas` and
+the threshold behind it).
 
 **Rule 6.4 — Do not blanket-reexport a dependency.** `@reexport using SomePackage` drops that
 package's whole namespace on the user and causes real collisions (an `@reexport using

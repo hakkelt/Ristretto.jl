@@ -88,3 +88,28 @@
         @test x2 ≈ c .* x1 rtol = 1.0e-5
     end
 end
+@testitem "a custom Scaling implements get_scale" tags = [:reconstruction] begin
+    using Ristretto
+    using Statistics: median
+
+    struct MedianScaling <: Ristretto.Scaling end
+    Ristretto.get_scale(::MedianScaling, acq_data, x₀, 𝒜) = median(abs, unname(x₀))
+
+    nx, ny = 32, 32
+    img = ComplexF32.([exp(-((x - 16)^2 + (y - 16)^2) / 60) for x in 1:nx, y in 1:ny])
+    acq = simulate_acquisition(
+        img, AcquisitionInfo(; is3D = false, image_size = (nx, ny)); inverse_crime_check = false
+    )
+    method = IterativeReconstruction(L1Image(1.0f-2); maxit = 5)
+    x_custom = reconstruct(acq, method; scaling = MedianScaling())
+    x_fixed = reconstruct(acq, method; scaling = FixedScaling(median(abs, unname(reconstruct(acq)))))
+    @test unname(x_custom) ≈ unname(x_fixed)
+
+    for name in (
+            :get_scale, :get_subsampled_fourier_operator, :model_encoding_operator,
+            :StackedNSCTOp, :BlockNuclearNorm, :DenoiserProx,
+        )
+        @test Base.ispublic(Ristretto, name)
+        @test Docs.hasdoc(Ristretto, name)
+    end
+end

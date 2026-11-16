@@ -130,6 +130,7 @@ public CartesianAcquisitionInfo, NonCartesianAcquisitionInfo
 public header
 public Regularization, ReconstructionMethod, IterativeMethod, DirectMethod
 public Scaling, CoilCombination, DataFidelity, Verbosity, ReconstructionExecutor
+public get_scale
 public Subsampling, VariableDensityDistribution, PartialFourierFilter
 public RadialOrdering, SpiralVariant
 public is_partitioned, parts, nparts, ragged_dim, to_array_partition
@@ -139,6 +140,8 @@ public get_affected_dims, scale_regularization, bind_dimensions, calculate
 public check_applicable
 public fftw_wisdom_path
 public get_encoding_operator, get_fourier_operator, get_sensitivity_map_operator, get_subsampling_operator
+public get_subsampled_fourier_operator, model_encoding_operator
+public StackedNSCTOp, BlockNuclearNorm, DenoiserProx
 public build_encoding_operator, signal_model_operator, NamedDimsOp, DFT, DEFAULT_ALGORITHMS
 public DEVICE_DISABLES_TASK_SPLITTING
 

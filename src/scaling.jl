@@ -1,3 +1,17 @@
+"""
+    Scaling
+
+Supertype of the rules that choose the factor the k-space data are divided by before a solve
+(and the image multiplied by afterwards), so that a regularization weight acts on data of a
+fixed intensity.
+
+A new rule is a subtype with one method of [`get_scale`](@ref):
+
+```julia
+struct MedianScaling <: Ristretto.Scaling end
+Ristretto.get_scale(::MedianScaling, acq_data, x₀, 𝒜) = median(abs, unname(x₀))
+```
+"""
 abstract type Scaling end
 
 """
@@ -146,16 +160,19 @@ end
 """
     get_scale(scaling::Scaling, acq_data::AcquisitionInfo, x₀, 𝒜)
 
-Computes the scaling factor based on the chosen scaling strategy.
+Return the factor `scaling` assigns to this acquisition: a positive real number. This is the one
+function a custom [`Scaling`](@ref) implements.
 
 # Arguments
-- `scaling::Scaling`: The scaling strategy to use.
-- `acq_data::AcquisitionInfo`: The acquisition information containing k-space data and other parameters.
-- `x₀::AbstractArray`: The initial guess for the image, typically obtained as the adjoint of the encoding operator applied to the k-space data.
+- `scaling::Scaling`: the scaling rule.
+- `acq_data::AcquisitionInfo`: the acquisition, with its k-space data.
+- `x₀`: the adjoint of the encoding operator applied to the k-space data, an array on the image
+  grid (a `NamedDimsArray` when the k-space data are named).
 - `𝒜`: the encoding operator `x₀` was formed with; only [`SystemMatrixBasedScaling`](@ref) reads it.
 
-# Returns
-- `scale::Float64`: The computed scaling factor.
+`reconstruct` divides the data by the returned factor and multiplies the image by it. A rule
+proportional to the data (`get_scale` of `c·y` is `c` times that of `y`) makes the result
+independent of the data's intensity.
 """
 get_scale(::NoScaling, acq_data::AcquisitionInfo, x₀, 𝒜) = 1.0
 

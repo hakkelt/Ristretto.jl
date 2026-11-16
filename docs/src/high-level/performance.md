@@ -334,20 +334,19 @@ or go back to the old high-accuracy default with `m = 5, sigma = 2.0`.
 
 ## Notes for developers
 
-- `serial_blas_threshold_bytes()` (16 MiB by default) is the size above which Ristretto stops forcing
-  serial BLAS — and, since it also gates whether a solve threads at all, the size above which a
-  small problem is allowed to use more than one thread. Re-fitted on real solves on an exclusive
-  node, the crossover depends on the BLAS backend: below 4 MiB the threaded and serial paths are
-  within 2% of each other on both, but at 8 MiB threading is a 1.3x *loss* on OpenBLAS and a
-  1.4x *win* on MKL. 16 MiB is the value that is safe on both. Move it with
-  `Ristretto.set_serial_blas_threshold_bytes!` or the
-  `RISTRETTO_SERIAL_BLAS_THRESHOLD_BYTES` environment variable if you know your backend and hardware.
+- Below 16 MiB of image data Ristretto keeps BLAS serial — and, since the same size gates whether a
+  solve threads at all, a smaller problem runs on one thread. Re-fitted on real solves on an
+  exclusive node, the crossover depends on the BLAS backend: below 4 MiB the threaded and serial
+  paths are within 2% of each other on both, but at 8 MiB threading is a 1.3x *loss* on OpenBLAS
+  and a 1.4x *win* on MKL. 16 MiB is the value that is safe on both. Move it with the
+  `RISTRETTO_SERIAL_BLAS_THRESHOLD_BYTES` environment variable, set before `using Ristretto`, if
+  you know your backend and hardware.
 - `NestedThreading`'s `exclude` keyword honours counted pools since 0.1.1, and `only` gives the
   allowlist form. Before that release `exclude` affected Polyester alone and naming
   `:blas`/`:mkl`/`:fftw`/`:nfft` did nothing silently, which is why the BLAS budget used to be
   narrowed from the inside instead.
-- Every iterative solve runs inside `with_serial_blas`, which is
-  `with_thread_default(f, 1; only = (:blas, :mkl))`: serial BLAS *by default*, since almost every
+- Every iterative solve runs with BLAS serial *by default*
+  (`NestedThreading.with_thread_default(f, 1; only = (:blas, :mkl))`), since almost every
   BLAS call in a solve is a level-1 update too small to thread. The calls that are large enough
   take BLAS's threads back with `NestedThreading.with_thread_grant`, each behind its own size gate:
 
@@ -379,8 +378,4 @@ or go back to the old high-accuracy default with `m = 5, sigma = 2.0`.
 ```@docs
 plan_fft_wisdom
 Ristretto.fftw_wisdom_path
-Ristretto.with_serial_blas
-Ristretto.serial_blas_threshold_bytes
-Ristretto.set_serial_blas_threshold_bytes!
-Ristretto.DEFAULT_SERIAL_BLAS_THRESHOLD_BYTES
 ```
