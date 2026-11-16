@@ -65,7 +65,7 @@ iterations (1.1 s) did not.
 operators first exist.
 """
 mutable struct _ChambollePockPreconditioner{W}
-    weights::W
+    const weights::W
     steps::Union{Nothing, NamedTuple}
 end
 
