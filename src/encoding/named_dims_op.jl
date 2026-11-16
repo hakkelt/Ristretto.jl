@@ -35,7 +35,7 @@ import .AbstractOperators:
     has_fast_opnorm,
     opnorm_bound
 
-import NamedDims: dimnames, parent, unname
+import NamedDims: dimnames, unname
 
 struct NamedDimsOp{D, C, O <: AbstractOperators.AbstractOperator} <: AbstractOperators.AbstractOperator
     L::O
@@ -151,8 +151,8 @@ dimnames(::NamedDimsOp{D, C}, i::Int) where {D, C} = i == 1 ? C : D
 dimnames(::AdjointOperator{<:NamedDimsOp{D, C}}) where {D, C} = (D, C)
 dimnames(::AdjointOperator{<:NamedDimsOp{D, C}}, i::Int) where {D, C} = i == 1 ? D : C
 
-parent(L::NamedDimsOp) = L.L
-parent(L::AdjointOperator{<:NamedDimsOp}) = L.A.L'
+Base.parent(L::NamedDimsOp) = L.L
+Base.parent(L::AdjointOperator{<:NamedDimsOp}) = L.A.L'
 unname(L::NamedDimsOp) = L.L
 unname(L::AdjointOperator{<:NamedDimsOp}) = L.A.L'
 

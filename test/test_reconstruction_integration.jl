@@ -326,6 +326,7 @@ end
 
 @testitem "ReconstructionConfig and Configuration Options" tags = [:reconstruction, :integration] setup = [TestHelpers] begin
     using Test
+    using Statistics: quantile
     using Ristretto
     using Ristretto: scale_regularization, Regularization, Scaling
     using LinearAlgebra
@@ -409,7 +410,7 @@ end
 
             scale = Ristretto.get_scale(BartScaling(), acq_with_data, img_true, nothing)
             # The selection-based quantiles are Statistics' `quantile`, to the bit.
-            let quantile = Ristretto.quantile, a = abs.(vec(img_true)),
+            let a = abs.(vec(img_true)),
                     (m, p, mx) = quantile(a, [0.5, 0.9, 1.0])
                 @test scale == (((mx - p) < 2 * (p - m)) ? p : mx)
                 for n in (1, 2, 7, 1000), q in (0.0, 0.5, 0.9, 1.0)

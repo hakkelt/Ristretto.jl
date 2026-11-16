@@ -1,41 +1,40 @@
 module Ristretto
 
-using LinearAlgebra
+using LinearAlgebra: LinearAlgebra, Diagonal, Hermitian, I, cholesky, cross, eigen, lmul!, normalize, svd, svd!,
+    svdvals!, tr
 using Random: Random, AbstractRNG
 using Base.Cartesian
-using ProximalCore
+using ProximalCore: ProximalCore
 import ProgressMeter
-using NamedDims
+using NamedDims: NamedDims, NamedDimsArray, dim
 
 # Vendored packages, inlined as submodules so Ristretto has no
 # unregistered dependencies (registration requires every dependency to be
 # registered). ProximalCore is excluded from this: it stays a normal registered
 # dependency (see [deps]/[compat] in Project.toml).
-include(joinpath(@__DIR__, "..", "deps", "OperatorCore", "src", "OperatorCore.jl"))
-include(joinpath(@__DIR__, "..", "deps", "AbstractOperators", "src", "AbstractOperators.jl"))
-include(joinpath(@__DIR__, "..", "deps", "AbstractOperators", "ContourletOperators", "src", "ContourletOperators.jl"))
-include(joinpath(@__DIR__, "..", "deps", "AbstractOperators", "DSPOperators", "src", "DSPOperators.jl"))
-include(joinpath(@__DIR__, "..", "deps", "AbstractOperators", "FFTWOperators", "src", "FFTWOperators.jl"))
-include(joinpath(@__DIR__, "..", "deps", "NFFT", "src", "NFFT.jl"))
-include(joinpath(@__DIR__, "..", "deps", "AbstractOperators", "NFFTOperators", "src", "NFFTOperators.jl"))
-include(joinpath(@__DIR__, "..", "deps", "AbstractOperators", "WaveletOperators", "src", "WaveletOperators.jl"))
-include(joinpath(@__DIR__, "..", "deps", "ProximalOperators", "src", "ProximalOperators.jl"))
-include(joinpath(@__DIR__, "..", "deps", "ProximalAlgorithms", "src", "ProximalAlgorithms.jl"))
-include(joinpath(@__DIR__, "..", "deps", "StructuredOptimization", "src", "StructuredOptimization.jl"))
+include("../deps/OperatorCore/src/OperatorCore.jl")
+include("../deps/AbstractOperators/src/AbstractOperators.jl")
+include("../deps/AbstractOperators/ContourletOperators/src/ContourletOperators.jl")
+include("../deps/AbstractOperators/DSPOperators/src/DSPOperators.jl")
+include("../deps/AbstractOperators/FFTWOperators/src/FFTWOperators.jl")
+include("../deps/NFFT/src/NFFT.jl")
+include("../deps/AbstractOperators/NFFTOperators/src/NFFTOperators.jl")
+include("../deps/AbstractOperators/WaveletOperators/src/WaveletOperators.jl")
+include("../deps/ProximalOperators/src/ProximalOperators.jl")
+include("../deps/ProximalAlgorithms/src/ProximalAlgorithms.jl")
+include("../deps/StructuredOptimization/src/StructuredOptimization.jl")
 
 using .ProximalOperators
 using .ProximalAlgorithms
 using .AbstractOperators
-using .AbstractOperators: Sum  # resolve ambiguity with ProximalOperators.Sum
 using .StructuredOptimization
 using .NFFTOperators: NFFTOp
 
 import NestedThreading
-using NestedThreading: @budgeted_threads, capacity, with_full_threads, with_restricted_threads, with_thread_budget,
-    with_thread_default
+using NestedThreading: @budgeted_threads, capacity, with_full_threads, with_restricted_threads, with_thread_default
 using .WaveletOperators: WaveletOp, WT, wavelet
-using .ContourletOperators: ContourletOp, NSCTOp, ContourletParams, parabolic_levels
-using .FFTWOperators: FFTWOperators, DFT, fftshift_op, ifftshift_op, alternate_sign!
+using .ContourletOperators: NSCTOp, ContourletParams, parabolic_levels
+using .FFTWOperators: FFTWOperators, DFT, fftshift_op, ifftshift_op
 using RecursiveArrayTools: ArrayPartition
 using FFTW: FFTW, fft, ifft, fftshift, ifftshift
 using FastBroadcast: @..
@@ -44,7 +43,7 @@ import PrecompileTools
 using ArgCheck: @argcheck
 import Adapt
 using Printf: @sprintf
-using Statistics: quantile, median, mean, std
+using Statistics: median, mean, std
 using Base.Threads: @threads, @spawn, nthreads
 using StatsBase: sample, ProbabilityWeights
 

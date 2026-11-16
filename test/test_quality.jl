@@ -23,6 +23,43 @@
     Aqua.test_ambiguities(Ristretto; recursive = false)
 end
 
+@testitem "ExplicitImports" tags = [:quality, :explicit_imports] begin
+    using ExplicitImports
+    using Ristretto
+
+    # Ristretto's own module only: the vendored packages under deps/ are submodules, and their
+    # imports are checked by the test suites of their forks.
+    file = pathof(Ristretto)
+
+    # Non-public names that have no public equivalent.
+    internal = (
+        # Base: wrapper types dispatched on, and the pieces of `@time`'s report
+        :RefValue, :ReinterpretArray, :ReshapedArray, :format_bytes, :gc_alloc_count, :structdiff,
+        :typename,
+        # FFTW: planner flags and wisdom
+        :ESTIMATE, :MEASURE, :PATIENT, :EXHAUSTIVE, :export_wisdom, :import_wisdom, :fftw_provider,
+        :version,
+        # ProximalCore: the function interface a regularizer's proximal map implements
+        :is_convex, :is_positively_homogeneous, :is_separable, :is_smooth, :prox!,
+        # Wavelets: the wavelet family constants
+        :db2,
+    )
+
+    implicit = explicit_imports_nonrecursive(Ristretto, file)
+    @test implicit !== nothing  # `nothing` means the module could not be analyzed
+    @test isempty([x.name for x in something(implicit, [])])
+    @test isempty([x.name for x in stale_explicit_imports_nonrecursive(Ristretto, file)])
+
+    imports = improper_explicit_imports_nonrecursive(Ristretto, file)
+    @test isempty([x.name for x in imports if !(x.importing_from_owns_name || x.importing_from_submodule_owns_name)])
+    @test isempty([x.name for x in imports if !x.public_import && x.name ∉ internal])
+
+    accesses = improper_qualified_accesses_nonrecursive(Ristretto, file)
+    @test isempty([x.name for x in accesses if x.self_qualified])
+    @test isempty([x.name for x in accesses if !(x.accessing_from_owns_name || x.accessing_from_submodule_owns_name)])
+    @test isempty([x.name for x in accesses if !x.public_access && x.name ∉ internal])
+end
+
 @testitem "JET test_package" tags = [:quality, :jet] begin
     using JET
     using Ristretto

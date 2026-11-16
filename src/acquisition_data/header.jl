@@ -128,7 +128,7 @@ function Base.haskey(h::Header, k::Symbol)
     return _isset(h, k)
 end
 Base.get(h::Header, k::Symbol, default) = _isset(h, k) ? _getkey(h, k) : default
-Base.get(f::Base.Callable, h::Header, k::Symbol) = _isset(h, k) ? _getkey(h, k) : f()
+Base.get(f::Union{Function, Type}, h::Header, k::Symbol) = _isset(h, k) ? _getkey(h, k) : f()
 Base.getindex(h::Header, k::Symbol) = _isset(h, k) ? _getkey(h, k) : throw(KeyError(k))
 _getkey(h::Header, k::Symbol) = (_is_known(k) || k === :tags) ? getfield(h, k) : h.extra[k]
 

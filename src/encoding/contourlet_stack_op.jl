@@ -9,7 +9,7 @@ Wraps a single-slice `NSCTOp` (`op`, acting on a `NTuple{2,Int}` image) so its m
 `ArrayPartition` codomain (coarse band + directional subbands) is exposed as one plain
 `Array{T,3}` instead: `(dim_in..., n_bands)`, one band per trailing-axis slice. This works only
 because the NSCT is shift-invariant, so every band shares the input's spatial size -- unlike
-[`ContourletOp`](@ref), whose (nearly critically sampled) bands are ragged and cannot be stacked
+[`ContourletOp`](@ref ContourletOperators.ContourletOp), whose (nearly critically sampled) bands are ragged and cannot be stacked
 this way.
 
 Stacking into a plain array (rather than keeping the `ArrayPartition`) is what lets

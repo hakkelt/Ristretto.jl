@@ -6,7 +6,7 @@ term is given by `λ‖𝒩x‖₁`, where `𝒩` is the Nonsubsampled Contourle
 from ContourletOperators.jl, applied to the leading 2D image plane.
 
 Despite the name, this wraps [`NSCTOp`](@ref) rather than the (nearly critically sampled)
-[`ContourletOp`](@ref): the NSCT is shift-invariant, so every directional subband shares the
+[`ContourletOp`](@ref ContourletOperators.ContourletOp): the NSCT is shift-invariant, so every directional subband shares the
 input's spatial size, letting the bands stack into a single `(dim_in..., n_bands)` array (see
 [`StackedNSCTOp`](@ref)) instead of the ragged, differently-sized bands `ContourletOp` produces.
 That uniform stacking is also what lets images with dimensions beyond the leading 2D plane (e.g.

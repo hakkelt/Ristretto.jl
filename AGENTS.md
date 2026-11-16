@@ -129,8 +129,6 @@ Ristretto's own `src/`. A hunk that is neither is a sign the fix was made in the
 - `Variable(T, dims...)` — splat, do not pass a tuple.
 - `Base.reshape` on an `AbstractOperator` returns `Reshape(...)`.
 - `create_sampling_pattern` returns `(:, mask)` when `subsample_freq_encoding=false` (default).
-- `AbstractOperators` and `ProximalOperators` both export `Sum`; resolved via an explicit
-  `using AbstractOperators: Sum`.
 - The package no longer reexports its dependencies. Test items and doc examples that need
   `Variable`, `Eye`, `WaveletOp` and friends must `using StructuredOptimization` /
   `using AbstractOperators` / `using WaveletOperators: WaveletOp` themselves.
@@ -177,7 +175,7 @@ Add a `test/test_reg_<name>.jl` (`@testitem`, `tags = [:regularization]`) and a 
   and any extra packages. Multiple `@testitem` blocks per file are fine (regularizer files often
   have several); keep begin/end nesting shallow.
 - Tags in use: `:encoding`, `:regularization`, `:reconstruction`, `:acquisition`, `:simulation`,
-  `:minimizer`, `:components`, `:integration`, `:nfft`, `:quality` (+ `:aqua`, `:jet`),
+  `:minimizer`, `:components`, `:integration`, `:nfft`, `:quality` (+ `:aqua`, `:jet`, `:explicit_imports`),
   `:operators`, `:gpu`, `:export`, `:extension` (an item that exercises a package extension in
   `ext/`). Combine as needed.
 - Device coverage lives in the existing items, not in separate ones: an item that builds a case
