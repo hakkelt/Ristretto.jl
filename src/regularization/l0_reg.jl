@@ -72,7 +72,7 @@ function get_operator(reg::L0Image, x::AbstractArray; threaded::Bool = true)
     return _sparsifying_operator(Val(:image), nothing, 0, x; threaded)
 end
 
-function get_affected_dims(reg::L0Image, ::Nothing, image_dims)
+function get_affected_dims(reg::L0Image, image_dims)
     # A count budget couples every voxel of the coefficient array (see the docstring), so it blocks task
     # splitting regardless of domain; a threshold penalty is separable and only affects the domain's dims.
     return reg.count !== nothing ? Tuple(image_dims) : _sparsifying_affected_dims(Val(:image), image_dims)
@@ -135,7 +135,7 @@ function get_operator(reg::L0Wavelet2D, x::AbstractArray; threaded::Bool = true)
     return _sparsifying_operator(Val(:wavelet2d), reg.wavelet, reg.levels, x; threaded)
 end
 
-function get_affected_dims(reg::L0Wavelet2D, ::Nothing, image_dims)
+function get_affected_dims(reg::L0Wavelet2D, image_dims)
     return reg.count !== nothing ? Tuple(image_dims) : _sparsifying_affected_dims(Val(:wavelet2d), image_dims)
 end
 
@@ -194,7 +194,7 @@ function get_operator(reg::L0Wavelet3D, x::AbstractArray; threaded::Bool = true)
     return _sparsifying_operator(Val(:wavelet3d), reg.wavelet, reg.levels, x; threaded)
 end
 
-function get_affected_dims(reg::L0Wavelet3D, ::Nothing, image_dims)
+function get_affected_dims(reg::L0Wavelet3D, image_dims)
     return reg.count !== nothing ? Tuple(image_dims) : _sparsifying_affected_dims(Val(:wavelet3d), image_dims)
 end
 

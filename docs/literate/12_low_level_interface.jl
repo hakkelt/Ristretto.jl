@@ -268,7 +268,7 @@ println("singular values after:  ", round.(svdvals(p_nuc)[1:6], digits = 3))
 reg = L1Wavelet2D(2.0f-3)
 println("value of the term at x_true: ", round(calculate(reg, x_true), digits = 4))
 println("its operator: ", typeof(get_operator(reg, x_true)).name.name)
-println("dimensions it couples: ", get_affected_dims(reg, nothing, (:x, :y, :slice)))
+println("dimensions it couples: ", get_affected_dims(reg, (:x, :y, :slice)))
 
 # ## 6. Adding a regularizer of your own
 #
@@ -276,7 +276,7 @@ println("dimensions it couples: ", get_affected_dims(reg, nothing, (:x, :y, :sli
 #
 # - `get_operator(reg, x; threaded)` — the linear transform it penalizes.
 # - `materialize(reg, x::Variable; threaded)` — the `StructuredOptimization.Term`.
-# - `get_affected_dims(reg, dimspec, image_dims)` — which image dimensions it couples (this is
+# - `get_affected_dims(reg, image_dims)` — which image dimensions it couples (this is
 #   what decides whether task splitting still applies across slices).
 #
 # Optionally `scale_regularization` (if the term is homogeneous, so that data scaling can adjust
@@ -298,7 +298,7 @@ Ristretto.get_operator(reg::MaskedL1, x::AbstractArray; threaded::Bool = true) =
 
 ## The `::Nothing` slot is the dimension specification a dimension-parameterized regularizer would
 ## use; an element-wise penalty couples nothing, so it returns an empty tuple.
-Ristretto.get_affected_dims(::MaskedL1, ::Nothing, image_dims) = ()
+Ristretto.get_affected_dims(::MaskedL1, image_dims) = ()
 
 ## ℓ₁ is homogeneous of degree one, so λ scales linearly with the data scaling.
 Ristretto.scale_regularization(reg::MaskedL1, factor::Real) =
@@ -333,7 +333,7 @@ jim(
 ## It works through the whole stack: `calculate` evaluates it, and task splitting still applies
 ## across batch dimensions because `get_affected_dims` says it couples nothing.
 println("value at x_true: ", round(calculate(MaskedL1(5.0f-3, weights), x_true), digits = 4))
-println("affected dims:   ", get_affected_dims(MaskedL1(5.0f-3, weights), nothing, (:x, :y, :slice)))
+println("affected dims:   ", get_affected_dims(MaskedL1(5.0f-3, weights), (:x, :y, :slice)))
 
 # ## 7. Adding an `AbstractOperators`-compatible operator
 #

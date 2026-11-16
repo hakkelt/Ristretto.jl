@@ -87,11 +87,11 @@ function get_operator(
     return composed
 end
 
-function get_affected_dims(reg::SecondOrderTotalVariation2D, ::Nothing, image_dims)
+function get_affected_dims(reg::SecondOrderTotalVariation2D, image_dims)
     return image_dims[1:2]
 end
 
-function get_affected_dims(reg::SecondOrderTotalVariation3D, ::Nothing, image_dims)
+function get_affected_dims(reg::SecondOrderTotalVariation3D, image_dims)
     return image_dims[1:3]
 end
 

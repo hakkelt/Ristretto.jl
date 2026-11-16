@@ -32,7 +32,7 @@ get_operator(::ReferencePrior, x::AbstractArray; threaded::Bool = true) = identi
 
 # The penalty itself acts element-wise, but the reference image has the size of the *full* image, so the
 # problem must not be split over batch dimensions (a slice subproblem would get a mismatched reference).
-get_affected_dims(::ReferencePrior, ::Nothing, image_dims) = Tuple(image_dims)
+get_affected_dims(::ReferencePrior, image_dims) = Tuple(image_dims)
 
 # λ‖x - x_ref‖₁ is homogeneous of degree 1 in (x, x_ref) jointly, so scaling the variable by `factor`
 # requires scaling both λ and the reference (see scale_regularization docstring).

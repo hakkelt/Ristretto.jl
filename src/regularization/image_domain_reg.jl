@@ -26,7 +26,7 @@ const Tikhonov = L2Image
 
 get_operator(::L2Image, x::AbstractArray; threaded::Bool = true) = identity_operator(x)
 
-function get_affected_dims(::L2Image, ::Nothing, image_dims)
+function get_affected_dims(::L2Image, image_dims)
     return () # L2Image regularization applies element-wise, so no specific dimensions are affected
 end
 
@@ -63,7 +63,7 @@ end
 
 get_operator(::L1Image, x::AbstractArray; threaded::Bool = true) = identity_operator(x)
 
-function get_affected_dims(::L1Image, ::Nothing, image_dims)
+function get_affected_dims(::L1Image, image_dims)
     return () # L1-image regularization applies element-wise, so no specific dimensions are affected
 end
 

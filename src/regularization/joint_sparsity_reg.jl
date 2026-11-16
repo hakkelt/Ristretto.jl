@@ -59,7 +59,7 @@ function get_operator(reg::JointSparsity, x::AbstractArray; threaded::Bool = tru
     return ℛ
 end
 
-function get_affected_dims(reg::JointSparsity, ::Nothing, image_dims)
+function get_affected_dims(reg::JointSparsity, image_dims)
     return (image_dims[_group_dim(reg, image_dims)],)
 end
 

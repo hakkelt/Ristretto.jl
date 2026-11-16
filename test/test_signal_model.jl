@@ -166,3 +166,44 @@ end
     @test dimnames(rec) == (:x, :y, :time, :slice)
     @test norm(unname(rec) .- imgs) / norm(imgs) < 1.0e-3
 end
+
+@testitem "a custom SignalModel implements the signal-model interface" tags = [:reconstruction] begin
+    using Ristretto
+    using Ristretto: SignalModel, get_encoding_operator
+
+    # The identity model: the variable is the image.
+    struct IdentityModel <: SignalModel end
+    Ristretto.model_encoding_operator(::IdentityModel, acq; threaded, fast_planning) =
+        get_encoding_operator(acq; threaded, fast_planning)
+    Ristretto.apply_signal_model(::IdentityModel, x̂, acq; threaded) = x̂
+    Ristretto.variable_dims(::IdentityModel, acq) = Ristretto.variable_dims(nothing, acq)
+    Ristretto.variable_size(::IdentityModel, acq) = Ristretto.variable_size(nothing, acq)
+    Ristretto.output_dims(::IdentityModel, acq) = Ristretto.output_dims(nothing, acq)
+    Ristretto.get_affected_dims(::IdentityModel, image_dims) = ()
+
+    nx, ny, ns = 16, 16, 3
+    img = ComplexF32.([exp(-((x - 8)^2 + (y - 8)^2) / (10 * s)) for x in 1:nx, y in 1:ny, s in 1:ns])
+    pattern = create_sampling_pattern(UniformRandomSampling(2.0; center_fraction = 0.2), (nx, ny))
+    acq = simulate_acquisition(
+        img, AcquisitionInfo(; is3D = false, image_size = (nx, ny), subsampling = pattern);
+        inverse_crime_check = false
+    )
+
+    reg = L1Image(1.0f-3)
+    plain = reconstruct(acq, IterativeReconstruction(reg; maxit = 10))
+    custom = reconstruct(acq, IterativeReconstruction(reg; maxit = 10, signal_model = IdentityModel()))
+    @test unname(custom) ≈ unname(plain)
+
+    @test TemporalBasis(randn(ComplexF32, 4, 2)) isa SignalModel
+    @test KSpaceToImage() isa SignalModel
+    @test_throws "signal_model must be a SignalModel or nothing, got a String" IterativeReconstruction(reg; signal_model = "x")
+    for name in (:SignalModel, :apply_signal_model, :variable_dims, :variable_size, :output_dims)
+        @test Base.ispublic(Ristretto, name)
+        @test Docs.hasdoc(Ristretto, name)
+    end
+
+    # A regularizer couples dimensions of the image, whatever the acquisition.
+    @test Ristretto.get_affected_dims(L1Image(0.1), (:x, :y, :slice)) == ()
+    @test Ristretto.get_affected_dims(Component(:a, LowRank(0.1; time_dim = :time)), (:x, :y, :time, :slice)) == [:x, :y, :time]
+    @test_throws MethodError Ristretto.get_affected_dims(L1Image(0.1), nothing, (:x, :y))
+end

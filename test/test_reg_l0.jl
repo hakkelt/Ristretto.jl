@@ -57,8 +57,8 @@ using TestItems
     end
 
     @testset "get_affected_dims" begin
-        @test Ristretto.get_affected_dims(L0Image(threshold = 0.5), nothing, 1:4) == ()
-        @test Ristretto.get_affected_dims(L0Image(count = 4), nothing, (:x, :y, :slice)) ==
+        @test Ristretto.get_affected_dims(L0Image(threshold = 0.5), 1:4) == ()
+        @test Ristretto.get_affected_dims(L0Image(count = 4), (:x, :y, :slice)) ==
             (:x, :y, :slice)
     end
 
@@ -95,15 +95,15 @@ end
 
     @testset "get_affected_dims" begin
         @test Ristretto.get_affected_dims(
-            L0Wavelet2D(threshold = 0.5), nothing, (:x, :y, :time)
+            L0Wavelet2D(threshold = 0.5), (:x, :y, :time)
         ) == (:x, :y)
         @test Ristretto.get_affected_dims(
-            L0Wavelet3D(threshold = 0.5), nothing, 1:4
+            L0Wavelet3D(threshold = 0.5), 1:4
         ) == (1, 2, 3)
         # The count form couples the whole array, regardless of domain, so it blocks task splitting
         # over every dimension, not just the ones the wavelet transform touches.
         @test Ristretto.get_affected_dims(
-            L0Wavelet2D(count = 4), nothing, (:x, :y, :time)
+            L0Wavelet2D(count = 4), (:x, :y, :time)
         ) == (:x, :y, :time)
     end
 

@@ -249,6 +249,7 @@ SPIRiTConsistency
 [Reconstruction](reconstruction.md) page.
 
 ```@docs
+Ristretto.SignalModel
 KSpaceToImage
 CoilCombination
 AdjointSensitivity
@@ -267,15 +268,21 @@ override one interface hook:
 
 - `check_applicable(method, acq_data)`: Validates that the method is compatible with the acquisition data.
 
-The remaining hooks the package uses internally to lower a method and to size the optimization
-variable (`lower`, `variable_dims`, `variable_size`, `output_dims`) are not part of the public API:
-they are only ever overridden along the closed signal-model axis, which is not an extension point.
+`lower`, which rewrites a method into the one that executes it, is not part of the public API.
 
-The encoding operator a method lowers to is built by a hook that dispatches on the method's
-signal model:
+## Signal-Model Extension Interface
+
+A custom signal model subtypes [`Ristretto.SignalModel`](@ref) and implements the functions below
+and `get_affected_dims(model, image_dims)`. Each also has a method for `nothing`, the case where
+the optimization variable is the image.
 
 ```@docs
 Ristretto.model_encoding_operator
+Ristretto.apply_signal_model
+Ristretto.variable_dims
+Ristretto.variable_size
+Ristretto.output_dims
+Ristretto.get_affected_dims
 ```
 
 ## References

@@ -58,11 +58,11 @@ using TestItems
         @test get_operator(BoxConstraint(0.0, 1.0), x; threaded = false) isa Eye
         ksp = randn(ComplexF32, 4, 4)
         info = AcquisitionInfo(ksp; image_size = (4, 4))
-        @test Ristretto.get_affected_dims(NonNegative(), info, 1:2) == ()
-        @test Ristretto.get_affected_dims(BoxConstraint(0.0, 1.0), info, 1:2) == ()
+        @test Ristretto.get_affected_dims(NonNegative(), 1:2) == ()
+        @test Ristretto.get_affected_dims(BoxConstraint(0.0, 1.0), 1:2) == ()
         # array-valued bounds have the size of the full image, so task splitting must be blocked
         @test Ristretto.get_affected_dims(
-            BoxConstraint(zeros(4, 4), ones(4, 4)), info, 1:2
+            BoxConstraint(zeros(4, 4), ones(4, 4)), 1:2
         ) == (1, 2)
     end
 

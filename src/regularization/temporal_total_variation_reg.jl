@@ -43,7 +43,7 @@ function get_operator(reg::TemporalTotalVariation, x::AbstractArray; threaded::B
     return δ
 end
 
-function get_affected_dims(reg::TemporalTotalVariation, ::Nothing, image_dims)
+function get_affected_dims(reg::TemporalTotalVariation, image_dims)
     return (image_dims[get_time_dim(reg.time_dim, image_dims)],)
 end
 

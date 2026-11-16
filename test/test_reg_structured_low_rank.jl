@@ -56,9 +56,9 @@ using TestItems
 
     @testset "get_affected_dims" begin
         reg = StructuredLowRank(λ = 0.1, window = (4, 3))
-        @test get_affected_dims(reg, nothing, (:kx, :ky, :coil)) == (:kx, :ky, :coil)
+        @test get_affected_dims(reg, (:kx, :ky, :coil)) == (:kx, :ky, :coil)
         reg_t = StructuredLowRank(λ = 0.1, window = (4, 3), batch_dims = (:time,))
-        @test get_affected_dims(reg_t, nothing, (:kx, :ky, :coil, :time)) == (:kx, :ky, :coil)
+        @test get_affected_dims(reg_t, (:kx, :ky, :coil, :time)) == (:kx, :ky, :coil)
     end
 
     @testset "scale_regularization" begin

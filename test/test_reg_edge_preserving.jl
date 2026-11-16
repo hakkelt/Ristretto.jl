@@ -88,9 +88,9 @@ using TestItems
     @testset "get_affected_dims" begin
         ksp = randn(ComplexF32, 8, 8, 4)
         info = AcquisitionInfo(ksp; image_size = (8, 8))
-        @test Ristretto.get_affected_dims(EdgePreservingRoughness2D(0.1f0), info, 1:3) == 1:2
+        @test Ristretto.get_affected_dims(EdgePreservingRoughness2D(0.1f0), 1:3) == 1:2
         @test Ristretto.get_affected_dims(
-            EdgePreservingRoughness3D(0.1f0), info, (:x, :y, :z, :time)
+            EdgePreservingRoughness3D(0.1f0), (:x, :y, :z, :time)
         ) == (:x, :y, :z)
     end
 

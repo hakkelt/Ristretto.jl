@@ -33,7 +33,7 @@ function get_operator(reg::L1TemporalFourier, x::AbstractArray; threaded::Bool =
     return F
 end
 
-function get_affected_dims(reg::L1TemporalFourier, ::Nothing, image_dims)
+function get_affected_dims(reg::L1TemporalFourier, image_dims)
     # Return the image_dims entry (a Symbol for named dimensions) rather than the index.
     return (image_dims[get_time_dim(reg.time_dim, image_dims)],)
 end

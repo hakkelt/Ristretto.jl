@@ -72,10 +72,10 @@ using TestItems
 
     @testset "get_affected_dims follows the denoiser's window" begin
         @test Ristretto.get_affected_dims(
-            PlugAndPlay(soft_threshold), nothing, (:x, :y, :slice)
+            PlugAndPlay(soft_threshold), (:x, :y, :slice)
         ) == (:x, :y)
         @test Ristretto.get_affected_dims(
-            PlugAndPlay(soft_threshold; spatial_dims = 3), nothing, (:x, :y, :z, :time)
+            PlugAndPlay(soft_threshold; spatial_dims = 3), (:x, :y, :z, :time)
         ) == (:x, :y, :z)
     end
 

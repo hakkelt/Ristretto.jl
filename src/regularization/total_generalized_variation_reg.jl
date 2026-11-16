@@ -91,7 +91,7 @@ function get_operator(reg::_TGV, x::AbstractArray; threaded::Bool = true)
     return _collapse_direction_axes(∇, x, N)
 end
 
-function get_affected_dims(reg::_TGV, ::Nothing, image_dims)
+function get_affected_dims(reg::_TGV, image_dims)
     return image_dims[1:_tgv_ndims(reg)]
 end
 

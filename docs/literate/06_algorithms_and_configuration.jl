@@ -811,7 +811,7 @@ println("Julia threads: ", Threads.nthreads())
 
 # ### Which dimensions can be split
 #
-# `get_affected_dims(reg, acq_or_nothing, image_dims)` is the interface function that decides
+# `get_affected_dims(reg, image_dims)` is the interface function that decides
 # this, and it is what a custom regularizer implements. The rule is a single line of
 # `get_task_splitting_plan`: start from the non-Fourier image dimensions and remove every
 # dimension any term in the model affects. What is left over is split.
@@ -838,7 +838,7 @@ regularizers = (
 println(rpad("regularizer", 26), rpad("couples", 26), "leaves splittable")
 println(repeat("-", 78))
 for reg in regularizers
-    coupled = get_affected_dims(reg, nothing, image_dims)
+    coupled = get_affected_dims(reg, image_dims)
     splittable = Tuple(d for d in batch_dims if d ∉ coupled)
     println(
         rpad(string(typeof(reg).name.name), 26),

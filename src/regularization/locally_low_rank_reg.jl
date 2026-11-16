@@ -283,7 +283,7 @@ const LLR = LocallyLowRank
 
 get_operator(::LocallyLowRank, x::AbstractArray; threaded::Bool = true) = identity_operator(x)
 
-function get_affected_dims(reg::LocallyLowRank, ::Nothing, image_dims)
+function get_affected_dims(reg::LocallyLowRank, image_dims)
     # Blocks couple all spatial dimensions up to (and including) the temporal one.
     return image_dims[1:get_time_dim(reg.time_dim, image_dims)]
 end

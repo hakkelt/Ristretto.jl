@@ -282,7 +282,7 @@ get_operator(::StructuredLowRank, x::AbstractArray; threaded::Bool = true) = ide
 
 # The Hankel embedding couples every k-space encoding sample and every coil, so only
 # explicitly declared batch dims stay separable when the problem is split into tasks.
-function get_affected_dims(reg::StructuredLowRank, ::Nothing, image_dims)
+function get_affected_dims(reg::StructuredLowRank, image_dims)
     reg.batch_dims === nothing && return Tuple(image_dims)
     return Tuple(d for d in image_dims if !(d in reg.batch_dims))
 end

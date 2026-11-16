@@ -141,7 +141,7 @@ function materialize(reg::SPIRiTConsistency, x::Variable{T}; threaded::Bool) whe
     return StructuredOptimization.Term(1, SqrNormL2(R(reg.λ)), op * x, repr)
 end
 
-get_affected_dims(::SPIRiTConsistency, ::Nothing, image_dims) = image_dims
+get_affected_dims(::SPIRiTConsistency, image_dims) = image_dims
 
 """
     SPIRiT{C <: CoilCombination} <: DirectMethod

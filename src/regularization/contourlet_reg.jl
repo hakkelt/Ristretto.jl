@@ -44,7 +44,7 @@ function get_operator(reg::L1Contourlet, x::AbstractArray{T}; threaded::Bool = t
     return ndims(ximg) > 2 ? BatchOp(op, size(ximg)[3:end]; threaded) : op
 end
 
-function get_affected_dims(::L1Contourlet, ::Nothing, image_dims)
+function get_affected_dims(::L1Contourlet, image_dims)
     return image_dims[1:2]
 end
 

@@ -80,10 +80,10 @@ using TestItems
 
     @testset "get_affected_dims" begin
         reg = LowRank(0.1; time_dim = 3)
-        @test Ristretto.get_affected_dims(reg, nothing, 1:4) == 1:3
+        @test Ristretto.get_affected_dims(reg, 1:4) == 1:3
 
         reg_named = LowRank(0.1; time_dim = :time)
-        dims_named = Ristretto.get_affected_dims(reg_named, nothing, (:x, :y, :time, :coil))
+        dims_named = Ristretto.get_affected_dims(reg_named, (:x, :y, :time, :coil))
         @test dims_named == (:x, :y, :time)
     end
 
@@ -230,9 +230,9 @@ end
         ksp = randn(ComplexF32, 8, 8, 10)
         info = AcquisitionInfo(ksp; image_size = (8, 8))
         reg = LocallyLowRank(0.1f0; block_size = 4, time_dim = 3)
-        @test Ristretto.get_affected_dims(reg, info, 1:3) == 1:3
+        @test Ristretto.get_affected_dims(reg, 1:3) == 1:3
         reg_named = LocallyLowRank(0.1f0; block_size = 4, time_dim = :time)
-        @test Ristretto.get_affected_dims(reg_named, info, (:x, :y, :time)) == (:x, :y, :time)
+        @test Ristretto.get_affected_dims(reg_named, (:x, :y, :time)) == (:x, :y, :time)
     end
 
     @testset "block size validation" begin
@@ -478,7 +478,7 @@ end
 
     @testset "get_affected_dims couples space and time" begin
         reg = MultiScaleLowRank(0.1; block_sizes = (2, 4), time_dim = 3)
-        @test Ristretto.get_affected_dims(reg, nothing, 1:4) == 1:3
+        @test Ristretto.get_affected_dims(reg, 1:4) == 1:3
     end
 
     @testset "scale_regularization" begin

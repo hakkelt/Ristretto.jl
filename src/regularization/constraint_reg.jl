@@ -67,9 +67,9 @@ get_operator(::_Constraint, x::AbstractArray; threaded::Bool = true) = identity_
 
 # Constraints act element-wise, so no dimension is coupled -- unless the bounds are given as arrays, which
 # have the size of the full image and therefore must not be split over batch dimensions.
-get_affected_dims(::NonNegative, ::Nothing, image_dims) = ()
+get_affected_dims(::NonNegative, image_dims) = ()
 
-function get_affected_dims(reg::BoxConstraint, ::Nothing, image_dims)
+function get_affected_dims(reg::BoxConstraint, image_dims)
     array_bounds = reg.lower isa AbstractArray || reg.upper isa AbstractArray
     return array_bounds ? Tuple(image_dims) : ()
 end

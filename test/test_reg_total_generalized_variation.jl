@@ -62,7 +62,7 @@ using TestItems
     @testset "get_affected_dims" begin
         ksp = randn(ComplexF32, 8, 8, 4)
         info = AcquisitionInfo(ksp; image_size = (8, 8))
-        @test Ristretto.get_affected_dims(TotalGeneralizedVariation2D(0.1f0), info, 1:3) == 1:2
+        @test Ristretto.get_affected_dims(TotalGeneralizedVariation2D(0.1f0), 1:3) == 1:2
     end
 
     @testset "scale_regularization" begin
@@ -274,7 +274,7 @@ end
     @testset "get_affected_dims" begin
         ksp = randn(ComplexF32, 6, 6, 6, 4)
         info = AcquisitionInfo(ksp; image_size = (6, 6, 6))
-        @test Ristretto.get_affected_dims(TotalGeneralizedVariation3D(0.1f0), info, 1:4) == 1:3
+        @test Ristretto.get_affected_dims(TotalGeneralizedVariation3D(0.1f0), 1:4) == 1:3
     end
 
     @testset "scale_regularization" begin

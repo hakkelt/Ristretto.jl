@@ -31,7 +31,7 @@ function get_operator(::TotalVariation2D, x::AbstractArray; threaded::Bool = tru
     return Δ
 end
 
-function get_affected_dims(::TotalVariation2D, ::Nothing, image_dims)
+function get_affected_dims(::TotalVariation2D, image_dims)
     return image_dims[1:2]
 end
 
@@ -70,7 +70,7 @@ function get_operator(::TotalVariation3D, x::AbstractArray; threaded::Bool = tru
     return Δ
 end
 
-function get_affected_dims(::TotalVariation3D, ::Nothing, image_dims)
+function get_affected_dims(::TotalVariation3D, image_dims)
     return image_dims[1:3]
 end
 
@@ -123,8 +123,8 @@ function get_operator(::AnisotropicTotalVariation3D, x::AbstractArray; threaded:
     return get_operator(TotalVariation3D(0), x; threaded)
 end
 
-get_affected_dims(::AnisotropicTotalVariation2D, ::Nothing, image_dims) = image_dims[1:2]
-get_affected_dims(::AnisotropicTotalVariation3D, ::Nothing, image_dims) = image_dims[1:3]
+get_affected_dims(::AnisotropicTotalVariation2D, image_dims) = image_dims[1:2]
+get_affected_dims(::AnisotropicTotalVariation3D, image_dims) = image_dims[1:3]
 
 # λ‖Δx‖₁ is homogeneous of degree 1, so λ scales linearly (see scale_regularization docstring).
 scale_regularization(reg::AnisotropicTotalVariation2D, factor::Real) = AnisotropicTotalVariation2D(reg.λ .* factor)

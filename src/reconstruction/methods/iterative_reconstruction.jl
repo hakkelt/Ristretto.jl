@@ -8,7 +8,7 @@ data fidelity, and signal modeling options.
 - `regularization::R`: Tuple of regularization terms (`Regularization` or `Component`).
 - `algorithm::A`: Solver algorithm or tuple of candidate algorithms.
 - `fidelity::F`: Data fidelity term (default `L2Loss()`).
-- `signal_model::M`: Signal model mapping the optimization variable to the image (default `nothing`);
+- `signal_model`: [`SignalModel`](@ref) mapping the optimization variable to the image (default `nothing`);
   e.g. `TemporalBasis` for subspace reconstruction or `KSpaceToImage` for a k-space-domain solve.
 - `exact_opnorm::Bool`: Compute `‖𝒜‖` with a fully converged iteration (`opnorm`) rather than with
   `AbstractOperators.estimate_opnorm` (default `false`). That iteration converges from below
@@ -77,7 +77,7 @@ reconstruct(acq, IterativeReconstruction(L1Wavelet2D(0.01); maxit = 60, on_itera
 trace.iterations, trace.times, trace.values  # for an NRMSE-vs-iteration / -vs-time plot
 ```
 """
-struct IterativeReconstruction{R <: Tuple, A, F <: DataFidelity, M, C} <: IterativeMethod
+struct IterativeReconstruction{R <: Tuple, A, F <: DataFidelity, M <: Union{Nothing, SignalModel}, C} <: IterativeMethod
     regularization::R
     algorithm::A
     fidelity::F
@@ -92,15 +92,16 @@ struct IterativeReconstruction{R <: Tuple, A, F <: DataFidelity, M, C} <: Iterat
             regularization::Tuple,
             algorithm,
             fidelity::F,
-            signal_model::M,
+            signal_model,
             exact_opnorm::Bool,
             disable_operator_normalization::Union{Nothing, Bool};
             maxit::Union{Nothing, Integer} = 100,
             reltol::Union{Nothing, Real} = 1.0e-4,
             on_iteration::C = nothing,
-        ) where {F <: DataFidelity, M, C}
+        ) where {F <: DataFidelity, C}
         _validate_regularization(regularization)
-        return new{typeof(regularization), typeof(algorithm), F, M, C}(
+        @argcheck signal_model isa Union{Nothing, SignalModel} "signal_model must be a SignalModel or nothing, got a $(typeof(signal_model))"
+        return new{typeof(regularization), typeof(algorithm), F, typeof(signal_model), C}(
             regularization,
             algorithm,
             fidelity,

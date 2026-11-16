@@ -22,11 +22,11 @@ function get_task_splitting_plan(acq_data, method::ReconstructionMethod, config)
     variable_batch_dims = collect(get_nonfourier_image_dims(acq_data))
     if method isa IterativeReconstruction
         for reg in method.regularization
-            affected_dims = get_affected_dims(reg, acq_data, image_dims)
+            affected_dims = get_affected_dims(reg, image_dims)
             variable_batch_dims = setdiff(variable_batch_dims, affected_dims)
         end
         if method.signal_model !== nothing
-            affected_dims = get_affected_dims(method.signal_model, acq_data, image_dims)
+            affected_dims = get_affected_dims(method.signal_model, image_dims)
             variable_batch_dims = setdiff(variable_batch_dims, affected_dims)
         end
     end
@@ -56,7 +56,7 @@ function get_task_splitting_plan(acq_data, method::ReconstructionMethod, config)
     out_size = var_size
     if method isa IterativeReconstruction && method.signal_model !== nothing
         img_size = get_image_size(acq_data)
-        aff = get_affected_dims(method.signal_model, acq_data, image_dims)
+        aff = get_affected_dims(method.signal_model, image_dims)
         aff_idx = findall(in(aff), collect(image_dims))
         out_size = ntuple(d -> d in aff_idx ? img_size[d] : var_size[d], length(var_size))
     end

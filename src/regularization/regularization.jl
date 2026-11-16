@@ -185,20 +185,18 @@ function _collapse_direction_axes(op, x::AbstractArray, n_components::Int)
 end
 
 """
-	get_affected_dims(reg, acq_info, image_dims)
+	get_affected_dims(reg, image_dims)
 
-Get the dimensions in the image domain that are affected by the regularization `reg`.
-This is used to determine which dimensions can be used for task splitting during reconstruction.
+Return the entries of `image_dims` that the regularization `reg` couples: the dimensions along
+which the term cannot be evaluated one slice at a time. `image_dims` is the tuple of dimension
+names of the image, or `1:ndims` for an unnamed one, and the result is a collection of its
+entries (`()` for a term that acts on every voxel separately).
 
-`acq_info` is the acquisition the term will be applied to, or `nothing` when it is not available. Terms
-implement the `::Nothing` method; the `::AcquisitionInfo` one falls back to it, so only a term whose
-affected dimensions genuinely depend on the acquisition needs to define both.
+Task splitting solves every batch dimension that no term couples as independent problems. A
+[`Component`](@ref) couples what its regularizations couple, and a [`SignalModel`](@ref)
+implements the same function for the dimensions it mixes.
 """
-function get_affected_dims(reg::Regularization, ::AcquisitionInfo, image_dims)
-    return get_affected_dims(reg, nothing, image_dims)
-end
-
-function get_affected_dims(::R, ::Nothing, image_dims) where {R <: Regularization}
+function get_affected_dims(::R, image_dims) where {R <: Regularization}
     throw(ArgumentError("get_affected_dims not implemented for $(R.name.wrapper)"))
 end
 

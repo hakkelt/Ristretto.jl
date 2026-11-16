@@ -70,7 +70,7 @@ end
 
 get_operator(::MultiScaleLowRank, x::AbstractArray; threaded::Bool = true) = identity_operator(x)
 
-function get_affected_dims(reg::MultiScaleLowRank, ::Nothing, image_dims)
+function get_affected_dims(reg::MultiScaleLowRank, image_dims)
     # As for LocallyLowRank, the blocks couple every dimension up to and including the temporal one.
     return image_dims[1:get_time_dim(reg.time_dim, image_dims)]
 end

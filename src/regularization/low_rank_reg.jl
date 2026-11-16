@@ -113,7 +113,7 @@ function _per_casorati(f, op)
     return ProximalOperators.SlicedSeparableSum(f, slices)
 end
 
-function get_affected_dims(reg::Union{LowRank, RankLimit}, ::Nothing, image_dims)
+function get_affected_dims(reg::Union{LowRank, RankLimit}, image_dims)
     # get_time_dim returns an index; return the corresponding entries of image_dims so
     # that named dimensions stay Symbols (needed for task-splitting setdiff).
     time_dim = get_time_dim(reg.time_dim, image_dims)

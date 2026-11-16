@@ -8,7 +8,7 @@ Signal model representing dynamic image series expanded in a temporal subspace:
 - `Φ`: ``N_t \\times K`` basis matrix where ``N_t`` is the number of time frames and ``K`` is the number of subspace coefficients.
 - `time_dim`: (optional) Dimension index or name for the temporal dimension (defaults to `:time` or last image dimension).
 """
-struct TemporalBasis{T, M <: AbstractMatrix{T}, D}
+struct TemporalBasis{T, M <: AbstractMatrix{T}, D} <: SignalModel
     Φ::M
     time_dim::D
     function TemporalBasis(Φ::M; time_dim::D = nothing) where {T, M <: AbstractMatrix{T}, D}
@@ -30,7 +30,7 @@ function signal_model_operator(method::IterativeReconstruction, acq::Acquisition
 end
 
 signal_model_operator(::Nothing, ::AcquisitionInfo; threaded::Bool = true) = nothing
-signal_model_operator(::KSpaceToImage, ::AcquisitionInfo; threaded::Bool = true) = nothing
+signal_model_operator(::SignalModel, ::AcquisitionInfo; threaded::Bool = true) = nothing
 
 function signal_model_operator(model::TemporalBasis, acq::AcquisitionInfo; threaded::Bool = true)
     img_dims = get_image_dims(acq)
@@ -83,10 +83,16 @@ end
 
 # Dimension queries for signal models and methods
 
-get_affected_dims(::Nothing, ::Any, ::Any) = ()
-get_affected_dims(model::TemporalBasis, ::Any, image_dims) = (image_dims[get_time_dim(model.time_dim, image_dims)],)
-get_affected_dims(::KSpaceToImage, ::Any, image_dims) = image_dims
+get_affected_dims(::Nothing, image_dims) = ()
+get_affected_dims(model::TemporalBasis, image_dims) = (image_dims[get_time_dim(model.time_dim, image_dims)],)
+get_affected_dims(::KSpaceToImage, image_dims) = image_dims
 
+"""
+    variable_dims(model, acq::AcquisitionInfo)
+
+Dimension names of the optimization variable under the signal model `model` (`nothing` for none):
+a tuple of `Symbol`s for named data, `1:ndims` otherwise. See [`SignalModel`](@ref).
+"""
 variable_dims(method::IterativeReconstruction, acq::AcquisitionInfo) = variable_dims(method.signal_model, acq)
 variable_dims(::Nothing, acq::AcquisitionInfo) = get_image_dims(acq)
 function variable_dims(model::TemporalBasis, acq::AcquisitionInfo)
@@ -96,6 +102,12 @@ function variable_dims(model::TemporalBasis, acq::AcquisitionInfo)
 end
 variable_dims(::KSpaceToImage, acq::AcquisitionInfo) = dimnames(acq.kspace_data)
 
+"""
+    variable_size(model, acq::AcquisitionInfo)
+
+Size of the optimization variable under the signal model `model` (`nothing` for none). See
+[`SignalModel`](@ref).
+"""
 variable_size(method::IterativeReconstruction, acq::AcquisitionInfo) = variable_size(method.signal_model, acq)
 variable_size(::Nothing, acq::AcquisitionInfo) = get_image_size(acq)
 function variable_size(model::TemporalBasis, acq::AcquisitionInfo)
@@ -111,6 +123,12 @@ function variable_size(::KSpaceToImage, acq::AcquisitionInfo)
     return (img_sz[1], img_sz[2], size(acq.kspace_data)[3:end]...)
 end
 
+"""
+    output_dims(model, acq::AcquisitionInfo)
+
+Dimension names of the image a reconstruction with the signal model `model` returns (`nothing` for
+none). See [`SignalModel`](@ref).
+"""
 output_dims(method::IterativeReconstruction, acq::AcquisitionInfo) = output_dims(method.signal_model, acq)
 output_dims(::Nothing, acq::AcquisitionInfo) = get_image_dims(acq)
 output_dims(::TemporalBasis, acq::AcquisitionInfo) = get_image_dims(acq)
@@ -165,7 +183,7 @@ end
     build_encoding_operator(acq::AcquisitionInfo, method::ReconstructionMethod; threaded::Bool = true, fast_planning::Bool = false)
 
 Builds the encoding operator mapping the reconstruction optimization variable to the measured
-k-space, dispatching on the method's signal model (via the internal `model_encoding_operator`).
+k-space, dispatching on the method's signal model (via [`model_encoding_operator`](@ref)).
 """
 function build_encoding_operator(
         acq::AcquisitionInfo,

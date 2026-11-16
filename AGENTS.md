@@ -157,7 +157,7 @@ exported there. A regularizer is `struct Foo{T} <: Regularization` plus:
   when `x isa NamedDimsArray`, mapping input to output dimension names.
 - `materialize(reg::Foo, x::Variable; threaded)` — build the `StructuredOptimization.Term`
   (operator ∘ norm function). Default throws.
-- `get_affected_dims(::Foo, dimspec, image_dims)` — which image dims the term acts on.
+- `get_affected_dims(::Foo, image_dims)` — which image dims the term acts on.
 - `scale_regularization(reg::Foo, factor::Real)` — only if the term is homogeneous (scale `λ`).
 - `bind_dimensions(reg::Foo, image_dims)` — only if parameterized by a dim (`time_dim`, `dim`,
   possibly `nothing`/`Symbol`): resolve it to a concrete index here. Generic fallback is identity.

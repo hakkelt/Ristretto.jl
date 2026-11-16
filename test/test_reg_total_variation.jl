@@ -169,9 +169,9 @@ end
         ksp = randn(ComplexF32, 8, 8, 10)
         info = AcquisitionInfo(ksp; image_size = (8, 8))
         reg = TemporalTotalVariation(0.1f0; time_dim = 3)
-        @test Ristretto.get_affected_dims(reg, info, 1:3) == (3,)
+        @test Ristretto.get_affected_dims(reg, 1:3) == (3,)
         reg_named = TemporalTotalVariation(0.1f0; time_dim = :time)
-        @test Ristretto.get_affected_dims(reg_named, info, (:x, :y, :time)) == (:time,)
+        @test Ristretto.get_affected_dims(reg_named, (:x, :y, :time)) == (:time,)
     end
 
     @testset "scale_regularization" begin
@@ -260,9 +260,9 @@ end
     @testset "get_affected_dims" begin
         ksp = randn(ComplexF32, 8, 8, 4)
         info = AcquisitionInfo(ksp; image_size = (8, 8))
-        @test Ristretto.get_affected_dims(SecondOrderTotalVariation2D(0.1f0), info, 1:3) == 1:2
+        @test Ristretto.get_affected_dims(SecondOrderTotalVariation2D(0.1f0), 1:3) == 1:2
         @test Ristretto.get_affected_dims(
-            SecondOrderTotalVariation3D(0.1f0), info, (:x, :y, :z, :time)
+            SecondOrderTotalVariation3D(0.1f0), (:x, :y, :z, :time)
         ) == (:x, :y, :z)
     end
 

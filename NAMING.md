@@ -109,7 +109,7 @@ one-dimensional by construction.
 **Rule 4.1 — Bare noun, no `Abstract` prefix and no `Method` suffix.** The prefix is Julia
 convention only when a concrete type would otherwise claim the name, which is not the case here.
 Target: `ReconstructionMethod`, `IterativeMethod`, `DirectMethod`, `Regularization`, `Scaling`,
-`CoilCombination`, `DataFidelity`, `Verbosity`, `Subsampling`, `PartialFourierFilter`,
+`CoilCombination`, `DataFidelity`, `SignalModel`, `Verbosity`, `Subsampling`, `PartialFourierFilter`,
 `DensityCompensation`, `CoilCompression`, `SensitivityEstimation`, `GradientDelay`.
 
 **Rule 4.2 — The supertype's stem must match its subtypes'.** `Scaling` over `NoScaling` /
@@ -180,6 +180,8 @@ subtype, or implement.
   `materialize_all`, `get_affected_dims`, `scale_regularization`, `bind_dimensions`, `calculate`;
 - the method interface hook a new method may override: `check_applicable`;
 - the scaling interface: `get_scale`, the one function a custom `Scaling` implements;
+- the signal-model interface a custom `SignalModel` implements: `model_encoding_operator`,
+  `apply_signal_model`, `variable_dims`, `variable_size`, `output_dims` (and `get_affected_dims`);
 - low-level operator construction, documented under `docs/src/low-level/`:
   `get_encoding_operator`, `get_fourier_operator`, `get_sensitivity_map_operator`,
   `get_subsampling_operator`, `get_subsampled_fourier_operator`, `build_encoding_operator`,
@@ -192,8 +194,7 @@ stability, so do not mark something public merely because it happens to be usefu
 
 **Rule 6.3 — Neither exported nor public** when nothing outside the package can meaningfully
 override or call it. Test that by asking: *is there a caller this package does not own?* Internal
-by this test: `lower`, `variable_dims`, `variable_size`, `output_dims` (overridden only on the
-closed signal-model axis, which is not an open extension point), and every proximal-operator
+by this test: `lower` (a method rewrites itself only into methods this package owns), and every proximal-operator
 implementation detail without a documented use of its own (`hard_consistency_prox`,
 `HankelLowRankProx`, `SPIRiTConsistencyOp`), and the thread-budget helpers (`with_serial_blas` and
 the threshold behind it).

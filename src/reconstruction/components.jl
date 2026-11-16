@@ -44,10 +44,10 @@ function check_components(components::Tuple{Vararg{Component}})
     return nothing
 end
 
-function get_affected_dims(c::Component, acq_info::Union{Nothing, AcquisitionInfo}, image_dims)
+function get_affected_dims(c::Component, image_dims)
     dims = Any[]
     for reg in c.regularizations
-        append!(dims, get_affected_dims(reg, acq_info, image_dims))
+        append!(dims, get_affected_dims(reg, image_dims))
     end
     return unique(dims)
 end

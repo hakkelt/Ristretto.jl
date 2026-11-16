@@ -131,6 +131,7 @@ public header
 public Regularization, ReconstructionMethod, IterativeMethod, DirectMethod
 public Scaling, CoilCombination, DataFidelity, Verbosity, ReconstructionExecutor
 public get_scale
+public SignalModel, apply_signal_model, variable_dims, variable_size, output_dims
 public Subsampling, VariableDensityDistribution, PartialFourierFilter
 public RadialOrdering, SpiralVariant
 public is_partitioned, parts, nparts, ragged_dim, to_array_partition
