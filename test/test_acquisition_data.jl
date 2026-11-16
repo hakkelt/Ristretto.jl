@@ -447,18 +447,18 @@ end
 
     @testset "Anisotropic dims and large center fractions" begin
         # The fully sampled center region must be clamped to the array bounds
-        pattern = UniformRandomSampling(2.0, 0.5)
+        pattern = UniformRandomSampling(2.0; center_fraction = 0.5)
         mask = create_sampling_pattern(pattern, (4, 100); subsample_freq_encoding = true)
         @test size(mask) == (4, 100)
         @test sum(mask) > 0
 
         # The center region may exceed the sample budget; sample count must not go negative
-        pattern = VariableDensitySampling(GaussianDistribution(), 8.0, 0.9)
+        pattern = VariableDensitySampling(GaussianDistribution(), 8.0; center_fraction = 0.9)
         result = create_sampling_pattern(pattern, (32, 32))
         @test result isa Tuple
         @test sum(result[2]) > 0
 
-        pattern = PoissonDiskSampling(16.0, 0.9)
+        pattern = PoissonDiskSampling(16.0; center_fraction = 0.9)
         mask = create_sampling_pattern(pattern, (16, 16); subsample_freq_encoding = true)
         @test sum(mask) > 0
 
@@ -466,7 +466,7 @@ end
         # weight vector" at anisotropic dims/center_fraction combinations that push a grid
         # corner's normalized distance past 1 (an even exponent hid the same out-of-range value).
         for (dims, R, cf) in (((64, 64, 16), 4.0, 0.1), ((64, 64, 32), 4.0, 0.1))
-            pattern = VariableDensitySampling(PolynomialDistribution(3), R, cf)
+            pattern = VariableDensitySampling(PolynomialDistribution(3), R; center_fraction = cf)
             result = create_sampling_pattern(pattern, dims)
             @test result isa Tuple
             @test sum(result[2]) > 0
@@ -474,9 +474,24 @@ end
     end
 
     @testset "PoissonDiskSampling with Real arguments" begin
-        pattern = PoissonDiskSampling(4, 1 // 10)
+        pattern = PoissonDiskSampling(4; center_fraction = 1 // 10)
         @test pattern.acceleration == 4.0
         @test pattern.center_fraction == 0.1
+    end
+
+    @testset "center_fraction is a keyword" begin
+        @test UniformRandomSampling(2.0).center_fraction == 0.1
+        @test UniformRandomSampling(2.0; center_fraction = 0.2).center_fraction == 0.2
+        @test VariableDensitySampling(GaussianDistribution(), 2.0).center_fraction == 0.1
+        @test VariableDensitySampling(GaussianDistribution(), 2.0; center_fraction = 0.2).center_fraction == 0.2
+        @test PoissonDiskSampling(2.0).center_fraction == 0.1
+        @test PoissonDiskSampling(2.0; center_fraction = 0.2).center_fraction == 0.2
+        @test RegularLatticeSampling(2).center_fraction == 0.0
+        @test_throws MethodError UniformRandomSampling(2.0, 0.2)
+        @test_throws MethodError VariableDensitySampling(GaussianDistribution(), 2.0, 0.2)
+        @test_throws MethodError PoissonDiskSampling(2.0, 0.2)
+        @test_throws MethodError RegularLatticeSampling(2, 0.2)
+        @test_throws "Center fraction must be in [0, 1)" UniformRandomSampling(2.0; center_fraction = 1.0)
     end
 end
 

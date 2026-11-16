@@ -413,7 +413,7 @@ side_by_side(
 # measured block, so the variable-density mask is intersected with `measured`; the acceleration
 # below is quoted against the lines that were actually acquired, not against the encoded 256.
 
-pdf = VariableDensitySampling(PolynomialDistribution(3), 3.0, 0.08)
+pdf = VariableDensitySampling(PolynomialDistribution(3), 3.0; center_fraction = 0.08)
 mask_us = create_sampling_pattern(pdf, acq_coils.image_size)[2] .& measured
 println(
     "retained phase encodes: ", sum(mask_us), " of ", sum(measured),

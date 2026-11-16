@@ -12,7 +12,7 @@ using Random
 Random.seed!(0)
 x = create_shepp_logan_phantom(128, 128, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
 smaps = coil_sensitivities(128, 128, 8)
-pattern = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(3), 4.0, 0.05), (128, 128))
+pattern = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(3), 4.0; center_fraction = 0.05), (128, 128))
 acq = AcquisitionInfo(; image_size = (128, 128), subsampling = pattern, sensitivity_maps = smaps)
 data = acq = add_noise(simulate_acquisition(x, acq; inverse_crime_check = false, keep_sensitivity_maps = true); snr_db = 30)
 reference = x

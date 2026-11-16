@@ -110,7 +110,7 @@ end
 # ─── 2. Reconstruction bias ──────────────────────────────────────────────────────────────────
 
 Random.seed!(0)
-pattern = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(3), 3.0, 0.08), (N, N))
+pattern = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(3), 3.0; center_fraction = 0.08), (N, N))
 undersampled = AcquisitionInfo(is3D = false, image_size = (N, N), subsampling = pattern)
 method = IterativeReconstruction(TotalVariation2D(2.0e-3); maxit = 200)
 truth = rasterize(N; sub = 8)

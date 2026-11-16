@@ -59,7 +59,7 @@ println("sum_c |S_c|^2 range: ", round.(extrema(sum(abs2, smaps; dims = 3)), sig
 
 #-
 ## Variable-density random sampling: 4× acceleration, fully sampled 15% centre.
-pdf = VariableDensitySampling(PolynomialDistribution(3), 4.0, 0.15)
+pdf = VariableDensitySampling(PolynomialDistribution(3), 4.0; center_fraction = 0.15)
 pattern = create_sampling_pattern(pdf, (nx, ny))
 
 mask = to_displayable_mask(pattern, (nx, ny))

@@ -187,7 +187,7 @@ end
     img_true = smooth_true + sparse_true
     smaps = coil_sensitivities(nx, ny, nc)
 
-    pdf = VariableDensitySampling(PolynomialDistribution(3), 2.0, 0.15)
+    pdf = VariableDensitySampling(PolynomialDistribution(3), 2.0; center_fraction = 0.15)
     pattern = create_sampling_pattern(pdf, (nx, ny))
     acq = AcquisitionInfo(is3D = false, sensitivity_maps = smaps, subsampling = pattern)
     acq_with_data = simulate_acquisition(img_true, acq; inverse_crime_check = false, keep_sensitivity_maps = true)

@@ -43,7 +43,7 @@ end
     using Ristretto, NamedDims
     n, fine, nc = 48, 77, 3
     maps_fine = ComplexF64.(coil_sensitivities(fine, fine, nc))
-    pattern = create_sampling_pattern(UniformRandomSampling(2.0, 0.1), (n, n))
+    pattern = create_sampling_pattern(UniformRandomSampling(2.0; center_fraction = 0.1), (n, n))
     acq = AcquisitionInfo(is3D = false, image_size = (n, n), subsampling = pattern, sensitivity_maps = maps_fine)
     img = stack(blob(fine, fine; centre = (c, 0.1)) for c in (-0.2, 0.0, 0.3))
     data = simulate_acquisition(img, acq; inverse_crime_check = false)

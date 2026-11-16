@@ -26,7 +26,7 @@
             img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
             smaps = coil_sensitivities(nx, ny, nc)
 
-            pdf = VariableDensitySampling(PolynomialDistribution(3), 2.0, 0.15)
+            pdf = VariableDensitySampling(PolynomialDistribution(3), 2.0; center_fraction = 0.15)
             pattern = create_sampling_pattern(pdf, (nx, ny))
 
             acq = AcquisitionInfo(is3D = false, sensitivity_maps = smaps, subsampling = pattern)
@@ -52,7 +52,7 @@
             img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
             smaps = coil_sensitivities(nx, ny, nc)
 
-            pdf = UniformRandomSampling(3.0, 0.1)
+            pdf = UniformRandomSampling(3.0; center_fraction = 0.1)
             pattern = create_sampling_pattern(pdf, (nx, ny))
 
             acq = AcquisitionInfo(is3D = false, sensitivity_maps = smaps, subsampling = pattern)
@@ -74,7 +74,7 @@
             img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
             smaps = coil_sensitivities(nx, ny, nc)
 
-            pdf = VariableDensitySampling(PolynomialDistribution(3), 2.0, 0.15)
+            pdf = VariableDensitySampling(PolynomialDistribution(3), 2.0; center_fraction = 0.15)
             pattern = create_sampling_pattern(pdf, (nx, ny))
 
             acq = AcquisitionInfo(is3D = false, sensitivity_maps = smaps, subsampling = pattern)
@@ -103,7 +103,7 @@
             img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
             smaps = coil_sensitivities(nx, ny, nc)
 
-            pdf = UniformRandomSampling(2.0, 0.15)
+            pdf = UniformRandomSampling(2.0; center_fraction = 0.15)
             pattern = create_sampling_pattern(pdf, (nx, ny))
 
             acq = AcquisitionInfo(is3D = false, sensitivity_maps = smaps, subsampling = pattern)
@@ -140,7 +140,7 @@
             img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
             smaps = coil_sensitivities(nx, ny, nc)
 
-            pdf = VariableDensitySampling(PolynomialDistribution(3), 3.0, 0.1)
+            pdf = VariableDensitySampling(PolynomialDistribution(3), 3.0; center_fraction = 0.1)
             pattern = create_sampling_pattern(pdf, (nx, ny))
 
             acq = AcquisitionInfo(is3D = false, sensitivity_maps = smaps, subsampling = pattern)
@@ -190,7 +190,7 @@ end
             img_true = create_shepp_logan_phantom(nx, ny, nz; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
             smaps = coil_sensitivities(nx, ny, nz, nc)
 
-            pdf = UniformRandomSampling(4.0, 0.1)
+            pdf = UniformRandomSampling(4.0; center_fraction = 0.1)
             pattern = create_sampling_pattern(pdf, (nx, ny, nz))
 
             acq = AcquisitionInfo(is3D = true, sensitivity_maps = smaps, subsampling = pattern)
@@ -338,7 +338,7 @@ end
             img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
             smaps = coil_sensitivities(nx, ny, nc)
 
-            pdf = UniformRandomSampling(3.0, 0.1)
+            pdf = UniformRandomSampling(3.0; center_fraction = 0.1)
             pattern = create_sampling_pattern(pdf, (nx, ny))
 
             acq = AcquisitionInfo(is3D = false, sensitivity_maps = smaps, subsampling = pattern)
@@ -381,7 +381,7 @@ end
             img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
             smaps = coil_sensitivities(nx, ny, nc)
 
-            pdf = UniformRandomSampling(3.0, 0.1)
+            pdf = UniformRandomSampling(3.0; center_fraction = 0.1)
             pattern = create_sampling_pattern(pdf, (nx, ny))
 
             acq = AcquisitionInfo(is3D = false, sensitivity_maps = smaps, subsampling = pattern)
@@ -483,7 +483,7 @@ end
             img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
             smaps = coil_sensitivities(nx, ny, nc)
 
-            pdf = UniformRandomSampling(3.0, 0.1)
+            pdf = UniformRandomSampling(3.0; center_fraction = 0.1)
             pattern = create_sampling_pattern(pdf, (nx, ny))
 
             acq = AcquisitionInfo(is3D = false, sensitivity_maps = smaps, subsampling = pattern)

@@ -1,7 +1,7 @@
 abstract type Subsampling end
 
 """
-    UniformRandomSampling(acceleration::Float64; center_fraction::Float64=0.1)
+    UniformRandomSampling(acceleration; center_fraction = 0.1)
 
 Create a uniform random sampling pattern with the specified acceleration factor and center fraction.
 The `acceleration` parameter controls the overall undersampling factor, while the `center_fraction` parameter
@@ -10,7 +10,7 @@ specifies the fraction of low-frequency k-space positions to be fully sampled.
 struct UniformRandomSampling <: Subsampling
     acceleration::Float64
     center_fraction::Float64
-    function UniformRandomSampling(acceleration, center_fraction = 0.1)
+    function UniformRandomSampling(acceleration; center_fraction = 0.1)
         @argcheck 1 <= acceleration "Acceleration factor must be >= 1"
         @argcheck 0 <= center_fraction < 1 "Center fraction must be in [0, 1)"
         return new(acceleration, center_fraction)
@@ -49,7 +49,7 @@ struct PolynomialDistribution <: VariableDensityDistribution
 end
 
 """
-    VariableDensitySampling(distribution::VariableDensityDistribution, acceleration::Float64; center_fraction::Float64=0.1)
+    VariableDensitySampling(distribution::VariableDensityDistribution, acceleration; center_fraction = 0.1)
 
 Create a variable density random sampling pattern based on the specified distribution, acceleration factor,
 and center fraction. The `distribution` parameter can be either `GaussianDistribution` or `PolynomialDistribution`.
@@ -60,7 +60,7 @@ struct VariableDensitySampling{D <: VariableDensityDistribution} <: Subsampling
     distribution::D
     acceleration::Float64
     center_fraction::Float64
-    function VariableDensitySampling(distribution::D, acceleration::Real, center_fraction::Real = 0.1) where {D <: VariableDensityDistribution}
+    function VariableDensitySampling(distribution::D, acceleration::Real; center_fraction::Real = 0.1) where {D <: VariableDensityDistribution}
         @argcheck 1 <= acceleration "Acceleration factor must be >= 1"
         @argcheck 0 <= center_fraction < 1 "Center fraction must be in [0, 1)"
         return new{D}(distribution, acceleration, center_fraction)
@@ -68,7 +68,7 @@ struct VariableDensitySampling{D <: VariableDensityDistribution} <: Subsampling
 end
 
 """
-    PoissonDiskSampling(acceleration::Float64, center_fraction::Float64=0.1)
+    PoissonDiskSampling(acceleration; center_fraction = 0.1)
 
 Create a Poisson disk sampling pattern with the specified acceleration factor and center fraction.
 The `acceleration` parameter controls the overall undersampling factor, while the `center_fraction` parameter
@@ -77,7 +77,7 @@ specifies the fraction of low-frequency k-space positions to be fully sampled.
 struct PoissonDiskSampling <: Subsampling
     acceleration::Float64
     center_fraction::Float64
-    function PoissonDiskSampling(acceleration::Real, center_fraction::Real = 0.1)
+    function PoissonDiskSampling(acceleration::Real; center_fraction::Real = 0.1)
         @argcheck 1 <= acceleration "Acceleration factor must be >= 1"
         @argcheck 0 <= center_fraction < 1 "Center fraction must be in [0, 1)"
         return new(acceleration, center_fraction)

@@ -40,7 +40,7 @@ acq = AcquisitionInfo(;
     image_size = (nx, ny),
     sensitivity_maps = coil_sensitivities(nx, ny, nc),
     subsampling = create_sampling_pattern(
-        VariableDensitySampling(PolynomialDistribution(3), 4.0, 0.05), (nx, ny)
+        VariableDensitySampling(PolynomialDistribution(3), 4.0; center_fraction = 0.05), (nx, ny)
     ),
 )
 data = simulate_acquisition(x_noisy, acq; keep_sensitivity_maps = true)

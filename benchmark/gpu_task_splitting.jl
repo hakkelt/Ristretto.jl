@@ -22,7 +22,7 @@ function stack_acquisition(n, nc, nb, name)
     Random.seed!(0)
     img = [ComplexF32(exp(-((x - n / 2)^2 + (y - n / 2)^2) / (n / 4)^2)) for x in 1:n, y in 1:n]
     smaps = ComplexF32.(coil_sensitivities(n, n, nc))
-    pattern = create_sampling_pattern(UniformRandomSampling(2.0, 0.1), (n, n))
+    pattern = create_sampling_pattern(UniformRandomSampling(2.0; center_fraction = 0.1), (n, n))
     one_slice = AcquisitionInfo(is3D = false, image_size = (n, n), sensitivity_maps = smaps, subsampling = pattern)
     ksp = stack(unname(simulate_acquisition((1 + 0.1f0 * b) .* img, one_slice; inverse_crime_check = false, keep_sensitivity_maps = true).kspace_data) for b in 1:nb)
     maps = name === :z ?

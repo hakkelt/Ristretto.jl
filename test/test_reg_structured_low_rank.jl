@@ -267,7 +267,7 @@ end
     img[7:18, 7:18] .= 1.0
     img[10:14, 10:14] .= 0.5
     sens = NamedDimsArray{(:x, :y, :coil)}(ComplexF64.(coil_sensitivities(Nx, Ny, Nc)))
-    patt = create_sampling_pattern(UniformRandomSampling(2.0, 0.15), (Nx, Ny))
+    patt = create_sampling_pattern(UniformRandomSampling(2.0; center_fraction = 0.15), (Nx, Ny))
 
     # Simulate through the package's own forward model so that the amplitude convention of the
     # k-space matches what `reconstruct` inverts.

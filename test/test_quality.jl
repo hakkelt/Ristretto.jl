@@ -118,7 +118,7 @@ end
     @test_opt target_modules = (OWN_FRAMES,) LowRank(0.1; time_dim = 2)
     @test_opt target_modules = (OWN_FRAMES,) RankLimit(2; time_dim = 2)
 
-    @test_opt target_modules = (OWN_FRAMES,) UniformRandomSampling(2.0, 0.1)
+    @test_opt target_modules = (OWN_FRAMES,) UniformRandomSampling(2.0; center_fraction = 0.1)
     @test_opt target_modules = (OWN_FRAMES,) VariableDensitySampling(GaussianDistribution(), 2.0)
     @test_opt target_modules = (OWN_FRAMES,) VariableDensitySampling(PolynomialDistribution(), 2.0)
     @test_opt target_modules = (OWN_FRAMES,) PoissonDiskSampling(2.0)
@@ -177,7 +177,7 @@ end
     @test_call target_modules = (OWN_FRAMES,) get_encoding_operator(noncart_info; threaded = false)
     @test_call target_modules = (OWN_FRAMES,) calculate(L2Image(0.1), img; threaded = false)
     @test_call target_modules = (OWN_FRAMES,) build_model(Eye(img), img, L2Image(0.1); threaded = false)
-    @test_call target_modules = (OWN_FRAMES,) create_sampling_pattern(UniformRandomSampling(2.0, 0.1), (nx, ny))
+    @test_call target_modules = (OWN_FRAMES,) create_sampling_pattern(UniformRandomSampling(2.0; center_fraction = 0.1), (nx, ny))
     @test_call target_modules = (OWN_FRAMES,) to_displayable_mask((:, trues(ny)), (nx, ny))
     @test_call target_modules = (OWN_FRAMES,) coil_sensitivities(nx, ny, nc)
     @test_call target_modules = (OWN_FRAMES,) simulate_acquisition(img, AcquisitionInfo(nothing; is3D = false, image_size = (nx, ny), sensitivity_maps = smaps); inverse_crime_check = false, keep_sensitivity_maps = true)

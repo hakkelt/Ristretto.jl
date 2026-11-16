@@ -16,7 +16,7 @@ Random.seed!(0)
 n, nc, nt = 64, 8, 8
 phantom = create_shepp_logan_phantom(n, n, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
 smaps = coil_sensitivities(n, n, nc)
-pattern = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(3), 3.0, 0.08), (n, n))
+pattern = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(3), 3.0; center_fraction = 0.08), (n, n))
 simulate(x, acq) = add_noise(simulate_acquisition(x, acq; inverse_crime_check = false, keep_sensitivity_maps = true); snr_db = 30)
 acq = simulate(phantom, AcquisitionInfo(; image_size = (n, n), subsampling = pattern, sensitivity_maps = smaps))
 acq_reference = acq
@@ -27,7 +27,7 @@ acq_dynamic = simulate(series, AcquisitionInfo(; image_size = (n, n),
 echoes = cat((phantom .* w for w in (1.0f0, 0.7f0, 0.45f0))...; dims = 3)
 acq_multiecho = simulate(echoes, AcquisitionInfo(; image_size = (n, n), subsampling = pattern, sensitivity_maps = smaps))
 acq_calibrationless = AcquisitionInfo(simulate(phantom, AcquisitionInfo(; image_size = (n, n),
-    subsampling = create_sampling_pattern(UniformRandomSampling(2.0, 0.0), (n, n)), sensitivity_maps = smaps));
+    subsampling = create_sampling_pattern(UniformRandomSampling(2.0; center_fraction = 0.0), (n, n)), sensitivity_maps = smaps));
     sensitivity_maps = nothing)
 ```
 

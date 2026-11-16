@@ -52,7 +52,7 @@ nx, ny, nc = 128, 128, 8
 x_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
 smaps = coil_sensitivities(nx, ny, nc)
 pattern = create_sampling_pattern(
-    VariableDensitySampling(PolynomialDistribution(3), 4.0, 0.05), (nx, ny)
+    VariableDensitySampling(PolynomialDistribution(3), 4.0; center_fraction = 0.05), (nx, ny)
 )
 
 acq = AcquisitionInfo(;

@@ -48,7 +48,7 @@ x_true = create_shepp_logan_phantom(
 x_noisy = add_noise(x_true; snr = 100)
 smaps = coil_sensitivities(nx, ny, nc)
 pattern = create_sampling_pattern(
-    VariableDensitySampling(PolynomialDistribution(3), 4.0, 0.05), (nx, ny)
+    VariableDensitySampling(PolynomialDistribution(3), 4.0; center_fraction = 0.05), (nx, ny)
 )
 
 acq = AcquisitionInfo(;
@@ -220,7 +220,7 @@ jim(
 x3d = create_shepp_logan_phantom(64, 64, 32; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
 smaps3d = coil_sensitivities(64, 64, 32, 4)
 pattern3d = create_sampling_pattern(
-    VariableDensitySampling(PolynomialDistribution(3), 4.0, 0.05), (64, 64, 32)
+    VariableDensitySampling(PolynomialDistribution(3), 4.0; center_fraction = 0.05), (64, 64, 32)
 )
 acq3d = AcquisitionInfo(;
     image_size = (64, 64, 32), sensitivity_maps = smaps3d, subsampling = pattern3d
@@ -721,7 +721,7 @@ acq_me = AcquisitionInfo(;
     image_size = (n, n),
     sensitivity_maps = NamedDimsArray{(:x, :y, :coil)}(coil_sensitivities(n, n, 4)),
     subsampling = create_sampling_pattern(
-        VariableDensitySampling(PolynomialDistribution(3), 3.0, 0.05), (n, n)
+        VariableDensitySampling(PolynomialDistribution(3), 3.0; center_fraction = 0.05), (n, n)
     ),
 )
 data_me = simulate_acquisition(echoes, acq_me; keep_sensitivity_maps = true)

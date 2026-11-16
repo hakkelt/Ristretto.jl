@@ -88,7 +88,7 @@ end
     # undersampled + noisy: TV alone leaves negative Gibbs-ringing overshoot for NonNegative to
     # visibly correct (a clean, fully-sampled block phantom converges to non-negative on its own,
     # which would make the constraint's effect untestable)
-    pdf = VariableDensitySampling(PolynomialDistribution(3), 4.0, 0.1)
+    pdf = VariableDensitySampling(PolynomialDistribution(3), 4.0; center_fraction = 0.1)
     pattern = create_sampling_pattern(pdf, (nx, ny))
     acq = CartesianAcquisitionInfo(is3D = false, image_size = (nx, ny), subsampling = pattern)
     data = add_noise(simulate_acquisition(x_true, acq; inverse_crime_check = false, keep_sensitivity_maps = true); noise_std = 0.08f0)

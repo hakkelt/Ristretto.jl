@@ -23,7 +23,7 @@ if length(ARGS) >= 1 && ARGS[1] == "child"
         img = ComplexF32.([hypot(i - n / 2, j - n / 3) < n / 4 for i in 1:n, j in 1:n])
         smaps = coil_sensitivities(n, n, nc)
         if name == "cartesian_wavelet"
-            pattern = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(3), 3.0, 0.1), (n, n))
+            pattern = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(3), 3.0; center_fraction = 0.1), (n, n))
             acq = AcquisitionInfo(is3D = false, image_size = (n, n), subsampling = pattern, sensitivity_maps = smaps)
             return simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true), IterativeReconstruction(L1Wavelet2D(0.005f0); algorithm = FISTA(), maxit = 20)
         elseif name == "radial_tv"
@@ -33,7 +33,7 @@ if length(ARGS) >= 1 && ARGS[1] == "child"
         elseif name == "cine_lowrank"
             nt = 8
             cine = NamedDimsArray{(:x, :y, :time)}(stack(circshift(img, (0, t)) for t in 1:nt))
-            pattern = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(3), 3.0, 0.1), (n, n))
+            pattern = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(3), 3.0; center_fraction = 0.1), (n, n))
             acq = AcquisitionInfo(
                 is3D = false, image_size = (n, n), subsampling = pattern,
                 sensitivity_maps = NamedDimsArray{(:x, :y, :coil)}(smaps),

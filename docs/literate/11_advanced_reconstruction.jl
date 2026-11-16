@@ -71,7 +71,7 @@ acq_pi = add_noise(
 acq_us = AcquisitionInfo(;
     is3D = false, image_size = (Nx, Ny), sensitivity_maps = sens,
     subsampling = create_sampling_pattern(
-        VariableDensitySampling(PolynomialDistribution(3), 4.0, 0.05), (Nx, Ny)
+        VariableDensitySampling(PolynomialDistribution(3), 4.0; center_fraction = 0.05), (Nx, Ny)
     ),
 )
 data_clean = simulate_acquisition(img_pi, acq_us; keep_sensitivity_maps = true)
@@ -487,9 +487,9 @@ side_by_side(
 # The penalty lives on k-space, not on the image, so the reconstruction is set up with
 # `signal_model = KSpaceToImage(...)` — the same trick `SPIRiT(; iterative = true)` uses above.
 
-## Calibrationless data: irregular ky sampling at R = 2, and no dense centre (the second argument
-## of `UniformRandomSampling` is the fraction of fully-sampled central lines — here, none).
-mask_cl = create_sampling_pattern(UniformRandomSampling(2.0, 0.0), (Nx, Ny))
+## Calibrationless data: irregular ky sampling at R = 2, and no dense centre (`center_fraction`
+## is the fraction of fully-sampled central lines — here, none).
+mask_cl = create_sampling_pattern(UniformRandomSampling(2.0; center_fraction = 0.0), (Nx, Ny))
 println("sampled ky lines: ", sum(mask_cl[2]), " / ", Ny, "  (no ACS block)")
 
 acq_cl_maps = add_noise(

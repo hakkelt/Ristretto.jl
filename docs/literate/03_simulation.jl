@@ -95,7 +95,7 @@ println("acquired phase encodes: ", sum(pattern[2]), " of 256")
 #-
 ## Uniform random sampling with different fully-sampled centre fractions.
 p1 = jim(to_displayable_mask(create_sampling_pattern(UniformRandomSampling(3.0), (256, 256)), (256, 256)); title = "cf = 0.1", kaxes...)
-p2 = jim(to_displayable_mask(create_sampling_pattern(UniformRandomSampling(3.0, 0.3), (256, 256)), (256, 256)); title = "cf = 0.3", kaxes...)
+p2 = jim(to_displayable_mask(create_sampling_pattern(UniformRandomSampling(3.0; center_fraction = 0.3), (256, 256)), (256, 256)); title = "cf = 0.3", kaxes...)
 p3 = jim(
     to_displayable_mask(
         create_sampling_pattern(UniformRandomSampling(3.0), (256, 256); subsample_freq_encoding = true),
@@ -262,7 +262,7 @@ jim(
 nx, ny, nc = 128, 128, 8
 x = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
 smaps = coil_sensitivities(nx, ny, nc)
-pattern = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(3), 4.0, 0.05), (nx, ny))
+pattern = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(3), 4.0; center_fraction = 0.05), (nx, ny))
 
 acq = AcquisitionInfo(;
     is3D = false, image_size = (nx, ny), sensitivity_maps = smaps, subsampling = pattern
@@ -288,7 +288,7 @@ acq3 = AcquisitionInfo(;
     image_size = (64, 64, 32),
     sensitivity_maps = coil_sensitivities(64, 64, 32, 4),
     subsampling = create_sampling_pattern(
-        VariableDensitySampling(PolynomialDistribution(3), 4.0, 0.05), (64, 64, 32)
+        VariableDensitySampling(PolynomialDistribution(3), 4.0; center_fraction = 0.05), (64, 64, 32)
     ),
 )
 data3 = simulate_acquisition(x3, acq3; keep_sensitivity_maps = true)
