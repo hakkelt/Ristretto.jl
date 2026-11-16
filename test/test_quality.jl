@@ -5,9 +5,6 @@
     Aqua.test_all(
         Ristretto;
         ambiguities = false,
-        piracies = false,
-        persistent_tasks = false,
-        stale_deps = false,
         unbound_args = false,
         undefined_exports = false,
     )

@@ -190,8 +190,7 @@ Add a `test/test_reg_<name>.jl` (`@testitem`, `tags = [:regularization]`) and a 
   ```sh
   julia --project=test -e 'using TestItemRunner; run_tests("."; filter = ti -> :regularization in ti.tags)'
   ```
-- Quality: Aqua (`piracies=false`, `persistent_tasks=false`, `stale_deps=false`) and JET, in
-  `test/test_quality.jl`.
+- Quality: Aqua and JET, in `test/test_quality.jl`.
 - CI counts coverage with `--code-coverage=@src`, then reruns the `:extension` items
   (`RISTRETTO_TEST_TAGS=extension`) with `--code-coverage=@ext`. `--code-coverage=user` would
   instrument the vendored `deps/` too and makes the suite several times slower.
@@ -261,10 +260,5 @@ Co-Authored-By: Gemini 2.5 Pro <gemini@localhost>
 
 ## Known issues
 
-| Issue | Status | Notes |
-|---|---|---|
-| Aqua `stale_deps` check | Disabled | Subprocess fails with EAGAIN under HPC load |
-| Aqua `persistent_tasks` check | Disabled | False positive on Julia 1.12 HPC |
-
-Verify any other suspected issue against current source before acting — this table is pruned when
-items are fixed.
+None recorded. Verify any suspected issue against current source before acting — entries here are
+removed when fixed.

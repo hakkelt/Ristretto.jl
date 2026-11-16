@@ -3,6 +3,7 @@
 [![CI](https://github.com/hakkelt/Ristretto.jl/actions/workflows/CI.yml/badge.svg)](https://github.com/hakkelt/Ristretto.jl/actions/workflows/CI.yml)
 [![Docs](https://img.shields.io/badge/docs-dev-blue.svg)](https://hakkelt.github.io/Ristretto.jl/dev/)
 [![Codecov](https://codecov.io/gh/hakkelt/Ristretto.jl/graph/badge.svg)](https://codecov.io/gh/hakkelt/Ristretto.jl)
+[![Aqua QA](https://juliatesting.github.io/Aqua.jl/dev/assets/badge.svg)](https://github.com/JuliaTesting/Aqua.jl)
 
 **Ristretto** (*Regularized Imaging Solvers Toolbox: Rapid, Efficient, Threaded, Tunable, Open*)
 reconstructs MRI images from k-space data: Cartesian and non-Cartesian, single- and multi-coil,
