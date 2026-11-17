@@ -12,6 +12,19 @@ using TestItems
         @test reg2.time_dim == 3
 
         @test_throws ArgumentError LowRank(0.1; time_dim = -1)
+
+        @test reg.max_rank === nothing
+        @test_throws "LowRank requires exactly one of `λ` (penalty) or `max_rank` (constraint)" LowRank()
+        @test_throws "LowRank requires exactly one of" LowRank(0.1; max_rank = 2)
+        @test_throws "max_rank must be positive" LowRank(; max_rank = 0)
+
+        constraint = LowRank(; max_rank = 2, time_dim = :time)
+        @test constraint.λ === nothing
+        @test Ristretto.scale_regularization(constraint, 10.0) === constraint
+        bound = Ristretto.bind_dimensions(constraint, (:x, :y, :time))
+        @test bound.max_rank == 2 && bound.time_dim == 3 && bound.λ === nothing
+        @test Ristretto.scale_regularization(LowRank(0.1; time_dim = 3), 10.0).λ ≈ 1.0
+        @test !isdefined(Ristretto, :RankLimit)
     end
 
     @testset "get_operator" for threaded in [false, true]
@@ -61,7 +74,7 @@ using TestItems
                 @test Y[:, :, k...] ≈ F.U * Diagonal(max.(F.S .- 0.1, 0)) * F.Vt
             end
         end
-        r = Ristretto.materialize(RankLimit(1; time_dim = 3), Variable(copy(x)); threaded).f
+        r = Ristretto.materialize(LowRank(; max_rank = 1, time_dim = 3), Variable(copy(x)); threaded).f
         R = similar(X)
         prox!(R, preallocate(r, X), X, 1.0)
         @test all(rank(R[:, :, k...]; atol = 1.0e-8) == 1 for k in Iterators.product(1:3, 1:2))
@@ -102,19 +115,19 @@ using TestItems
     end
 end
 
-@testitem "RankLimit regularization" tags = [:regularization] setup = [RegTestSetup] begin
+@testitem "LowRank rank constraint" tags = [:regularization] setup = [RegTestSetup] begin
     @testset "Constructor" begin
-        reg = RankLimit(5)
+        reg = LowRank(; max_rank = 5)
         @test reg.max_rank == 5
         @test isnothing(reg.time_dim)
 
-        @test_throws ArgumentError RankLimit(0)
-        @test_throws ArgumentError RankLimit(-1)
+        @test_throws ArgumentError LowRank(; max_rank = 0)
+        @test_throws ArgumentError LowRank(; max_rank = -1)
     end
 
     @testset "get_operator" for threaded in [false, true]
         x = randn(Float64, 8, 8, 10)
-        reg = RankLimit(3; time_dim = 3)
+        reg = LowRank(; max_rank = 3, time_dim = 3)
         op = get_operator(reg, x; threaded)
         @test size(op, 1) == (64, 10)
         @test size(op, 2) == size(x)
@@ -122,7 +135,7 @@ end
 
     @testset "materialize" begin
         x = Variable(Float64, 8, 8, 10)
-        reg = RankLimit(3; time_dim = 3)
+        reg = LowRank(; max_rank = 3, time_dim = 3)
         term = Ristretto.materialize(reg, x; threaded = false)
         @test term !== nothing
     end
@@ -135,7 +148,7 @@ end
         x = NamedDimsArray{(:x, :y, :time)}(rand(ComplexF32, 16, 16, 6))
         acq = AcquisitionInfo(is3D = false, image_size = (16, 16), subsampling = (:, trues(16)))
         data = simulate_acquisition(x, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
-        rec = reconstruct(data, IterativeReconstruction(RankLimit(2; time_dim = :time); maxit = 5); verbosity = Silent())
+        rec = reconstruct(data, IterativeReconstruction(LowRank(; max_rank = 2, time_dim = :time); maxit = 5); verbosity = Silent())
         @test size(rec) == size(x)
     end
 end

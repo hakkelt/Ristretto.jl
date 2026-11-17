@@ -209,7 +209,7 @@ side_by_side(
 # frames are correlated — and a cine is, since most of the field of view does not move at all.
 #
 # - `LowRank(λ)` — nuclear norm of the whole matrix.
-# - `RankLimit(k)` — a hard rank constraint instead of a penalty.
+# - `LowRank(; max_rank = k)` — a hard rank constraint instead of a penalty.
 # - `LocallyLowRank(λ; block_size)` — nuclear norm per spatial block, for dynamics that vary
 #   across the field of view. A torso cine is exactly that case: the heart moves, the chest wall
 #   barely does.

@@ -559,7 +559,7 @@ jim(x_huber; title = "Huber roughness penalty", size = (400, 350))
 # - MRIReco.jl — none.
 #
 # The `count` constraint form has no equivalent in any of the three; it is the sparsity analogue of
-# `RankLimit`.
+# `LowRank(; max_rank)`.
 
 x_hard = show_recon(
     IterativeReconstruction(L0Wavelet2D(threshold = 2.0f-4); maxit = 40),
@@ -873,7 +873,7 @@ jim(sweep...; layout = grid_layout(length(sweep)), size = (1000, 660))
 # ### Not covered here
 #
 # The temporal and low-rank terms — `L1TemporalFourier`, `TemporalTotalVariation`, `LowRank`,
-# `RankLimit`, `LocallyLowRank`, `MultiScaleLowRank` — need a dynamic series; they are covered in
+# `LocallyLowRank`, `MultiScaleLowRank` — need a dynamic series; they are covered in
 # `07_dynamic_and_decomposition.md`, together with the additive `Component` models (L+S).
 
 # ## Further reading

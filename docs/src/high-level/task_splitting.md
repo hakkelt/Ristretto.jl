@@ -22,7 +22,7 @@ in 3D) nor the coil dimension: the slices of a 2D multi-slice acquisition, `:tim
 | `L1Wavelet2D`, `TotalVariation2D` and the other 2D terms | `:x`, `:y` only, so every batch dimension is split |
 | `L1Wavelet3D`, `TotalVariation3D` on multi-slice 2D data | the slice dimension too |
 | `L1TemporalFourier`, `TemporalTotalVariation` | `:time` |
-| `LowRank`, `RankLimit`, `LocallyLowRank`, `MultiScaleLowRank` | every dimension up to and including `time_dim`; dimensions after it are still split |
+| `LowRank`, `LocallyLowRank`, `MultiScaleLowRank` | every dimension up to and including `time_dim`; dimensions after it are still split |
 | `L0Image(; count)` | everything: a budget of non-zeros is a property of the whole array |
 
 A model that couples `:time` can still be split over the slices of a dynamic multi-slice

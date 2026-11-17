@@ -187,7 +187,7 @@ end
     @testset "Quadratic/rank-constraint terms need no correction" begin
         factor = 3.5
         @test Ristretto.scale_regularization(L2Image(0.1), factor).λ == 0.1
-        @test Ristretto.scale_regularization(RankLimit(4), factor).max_rank == 4
+        @test Ristretto.scale_regularization(LowRank(; max_rank = 4), factor).max_rank == 4
     end
 
     @testset "auxiliary fields are preserved" begin

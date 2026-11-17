@@ -49,7 +49,7 @@ Create an `ℓ₀` regularization term on the image domain directly (no transfor
   the price of a non-convex objective, for which the solvers only guarantee a stationary point. It is
   BART's `-R N` (NIHT in the image domain). The threshold is `sqrt(2γλ)`, not `γλ` as for the `ℓ₁`
   terms, so a `λ` transplanted from an `ℓ₁` term will not give a comparable amount of sparsity.
-- Constraint form: the sparsity analogue of [`RankLimit`](@ref) — instead of tuning a penalty weight whose
+- Constraint form: the sparsity analogue of [`LowRank`](@ref)`(; max_rank)` — instead of tuning a penalty weight whose
   relation to the resulting sparsity is indirect, the sparsity itself is prescribed. It is the thresholding
   step of iterative hard thresholding (Blumensath & Davies, *Iterative hard thresholding for compressed
   sensing*, ACHA 2009). The count is over the entire coefficient array, including all batch dimensions;

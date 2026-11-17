@@ -47,7 +47,7 @@ _hlrp_slab_size(f::HankelLowRankProx) = (f.H.gridsize..., f.H.nchannels)
 
 # Relative tolerance for deciding whether a lifted slab is numerically of rank ≤ max_rank.
 # Matches `ProximalOperators.IndBallRank`, so the constraint form of `StructuredLowRank` and
-# `RankLimit` call a matrix low-rank by the same yardstick.
+# `LowRank(; max_rank)` call a matrix low-rank by the same yardstick.
 const _HANKEL_RANK_RTOL = 1.0e-7
 
 function (f::HankelLowRankProx{RANK})(x) where {RANK}

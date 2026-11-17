@@ -289,11 +289,11 @@ nothing # hide
 
 #### Nuclear Norm
 
-Promotes low-rank structure in dynamic data:
+Promotes low-rank structure in dynamic data, as a nuclear-norm penalty (`LowRank(λ)`) or as a hard
+limit on the rank (`LowRank(; max_rank)`):
 
 ```@docs
 LowRank
-RankLimit
 ```
 
 **When to use:**
@@ -306,6 +306,9 @@ RankLimit
 ```@example reg
 # Dynamic series with low-rank structure
 img = reconstruct(acq_dynamic, IterativeReconstruction(LowRank(1e-1; time_dim = 3)))
+
+# The same model with the rank limited to 3 instead of penalized
+img = reconstruct(acq_dynamic, IterativeReconstruction(LowRank(; max_rank = 3, time_dim = 3)))
 nothing # hide
 ```
 
@@ -506,7 +509,7 @@ L0Wavelet3D
 
 **When to use:**
 - When the amplitude bias of the ℓ₁ terms is a problem: soft thresholding shrinks the coefficients it keeps, hard thresholding does not, so lesion or vessel intensities are not systematically underestimated
-- The `count` form when the sparsity level is known a priori and is easier to specify than a penalty weight — the same argument that makes [`RankLimit`](@ref) preferable to [`LowRank`](@ref) in some settings
+- The `count` form when the sparsity level is known a priori and is easier to specify than a penalty weight — the same argument that makes `LowRank(; max_rank)` preferable to `LowRank(λ)` in some settings
 
 **Example:**
 ```@example reg
@@ -667,6 +670,7 @@ blurry → decrease it; move in factors of 2–3.
 | `L1TemporalFourier` | `1e-3` | `3e-4` … `2e-3` | |
 | `TemporalTotalVariation` | `4e-3` | `3e-3` … `1e-2` | |
 | `LowRank` | `2e-1` | `1e-1` … `3e-1` | on OCMR the optimum is `3e-1` with fixed and with interleaved lines; on tutorial 7's synthetic cine with the same lines in every frame no λ beat the unregularized solve |
+| `LowRank`, `max_rank` form | — | — | no λ; the rank is the number of temporal components to keep |
 | `LocallyLowRank` | `2e-2` | `5e-3` … `3e-2` | `block_size = 8` |
 | `MultiScaleLowRank` | `2e-2` | `5e-3` … `5e-2` | `block_sizes = (4, 8, 16)` |
 | `StructuredLowRank`, `λ` form | `1e-2` | `2e-3` … `1` | measured only on tutorial 11's calibrationless phantom, where the error is flat above `2e-3` and rises steeply below it |

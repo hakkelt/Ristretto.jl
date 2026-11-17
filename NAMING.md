@@ -56,18 +56,16 @@ because they differ only in the lift. The papers are cited in the docstring and 
 `docs/src/high-level/regularization.md`; the keywords tell the reader which one they are running.
 
 **Rule 1.3 — Constraints read as constraints.** A hard constraint (an indicator function) is named
-for the set, not for a norm: `RankLimit`, `NonNegative`, `BoxConstraint`, `HardConsistency`. Where a
-penalty and a constraint express the same idea via two otherwise-identical types, pair them as
-separate names: `LowRank` / `RankLimit`. Where the penalty and the constraint are two proximal
-operators on the *same* sparsifying transform (nothing else differs — same operator, same
-`get_affected_dims`/`scale_regularization` shape aside from the constraint's scale-invariance), fold
-them into one type taking `threshold` (penalty) XOR `count` (constraint) as mutually-exclusive
-keywords instead of minting a second type name: `L0Image(; threshold, count)`,
-`L0Wavelet2D(; threshold, count)`, `L0Wavelet3D(; threshold, count)` (there is no separate
-`SparsityLimit`). `StructuredLowRank(; λ, max_rank)` follows the same pattern: the lift, the
-`get_affected_dims` shape and the prox pipeline are identical, and only the singular-value step
-differs (soft-threshold vs truncate), so it is one type with two mutually-exclusive keywords rather
-than a `StructuredLowRank` / `StructuredRankLimit` pair.
+for the set, not for a norm: `NonNegative`, `BoxConstraint`, `HardConsistency`.
+
+**Rule 1.3a — Penalty or constraint is a keyword choice on one type.** Where a penalty and a
+constraint are two proximal operators on the *same* transform (nothing else differs — same operator,
+same `get_affected_dims`/`scale_regularization` shape aside from the constraint's
+scale-invariance), they are one type with two mutually exclusive arguments, not two type names:
+`L0Image(; threshold, count)`, `L0Wavelet2D(; threshold, count)`,
+`L0Wavelet3D(; threshold, count)` (there is no `SparsityLimit`), `StructuredLowRank(; λ, max_rank)`
+(no `StructuredRankLimit`) and `LowRank(λ)` / `LowRank(; max_rank)` (no `RankLimit`). Exactly one
+of the two must be given; the constructor rejects both and neither.
 
 **Rule 1.4 — Acronyms are kept when they are the field's own.** `GRAPPA`, `SPIRiT`, `ESPIRiT`,
 `POCS`, `RING`, `SVDCompression`, `GeometricCompression`, `PipeMenonDCF`, `VoronoiDCF`,

@@ -101,9 +101,9 @@ using TestItems
     end
     # A rank projection of a nearly degenerate spectrum is not continuous in its input, so the
     # device's full SVD and the host's truncated one part ways by more than rounding.
-    @testset "on a device: RankLimit" begin
+    @testset "on a device: LowRank(; max_rank)" begin
         test_on_devices(acq; rtol = 5.0e-2) do a
-            reconstruct(a, IterativeReconstruction(RankLimit(3; time_dim = 3); maxit = 30); disable_task_splitting = true, verbosity = Silent())
+            reconstruct(a, IterativeReconstruction(LowRank(; max_rank = 3, time_dim = 3); maxit = 30); disable_task_splitting = true, verbosity = Silent())
         end
     end
 end
