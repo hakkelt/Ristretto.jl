@@ -83,7 +83,7 @@ struct CGIteration{Tx,TA,Tb,R} <: AbstractCGIteration
 	x0::Tx
 	A::TA
 	b::Tb
-	λ::R
+	λ::Union{Real,AbstractArray}
 	state::CGState{Tx,Tb,R}
 end
 
@@ -130,7 +130,7 @@ struct CGNRIteration{Tx,TA,Tb,R} <: AbstractCGIteration
 	x0::Tx
 	A::TA
 	b::Tb
-	λ::R
+	λ::Union{Real,AbstractArray}
 	state::CGState{Tx,Tb,R}
 end
 
@@ -177,7 +177,7 @@ struct PCGIteration{Tx,TA,Tb,TP,R} <: AbstractPCGIteration
 	b::Tb
 	P::TP
 	P_is_inverse::Bool
-	λ::R
+	λ::Union{Real,AbstractArray}
 	state::PCGState{Tx,Tb,R}
 end
 
@@ -229,7 +229,7 @@ struct PCGNRIteration{Tx,TA,Tb,TP,R} <: AbstractPCGIteration
 	b::Tb
 	P::TP
 	P_is_inverse::Bool
-	λ::R
+	λ::Union{Real,AbstractArray}
 	state::PCGState{Tx,Tb,R}
 end
 
@@ -245,8 +245,15 @@ function PCGNRIteration(;
 	return PCGNRIteration{Tx,typeof(AᴴA),Tx,TP,real(eltype(x0))}(x0, AᴴA, Aᴴb, P, P_is_inverse, λ, state)
 end
 
+# `λ` is a scalar or an array of the size of `x` (a per-element weight); zero means no regularization.
+_has_λ(λ::Number) = λ != 0
+_has_λ(λ::AbstractArray) = any(!iszero, λ)
+
+_λ_sqnorm(λ::Number, x) = λ * real(dot(vec(x), vec(x)))
+_λ_sqnorm(λ::AbstractArray, x) = real(dot(vec(x), vec(λ .* x)))
+
 function Base.iterate(iter::AbstractCGIteration)
-	if iter.λ != 0 && size(iter.A, 1) != size(iter.A, 2)
+	if _has_λ(iter.λ) && size(iter.A, 1) != size(iter.A, 2)
 		throw(ArgumentError("Operator A must be square when λ > 0"))
 	end
 
@@ -263,7 +270,7 @@ function Base.iterate(iter::AbstractCGIteration)
 	else
 		@. state.r = iter.b - state.r
 	end
-	if iter.λ > 0
+	if _has_λ(iter.λ)
 		@. state.r -= iter.λ * state.x
 	end
 
@@ -275,7 +282,7 @@ function Base.iterate(iter::AbstractCGIteration)
 end
 
 function Base.iterate(iter::AbstractPCGIteration)
-	if iter.λ != 0 && size(iter.A, 1) != size(iter.A, 2)
+	if _has_λ(iter.λ) && size(iter.A, 1) != size(iter.A, 2)
 		throw(ArgumentError("Operator A must be square when λ > 0"))
 	end
 
@@ -291,10 +298,9 @@ function Base.iterate(iter::AbstractPCGIteration)
 	else
 		@. state.r = iter.b - state.r
 	end
-	# The λ term, exactly as in the unpreconditioned `iterate` above: the preconditioned pair used
-	# to omit it, so a `CG(; P, λ)` / `CGNR(; P, λ)` solve silently returned the *unregularized*
-	# minimizer -- a wrong answer rather than an error.
-	if iter.λ > 0
+	# The λ term, exactly as in the unpreconditioned `iterate` above; without it a
+	# `CG(; P, λ)` / `CGNR(; P, λ)` solve would return the unregularized minimizer.
+	if _has_λ(iter.λ)
 		@. state.r -= iter.λ * state.x
 	end
 
@@ -358,7 +364,7 @@ function Base.iterate(iter::AbstractCGIteration, state::CGState)
 
 	_with_level1_threads(state.x) do
 		# Add regularization term if λ > 0
-		if iter.λ > 0
+		if _has_λ(iter.λ)
 			@. state.Ap += iter.λ * state.p # add regularization term λp
 		end
 
@@ -386,7 +392,7 @@ end
 
 function Base.iterate(iter::AbstractPCGIteration, state::PCGState)
 	mul!(state.Ap, iter.A, state.p) # Ap = A*p
-	if iter.λ > 0
+	if _has_λ(iter.λ)
 		@. state.Ap += iter.λ * state.p # add regularization term λp
 	end
 
@@ -423,17 +429,17 @@ default_solution(::AbstractCGIteration, state::AbstractCGState) = state.x
 default_iteration_summary(it, ::AbstractCGIteration, state::AbstractCGState) =
 	("" => it, "‖b - Ax‖" => sqrt(state.r²))
 function default_iteration_summary(it, iter::CGNRIteration, state::AbstractCGState)
-	if iter.λ == 0
+	if !_has_λ(iter.λ)
 		return ("" => it, "‖Aᴴb - AᴴAx‖" => sqrt(state.r²))
 	else
-		return ("" => it, "‖Aᴴb - (AᴴA + λI)x‖" => sqrt(state.r²), "λ‖x‖²" => iter.λ * real(dot(vec(state.x), vec(state.x))))
+		return ("" => it, "‖Aᴴb - (AᴴA + λI)x‖" => sqrt(state.r²), "λ‖x‖²" => _λ_sqnorm(iter.λ, state.x))
 	end
 end
 function default_iteration_summary(it, iter::PCGNRIteration, state::AbstractCGState)
-	if iter.λ == 0
+	if !_has_λ(iter.λ)
 		return ("" => it, "‖Aᴴb - AᴴAx‖" => sqrt(state.r²))
 	else
-		return ("" => it, "‖Aᴴb - (AᴴA + λI)x‖" => sqrt(state.r²), "λ‖x‖²" => iter.λ * real(dot(vec(state.x), vec(state.x))))
+		return ("" => it, "‖Aᴴb - (AᴴA + λI)x‖" => sqrt(state.r²), "λ‖x‖²" => _λ_sqnorm(iter.λ, state.x))
 	end
 end
 
@@ -466,9 +472,9 @@ The returned object has type `IterativeAlgorithm{CGIteration}`.
    Journal of Research of the National Bureau of Standards 49.6 (1952): 409-436.
 """
 function CG(;
-	maxit=1000,
-	tol=1e-8,
-	stop=(iter, state) -> default_stopping_criterion(tol, iter, state),
+	maxit=nothing,
+	tol=nothing,
+	stop=nothing,
 	solution=default_solution,
 	verbose=false,
 	freq=100,
@@ -479,9 +485,9 @@ function CG(;
 	kwargs...,
 )
 	if isnothing(P)
-		return IterativeAlgorithm(CGIteration; maxit, stop, solution, verbose, freq, summary, display, kwargs...)
+		return IterativeAlgorithm(CGIteration; termination_parameters(maxit, tol, stop; default_maxit = 1000, default_tol = 1e-8)..., solution, verbose, freq, summary, display, kwargs...)
 	else
-		return IterativeAlgorithm(PCGIteration; maxit, stop, solution, verbose, freq, summary, display, P, P_is_inverse, kwargs...)
+		return IterativeAlgorithm(PCGIteration; termination_parameters(maxit, tol, stop; default_maxit = 1000, default_tol = 1e-8)..., solution, verbose, freq, summary, display, P, P_is_inverse, kwargs...)
 	end
 end
 
@@ -515,9 +521,9 @@ The returned object has type `IterativeAlgorithm{CGNRIteration}`.
 	SIAM Journal on Numerical Analysis, vol. 27, no. 6, pp. 1542–1568, 1990.
 """
 function CGNR(;
-	maxit=1000,
-	tol=1e-8,
-	stop=(iter, state) -> default_stopping_criterion(tol, iter, state),
+	maxit=nothing,
+	tol=nothing,
+	stop=nothing,
 	solution=default_solution,
 	verbose=false,
 	freq=100,
@@ -532,7 +538,7 @@ function CGNR(;
 	else
 		iterType = PCGNRIteration
 	end
-	IterativeAlgorithm(iterType; maxit, stop, solution, verbose, freq, summary, display, kwargs...)
+	IterativeAlgorithm(iterType; termination_parameters(maxit, tol, stop; default_maxit = 1000, default_tol = 1e-8)..., solution, verbose, freq, summary, display, kwargs...)
 end
 
 is_square(A) = size(A, 1) == size(A, 2)
