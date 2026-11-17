@@ -44,8 +44,8 @@ function materialize(reg::ReferencePrior, x::Variable{T}; threaded::Bool) where 
     @argcheck size(reg.reference) == size(~x) "reference must have the same size as the image variable"
     _check_λ_size(reg, size(~x), "the image")
     R = real(T)
-    λ = R.(reg.λ)
-    reference = T.(unname(reg.reference))
+    λ = _storage_like(x, R.(reg.λ))
+    reference = _storage_like(x, T.(unname(reg.reference)))
     op = get_operator(reg, ~x; threaded)
     repr = if reg.λ isa AbstractArray
         "‖Γ .* ($(get_name(x)) - xᵣₑ)‖₁"

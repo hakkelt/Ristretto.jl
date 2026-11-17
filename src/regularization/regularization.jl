@@ -222,6 +222,11 @@ scale_regularization(reg::Regularization, factor::Real) = reg
 # and leaves every dimension free.
 _elementwise_affected_dims(reg::Regularization, image_dims) = reg.λ isa AbstractArray ? Tuple(image_dims) : ()
 
+# A weight given with a term (an array λ, a reference image) in the memory the variable lives in,
+# so the proximal operator of a reconstruction on a GPU combines device arrays only. A scalar is
+# returned as it is.
+_storage_like(x::Variable, w) = _to_storage_of(~x, w)
+
 function _check_λ_size(reg::Regularization, expected::Tuple, what)
     reg.λ isa AbstractArray || return nothing
     @argcheck size(reg.λ) == expected "$(nameof(typeof(reg))): an array λ must have the size of $what, $expected, got $(size(reg.λ))"

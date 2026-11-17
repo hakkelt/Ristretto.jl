@@ -62,7 +62,7 @@ end
     end
 end
 
-@testitem "An array λ covers the whole image" tags = [:regularization, :reconstruction] setup = [RegTestSetup] begin
+@testitem "An array λ covers the whole image" tags = [:regularization, :reconstruction, :gpu] setup = [RegTestSetup, GpuEnvSetup, GpuHelpers] begin
     using Ristretto: CartesianAcquisitionInfo
 
     # Terms with an element-wise λ: an array λ has the size of the whole image (of δₜx for the
@@ -96,5 +96,12 @@ end
         split = reconstruct(acq, method; verbosity = Silent())
         whole = reconstruct(acq, method; verbosity = Silent(), disable_task_splitting = true)
         @test parent(split) ≈ parent(whole)
+        # The weights and the reference are host arrays; the term must move them to the device.
+        test_on_devices(a -> reconstruct(a, method; verbosity = Silent()), acq)
+    end
+    ksp_t = NamedDimsArray{(:kx, :ky, :coil, :time)}(randn(ComplexF64, 8, 8, 2, 3))
+    acq_t = AcquisitionInfo(ksp_t; sensitivity_maps = smaps)
+    for reg in (L1TemporalFourier(Γ; time_dim = :time), TemporalTotalVariation(Γ[:, :, 1:2]; time_dim = :time), L1Wavelet(Γ; dims = 2))
+        test_on_devices(a -> reconstruct(a, IterativeReconstruction(reg; maxit = 5); verbosity = Silent()), acq_t)
     end
 end

@@ -36,7 +36,7 @@ get_affected_dims(reg::L2Image, image_dims) = _elementwise_affected_dims(reg, im
 function materialize(reg::L2Image, x::Variable{T}; threaded::Bool) where {T}
     _check_λ_size(reg, size(~x), "the image")
     R = real(T)
-    λ = R.(reg.λ)
+    λ = _storage_like(x, R.(reg.λ))
     op = get_operator(reg, ~x; threaded)
     repr = if reg.λ isa AbstractArray
         "‖Γ .* $(get_name(x))‖₂²"
@@ -71,7 +71,7 @@ scale_regularization(reg::L1Image, factor::Real) = L1Image(reg.λ .* factor)
 function materialize(reg::L1Image, x::Variable{T}; threaded::Bool) where {T}
     _check_λ_size(reg, size(~x), "the image")
     R = real(T)
-    λ = R.(reg.λ)
+    λ = _storage_like(x, R.(reg.λ))
     op = get_operator(reg, ~x; threaded)
     repr = if reg.λ isa AbstractArray
         "‖Γ .* $(get_name(x))‖₁"

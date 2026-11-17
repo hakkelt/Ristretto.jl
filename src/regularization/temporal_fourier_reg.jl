@@ -49,7 +49,7 @@ bind_dimensions(reg::L1TemporalFourier, image_dims) = L1TemporalFourier(reg.λ; 
 function materialize(reg::L1TemporalFourier, x::Variable{T}; threaded::Bool) where {T}
     _check_λ_size(reg, size(~x), "the image")
     R = real(T)
-    λ = R.(reg.λ)
+    λ = _storage_like(x, R.(reg.λ))
     op = get_operator(reg, ~x; threaded)
     repr = if reg.λ isa AbstractArray
         "‖Γ .* 𝓕ₜ$(get_name(x))‖₁"

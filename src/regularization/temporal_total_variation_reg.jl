@@ -60,7 +60,7 @@ function materialize(reg::TemporalTotalVariation, x::Variable{T}; threaded::Bool
     R = real(T)
     op = get_operator(reg, ~x; threaded)
     _check_λ_size(reg, size(op, 1), "the temporal differences δₜx")
-    λ = R.(reg.λ)
+    λ = _storage_like(x, R.(reg.λ))
     repr = if reg.λ isa AbstractArray
         "‖Γ .* δₜ$(get_name(x))‖₁"
     else

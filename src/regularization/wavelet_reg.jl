@@ -83,7 +83,7 @@ function materialize(reg::L1Wavelet, x::Variable{T}; threaded::Bool) where {T}
     𝒲 = get_operator(reg, ~x; threaded)
     if reg.λ isa AbstractArray
         @argcheck size(reg.λ) == size(𝒲, 1) "L1Wavelet: an array λ must have the size of the wavelet coefficients $(size(𝒲, 1)), got $(size(reg.λ))"
-        λ = convert(AbstractArray{real(T)}, reg.λ)
+        λ = _storage_like(x, convert(AbstractArray{real(T)}, reg.λ))
         repr = "‖Γ .* 𝒲$(get_name(x))‖₁"
     else
         λ = real(T)(reg.λ)
