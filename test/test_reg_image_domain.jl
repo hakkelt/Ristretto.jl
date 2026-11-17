@@ -70,12 +70,14 @@ end
     # wrong size is reported by the term.
     regs = (
         λ -> L1Image(λ), λ -> L2Image(λ), λ -> L1TemporalFourier(λ; time_dim = 3),
-        λ -> TemporalTotalVariation(λ; time_dim = 3), λ -> ReferencePrior(λ, zeros(8, 8, 3)),
+        λ -> TemporalTotalVariation(λ; time_dim = 3), λ -> L1Wavelet(λ; dims = 2),
     )
     for mk in regs
         @test get_affected_dims(mk(0.1), (:x, :y, :time)) != (:x, :y, :time)
         @test get_affected_dims(mk(rand(8, 8, 3)), (:x, :y, :time)) == (:x, :y, :time)
     end
+    # ReferencePrior's reference covers the whole image whatever λ is.
+    @test get_affected_dims(ReferencePrior(0.1, zeros(8, 8, 3)), (:x, :y, :time)) == (:x, :y, :time)
     x = Variable(ComplexF64, 8, 8, 3)
     @test_throws "L1Image: an array λ must have the size of the image, (8, 8, 3), got (8, 8)" materialize(L1Image(rand(8, 8)), x; threaded = false)
     @test_throws "an array λ must have the size of the image" materialize(L2Image(rand(8, 8)), x; threaded = false)
@@ -89,7 +91,7 @@ end
     smaps = NamedDimsArray{(:x, :y, :coil)}(fill(ComplexF64(1 / sqrt(2)), 8, 8, 2))
     acq = AcquisitionInfo(ksp; sensitivity_maps = smaps)
     Γ = 0.01 .* (1 .+ rand(8, 8, 3))
-    for reg in (L1Image(Γ), ReferencePrior(Γ, zeros(ComplexF64, 8, 8, 3)))
+    for reg in (L1Image(Γ), L2Image(Γ), ReferencePrior(Γ, zeros(ComplexF64, 8, 8, 3)))
         method = IterativeReconstruction(reg; maxit = 5)
         split = reconstruct(acq, method; verbosity = Silent())
         whole = reconstruct(acq, method; verbosity = Silent(), disable_task_splitting = true)

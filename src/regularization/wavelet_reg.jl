@@ -6,7 +6,8 @@ dimensions of the image, applied separately for every index of the other dimensi
 
 # Arguments
 - `λ`: regularization weight, a real number, or an array of the size of the wavelet coefficients
-  (`size(get_operator(reg, x), 1)`) to weight every coefficient separately.
+  (`size(get_operator(reg, x), 1)`) to weight every coefficient separately. An array `λ` covers
+  the whole image, so the reconstruction is then not split into tasks over batch dimensions.
 - `wavelet`: the wavelet, a `WT` constant. Default `WT.db2` (Daubechies 2).
 - `levels`: number of decomposition levels. Default `2`.
 - `dims`: the dimensions the transform acts on.
@@ -65,7 +66,11 @@ function get_operator(reg::L1Wavelet, x::AbstractArray; threaded::Bool = true)
     return _wavelet_operator(reg.wavelet, reg.levels, Val(N), x; threaded)
 end
 
-get_affected_dims(reg::L1Wavelet, image_dims) = image_dims[1:_spatial_ndims(reg, image_dims)]
+function get_affected_dims(reg::L1Wavelet, image_dims)
+    # An array λ covers the coefficients of the whole image (see `_elementwise_affected_dims`).
+    reg.λ isa AbstractArray && return Tuple(image_dims)
+    return image_dims[1:_spatial_ndims(reg, image_dims)]
+end
 
 # L1 norm is homogeneous of degree 1, so λ scales linearly (see scale_regularization docstring).
 scale_regularization(reg::L1Wavelet, factor::Real) =
