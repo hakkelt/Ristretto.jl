@@ -231,6 +231,8 @@ include("reconstruction/reconstruct.jl")
 include("analysis/pseudo_replica.jl")
 include("analysis/snr.jl")
 
+include("show.jl")
+
 include("simulation/subsampling.jl")
 include("simulation/sensitivities.jl")
 include("simulation/simulate_acquisition.jl")

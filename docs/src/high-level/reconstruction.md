@@ -63,6 +63,13 @@ Ristretto.header(magnitude).fov == Ristretto.header(img).fov
 ReconImage
 ```
 
+Regularizers, methods, scalings and the other option types print as the call that builds them,
+with the keywords left at their defaults omitted:
+
+```@example recon
+IterativeReconstruction(L1Wavelet(5e-3; dims = (:x, :y)), TotalVariation(1e-3); maxit = 50)
+```
+
 ## Configuration Control
 
 There are two separate places a parameter can live, and which one it belongs to is decided by
