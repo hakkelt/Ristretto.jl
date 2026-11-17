@@ -474,6 +474,6 @@ function _cgsense_reference(k, traj, maps, image_size; maxit = 30)
         trajectory = NamedDimsArray{(:coord, :sample, :spoke)}(traj), image_size,
         sensitivity_maps = NamedDimsArray{(:x, :y, :coil)}(ComplexF32.(maps)),
     )
-    m = IterativeReconstruction(; regularization = (), algorithm = Ristretto.CGNR(; maxit, tol = 0.0), maxit, reltol = 0.0)
+    m = IterativeReconstruction(; regularization = (), algorithm = Ristretto.CGNR(; maxit, tol = 0.0))
     return Array(unname(reconstruct(acq, m; verbosity = Silent())))
 end

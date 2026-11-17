@@ -148,8 +148,7 @@ A zero-argument closure running Ristretto's reconstruction of `c` by `method`, f
 ADMM penalty `rho` (relative to `‖𝒜‖²`; ignored by the methods that do not run ADMM). The
 acquisition is built once, outside the closure; `acq` passes one in (the comparison suite reuses
 it across rows). `maxit` defaults to [`default_maxit`](@ref).
-`maxit` and `reltol = 0` are set on `IterativeReconstruction` as well as on the algorithm: the
-method's values win over the algorithm's, so both must agree to run the full count.
+`maxit` and `tol = 0` are set on the algorithm, whose own values the reconstruction then runs by.
 
 `device`, a GPU array type such as `CuArray`, reconstructs on that device: the closure moves the
 host acquisition there with `adapt` and copies the image back into a host `Array`, so the time is
@@ -169,7 +168,7 @@ function ristretto_reconstructor(
         DirectReconstruction()
     else
         reg = method === :cgsense ? () : ristretto_regularizer(c, method, λ)
-        IterativeReconstruction(; regularization = reg, algorithm = ristretto_algorithm(method, maxit; rho), maxit, reltol = 0.0)
+        IterativeReconstruction(; regularization = reg, algorithm = ristretto_algorithm(method, maxit; rho))
     end
     device === nothing && return () -> reconstruct(a, m; verbosity = Silent())
     return () -> Array(reconstruct(Ristretto.Adapt.adapt(device, a), m; verbosity = Silent()))
