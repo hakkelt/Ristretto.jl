@@ -284,3 +284,30 @@ end
     @test !haskey(h, :fov)
     @test sprint(show, Header()) == "Header()"
 end
+
+@testitem "ReconImage: arithmetic returns the data, and the header is re-attached by wrapping" tags = [:reconstruction] begin
+    using Test
+    using Ristretto
+    using Ristretto: header
+    using NamedDims
+
+    data = NamedDimsArray{(:x, :y)}(rand(ComplexF32, 8, 8))
+    img = ReconImage(data, Header(; fov = (240, 180), TE = 4.2))
+
+    @test abs.(img) isa NamedDimsArray
+    @test !(abs.(img) isa ReconImage)
+    @test 2 .* img isa NamedDimsArray
+    @test img .- img isa NamedDimsArray
+    @test abs.(ReconImage(rand(ComplexF32, 8, 8))) isa Matrix{Float32}
+
+    magnitude = ReconImage(abs.(img), header(img))
+    @test magnitude isa ReconImage
+    @test unname(magnitude) == abs.(unname(data))
+    @test dimnames(magnitude) == (:x, :y)
+    @test header(magnitude) == header(img)
+    @test header(magnitude) !== header(img)
+
+    # Keyword indexing is what keeps the header.
+    @test img[x = 2:5] isa ReconImage
+    @test header(img[x = 2:5]).TE == 4.2
+end

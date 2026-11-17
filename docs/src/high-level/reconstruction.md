@@ -50,7 +50,14 @@ Ristretto.header(img[x = 17:48]).fov   # the field of view of the crop
 ```
 
 Tagging the image (`settag!(img, :reader, "A")`) never changes the acquisition. `Array(img)` is
-a plain array, and broadcasting acts on the image data and returns a plain array.
+a plain array. Arithmetic and broadcasting act on the image data and return it without the
+header, as a `NamedDimsArray` or an `Array`; keyword indexing is what keeps the header. To carry
+the header over to a computed image of the same shape, wrap the result again:
+
+```@example recon
+magnitude = ReconImage(abs.(img), Ristretto.header(img))
+Ristretto.header(magnitude).fov == Ristretto.header(img).fov
+```
 
 ```@docs
 ReconImage

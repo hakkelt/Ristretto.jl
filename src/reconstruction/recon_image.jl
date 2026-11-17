@@ -20,6 +20,15 @@ img[x = 33:96]        # a crop: offset moved to x = 33, fov shrinks
 view(img; time = 1)   # non-spatial axes leave the geometry alone
 ```
 
+Arithmetic and broadcasting return the plain array type of `data` (`abs.(img)`, `2 .* img` and
+`img1 .- img2` are a `NamedDimsArray` or an `Array`, without the header), since an operation on
+the values does not in general keep the geometry or the sequence parameters valid. To keep the
+header on a result of the same shape, wrap it again:
+
+```julia
+magnitude = ReconImage(abs.(img), header(img))
+```
+
 A reconstruction with [`Component`](@ref)s returns the sum of the components as `data` and keeps
 the components themselves, as arrays shaped like `data` and described by the image's header:
 `img.lowrank` is the component named `lowrank`, `components(img)` all of them as a `NamedTuple`.

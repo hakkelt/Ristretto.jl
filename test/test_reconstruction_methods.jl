@@ -119,6 +119,15 @@ end
     for method in (GRAPPA(kernel_size = (3, 2), calib_size = (32, 12)), SPIRiT(kernel_size = (5, 5), calib_size = (32, 12), maxit = 20))
         test_on_devices(a -> reconstruct(a, method; verbosity = Silent()), acq)
         test_on_devices(a -> reconstruct(a, method; verbosity = Silent(), task_executor = MultiThreadingExecutor()), acq)
+        # The image computed on the host comes back as a `ReconImage` on the device, with the
+        # header a host reconstruction gets.
+        host = reconstruct(acq, method; verbosity = Silent())
+        for backend in fft_backends()
+            out = reconstruct(to_device(backend, acq), method; verbosity = Silent())
+            @test out isa ReconImage
+            @test dimnames(out) == dimnames(host)
+            @test Ristretto.header(out) == Ristretto.header(host)
+        end
     end
 end
 
