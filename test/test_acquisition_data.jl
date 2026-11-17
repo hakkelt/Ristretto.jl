@@ -464,9 +464,9 @@ end
         mask = create_sampling_pattern(pattern, (16, 16); subsample_freq_encoding = true)
         @test sum(mask) > 0
 
-        # PolynomialDistribution with an odd exponent used to throw "Negative weight found in
-        # weight vector" at anisotropic dims/center_fraction combinations that push a grid
-        # corner's normalized distance past 1 (an even exponent hid the same out-of-range value).
+        # Anisotropic dims/center_fraction combinations push a grid corner's normalized distance
+        # past 1, where an odd-exponent PolynomialDistribution turns negative; the weights must
+        # stay valid ("Negative weight found in weight vector" otherwise).
         for (dims, R, cf) in (((64, 64, 16), 4.0, 0.1), ((64, 64, 32), 4.0, 0.1))
             pattern = VariableDensitySampling(PolynomialDistribution(3), R; center_fraction = cf)
             result = create_sampling_pattern(pattern, dims)
@@ -609,8 +609,8 @@ end
     using Ristretto: CartesianAcquisitionInfo
     using NamedDims
 
-    # GRAPPA reads the pattern through `to_displayable_mask`, which used to reject an index vector
-    # with "Unsupported pattern format" although the acquisition accepts one.
+    # GRAPPA reads the pattern through `to_displayable_mask`, which must accept every pattern form
+    # the acquisition accepts, an index vector included.
     n, nc = 32, 4
     lines = sort(unique([1:2:n; 13:20]))
     ksp = NamedDimsArray{(:kx, :ky, :coil)}(rand(ComplexF32, n, length(lines), nc))

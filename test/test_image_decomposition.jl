@@ -313,8 +313,8 @@ end
     using Ristretto
     using GeometricMedicalPhantoms
 
-    # Regression: get_component_x0s falls back to copy(x̂)/zero(x̂) for any key it does not find, so a
-    # mistyped name silently discarded the caller's initial guess and warm-started from zero instead.
+    # get_component_x0s falls back to copy(x̂)/zero(x̂) for any key it does not find, so a mistyped
+    # component name must be an error, not a silent warm start from zero.
     nx, ny, nc = 16, 16, 2
     img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
     smaps = coil_sensitivities(nx, ny, nc)

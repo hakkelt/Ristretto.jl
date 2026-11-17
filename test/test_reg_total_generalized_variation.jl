@@ -176,14 +176,10 @@ end
     using Ristretto: get_encoding_operator
     using Ristretto.StructuredOptimization
 
-    # Regression: TGV was only ever exercised through hand-built models passed to `solve`, so the
-    # public entry point had no coverage. The data term used to be rewritten into its
-    # normal-operator form while the model was being built, before the regularizations had
-    # declared their auxiliary variables, and the operator that form stored spanned the image
-    # alone -- so once TGV added its auxiliary field the solver's `x0` spanned
-    # (image, auxiliary) while the stored operator did not, and ADMM rejected the pair with
-    # "A'b must have the same size as x0". The rewrite now happens when the problem is parsed,
-    # against the variables it actually has.
+    # TGV through the public entry point. Its auxiliary field makes the solver's `x0` span
+    # (image, auxiliary), so the data term's normal-operator form must be built when the problem
+    # is parsed, against every variable; built from the image alone, ADMM rejects the pair with
+    # "A'b must have the same size as x0".
     Random.seed!(20260829)
     nx, ny, nc = 32, 32, 4
     img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)

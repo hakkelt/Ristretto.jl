@@ -646,9 +646,9 @@ end
 
     # `with_restricted_threads` narrows every counted pool *and* switches off the Polyester
     # guard, so a serial BLAS says nothing about whether entering it would be a no-op. The solve
-    # path used to skip the scope on `BLAS.get_num_threads() == 1`, which left FFTW, NFFT and
-    # Polyester at full width for the whole solve -- exactly the oversubscription the gate exists
-    # to prevent.
+    # path must enter the scope also when `BLAS.get_num_threads() == 1`; skipping it leaves FFTW,
+    # NFFT and Polyester at full width for the whole solve -- exactly the oversubscription the
+    # gate exists to prevent.
     if Ristretto.capacity() > 1   # nothing to observe on a single-threaded process
         blas0, fftw0 = BLAS.get_num_threads(), FFTW.get_num_threads()
         try
@@ -815,7 +815,7 @@ end
     #
     # `nkx * nky * ncoil` is deliberately above `AbstractOperators.MIN_BATCH_WORK_FOR_PARALLEL`
     # (2^10): only above it does the batch operator take its thread-safe form, whose normal
-    # operator used to be built with the subsampled codomain size.
+    # operator must be built with the full, not the subsampled, codomain size.
     rng = Xoshiro(0)
     nkx, nky, ncoil, nframes = 16, 24, 3, 4
     base = falses(nky)
