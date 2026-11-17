@@ -110,8 +110,8 @@ end
 
     @test_opt target_modules = (OWN_FRAMES,) L2Image(0.1)
     @test_opt target_modules = (OWN_FRAMES,) L1Image(0.1)
-    @test_opt target_modules = (OWN_FRAMES,) L1Wavelet2D(0.1)
-    @test_opt target_modules = (OWN_FRAMES,) L1Wavelet3D(0.1)
+    @test_opt target_modules = (OWN_FRAMES,) L1Wavelet(0.1; dims = 2)
+    @test_opt target_modules = (OWN_FRAMES,) L1Wavelet(0.1; dims = 3)
     @test_opt target_modules = (OWN_FRAMES,) TotalVariation2D(0.1)
     @test_opt target_modules = (OWN_FRAMES,) TotalVariation3D(0.1)
     @test_opt target_modules = (OWN_FRAMES,) L1TemporalFourier(0.1; time_dim = 2)

@@ -15,7 +15,7 @@ PrecompileTools.@setup_workload begin
                 acq = AcquisitionInfo(is3D = false, image_size = (n, n), subsampling = pattern, sensitivity_maps = smaps)
                 data = simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
                 reconstruct(data; verbosity = Silent())
-                reconstruct(data, IterativeReconstruction(L1Wavelet2D(0.005f0); maxit = 2); verbosity = Silent())
+                reconstruct(data, IterativeReconstruction(L1Wavelet(0.005f0); maxit = 2); verbosity = Silent())
 
                 traj = Float32.(radial_trajectory(2n, 8))
                 radial = simulate_acquisition(img, AcquisitionInfo(; trajectory = traj, image_size = (n, n), sensitivity_maps = smaps); inverse_crime_check = false, keep_sensitivity_maps = true)

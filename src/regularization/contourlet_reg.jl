@@ -10,7 +10,7 @@ Despite the name, this wraps [`NSCTOp`](@ref) rather than the (nearly critically
 input's spatial size, letting the bands stack into a single `(dim_in..., n_bands)` array (see
 [`StackedNSCTOp`](@ref)) instead of the ragged, differently-sized bands `ContourletOp` produces.
 That uniform stacking is also what lets images with dimensions beyond the leading 2D plane (e.g.
-a time or slice axis) be handled the same way as [`L1Wavelet2D`](@ref): applying the transform
+a time or slice axis) be handled the same way as [`L1Wavelet`](@ref): applying the transform
 independently to every 2D slice via `AbstractOperators.BatchOp`.
 
 !!! note

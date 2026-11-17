@@ -11,9 +11,9 @@
 # **Contents**
 # 1. The common test problem
 # 2. Image-domain terms — `L2Image`, `L1Image`
-# 3. Transform sparsity — `L1Wavelet2D`, `L1Wavelet3D`, `L1Contourlet`
+# 3. Transform sparsity — `L1Wavelet`, `L1Contourlet`
 # 4. Total variation — `TotalVariation2D/3D`, anisotropic, second order, TGV, Huber
-# 5. Non-convex sparsity — `L0Image`, `L0Wavelet2D`
+# 5. Non-convex sparsity — `L0Image`, `L0Wavelet`
 # 6. Plug-and-play priors
 # 7. Joint sparsity and reference priors
 # 8. Constraints
@@ -141,7 +141,7 @@ jim(x_l1; title = "L1Image", size = (400, 350))
 
 # ## 3. Transform sparsity
 #
-# ### `L1Wavelet2D`
+# ### `L1Wavelet`
 #
 # **Problem:** $\min_x \tfrac12\|\mathcal{A}x - y\|_2^2 + \lambda\|\mathcal{W}x\|_1$
 #
@@ -170,21 +170,21 @@ jim(x_l1; title = "L1Image", size = (400, 350))
 #   transform is given as a separate operator argument (`MRIReco.jl` builds one with
 #   `MRIOperators.WaveletOp(shape)`), and the ℓ₁ penalty is applied to its output.
 
-reg_w = L1Wavelet2D(2.0f-3)
+reg_w = L1Wavelet(2.0f-3)
 𝒲 = get_operator(reg_w, x_true)
 coeffs = 𝒲 * x_noisy
 
-x_wav = show_recon(IterativeReconstruction(reg_w; maxit = 60), "L1Wavelet2D λ=2e-3")
+x_wav = show_recon(IterativeReconstruction(reg_w; maxit = 60), "L1Wavelet λ=2e-3")
 jim(
     jim(log.(abs.(coeffs) .+ 1.0f-4); title = "wavelet coefficients (log)"),
-    jim(x_wav; title = "L1Wavelet2D reconstruction");
+    jim(x_wav; title = "L1Wavelet reconstruction");
     layout = (1, 2), size = (800, 350)
 )
 
 #-
 ## Options: the wavelet family and the number of decomposition levels.
-x_haar = show_recon(IterativeReconstruction(L1Wavelet2D(2.0f-3; wavelet = WT.haar); maxit = 60), "Haar")
-x_db8 = show_recon(IterativeReconstruction(L1Wavelet2D(2.0f-3; wavelet = WT.db8, levels = 3); maxit = 60), "db8, 3 levels")
+x_haar = show_recon(IterativeReconstruction(L1Wavelet(2.0f-3; wavelet = WT.haar); maxit = 60), "Haar")
+x_db8 = show_recon(IterativeReconstruction(L1Wavelet(2.0f-3; wavelet = WT.db8, levels = 3); maxit = 60), "db8, 3 levels")
 
 jim(
     jim(x_haar; title = "Haar"),
@@ -192,11 +192,11 @@ jim(
     layout = (1, 2), size = (800, 350)
 )
 
-# ### `L1Wavelet3D`
+# ### `L1Wavelet`
 #
 # **Problem:** $\min_x \tfrac12\|\mathcal{A}x - y\|_2^2 + \lambda\|\mathcal{W}_{3D}x\|_1$
 #
-# **Description:** The same penalty as `L1Wavelet2D` with a three-dimensional transform, for
+# **Description:** The same penalty as `L1Wavelet` with a three-dimensional transform, for
 # volumes and multi-slice stacks. It exploits correlation between neighbouring slices, so at the
 # same λ it is stronger than a per-slice 2D transform on a genuine volume — and worse than one on
 # a stack of unrelated slices.
@@ -227,9 +227,9 @@ acq3d = AcquisitionInfo(;
 )
 data3d = simulate_acquisition(x3d, acq3d; keep_sensitivity_maps = true)
 
-x3d_wav = reconstruct(data3d, IterativeReconstruction(L1Wavelet3D(2.0f-3); maxit = 30))
+x3d_wav = reconstruct(data3d, IterativeReconstruction(L1Wavelet(2.0f-3; dims = 3); maxit = 30))
 println("3D NRMSE: ", round(nrmse(x3d_wav, x3d), digits = 4))
-jim(x3d_wav[:, :, 9:4:29]; title = "L1Wavelet3D, four slices", nrow = 1, size = (1000, 280))
+jim(x3d_wav[:, :, 9:4:29]; title = "L1Wavelet, four slices", nrow = 1, size = (1000, 280))
 
 # > **2D and 3D regularizers are not tied to 2D and 3D encoding.** The `2D`/`3D` in a regularizer's
 # > name says how many dimensions its *transform* spans, not what kind of acquisition it may be
@@ -554,7 +554,7 @@ jim(x_huber; title = "Huber roughness penalty", size = (400, 350))
 # **Availability in other toolboxes:**
 #
 # - BART — `pics -R N:7:0:λ` is NIHT in the image domain (`L0Image`), `-R H:7:0:λ` is NIHT on
-#   wavelet coefficients (`L0Wavelet2D`).
+#   wavelet coefficients (`L0Wavelet`).
 # - SigPy — none.
 # - MRIReco.jl — none.
 #
@@ -562,14 +562,14 @@ jim(x_huber; title = "Huber roughness penalty", size = (400, 350))
 # `LowRank(; max_rank)`.
 
 x_hard = show_recon(
-    IterativeReconstruction(L0Wavelet2D(threshold = 2.0f-4); maxit = 40),
-    "L0Wavelet2D threshold (warm start)"; x₀ = x_wav
+    IterativeReconstruction(L0Wavelet(threshold = 2.0f-4); maxit = 40),
+    "L0Wavelet threshold (warm start)"; x₀ = x_wav
 )
 
 ## The `count` form constrains the *number* of non-zero coefficients instead of penalizing them.
 x_sparsity = show_recon(
-    IterativeReconstruction(L0Wavelet2D(count = 2000); maxit = 40),
-    "L0Wavelet2D count=2000 (warm start)"; x₀ = x_wav
+    IterativeReconstruction(L0Wavelet(count = 2000); maxit = 40),
+    "L0Wavelet count=2000 (warm start)"; x₀ = x_wav
 )
 
 jim(
@@ -769,8 +769,8 @@ jim(x_joint; title = "JointSparsity — three echoes", nrow = 1, size = (900, 30
 
 x_ref = x_wav                                   # pretend this is a prior high-quality scan
 x_piccs = show_recon(
-    IterativeReconstruction(ReferencePrior(1.0f-2, x_ref), L1Wavelet2D(1.0f-3); maxit = 40),
-    "ReferencePrior + L1Wavelet2D"
+    IterativeReconstruction(ReferencePrior(1.0f-2, x_ref), L1Wavelet(1.0f-3); maxit = 40),
+    "ReferencePrior + L1Wavelet"
 )
 jim(x_piccs; title = "reference-constrained reconstruction", size = (400, 350))
 
@@ -837,8 +837,8 @@ side_by_side(x_tv_only, x_tv_pos; titles = ("TV alone", "TV + NonNegative(:real)
 # `algorithm = ...` keyword is needed here either.
 
 x_combo = show_recon(
-    IterativeReconstruction(L1Wavelet2D(1.5f-3), TotalVariation2D(5.0f-4); maxit = 60),
-    "L1Wavelet2D + TotalVariation2D"
+    IterativeReconstruction(L1Wavelet(1.5f-3), TotalVariation2D(5.0f-4); maxit = 60),
+    "L1Wavelet + TotalVariation2D"
 )
 jim(
     jim(x_wav; title = "wavelet only"),
@@ -865,7 +865,7 @@ jim(
 
 λs = [8.0e-4, 2.0e-3, 5.0e-3, 1.2e-2]
 sweep = map(λs) do λ
-    x̂ = reconstruct(data, IterativeReconstruction(L1Wavelet2D(λ); maxit = 40))
+    x̂ = reconstruct(data, IterativeReconstruction(L1Wavelet(λ); maxit = 40))
     jim(x̂; title = "λ = $λ\nNRMSE $(round(nrmse1(x̂), digits = 3))")
 end
 jim(sweep...; layout = grid_layout(length(sweep)), size = (1000, 660))

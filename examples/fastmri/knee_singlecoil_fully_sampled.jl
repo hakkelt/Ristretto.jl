@@ -39,6 +39,6 @@ xd = reconstruct(acq1)
 report("direct, one slice", xd)
 save_image("fastmri_knee_singlecoil_train_slice", xd)
 
-xcs = reconstruct(estimate_sensitivities(acq1), IterativeReconstruction(L1Wavelet2D(1.0f-4); maxit = 30))
+xcs = reconstruct(estimate_sensitivities(acq1), IterativeReconstruction(L1Wavelet(1.0f-4); maxit = 30))
 report("CS on fully sampled data", xcs)
 save_image("fastmri_knee_singlecoil_train_cs", xcs)

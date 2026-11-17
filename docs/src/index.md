@@ -40,7 +40,7 @@ using Ristretto
 
 acq = AcquisitionInfo(kspace; is3D = false, sensitivity_maps)  # k-space: (kx, ky, coil)
 x_direct = reconstruct(acq)                                # adjoint (zero-filled SENSE)
-x_cs = reconstruct(acq, IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 60))
+x_cs = reconstruct(acq, IterativeReconstruction(L1Wavelet(2.0f-3); maxit = 60))
 nothing # hide
 ```
 

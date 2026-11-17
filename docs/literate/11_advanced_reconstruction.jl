@@ -77,17 +77,17 @@ acq_us = AcquisitionInfo(;
 data_clean = simulate_acquisition(img_pi, acq_us; keep_sensitivity_maps = true)
 data_us = add_noise(data_clean; snr_db = 30)
 
-x_l2 = reconstruct(data_clean, IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 40))
+x_l2 = reconstruct(data_clean, IterativeReconstruction(L1Wavelet(2.0f-3); maxit = 40))
 x_hc = reconstruct(
     data_clean,
     IterativeReconstruction(
-        L1Wavelet2D(2.0f-3); fidelity = HardConsistency(maxit = 20),
+        L1Wavelet(2.0f-3); fidelity = HardConsistency(maxit = 20),
         algorithm = DouglasRachford(), maxit = 40
     )
 )
 x_nf = reconstruct(
     data_clean,
-    IterativeReconstruction(L1Wavelet2D(2.0f-3); fidelity = NoFidelity(), algorithm = POGM(), maxit = 20)
+    IterativeReconstruction(L1Wavelet(2.0f-3); fidelity = NoFidelity(), algorithm = POGM(), maxit = 20)
 )
 
 println("zero-filled     ", round(nrmse(reconstruct(data_clean), img_pi), digits = 4))
@@ -120,7 +120,7 @@ for label in ("noiseless", "SNR 30 dB")
         x̂ = reconstruct(
             data,
             IterativeReconstruction(
-                L1Wavelet2D(2.0f-3); fidelity = HardConsistency(maxit = 20),
+                L1Wavelet(2.0f-3); fidelity = HardConsistency(maxit = 20),
                 algorithm = DouglasRachford(), maxit = maxit
             )
         )
@@ -129,7 +129,7 @@ for label in ("noiseless", "SNR 30 dB")
     println(rpad(label, 12), " HardConsistency NRMSE at maxit = 10 / 40 / 100: ", join(errs, "  "))
 end
 
-x_l2_noisy = reconstruct(data_us, IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 40))
+x_l2_noisy = reconstruct(data_us, IterativeReconstruction(L1Wavelet(2.0f-3); maxit = 40))
 println("SNR 30 dB    L2Loss NRMSE at maxit = 40:                ", round(nrmse(x_l2_noisy, img_pi), digits = 4))
 
 # On exact data more iterations help, as they should. On noisy data the same run gets *worse* with

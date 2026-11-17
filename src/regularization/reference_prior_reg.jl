@@ -20,7 +20,7 @@ of in the image itself.
 - Because the reference has the size of the full image, this term blocks
   [task splitting](../high-level/task_splitting.md) over batch dimensions.
 - To combine a reference prior with ordinary sparsity, add both terms
-  (e.g. `(ReferencePrior(λ₁, x_ref), L1Wavelet2D(λ₂))`), which reproduces the convex combination used by
+  (e.g. `(ReferencePrior(λ₁, x_ref), L1Wavelet(λ₂))`), which reproduces the convex combination used by
   PICCS-style reconstructions.
 """
 struct ReferencePrior{T, A <: AbstractArray} <: Regularization

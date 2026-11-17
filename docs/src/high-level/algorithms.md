@@ -16,7 +16,7 @@ pattern = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution
 acq = AcquisitionInfo(; image_size = (128, 128), subsampling = pattern, sensitivity_maps = smaps)
 data = acq = add_noise(simulate_acquisition(x, acq; inverse_crime_check = false, keep_sensitivity_maps = true); snr_db = 30)
 reference = x
-regularization = reg = L1Wavelet2D(5e-3)
+regularization = reg = L1Wavelet(5e-3)
 ```
 
 ## Quick Algorithm Selection
@@ -178,7 +178,7 @@ where `f` is smooth.
 
 **Example:**
 ```@example algorithms
-img = reconstruct(data, IterativeReconstruction(L1Wavelet2D(5e-3); algorithm = FISTA(), maxit = 100));
+img = reconstruct(data, IterativeReconstruction(L1Wavelet(5e-3); algorithm = FISTA(), maxit = 100));
 nothing # hide
 ```
 
@@ -218,7 +218,7 @@ convergence rate twice as tight as FISTA's is wanted.
 
 **Example:**
 ```@example algorithms
-img = reconstruct(data, IterativeReconstruction(L1Wavelet2D(5e-3); algorithm = POGM(), maxit = 100));
+img = reconstruct(data, IterativeReconstruction(L1Wavelet(5e-3); algorithm = POGM(), maxit = 100));
 nothing # hide
 ```
 
@@ -284,7 +284,7 @@ for their specific update rules and references.
 **Example:**
 ```@example algorithms
 # Multiple regularizers
-regs = (L1Wavelet2D(5e-3), TotalVariation2D(1e-3))
+regs = (L1Wavelet(5e-3), TotalVariation2D(1e-3))
 img = reconstruct(data, IterativeReconstruction(regs...; algorithm = ADMM(), maxit = 50));
 nothing # hide
 ```
@@ -456,7 +456,7 @@ nrmse(x, ref) = sqrt(sum(abs2, x .- ref) / sum(abs2, ref))
 trace = IterationTrace(x -> nrmse(x, reference))
 img = reconstruct(
     acq,
-    IterativeReconstruction(L1Wavelet2D(0.01); algorithm = FISTA(), maxit = 60, on_iteration = trace);
+    IterativeReconstruction(L1Wavelet(0.01); algorithm = FISTA(), maxit = 60, on_iteration = trace);
     verbosity = Silent(),
 )
 

@@ -60,7 +60,7 @@
 
             img_recon = test_type_stable(
                 Matrix{ComplexF32},
-                reconstruct(acq_with_data, IterativeReconstruction(L1Wavelet2D(0.005); maxit = 50); verbosity = Silent()),
+                reconstruct(acq_with_data, IterativeReconstruction(L1Wavelet(0.005; dims = 2); maxit = 50); verbosity = Silent()),
             )
 
             error_norm = norm(img_recon - img_true) / norm(img_true)
@@ -84,7 +84,7 @@
                 Matrix{ComplexF32},
                 reconstruct(
                     acq_with_data,
-                    IterativeReconstruction(L1Wavelet2D(0.003), TotalVariation2D(0.001); maxit = 100); verbosity = Silent()
+                    IterativeReconstruction(L1Wavelet(0.003; dims = 2), TotalVariation2D(0.001); maxit = 100); verbosity = Silent()
                 ),
             )
 
@@ -94,7 +94,7 @@
             @test error_norm < 0.3
 
             test_on_devices(acq_with_data; rtol = 1.0e-3) do a
-                reconstruct(a, IterativeReconstruction(L1Wavelet2D(0.003), TotalVariation2D(0.001); maxit = 100); verbosity = Silent())
+                reconstruct(a, IterativeReconstruction(L1Wavelet(0.003; dims = 2), TotalVariation2D(0.001); maxit = 100); verbosity = Silent())
             end
         end
 
@@ -118,7 +118,7 @@
 
             img_admm = test_type_stable(
                 Matrix{ComplexF32},
-                reconstruct(acq_with_data, IterativeReconstruction(L1Wavelet2D(0.003); algorithm = ADMM(), maxit = 50); verbosity = Silent()),
+                reconstruct(acq_with_data, IterativeReconstruction(L1Wavelet(0.003; dims = 2); algorithm = ADMM(), maxit = 50); verbosity = Silent()),
             )
             error_admm = norm(img_admm - img_true) / norm(img_true)
             # A sign error in the ADMM data term lands at ≈2.0; measured ≈0.06 at 50 iterations.
@@ -128,8 +128,8 @@
             # comparison stays short of it.
             for method in (
                     IterativeReconstruction(L2Image(0.001); maxit = 30),
-                    IterativeReconstruction(L1Wavelet2D(0.003); algorithm = ADMM(), maxit = 50),
-                    IterativeReconstruction(L1Wavelet2D(0.003); algorithm = POGM(), maxit = 50),
+                    IterativeReconstruction(L1Wavelet(0.003; dims = 2); algorithm = ADMM(), maxit = 50),
+                    IterativeReconstruction(L1Wavelet(0.003; dims = 2); algorithm = POGM(), maxit = 50),
                 )
                 test_on_devices(a -> reconstruct(a, method; verbosity = Silent()), acq_with_data; rtol = 1.0e-3)
             end
@@ -150,14 +150,14 @@
 
             img_recon = test_type_stable(
                 Matrix{ComplexF32},
-                reconstruct(acq_with_data, IterativeReconstruction(L1Wavelet2D(0.005); maxit = 30); x₀ = x_init, verbosity = Silent()),
+                reconstruct(acq_with_data, IterativeReconstruction(L1Wavelet(0.005; dims = 2); maxit = 30); x₀ = x_init, verbosity = Silent()),
             )
 
             error_norm = norm(img_recon - img_true) / norm(img_true)
             @test error_norm < 0.5
 
             test_on_devices(acq_with_data, x_init; rtol = 1.0e-3) do a, x
-                reconstruct(a, IterativeReconstruction(L1Wavelet2D(0.005); maxit = 30); x₀ = x, verbosity = Silent())
+                reconstruct(a, IterativeReconstruction(L1Wavelet(0.005; dims = 2); maxit = 30); x₀ = x, verbosity = Silent())
             end
         end
     end
@@ -196,13 +196,13 @@ end
             acq = AcquisitionInfo(is3D = true, sensitivity_maps = smaps, subsampling = pattern)
             acq_with_data = simulate_acquisition(img_true, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
 
-            img_recon = test_type_stable(Array{ComplexF32, 3}, reconstruct(acq_with_data, IterativeReconstruction(L1Wavelet3D(0.005); maxit = 30); verbosity = Silent()))
+            img_recon = test_type_stable(Array{ComplexF32, 3}, reconstruct(acq_with_data, IterativeReconstruction(L1Wavelet(0.005; dims = 3); maxit = 30); verbosity = Silent()))
 
             error_norm = norm(img_recon - img_true) / norm(img_true)
             @test error_norm < 0.7
 
             test_on_devices(acq_with_data; rtol = 1.0e-3) do a
-                reconstruct(a, IterativeReconstruction(L1Wavelet3D(0.005); maxit = 30); verbosity = Silent())
+                reconstruct(a, IterativeReconstruction(L1Wavelet(0.005; dims = 3); maxit = 30); verbosity = Silent())
             end
         end
     end

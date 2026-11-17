@@ -79,36 +79,36 @@ using TestItems
     end
 end
 
-@testitem "L0Wavelet2D/L0Wavelet3D regularization" tags = [:regularization] setup = [RegTestSetup, ProxOf] begin
+@testitem "L0Wavelet regularization" tags = [:regularization] setup = [RegTestSetup, ProxOf] begin
     @testset "Constructor" begin
-        @test L0Wavelet2D(threshold = 0.5; levels = 3).levels == 3
-        @test_throws ArgumentError L0Wavelet2D()
-        @test_throws ArgumentError L0Wavelet2D(threshold = 0.5, count = 10)
-        @test_throws ArgumentError L0Wavelet3D()
+        @test L0Wavelet(threshold = 0.5; levels = 3, dims = 2).levels == 3
+        @test_throws ArgumentError L0Wavelet(; dims = 2)
+        @test_throws ArgumentError L0Wavelet(threshold = 0.5, count = 10; dims = 2)
+        @test_throws ArgumentError L0Wavelet(; dims = 3)
     end
 
     @testset "get_operator" begin
         x = randn(8, 8)
-        op = get_operator(L0Wavelet2D(threshold = 0.5), x; threaded = false)
+        op = get_operator(L0Wavelet(threshold = 0.5; dims = 2), x; threaded = false)
         @test size(op, 2) == size(x)
     end
 
     @testset "get_affected_dims" begin
         @test Ristretto.get_affected_dims(
-            L0Wavelet2D(threshold = 0.5), (:x, :y, :time)
+            L0Wavelet(threshold = 0.5; dims = 2), (:x, :y, :time)
         ) == (:x, :y)
         @test Ristretto.get_affected_dims(
-            L0Wavelet3D(threshold = 0.5), 1:4
+            L0Wavelet(threshold = 0.5; dims = 3), 1:4
         ) == (1, 2, 3)
         # The count form couples the whole array, regardless of domain, so it blocks task splitting
         # over every dimension, not just the ones the wavelet transform touches.
         @test Ristretto.get_affected_dims(
-            L0Wavelet2D(count = 4), (:x, :y, :time)
+            L0Wavelet(count = 4; dims = 2), (:x, :y, :time)
         ) == (:x, :y, :time)
     end
 
     @testset "scale_regularization is a no-op for the count form" begin
-        reg = L0Wavelet2D(count = 7)
+        reg = L0Wavelet(count = 7; dims = 2)
         @test Ristretto.scale_regularization(reg, 3.0) === reg
     end
 end

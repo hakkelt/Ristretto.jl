@@ -81,6 +81,12 @@ function signal_model_operator(model::TemporalBasis, acq::AcquisitionInfo; threa
     return ℳ
 end
 
+# `dims = nothing` on a spatial regularization stands for the dimensions the acquisition encodes.
+_default_spatial_dims(method::ReconstructionMethod, ::AcquisitionInfo) = method
+function _default_spatial_dims(method::IterativeReconstruction, acq::AcquisitionInfo)
+    return _with_regularization(method, _default_spatial_dims(method.regularization, acq.is3D ? 3 : 2))
+end
+
 # Dimension queries for signal models and methods
 
 get_affected_dims(::Nothing, image_dims) = ()

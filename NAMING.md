@@ -32,8 +32,8 @@ name is `L1TemporalFourier` (matching BART's "l1-Fourier") and why the identity-
 
 The rule is satisfied when the *penalty* is legible, by whatever means:
 
-- by an explicit norm prefix — `L1Image`, `L2Image`, `L1Wavelet2D`, `L1Contourlet`,
-  `L1TemporalFourier`, `L0Image`, `L0Wavelet2D`, `L0Wavelet3D`;
+- by an explicit norm prefix — `L1Image`, `L2Image`, `L1Wavelet`, `L1Contourlet`,
+  `L1TemporalFourier`, `L0Image`, `L0Wavelet`;
 - by a penalty name that is itself standard — `TotalVariation2D`, `TotalGeneralizedVariation2D`,
   `JointSparsity`, `LowRank`, `LocallyLowRank`, `MultiScaleLowRank`, `StructuredLowRank`,
   `EdgePreservingRoughness2D`, `ReferencePrior`, `PlugAndPlay`.
@@ -62,8 +62,7 @@ for the set, not for a norm: `NonNegative`, `BoxConstraint`, `HardConsistency`.
 constraint are two proximal operators on the *same* transform (nothing else differs — same operator,
 same `get_affected_dims`/`scale_regularization` shape aside from the constraint's
 scale-invariance), they are one type with two mutually exclusive arguments, not two type names:
-`L0Image(; threshold, count)`, `L0Wavelet2D(; threshold, count)`,
-`L0Wavelet3D(; threshold, count)` (there is no `SparsityLimit`), `StructuredLowRank(; λ, max_rank)`
+`L0Image(; threshold, count)`, `L0Wavelet(; threshold, count)` (there is no `SparsityLimit`), `StructuredLowRank(; λ, max_rank)`
 (no `StructuredRankLimit`) and `LowRank(λ)` / `LowRank(; max_rank)` (no `RankLimit`). Exactly one
 of the two must be given; the constructor rejects both and neither.
 
@@ -90,10 +89,13 @@ single type (`TV` cannot stand for both `TotalVariation2D` and `TotalVariation3D
 
 ## 3. Dimensionality
 
-**Rule 3.1** — Spatial dimensionality is expressed by a `2D` / `3D` type suffix
-(`TotalVariation2D/3D`, `SecondOrderTotalVariation2D/3D`, `EdgePreservingRoughness2D/3D`,
-`L1Wavelet2D/3D`, `L0Wavelet2D/3D`, `TotalGeneralizedVariation2D/3D`) **or** by a constructor field
-(`PlugAndPlay(spatial_dims)`). Within one family, pick one and do not mix.
+**Rule 3.1** — Spatial dimensionality is the `dims` keyword of one type per family, not a type
+suffix: `L1Wavelet(λ; dims)`, `L0Wavelet(; dims)`. `dims = nothing`, the default, stands for the
+spatial dimensions the acquisition encodes (2 for a 2D acquisition, 3 for a 3D one); `2`, `3` or a
+tuple of the image's leading dimension names selects them explicitly. The families
+`TotalVariation2D/3D`, `AnisotropicTotalVariation2D/3D`, `SecondOrderTotalVariation2D/3D`,
+`EdgePreservingRoughness2D/3D` and `TotalGeneralizedVariation2D/3D` carry a `2D` / `3D` suffix
+instead, and `PlugAndPlay` a `spatial_dims` field.
 
 **Rule 3.2** — A family that offers a 2D member should offer the 3D member too. A missing twin is a
 gap, not a design decision; if it is deliberate, say why in the docstring.
@@ -204,7 +206,7 @@ only the individual names a non-expert must type:
 
 ```julia
 export NamedDimsArray, dimnames, unname   # build the input array
-export WT, wavelet                        # L1Wavelet2D(λ; wavelet = WT.db4)
+export WT, wavelet                        # L1Wavelet(λ; wavelet = WT.db4)
 export ContourletParams, parabolic_levels # L1Contourlet
 ```
 

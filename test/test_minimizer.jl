@@ -633,11 +633,11 @@ end
     # FISTA's and POGM's secant safeguard runs only on the residual estimate: a closed-form bound or
     # the exact norm cannot come out low. A setting the caller gave is kept either way.
     using Ristretto: _certified_opnorm, _without_lipschitz_safeguard
-    method = IterativeReconstruction(; regularization = L1Wavelet2D(0.01))
+    method = IterativeReconstruction(; regularization = L1Wavelet(0.01; dims = 2))
     E_radial = encoding(Float32, radial_trajectory(64, 40), false)
     @test _certified_opnorm(E64, method)
     @test !_certified_opnorm(E_radial, method)
-    @test _certified_opnorm(E_radial, IterativeReconstruction(; regularization = L1Wavelet2D(0.01), exact_opnorm = true))
+    @test _certified_opnorm(E_radial, IterativeReconstruction(; regularization = L1Wavelet(0.01; dims = 2), exact_opnorm = true))
     for alg in (FISTA(), POGM())
         @test _without_lipschitz_safeguard(alg).kwargs[:lipschitz_safeguard] == false
     end

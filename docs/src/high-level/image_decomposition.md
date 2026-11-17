@@ -135,7 +135,7 @@ regularization API:
 
 ```@example decomposition
 IterativeReconstruction(
-    Component(:structured, L1Wavelet2D(0.01), TotalVariation2D(0.005)),
+    Component(:structured, L1Wavelet(0.01), TotalVariation2D(0.005)),
     Component(:sparse, L1Image(0.05)))
 ```
 
@@ -166,7 +166,7 @@ nothing # hide
 
 The same rules that govern algorithm selection for a single image apply here,
 term by term: a component with one regularization whose operator is
-`is_AAc_diagonal` (e.g. `L1Image`, `L1Wavelet2D/3D`) can be solved with
+`is_AAc_diagonal` (e.g. `L1Image`, `L1Wavelet`) can be solved with
 FISTA/PANOC-family algorithms; a component with multiple regularizations, or a
 non-tight operator, falls back to ADMM — exactly as for multiple
 regularizations on a single image. Use `StructuredOptimization.print_diagnostics`

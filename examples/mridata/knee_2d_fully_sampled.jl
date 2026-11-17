@@ -41,6 +41,6 @@ xs = reconstruct(acq)
 report("SENSE", xs)
 save_image("mridata_knee2d_sense", xs)
 
-xcs = reconstruct(acq, IterativeReconstruction(L1Wavelet2D(1.0f-3); maxit = 30))
+xcs = reconstruct(acq, IterativeReconstruction(L1Wavelet(1.0f-3); maxit = 30))
 report("CS, wavelet sparsity", xcs)
 save_image("mridata_knee2d_cs", xcs)

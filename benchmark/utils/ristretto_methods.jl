@@ -94,8 +94,8 @@ function ristretto_regularizer(c::BenchCase, method::Symbol, λ::Real)
     method === :tv && return vol ? TotalVariation3D(λ) : TotalVariation2D(λ)
     method === :atv && return vol ? AnisotropicTotalVariation3D(λ) : AnisotropicTotalVariation2D(λ)
     method === :wavelet && return vol ?
-        L1Wavelet3D(λ; wavelet = Ristretto.WT.db2, levels = WAVELET_LEVELS) :
-        L1Wavelet2D(λ; wavelet = Ristretto.WT.db2, levels = WAVELET_LEVELS)
+        L1Wavelet(λ; wavelet = Ristretto.WT.db2, levels = WAVELET_LEVELS, dims = 3) :
+        L1Wavelet(λ; wavelet = Ristretto.WT.db2, levels = WAVELET_LEVELS)
     method === :epr && return vol ? EdgePreservingRoughness3D(λ) : EdgePreservingRoughness2D(λ)
     method === :tgv && return TotalGeneralizedVariation2D(λ; ratio = 2.0)
     method === :lowrank && return LowRank(λ; time_dim = :time)

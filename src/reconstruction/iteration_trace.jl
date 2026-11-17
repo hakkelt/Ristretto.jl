@@ -40,7 +40,7 @@ nrmse(x, ref) = sqrt(sum(abs2, x .- ref) / sum(abs2, ref))
 
 trace = IterationTrace(x -> nrmse(x, reference))
 x̂ = reconstruct(
-    acq, IterativeReconstruction(L1Wavelet2D(0.01); algorithm = FISTA(), maxit = 60, on_iteration = trace)
+    acq, IterativeReconstruction(L1Wavelet(0.01); algorithm = FISTA(), maxit = 60, on_iteration = trace)
 )
 
 trace.iterations   # 1:60

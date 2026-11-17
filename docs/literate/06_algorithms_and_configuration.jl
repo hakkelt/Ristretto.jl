@@ -183,10 +183,10 @@ plot!(trace_precond.iterations, trace_precond.values; label = "preconditioned", 
 # slot in `DEFAULT_ALGORITHMS` belongs to POGM (next section).
 
 x_ista = reconstruct(
-    data, IterativeReconstruction(L1Wavelet2D(2.0f-3); algorithm = ISTA(), maxit = 50)
+    data, IterativeReconstruction(L1Wavelet(2.0f-3); algorithm = ISTA(), maxit = 50)
 )
 x_fista = reconstruct(
-    data, IterativeReconstruction(L1Wavelet2D(2.0f-3); algorithm = FISTA(), maxit = 50)
+    data, IterativeReconstruction(L1Wavelet(2.0f-3); algorithm = FISTA(), maxit = 50)
 )
 println("ISTA    NRMSE ", round(nrmse1(x_ista), digits = 4))
 println("FISTA   NRMSE ", round(nrmse1(x_fista), digits = 4))
@@ -200,7 +200,7 @@ println("FISTA   NRMSE ", round(nrmse1(x_fista), digits = 4))
 # but has no reason to be the default.
 
 x_pogm = reconstruct(
-    data, IterativeReconstruction(L1Wavelet2D(2.0f-3); algorithm = POGM(), maxit = 50)
+    data, IterativeReconstruction(L1Wavelet(2.0f-3); algorithm = POGM(), maxit = 50)
 )
 println("POGM    NRMSE ", round(nrmse1(x_pogm), digits = 4))
 
@@ -211,7 +211,7 @@ println("POGM    NRMSE ", round(nrmse1(x_pogm), digits = 4))
 
 x_admm = reconstruct(
     data,
-    IterativeReconstruction(L1Wavelet2D(1.5f-3), TotalVariation2D(5.0f-4); algorithm = ADMM(), maxit = 50)
+    IterativeReconstruction(L1Wavelet(1.5f-3), TotalVariation2D(5.0f-4); algorithm = ADMM(), maxit = 50)
 )
 println("ADMM    NRMSE ", round(nrmse1(x_admm), digits = 4))
 
@@ -232,7 +232,7 @@ println("ADMM    NRMSE ", round(nrmse1(x_admm), digits = 4))
 x_dr = reconstruct(
     data,
     IterativeReconstruction(
-        L1Wavelet2D(2.0f-3);
+        L1Wavelet(2.0f-3);
         fidelity = HardConsistency(maxit = 20), algorithm = DouglasRachford(), maxit = 40
     )
 )
@@ -254,7 +254,7 @@ x_auto = reconstruct(
     data,
     ## no `algorithm`, and the same budget as the POGM run above, so the two are comparable term
     ## by term
-    IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 50)
+    IterativeReconstruction(L1Wavelet(2.0f-3); maxit = 50)
 )
 println("auto-selected NRMSE ", round(nrmse1(x_auto), digits = 4), "  (equals POGM: ", x_auto ≈ x_pogm, ")")
 
@@ -286,10 +286,10 @@ println("auto-selected NRMSE ", round(nrmse1(x_auto), digits = 4), "  (equals PO
 # search, and an L-BFGS buffer — and usually need far fewer of them.
 
 x_forced = reconstruct(
-    data, IterativeReconstruction(L1Wavelet2D(2.0f-3); algorithm = (ADMM(),), maxit = 50)
+    data, IterativeReconstruction(L1Wavelet(2.0f-3); algorithm = (ADMM(),), maxit = 50)
 )
 x_extended = reconstruct(
-    data, IterativeReconstruction(L1Wavelet2D(2.0f-3); algorithm = (ISTA(), ADMM()), maxit = 50)
+    data, IterativeReconstruction(L1Wavelet(2.0f-3); algorithm = (ISTA(), ADMM()), maxit = 50)
 )
 println("restricted to ADMM      NRMSE ", round(nrmse1(x_forced), digits = 4))
 println(
@@ -301,10 +301,10 @@ println(
 using Ristretto.ProximalAlgorithms: PANOC, ZeroFPR
 
 x_panoc = reconstruct(
-    data, IterativeReconstruction(L1Wavelet2D(2.0f-3); algorithm = PANOC(), maxit = 60)
+    data, IterativeReconstruction(L1Wavelet(2.0f-3); algorithm = PANOC(), maxit = 60)
 )
 x_zerofpr = reconstruct(
-    data, IterativeReconstruction(L1Wavelet2D(2.0f-3); algorithm = ZeroFPR(), maxit = 60)
+    data, IterativeReconstruction(L1Wavelet(2.0f-3); algorithm = ZeroFPR(), maxit = 60)
 )
 println("PANOC   NRMSE ", round(nrmse1(x_panoc), digits = 4))
 println("ZeroFPR NRMSE ", round(nrmse1(x_zerofpr), digits = 4))
@@ -337,8 +337,8 @@ println("ZeroFPR NRMSE ", round(nrmse1(x_zerofpr), digits = 4))
 # > `algorithm = FISTA(maxit = 500)` becomes reachable: passed together with a `maxit` on the
 # > method, the method's value would be merged in last and overwrite it.
 
-x_loose = reconstruct(data, IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 200, reltol = 1.0f-3))
-x_tight = reconstruct(data, IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 200, reltol = 1.0f-6))
+x_loose = reconstruct(data, IterativeReconstruction(L1Wavelet(2.0f-3); maxit = 200, reltol = 1.0f-3))
+x_tight = reconstruct(data, IterativeReconstruction(L1Wavelet(2.0f-3); maxit = 200, reltol = 1.0f-6))
 println("reltol 1e-3 NRMSE ", round(nrmse1(x_loose), digits = 4), "   (stopped early)")
 println("reltol 1e-6 NRMSE ", round(nrmse1(x_tight), digits = 4), "   (ran further)")
 
@@ -350,14 +350,14 @@ println("reltol 1e-6 NRMSE ", round(nrmse1(x_tight), digits = 4), "   (ran furth
 ## Defer to the algorithm's own iteration count.
 x_alg = reconstruct(
     data,
-    IterativeReconstruction(L1Wavelet2D(2.0f-3); algorithm = FISTA(maxit = 30), maxit = nothing)
+    IterativeReconstruction(L1Wavelet(2.0f-3); algorithm = FISTA(maxit = 30), maxit = nothing)
 )
 println("algorithm-owned maxit: NRMSE ", round(nrmse1(x_alg), digits = 4))
 
 #-
 ## Passing an iteration parameter to `reconstruct` is an error rather than being ignored.
 try
-    reconstruct(data, IterativeReconstruction(L1Wavelet2D(2.0f-3)); maxit = 10)
+    reconstruct(data, IterativeReconstruction(L1Wavelet(2.0f-3)); maxit = 10)
 catch e
     println(sprint(showerror, e))
 end
@@ -401,14 +401,14 @@ end
 
 println("reltol = 1e-3, maxit = 200 — watch the last row's index:")
 reconstruct(
-    data, IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 200, reltol = 1.0f-3);
+    data, IterativeReconstruction(L1Wavelet(2.0f-3); maxit = 200, reltol = 1.0f-3);
     verbosity = Verbose(; timing = false)
 );
 
 #-
 println("reltol = 0, maxit = 20 — the tolerance is switched off, so the budget decides:")
 reconstruct(
-    data, IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 20, reltol = 0.0);
+    data, IterativeReconstruction(L1Wavelet(2.0f-3); maxit = 20, reltol = 0.0);
     verbosity = Verbose(; timing = false, freq = 5)
 );
 
@@ -435,7 +435,7 @@ reconstruct(data, IterativeReconstruction(L2Image(1.0f-4); maxit = 5); verbosity
 # Ristretto's own phase log.
 
 println("--- Verbose(): frequency chosen from maxit = 60 ---")
-reconstruct(data, IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 60); verbosity = Verbose(; timing = false));
+reconstruct(data, IterativeReconstruction(L1Wavelet(2.0f-3); maxit = 60); verbosity = Verbose(; timing = false));
 
 #-
 println("--- Verbose(; freq = 1): overridden, every iteration ---")
@@ -477,7 +477,7 @@ println(length(messages), " messages captured; first: ", first(messages))
 
 for scaling in (NoScaling(), QuantileScaling(), BartScaling(), MeasurementBasedScaling())
     x̂ = reconstruct(
-        data, IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 40);
+        data, IterativeReconstruction(L1Wavelet(2.0f-3); maxit = 40);
         scaling = scaling
     )
     println(
@@ -496,7 +496,7 @@ for factor in (1.0f0, 1.0f3)
     data_scaled = AcquisitionInfo(data; kspace_data = data.kspace_data .* factor)
     for scaling in (NoScaling(), QuantileScaling())
         x̂ = reconstruct(
-            data_scaled, IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 40);
+            data_scaled, IterativeReconstruction(L1Wavelet(2.0f-3); maxit = 40);
             scaling = scaling
         )
         println(
@@ -509,11 +509,11 @@ end
 #-
 ## Keep the internally scaled units instead of mapping back.
 x_scaled_back = reconstruct(
-    data, IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 40);
+    data, IterativeReconstruction(L1Wavelet(2.0f-3); maxit = 40);
     scaling = BartScaling()
 )
 x_unscaled = reconstruct(
-    data, IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 40);
+    data, IterativeReconstruction(L1Wavelet(2.0f-3); maxit = 40);
     scaling = BartScaling(), disable_inverse_scale_output = true
 )
 println("max|x| scaled back:  ", round(maximum(abs, x_scaled_back), digits = 3))
@@ -525,9 +525,9 @@ println("max|x| left scaled:  ", round(maximum(abs, x_unscaled), digits = 3))
 # terms whose result depends on where they start. It is also what the stopping threshold is
 # measured against (§3), so a warm start changes the tolerance as well as the starting point.
 
-x_stage1 = reconstruct(data, IterativeReconstruction(L1Wavelet2D(5.0f-3); maxit = 40))
+x_stage1 = reconstruct(data, IterativeReconstruction(L1Wavelet(5.0f-3); maxit = 40))
 x_stage2 = reconstruct(
-    data, IterativeReconstruction(L1Wavelet2D(1.0f-3); maxit = 40); x₀ = x_stage1
+    data, IterativeReconstruction(L1Wavelet(1.0f-3); maxit = 40); x₀ = x_stage1
 )
 println("stage 1 NRMSE ", round(nrmse1(x_stage1), digits = 4))
 println("stage 2 NRMSE ", round(nrmse1(x_stage2), digits = 4))
@@ -632,11 +632,11 @@ end
 L = estimate_opnorm(𝒜)
 println("‖A‖ = ", round(L, digits = 6))
 
-x_default = reconstruct(data, IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 40))
+x_default = reconstruct(data, IterativeReconstruction(L1Wavelet(2.0f-3); maxit = 40))
 x_manual = reconstruct(
     data,
     IterativeReconstruction(
-        L1Wavelet2D(2.0f-3);
+        L1Wavelet(2.0f-3);
         algorithm = POGM(Lf = L^2), disable_operator_normalization = true, maxit = 40
     )
 )
@@ -650,7 +650,7 @@ function compare_options(acq_data, err; maxit = 40)
             ("exact_opnorm", (; exact_opnorm = true)),
             ("no normalization", (; disable_operator_normalization = true)),
         )
-        m = IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit, kwargs...)
+        m = IterativeReconstruction(L1Wavelet(2.0f-3); maxit, kwargs...)
         reconstruct(acq_data, m)                           # warm up
         t = minimum(@elapsed(reconstruct(acq_data, m)) for _ in 1:3)
         x̂ = reconstruct(acq_data, m)
@@ -725,7 +725,7 @@ compare_options(data_noncart, nrmse1; maxit = 30)
 
 for (label, kwargs) in (("default", (;)), ("exact_opnorm", (; exact_opnorm = true)))
     x̂ = reconstruct(
-        data, IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 300, reltol = 0.0, kwargs...)
+        data, IterativeReconstruction(L1Wavelet(2.0f-3); maxit = 300, reltol = 0.0, kwargs...)
     )
     println(rpad(label, 14), " NRMSE after 300 iterations ", round(nrmse1(x̂), digits = 5))
 end
@@ -762,8 +762,8 @@ println("Julia threads: ", Threads.nthreads())
 # thread counts rather than the numbers of whichever machine built it; the notebook measures them
 # on yours.
 
-#nb method_ms = IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 150, reltol = 0.0)
-#nb warmup_ms = IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 2)
+#nb method_ms = IterativeReconstruction(L1Wavelet(2.0f-3); maxit = 150, reltol = 0.0)
+#nb warmup_ms = IterativeReconstruction(L1Wavelet(2.0f-3); maxit = 2)
 #nb function best_of(kwargs; reps = 3)
 #nb     reconstruct(data_ms, warmup_ms; kwargs...)   # compile everything first
 #nb     times = Float64[]
@@ -823,10 +823,10 @@ batch_dims = (:slice, :time)      # the non-Fourier dimensions of this layout
 
 regularizers = (
     L1Image(1.0f-3),
-    L1Wavelet2D(1.0f-3),
+    L1Wavelet(1.0f-3),
     TotalVariation2D(1.0f-3),
     NonNegative(),
-    L1Wavelet3D(1.0f-3),
+    L1Wavelet(1.0f-3; dims = 3),
     TotalVariation3D(1.0f-3),
     L1TemporalFourier(1.0f-2; time_dim = :time),
     TemporalTotalVariation(1.0f-2; time_dim = :time),
@@ -852,8 +852,8 @@ end
 # | term | couples | because |
 # |---|---|---|
 # | `L1Image`, `NonNegative` | nothing at all | the penalty is a sum over voxels; every voxel is independent of every other, so both `:slice` and `:time` stay splittable |
-# | `L1Wavelet2D`, `TotalVariation2D` | `:x`, `:y` | a 2D transform mixes neighbouring pixels within a frame, and nothing across frames |
-# | `L1Wavelet3D`, `TotalVariation3D` | `:x`, `:y`, `:slice` | the third axis of the transform is the slice axis, so slices can no longer be solved apart — `:time` still can |
+# | `L1Wavelet`, `TotalVariation2D` | `:x`, `:y` | a 2D transform mixes neighbouring pixels within a frame, and nothing across frames |
+# | `L1Wavelet`, `TotalVariation3D` | `:x`, `:y`, `:slice` | the third axis of the transform is the slice axis, so slices can no longer be solved apart — `:time` still can |
 # | `L1TemporalFourier`, `TemporalTotalVariation` | `:time` | the penalty is defined on differences (or a Fourier transform) *along* time, so a frame's value constrains its neighbours' — slices stay independent |
 # | `LowRank`, `LocallyLowRank` | everything | the Casorati matrix is space × time; a nuclear norm on it is a joint property of all voxels and all frames at once, and cannot be evaluated on a piece of it |
 # | `L0Image(; count = k)` | everything | a *budget* of k non-zeros is a statement about the whole coefficient array — split it in two and each half would get its own budget of k. The threshold form, `L0Image(; threshold = λ)`, is a per-voxel test and couples nothing |
@@ -907,7 +907,7 @@ using FFTW
 ## Warm up first, so the traced timings below measure the solve and not first-call compilation.
 for alg in (ISTA(), FISTA(), POGM(), ADMM())
     reconstruct(
-        data, IterativeReconstruction(L1Wavelet2D(2.0f-3); algorithm = alg, maxit = 2)
+        data, IterativeReconstruction(L1Wavelet(2.0f-3); algorithm = alg, maxit = 2)
     )
 end
 
@@ -918,7 +918,7 @@ for (label, alg) in (("ISTA", ISTA()), ("FISTA", FISTA()), ("POGM", POGM()), ("A
     reconstruct(
         data,
         IterativeReconstruction(
-            L1Wavelet2D(2.0f-3); algorithm = alg, maxit = 100, reltol = 0.0, on_iteration = trace
+            L1Wavelet(2.0f-3); algorithm = alg, maxit = 100, reltol = 0.0, on_iteration = trace
         )
     )
     traces[label] = trace
@@ -991,7 +991,7 @@ config = ReconstructionConfig(;
     task_executor = SequentialExecutor(),
 )
 
-x1 = reconstruct(data, IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 30); config = config)
+x1 = reconstruct(data, IterativeReconstruction(L1Wavelet(2.0f-3); maxit = 30); config = config)
 x2 = reconstruct(data, IterativeReconstruction(TotalVariation2D(1.0f-3); maxit = 30); config = config)
 println("reused config for two methods: ", round(nrmse1(x1), digits = 4), ", ", round(nrmse1(x2), digits = 4))
 
@@ -1008,7 +1008,7 @@ println("silenced despite a verbose config")
 ## A method-owned keyword aimed at the run settings says where it belongs, rather than being
 ## quietly dropped.
 try
-    reconstruct(data, IterativeReconstruction(L1Wavelet2D(2.0f-3)); on_iteration = IterationTrace())
+    reconstruct(data, IterativeReconstruction(L1Wavelet(2.0f-3)); on_iteration = IterationTrace())
 catch e
     println(sprint(showerror, e))
 end

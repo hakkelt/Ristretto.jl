@@ -1,42 +1,57 @@
 """
-	L1Wavelet2D(λ; wavelet=WT.db2, levels=2)
+	L1Wavelet(λ; wavelet = WT.db2, levels = 2, dims = nothing)
 
-Create a L1 wavelet regularization term for 2D images with parameter `λ`. The regularization term is given by `λ‖𝒲x‖₁`,
-where `𝒲` is the 2D wavelet transform operator. The `wavelet` and `levels` parameters control the type of wavelet and the
-number of decomposition levels used in the transform.
+L1 wavelet regularization `λ‖𝒲x‖₁`, where `𝒲` is a 2D or 3D wavelet transform over the spatial
+dimensions of the image, applied separately for every index of the other dimensions.
 
 # Arguments
-- `λ`: Regularization parameter, can be a scalar or an array of the same size as `x`.
-- `wavelet`: (optional) Type of wavelet to use, specified as a `WT.Wavelet`. Default is `WT.db2` (Daubechies 2).
-- `levels`: (optional) Number of decomposition levels in the wavelet transform. Default is `2`.
+- `λ`: regularization weight, a real number, or an array of the size of the wavelet coefficients
+  (`size(get_operator(reg, x), 1)`) to weight every coefficient separately.
+- `wavelet`: the wavelet, a `WT` constant. Default `WT.db2` (Daubechies 2).
+- `levels`: number of decomposition levels. Default `2`.
+- `dims`: the dimensions the transform acts on.
+  - `nothing` (default): the spatial dimensions the acquisition encodes — a 2D transform for a 2D
+    acquisition, also a multi-slice one, and a 3D transform for a 3D acquisition;
+  - `2` or `3`: the first two or three dimensions of the image;
+  - a tuple of names or indices, which must be the leading dimensions of the image:
+    `dims = (:x, :y)` transforms a 3D volume slice by slice, `dims = (:x, :y, :slice)` applies a
+    3D transform across the slices of a multi-slice acquisition.
+
+  Outside `reconstruct`, the default reads the dimensionality from the names of the image (3D when
+  it has a `:z` dimension); an unnamed array with more than two dimensions needs `dims` given.
+
+An image whose size is not divisible by `2^levels` is zero-padded to the next multiple.
 """
-struct L1Wavelet2D{T, W} <: Regularization
+struct L1Wavelet{T, W, D} <: Regularization
     λ::T
     wavelet::W
     levels::Int
-    function L1Wavelet2D(λ; wavelet = WT.db2, levels = 2)
-        return new{typeof(λ), typeof(wavelet)}(λ, wavelet, levels)
+    dims::D
+    function L1Wavelet(λ; wavelet = WT.db2, levels = 2, dims = nothing)
+        _check_spatial_dims(dims, "L1Wavelet")
+        return new{typeof(λ), typeof(wavelet), typeof(dims)}(λ, wavelet, levels, dims)
     end
 end
 
-function get_operator(reg::L1Wavelet2D, x::AbstractArray{T}; threaded::Bool = true) where {T}
-    @argcheck ndims(x) >= 2 "L1Wavelet2D requires at least 2 dimensions in the input variable"
-    img_2D_size = size(x)[1:2]
-    divisions = 2^reg.levels
-    if img_2D_size[1] % divisions != 0 || img_2D_size[2] % divisions != 0
-        padded_size = (
-            ceil(Int, img_2D_size[1] / divisions) * divisions,
-            ceil(Int, img_2D_size[2] / divisions) * divisions,
-        )
-        𝒲 = WaveletOp(T, wavelet(reg.wavelet), padded_size, reg.levels; threaded, array_type = _array_type_of(x))
-        x_view = view(x, :, :, fill(1, ndims(x) - 2)...)
-        𝒵 = ZeroPad(x_view, padded_size .- img_2D_size)
+_with_dims(reg::L1Wavelet, dims) = L1Wavelet(reg.λ; wavelet = reg.wavelet, levels = reg.levels, dims)
+
+# The wavelet transform of the first `N` dimensions of `x`, repeated over the others.
+function _wavelet_operator(
+        wavelet_type, levels::Int, ::Val{N}, x::AbstractArray{T}; threaded::Bool = true
+    ) where {N, T}
+    spatial_size = ntuple(i -> size(x, i), Val(N))
+    divisions = 2^levels
+    if any(!iszero, spatial_size .% divisions)
+        padded_size = cld.(spatial_size, divisions) .* divisions
+        𝒲 = WaveletOp(T, wavelet(wavelet_type), padded_size, levels; threaded, array_type = _array_type_of(x))
+        x_view = view(x, ntuple(_ -> :, Val(N))..., fill(1, ndims(x) - N)...)
+        𝒵 = ZeroPad(x_view, padded_size .- spatial_size)
         𝒲 = 𝒲 * 𝒵
     else
-        𝒲 = WaveletOp(T, wavelet(reg.wavelet), img_2D_size, reg.levels; threaded, array_type = _array_type_of(x))
+        𝒲 = WaveletOp(T, wavelet(wavelet_type), spatial_size, levels; threaded, array_type = _array_type_of(x))
     end
-    if ndims(x) > 2
-        𝒲 = BatchOp(𝒲, size(x)[3:end]; threaded)
+    if ndims(x) > N
+        𝒲 = BatchOp(𝒲, size(x)[(N + 1):end]; threaded)
     end
     if x isa NamedDimsArray
         𝒲 = NamedDimsOp{dimnames(x), dimnames(x)}(𝒲)
@@ -44,80 +59,29 @@ function get_operator(reg::L1Wavelet2D, x::AbstractArray{T}; threaded::Bool = tr
     return 𝒲
 end
 
-function get_affected_dims(::L1Wavelet2D, image_dims)
-    return image_dims[1:2]
+function get_operator(reg::L1Wavelet, x::AbstractArray; threaded::Bool = true)
+    N = _spatial_ndims(reg, dims_of(x))
+    return _wavelet_operator(reg.wavelet, reg.levels, Val(N), x; threaded)
 end
+
+get_affected_dims(reg::L1Wavelet, image_dims) = image_dims[1:_spatial_ndims(reg, image_dims)]
 
 # L1 norm is homogeneous of degree 1, so λ scales linearly (see scale_regularization docstring).
-scale_regularization(reg::L1Wavelet2D, factor::Real) =
-    L1Wavelet2D(reg.λ .* factor; wavelet = reg.wavelet, levels = reg.levels)
+scale_regularization(reg::L1Wavelet, factor::Real) =
+    L1Wavelet(reg.λ .* factor; wavelet = reg.wavelet, levels = reg.levels, dims = reg.dims)
 
-"""
-	L1Wavelet3D(λ; wavelet=WT.db2, levels=2)
+bind_dimensions(reg::L1Wavelet, image_dims) = _with_dims(reg, _spatial_ndims(reg, image_dims))
+_default_spatial_dims(reg::L1Wavelet, n::Int) = reg.dims === nothing ? _with_dims(reg, n) : reg
 
-Create a L1 wavelet regularization term for 3D images with parameter `λ`. The regularization term is given by `λ‖𝒲x‖₁`,
-where `𝒲` is the 3D wavelet transform operator. The `wavelet` and `levels` parameters control the type of wavelet and the
-number of decomposition levels used in the transform.
-
-# Arguments
-- `λ`: Regularization parameter, can be a scalar or an array of the same size as `x`.
-- `wavelet`: (optional) Type of wavelet to use, specified as a `WT.Wavelet`. Default is `WT.db2` (Daubechies 2).
-- `levels`: (optional) Number of decomposition levels in the wavelet transform. Default is `2`.
-"""
-struct L1Wavelet3D{T, W} <: Regularization
-    λ::T
-    wavelet::W
-    levels::Int
-    function L1Wavelet3D(λ; wavelet = WT.db2, levels = 2)
-        return new{typeof(λ), typeof(wavelet)}(λ, wavelet, levels)
-    end
-end
-
-function get_operator(reg::L1Wavelet3D, x::AbstractArray{T}; threaded::Bool = true) where {T}
-    @argcheck ndims(x) >= 3 "L1Wavelet3D requires at least 3 dimensions in the input variable"
-    img_3D_size = size(x)[1:3]
-    divisions = 2^reg.levels
-    if img_3D_size[1] % divisions != 0 ||
-            img_3D_size[2] % divisions != 0 ||
-            img_3D_size[3] % divisions != 0
-        padded_size = (
-            ceil(Int, img_3D_size[1] / divisions) * divisions,
-            ceil(Int, img_3D_size[2] / divisions) * divisions,
-            ceil(Int, img_3D_size[3] / divisions) * divisions,
-        )
-        𝒲 = WaveletOp(T, wavelet(reg.wavelet), padded_size, reg.levels; threaded, array_type = _array_type_of(x))
-        x_view = view(x, :, :, :, fill(1, ndims(x) - 3)...)
-        𝒵 = ZeroPad(x_view, padded_size .- img_3D_size)
-        𝒲 = 𝒲 * 𝒵
-    else
-        𝒲 = WaveletOp(T, wavelet(reg.wavelet), img_3D_size, reg.levels; threaded, array_type = _array_type_of(x))
-    end
-    if ndims(x) > 3
-        𝒲 = BatchOp(𝒲, size(x)[4:end]; threaded)
-    end
-    if x isa NamedDimsArray
-        𝒲 = NamedDimsOp{dimnames(x), dimnames(x)}(𝒲)
-    end
-    return 𝒲
-end
-
-function get_affected_dims(::L1Wavelet3D, image_dims)
-    return image_dims[1:3]
-end
-
-# L1 norm is homogeneous of degree 1, so λ scales linearly (see scale_regularization docstring).
-scale_regularization(reg::L1Wavelet3D, factor::Real) =
-    L1Wavelet3D(reg.λ .* factor; wavelet = reg.wavelet, levels = reg.levels)
-
-function materialize(
-        reg::Union{L1Wavelet2D, L1Wavelet3D}, x::Variable{T}; threaded::Bool
-    ) where {T}
+function materialize(reg::L1Wavelet, x::Variable{T}; threaded::Bool) where {T}
     𝒲 = get_operator(reg, ~x; threaded)
-    λ = real(T)(reg.λ)
-    repr = if reg.λ isa AbstractArray
-        "‖Γ .* 𝒲$(get_name(x))‖₁"
+    if reg.λ isa AbstractArray
+        @argcheck size(reg.λ) == size(𝒲, 1) "L1Wavelet: an array λ must have the size of the wavelet coefficients $(size(𝒲, 1)), got $(size(reg.λ))"
+        λ = convert(AbstractArray{real(T)}, reg.λ)
+        repr = "‖Γ .* 𝒲$(get_name(x))‖₁"
     else
-        @sprintf "%g ⋅ ‖𝒲%s‖₁" λ get_name(x)
+        λ = real(T)(reg.λ)
+        repr = @sprintf "%g ⋅ ‖𝒲%s‖₁" λ get_name(x)
     end
     return StructuredOptimization.Term(1, NormL1(λ; threaded), 𝒲 * x, repr)
 end

@@ -110,7 +110,7 @@ jim(jim(x_direct; title = "Direct (adjoint)"), difference_image(x_direct, x_true
 # positional arguments and everything that tunes the solve as keywords — `maxit`, `reltol` and
 # `algorithm` are all set on the method itself.
 
-method = IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 60)
+method = IterativeReconstruction(L1Wavelet(2.0f-3); maxit = 60)
 x_cs = reconstruct(data, method)
 
 println("CS NRMSE:     ", round(nrmse(x_cs, x_true), digits = 4))

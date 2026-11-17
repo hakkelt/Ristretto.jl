@@ -1,8 +1,8 @@
 using TestItems
 
-@testitem "L1Wavelet2D Regularization" tags = [:regularization] setup = [RegTestSetup, WaveletHelpers] begin
+@testitem "L1Wavelet Regularization" tags = [:regularization] setup = [RegTestSetup, WaveletHelpers] begin
     @testset "constructor" begin
-        reg = L1Wavelet2D(0.1; wavelet = WT.db4, levels = 3)
+        reg = L1Wavelet(0.1; wavelet = WT.db4, levels = 3, dims = 2)
         @test reg.λ == 0.1
         @test reg.wavelet == WT.db4
         @test reg.levels == 3
@@ -10,7 +10,7 @@ using TestItems
 
     @testset "get_operator - no padding needed" for threaded in [false, true]
         x = rand(16, 16)  # divisible by 2^2 = 4
-        reg = L1Wavelet2D(0.1; levels = 2)
+        reg = L1Wavelet(0.1; levels = 2, dims = 2)
         op = get_operator(reg, x; threaded)
         @test op isa WaveletOp
 
@@ -25,7 +25,7 @@ using TestItems
 
     @testset "get_operator - padding needed" for threaded in [false, true]
         x = rand(15, 15)  # not divisible by 2^2 = 4
-        reg = L1Wavelet2D(0.1; levels = 2)
+        reg = L1Wavelet(0.1; levels = 2, dims = 2)
         op = get_operator(reg, x; threaded)
         @test op isa Compose  # WaveletOp * ZeroPad
 
@@ -40,7 +40,7 @@ using TestItems
 
     @testset "get_operator - 3D input (batched)" for threaded in [false, true]
         x = rand(16, 16, 5)
-        reg = L1Wavelet2D(0.1; levels = 2)
+        reg = L1Wavelet(0.1; levels = 2, dims = 2)
         op = get_operator(reg, x; threaded)
         @test op isa BatchOp
 
@@ -56,7 +56,7 @@ using TestItems
 
     @testset "get_operator - frames above the threading threshold" begin
         x = rand(ComplexF32, 512, 512, 2)
-        reg = L1Wavelet2D(0.1; levels = 3)
+        reg = L1Wavelet(0.1; levels = 3, dims = 2)
         serial = get_operator(reg, x; threaded = false)
         threaded = get_operator(reg, x; threaded = true)
         @test threaded * x == serial * x
@@ -70,14 +70,14 @@ using TestItems
 
     @testset "get_operator - dimension check" for threaded in [false, true]
         x = rand(10)  # 1D
-        reg = L1Wavelet2D(0.1)
+        reg = L1Wavelet(0.1; dims = 2)
         @test_throws ArgumentError get_operator(reg, x; threaded)
     end
 
     @testset "materialize" for threaded in [false, true]
         x = rand(16, 16) # rand(16, 16)
         λ = 0.2
-        reg = L1Wavelet2D(λ)
+        reg = L1Wavelet(λ; dims = 2)
         result = Ristretto.calculate(reg, x; threaded)
         @test result isa Real
         @test result ≥ 0  # L1 norm is non-negative
@@ -94,16 +94,16 @@ using TestItems
     @testset "materialize - different wavelets" for threaded in [false, true]
         x = rand(32, 32)
         λ = 0.1
-        reg = L1Wavelet2D(λ; wavelet = WT.haar, levels = 3)
+        reg = L1Wavelet(λ; wavelet = WT.haar, levels = 3, dims = 2)
         result = Ristretto.calculate(reg, x; threaded)
         manual_result = λ * sum(abs, dwt(x, wavelet(WT.haar), 3))
         @test result ≈ manual_result
     end
 end
 
-@testitem "L1Wavelet3D Regularization" tags = [:regularization] setup = [RegTestSetup, WaveletHelpers] begin
+@testitem "L1Wavelet Regularization, 3D transform" tags = [:regularization] setup = [RegTestSetup, WaveletHelpers] begin
     @testset "constructor" begin
-        reg = L1Wavelet3D(0.15; wavelet = WT.haar, levels = 1)
+        reg = L1Wavelet(0.15; wavelet = WT.haar, levels = 1, dims = 3)
         @test reg.λ == 0.15
         @test reg.wavelet == WT.haar
         @test reg.levels == 1
@@ -111,7 +111,7 @@ end
 
     @testset "get_operator - no padding needed" for threaded in [false, true]
         x = rand(8, 8, 8)  # divisible by 2^1 = 2
-        reg = L1Wavelet3D(0.1; levels = 1)
+        reg = L1Wavelet(0.1; levels = 1, dims = 3)
         op = get_operator(reg, x; threaded)
         @test op isa WaveletOp
 
@@ -125,7 +125,7 @@ end
 
     @testset "get_operator - padding needed" for threaded in [false, true]
         x = rand(7, 9, 11)  # not all divisible by 2^1 = 2
-        reg = L1Wavelet3D(0.1; levels = 1)
+        reg = L1Wavelet(0.1; levels = 1, dims = 3)
         op = get_operator(reg, x; threaded)
         @test op isa Compose  # WaveletOp * ZeroPad
 
@@ -138,7 +138,7 @@ end
 
     @testset "get_operator - 4D input (batched)" for threaded in [false, true]
         x = rand(8, 8, 8, 3)
-        reg = L1Wavelet3D(0.1; levels = 1)
+        reg = L1Wavelet(0.1; levels = 1, dims = 3)
         op = get_operator(reg, x; threaded)
         @test op isa BatchOp
 
@@ -151,14 +151,14 @@ end
 
     @testset "get_operator - dimension check" for threaded in [false, true]
         x = rand(10, 10)  # 2D
-        reg = L1Wavelet3D(0.1)
+        reg = L1Wavelet(0.1; dims = 3)
         @test_throws ArgumentError get_operator(reg, x; threaded)
     end
 
     @testset "materialize" for threaded in [false, true]
         x = rand(8, 8, 8)
         λ = 0.25
-        reg = L1Wavelet3D(λ)
+        reg = L1Wavelet(λ; dims = 3)
         result = Ristretto.calculate(reg, x; threaded)
         @test result isa Real
         @test result ≥ 0  # L1 norm is non-negative
@@ -175,13 +175,102 @@ end
     using Ristretto: AbstractOperators
     # Large enough for the transform to thread when it is allowed to.
     for (reg, x) in (
-            (L1Wavelet2D(0.1; levels = 2), randn(ComplexF32, 512, 512)),
-            (L1Wavelet3D(0.1; levels = 2), randn(ComplexF32, 64, 64, 64)),
+            (L1Wavelet(0.1; levels = 2, dims = 2), randn(ComplexF32, 512, 512)),
+            (L1Wavelet(0.1; levels = 2, dims = 3), randn(ComplexF32, 64, 64, 64)),
         )
         serial = get_operator(reg, x; threaded = false)
         threaded = get_operator(reg, x; threaded = true)
         @test !AbstractOperators.is_threaded(serial)
         @test AbstractOperators.is_threaded(threaded) == (Threads.nthreads() > 1)
         @test threaded * x == serial * x
+    end
+end
+
+@testitem "spatial dims of the wavelet regularizers" tags = [:regularization, :reconstruction] setup = [RegTestSetup] begin
+    @testset "accepted forms of dims" begin
+        @test L1Wavelet(0.1).dims === nothing
+        @test L0Wavelet(threshold = 0.1).dims === nothing
+        @test_throws "`dims` must be 2 or 3" L1Wavelet(0.1; dims = 4)
+        @test_throws "`dims` must be nothing, 2, 3, or a tuple" L1Wavelet(0.1; dims = :x)
+        @test_throws "`dims` must be nothing, 2, 3, or a tuple" L0Wavelet(threshold = 0.1, dims = (:x,))
+    end
+
+    @testset "resolution against the image" begin
+        multislice = (:x, :y, :slice)
+        volume = (:x, :y, :z, :time)
+        @test get_affected_dims(L1Wavelet(0.1), multislice) == (:x, :y)
+        @test get_affected_dims(L1Wavelet(0.1), volume) == (:x, :y, :z)
+        @test get_affected_dims(L1Wavelet(0.1; dims = (:x, :y)), volume) == (:x, :y)
+        @test get_affected_dims(L1Wavelet(0.1; dims = (:x, :y, :slice)), multislice) == (:x, :y, :slice)
+        @test get_affected_dims(L1Wavelet(0.1; dims = 3), 1:4) == 1:3
+        @test get_affected_dims(L1Wavelet(0.1; dims = (1, 2)), 1:3) == 1:2
+        @test get_affected_dims(L1Wavelet(0.1), 1:2) == 1:2
+        @test get_affected_dims(L0Wavelet(threshold = 0.1), volume) == (:x, :y, :z)
+        @test get_affected_dims(L0Wavelet(count = 3), volume) == volume
+        @test bind_dimensions(L1Wavelet(0.1), volume).dims == 3
+        @test bind_dimensions(L0Wavelet(threshold = 0.1, dims = (:x, :y)), volume).dims == 2
+        @test_throws "unnamed dimensions does not tell a 2D from a 3D transform" get_affected_dims(L1Wavelet(0.1), 1:3)
+        @test_throws "must list the leading dimensions of the image in order" get_affected_dims(L1Wavelet(0.1; dims = (:y, :x)), multislice)
+        @test_throws "must list the leading dimensions" get_affected_dims(L1Wavelet(0.1; dims = (:x, :y, :time)), volume)
+        @test_throws "requires an image with at least 3 dimensions" get_operator(L1Wavelet(0.1; dims = 3), rand(8, 8))
+    end
+
+    @testset "the default follows the acquisition" begin
+        x = rand(ComplexF32, 16, 16, 4)
+        acq2 = simulate_acquisition(x, AcquisitionInfo(; is3D = false, image_size = (16, 16)); inverse_crime_check = false)
+        acq3 = simulate_acquisition(x, AcquisitionInfo(; is3D = true, image_size = (16, 16, 4)); inverse_crime_check = false)
+        with_dims(dims) = IterativeReconstruction(L1Wavelet(1.0f-2; levels = 1, dims); maxit = 5)
+        default = with_dims(nothing)
+        @test Ristretto._default_spatial_dims(default, acq2).regularization[1].dims == 2
+        @test Ristretto._default_spatial_dims(default, acq3).regularization[1].dims == 3
+        @test unname(reconstruct(acq2, default)) ≈ unname(reconstruct(acq2, with_dims(2)))
+        @test unname(reconstruct(acq3, default)) ≈ unname(reconstruct(acq3, with_dims(3)))
+        @test !(unname(reconstruct(acq3, default)) ≈ unname(reconstruct(acq3, with_dims(2))))
+
+        components = IterativeReconstruction(Component(:a, L1Wavelet(1.0f-2)), Component(:b, L1Image(1.0f-2)))
+        @test Ristretto._default_spatial_dims(components, acq3).regularization[1].regularizations[1].dims == 3
+        explicit = IterativeReconstruction(L0Wavelet(threshold = 0.1, dims = 2))
+        @test Ristretto._default_spatial_dims(explicit, acq3).regularization[1].dims == 2
+    end
+
+    @testset "a 2D transform of a volume is the transform of each slice" begin
+        x = rand(ComplexF32, 16, 16, 4)
+        per_slice = L1Wavelet(0.1; levels = 1, dims = 2)
+        W = get_operator(per_slice, x; threaded = false)
+        W1 = get_operator(per_slice, x[:, :, 1]; threaded = false)
+        for k in axes(x, 3)
+            @test (W * x)[:, :, k] ≈ W1 * x[:, :, k]
+        end
+        named = NamedDimsArray{(:x, :y, :z)}(x)
+        by_name = get_operator(L1Wavelet(0.1; levels = 1, dims = (:x, :y)), named; threaded = false)
+        @test unname(by_name * named) ≈ W * x
+        volumetric = get_operator(L1Wavelet(0.1; levels = 1), named; threaded = false)
+        @test !(unname(volumetric * named) ≈ W * x)
+        @test unname(volumetric * named) ≈ get_operator(L1Wavelet(0.1; levels = 1, dims = 3), x; threaded = false) * x
+    end
+
+    @testset "a 3D transform across the slices of a multi-slice acquisition" begin
+        slices = NamedDimsArray{(:x, :y, :slice)}(rand(ComplexF32, 16, 16, 4))
+        acq = simulate_acquisition(
+            slices, AcquisitionInfo(NamedDimsArray{(:kx, :ky, :slice)}(zeros(ComplexF32, 16, 16, 4)); is3D = false);
+            inverse_crime_check = false
+        )
+        config = ReconstructionConfig()
+        with_dims(dims) = IterativeReconstruction(L1Wavelet(1.0f-2; levels = 1, dims); maxit = 5)
+        @test Ristretto.get_task_splitting_plan(acq, with_dims((:x, :y, :slice)), config) === nothing
+        @test Ristretto.get_task_splitting_plan(acq, with_dims(nothing), config) !== nothing
+        @test unname(reconstruct(acq, with_dims((:x, :y, :slice)))) ≈ unname(reconstruct(acq, with_dims(3)))
+    end
+
+    @testset "an array λ weights every coefficient" begin
+        x = rand(16, 16)
+        W = get_operator(L1Wavelet(1.0; levels = 1), x; threaded = false)
+        Γ = rand(size(W, 1)...)
+        reg = L1Wavelet(Γ; levels = 1)
+        @test calculate(reg, x; threaded = false) ≈ sum(Γ .* abs.(W * x))
+        @test scale_regularization(reg, 2.0).λ ≈ 2 .* Γ
+        @test_throws "an array λ must have the size of the wavelet coefficients" materialize(
+            L1Wavelet(rand(4, 4); levels = 1), Variable(copy(x)); threaded = false
+        )
     end
 end

@@ -72,7 +72,7 @@ ignored, which is what happened before this split.
 
 ```@example recon
 acq = acq_cartesian # hide
-method = IterativeReconstruction(L1Wavelet2D(5e-3); maxit = 50, reltol = 1e-5)   # method parameters
+method = IterativeReconstruction(L1Wavelet(5e-3); maxit = 50, reltol = 1e-5)   # method parameters
 reconstruct(acq, method; scaling = QuantileScaling(), verbosity = Silent())      # run settings as keywords
 config = ReconstructionConfig(; scaling = QuantileScaling())                      # or reusable
 reconstruct(acq, method; config, verbosity = Verbose())                          # keywords override it
@@ -188,8 +188,8 @@ combination gets. Additive models (a low-rank background plus a sparse foregroun
 result of a neighbouring λ in a parameter sweep.
 
 ```@example recon
-x_l1 = reconstruct(acq, IterativeReconstruction(L1Wavelet2D(5e-3)))
-x = reconstruct(acq, IterativeReconstruction(L1Wavelet2D(3e-3)); x₀ = x_l1)
+x_l1 = reconstruct(acq, IterativeReconstruction(L1Wavelet(5e-3)))
+x = reconstruct(acq, IterativeReconstruction(L1Wavelet(3e-3)); x₀ = x_l1)
 nothing # hide
 ```
 

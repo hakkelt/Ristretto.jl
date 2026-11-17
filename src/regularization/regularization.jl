@@ -128,7 +128,7 @@ julia> using Ristretto
 
 julia> x = Variable(8, 8);
 
-julia> reg = L1Wavelet2D(0.2, wavelet=WT.db2, levels=2);
+julia> reg = L1Wavelet(0.2, wavelet=WT.db2, levels=2);
 
 julia> op = get_operator(reg, ~x; threaded=false)
 WaveletOp{Float64,WT.Daubechies{2}}(Float64, (8, 8), WT.Daubechies{2}(), 2)
@@ -209,12 +209,74 @@ one), the regularization term has the same relative strength as it would with an
 original `λ`.
 
 For a term `λ^k ⋅ h(x)` with `h` homogeneous of degree `p` in `x`, this requires `λ_eff = λ ⋅ factor^((2-p)/k)`.
-L1-type terms (`k=1, p=1`, e.g. `L1Image`, `L1Wavelet2D/3D`, `TotalVariation2D/3D`, `L1TemporalFourier`, `LowRank`)
+L1-type terms (`k=1, p=1`, e.g. `L1Image`, `L1Wavelet`, `TotalVariation2D/3D`, `L1TemporalFourier`, `LowRank`)
 therefore scale `λ` linearly with `factor`. Quadratic penalties (`L2Image`, `k=2, p=2`) and rank constraints
 (`LowRank(; max_rank)`, which has no `λ`) are already scale-consistent and need no correction; the default falls back to
 returning `reg` unchanged.
 """
 scale_regularization(reg::Regularization, factor::Real) = reg
+
+"""
+	_check_spatial_dims(dims, name)
+
+Validate the `dims` argument of a spatial regularization: `nothing`, `2`, `3`, or a tuple of two
+or three dimension names or indices. `name` names the regularization in the error message.
+"""
+function _check_spatial_dims(dims, name)
+    dims === nothing && return nothing
+    if dims isa Integer
+        @argcheck dims in (2, 3) "$name: `dims` must be 2 or 3 when it is a number, got $dims"
+        return nothing
+    end
+    @argcheck dims isa Tuple && length(dims) in (2, 3) && (all(d -> d isa Symbol, dims) || all(d -> d isa Integer, dims)) "$name: `dims` must be nothing, 2, 3, or a tuple of two or three dimension names or indices, got $(repr(dims))"
+    return nothing
+end
+
+"""
+	_resolve_spatial_dims(dims, image_dims, name) -> Int
+
+The number of leading image dimensions a spatial regularization with the argument `dims` acts on,
+for an image with the dimensions `image_dims` (names, or `1:ndims`):
+
+- `nothing`: 3 when the image has a dimension named `:z`, else 2. An image without dimension
+  names gets a 2D transform when it has two dimensions; with more it does not say which it is,
+  so this is an error there (`reconstruct` fills in the acquisition's own dimensionality
+  beforehand, see `_default_spatial_dims`);
+- `2` or `3`: that many;
+- a tuple of names or indices: its length, after checking that it lists the leading dimensions
+  of the image in order. The transforms act on leading dimensions and repeat over the rest.
+"""
+function _resolve_spatial_dims(dims, image_dims, name)
+    n = if dims === nothing
+        if first(image_dims) isa Symbol
+            :z in image_dims ? 3 : 2
+        else
+            @argcheck length(image_dims) == 2 "$name: an image with $(length(image_dims)) unnamed dimensions does not tell a 2D from a 3D transform; pass `dims = 2` or `dims = 3`"
+            2
+        end
+    elseif dims isa Integer
+        Int(dims)
+    else
+        leading = Tuple(image_dims)[1:min(length(dims), length(image_dims))]
+        @argcheck dims == leading "$name: `dims` must list the leading dimensions of the image in order, got $(repr(dims)) for an image with dimensions $(Tuple(image_dims))"
+        length(dims)
+    end
+    @argcheck n <= length(image_dims) "$name with a $(n)D transform requires an image with at least $n dimensions, got $(length(image_dims))"
+    return n
+end
+
+_spatial_ndims(reg::Regularization, image_dims) =
+    _resolve_spatial_dims(reg.dims, image_dims, nameof(typeof(reg)))
+
+"""
+	_default_spatial_dims(reg, n)
+
+`reg` with `dims = nothing` replaced by the number `n` of spatial dimensions the acquisition
+encodes. Regularizations without a `dims` argument, and those whose `dims` is set, are returned
+as they are.
+"""
+_default_spatial_dims(reg::Regularization, n::Int) = reg
+_default_spatial_dims(regs::Tuple, n::Int) = map(r -> _default_spatial_dims(r, n), regs)
 
 """
 	bind_dimensions(reg, image_dims)

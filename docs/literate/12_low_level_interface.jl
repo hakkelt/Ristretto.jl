@@ -156,7 +156,7 @@ println("‖𝒜‖ (converged from below):  ", round(L_lower, digits = 5))
 # inspect it, hand it to a solver yourself, or modify it. It returns the terms, the image variable
 # and the auxiliary variables the regularizers introduced.
 
-terms, x_var, auxiliaries = build_model(𝒜, y, (L1Wavelet2D(2.0f-3),))
+terms, x_var, auxiliaries = build_model(𝒜, y, (L1Wavelet(2.0f-3),))
 for t in terms
     println(t)
 end
@@ -187,7 +187,7 @@ println("converged in ", iterations, " iterations")
 nrmse(x) = norm(abs.(x) - abs.(x_true)) / norm(abs.(x_true))
 println("hand-written NRMSE:  ", round(nrmse(~x̂), digits = 4))
 
-x_api = reconstruct(data, IterativeReconstruction(L1Wavelet2D(λ); maxit = 60))
+x_api = reconstruct(data, IterativeReconstruction(L1Wavelet(λ); maxit = 60))
 println("`reconstruct` NRMSE: ", round(nrmse(x_api), digits = 4))
 
 ## The two are the same problem but not the same run: `reconstruct` also scales the data, hands
@@ -265,7 +265,7 @@ println("singular values after:  ", round.(svdvals(p_nuc)[1:6], digits = 3))
 #-
 ## Ristretto's regularizers expose the same thing through `calculate` (the value) and `get_operator`
 ## (the transform), which is what the extension interface is built on.
-reg = L1Wavelet2D(2.0f-3)
+reg = L1Wavelet(2.0f-3)
 println("value of the term at x_true: ", round(calculate(reg, x_true), digits = 4))
 println("its operator: ", typeof(get_operator(reg, x_true)).name.name)
 println("dimensions it couples: ", get_affected_dims(reg, (:x, :y, :slice)))
@@ -584,10 +584,10 @@ println("ISTA:   ", get_assumptions(ISTA()))
 # the other — a from-scratch ISTA that is correct must track the fork's to solver tolerance.
 
 x_myista = reconstruct(
-    data, IterativeReconstruction(L1Wavelet2D(2.0f-3); algorithm = MyISTA(), maxit = 60, reltol = 0.0)
+    data, IterativeReconstruction(L1Wavelet(2.0f-3); algorithm = MyISTA(), maxit = 60, reltol = 0.0)
 )
 x_ista = reconstruct(
-    data, IterativeReconstruction(L1Wavelet2D(2.0f-3); algorithm = ISTA(), maxit = 60, reltol = 0.0)
+    data, IterativeReconstruction(L1Wavelet(2.0f-3); algorithm = ISTA(), maxit = 60, reltol = 0.0)
 )
 
 println("MyISTA NRMSE:            ", round(nrmse(x_myista), digits = 4))
@@ -607,7 +607,7 @@ using Ristretto.ProximalAlgorithms: ZeroFPR, ZeroFPRIteration
 println("ZeroFPR: ", get_assumptions(ZeroFPR()))
 
 x_zerofpr = reconstruct(
-    data, IterativeReconstruction(L1Wavelet2D(2.0f-3); algorithm = ZeroFPR(), maxit = 60)
+    data, IterativeReconstruction(L1Wavelet(2.0f-3); algorithm = ZeroFPR(), maxit = 60)
 )
 println("FISTA   NRMSE: ", round(nrmse(x_api), digits = 4))
 println("ZeroFPR NRMSE: ", round(nrmse(x_zerofpr), digits = 4))

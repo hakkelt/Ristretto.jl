@@ -41,6 +41,6 @@ xs = reconstruct(acq1)
 report("SENSE, one frame", xs)
 save_image("ocmr_cine_fully_sampled_sense", xs)
 
-xcs = reconstruct(acq1, IterativeReconstruction(L1Wavelet2D(1.0f-3); maxit = 30))
+xcs = reconstruct(acq1, IterativeReconstruction(L1Wavelet(1.0f-3); maxit = 30))
 report("CS, wavelet sparsity", xcs)
 save_image("ocmr_cine_fully_sampled_cs", xcs)

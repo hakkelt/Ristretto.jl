@@ -88,8 +88,8 @@ using TestItems
             SecondOrderTotalVariation2D(0.02f0),
             TotalGeneralizedVariation2D(0.02f0),
             EdgePreservingRoughness2D(0.02f0),
-            L1Wavelet2D(0.02f0),
-            L0Wavelet2D(; threshold = 1.0e-3),
+            L1Wavelet(0.02f0; dims = 2),
+            L0Wavelet(; threshold = 1.0e-3, dims = 2),
             L0Image(; threshold = 1.0e-3),
             NonNegative(; complex_handling = :real),
         )

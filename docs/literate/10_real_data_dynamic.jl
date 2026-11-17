@@ -355,7 +355,7 @@ end
 # ## 6. Choosing λ per method
 #
 # Every method below is a different penalty on a different transform, so its λ lives on a
-# different scale — nothing about "λ = 0.02" is comparable between `L1Wavelet2D` and `LowRank`.
+# different scale — nothing about "λ = 0.02" is comparable between `L1Wavelet` and `LowRank`.
 # Comparing methods at a shared λ, or at whatever λ each one was first written with, mostly
 # measures how lucky those choices were. So: a short log-spaced sweep per method, per pattern,
 # and each method is reported at the λ that minimizes its **dynamic** error.
@@ -380,8 +380,8 @@ end
 sweeps = (
     "L2Image (per frame)" =>
         ([2.0e-2, 8.0e-2, 3.0e-1], λ -> IterativeReconstruction(L2Image(λ); maxit = 20)),
-    "L1Wavelet2D (per frame)" =>
-        ([1.0e-3, 3.0e-3, 1.0e-2], λ -> IterativeReconstruction(L1Wavelet2D(λ); maxit = 30)),
+    "L1Wavelet (per frame)" =>
+        ([1.0e-3, 3.0e-3, 1.0e-2], λ -> IterativeReconstruction(L1Wavelet(λ); maxit = 30)),
     "L1TemporalFourier" =>
         ([3.0e-4, 1.0e-3, 3.0e-3], λ -> IterativeReconstruction(L1TemporalFourier(λ; time_dim = :time); maxit = 30)),
     "TemporalTotalVariation" =>
@@ -546,7 +546,7 @@ end
 #md # | method | 1 thread | 4 threads | 16 threads |
 #md # |---|---:|---:|---:|
 #md # | L2Image (per frame) | 5.49 s | 1.53 s | 0.82 s |
-#md # | L1Wavelet2D (per frame) | 11.31 s | 3.15 s | 1.54 s |
+#md # | L1Wavelet (per frame) | 11.31 s | 3.15 s | 1.54 s |
 #md # | L1TemporalFourier | 4.58 s | 2.11 s | 1.86 s |
 #md # | TemporalTotalVariation | 25.80 s | 8.76 s | 8.50 s |
 #md # | LowRank | 4.12 s | 5.15 s | 4.37 s |
@@ -569,7 +569,7 @@ end
 col = argmax(vec(sum(motion; dims = 1)))
 println("profiling column ", col)
 
-profile_methods = ("L1Wavelet2D (per frame)", "TemporalTotalVariation", "L+S (LowRank+L1Image)")
+profile_methods = ("L1Wavelet (per frame)", "TemporalTotalVariation", "L+S (LowRank+L1Image)")
 profiles = (
     "reference" => reference[:, col, :],
     "zero-filled" => abs.(unname(x_zf_interleaved))[:, col, :],
@@ -796,8 +796,8 @@ end
 
 #-
 sweeps_sp = (
-    "L1Wavelet2D (per frame)" =>
-        ([1.0e-2, 3.0e-2, 1.0e-1], λ -> IterativeReconstruction(L1Wavelet2D(λ); maxit = 40)),
+    "L1Wavelet (per frame)" =>
+        ([1.0e-2, 3.0e-2, 1.0e-1], λ -> IterativeReconstruction(L1Wavelet(λ); maxit = 40)),
     "L1TemporalFourier" =>
         ([1.0e-3, 3.0e-3, 1.0e-2], λ -> IterativeReconstruction(L1TemporalFourier(λ; time_dim = :time); maxit = 40)),
     "LowRank" =>
@@ -886,7 +886,7 @@ end
 # the time `TemporalTotalVariation` takes (section 8). `L+S`, the most elaborate model here, costs
 # up to half again as much as `LowRank` alone, trails `TemporalTotalVariation` on the fixed
 # pattern and is beaten by both on the interleaved one. Against all of them, per-frame
-# `L1Wavelet2D` runs in seconds on a multi-core machine and lands some 20%
+# `L1Wavelet` runs in seconds on a multi-core machine and lands some 20%
 # behind the winner on the fixed pattern and some 60% behind on the interleaved one: a real gap
 # where the sampling gives the temporal models something to exploit, and a small one where it
 # does not. If a hundred slices have to

@@ -25,7 +25,7 @@ if length(ARGS) >= 1 && ARGS[1] == "child"
         if name == "cartesian_wavelet"
             pattern = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(3), 3.0; center_fraction = 0.1), (n, n))
             acq = AcquisitionInfo(is3D = false, image_size = (n, n), subsampling = pattern, sensitivity_maps = smaps)
-            return simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true), IterativeReconstruction(L1Wavelet2D(0.005f0); algorithm = FISTA(), maxit = 20)
+            return simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true), IterativeReconstruction(L1Wavelet(0.005f0); algorithm = FISTA(), maxit = 20)
         elseif name == "radial_tv"
             traj = Float32.(radial_trajectory(2n, 32))
             acq = AcquisitionInfo(; trajectory = traj, image_size = (n, n), sensitivity_maps = smaps)

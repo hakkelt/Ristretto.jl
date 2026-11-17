@@ -1,9 +1,9 @@
 using TestItems
 
 @testitem "Threading Tests" tags = [:regularization] setup = [RegTestSetup] begin
-    @testset "L1Wavelet2D with threading" begin
+    @testset "L1Wavelet with threading" begin
         x = rand(16, 16, 4)
-        reg = L1Wavelet2D(0.1)
+        reg = L1Wavelet(0.1; dims = 2)
         op_threaded = get_operator(reg, x; threaded = true)
         op_sequential = get_operator(reg, x; threaded = false)
         @test size(op_threaded) == size(op_sequential)
@@ -45,7 +45,7 @@ end
 
     @testset "Operator type consistency" begin
         x = randn(Float32, 8, 8)
-        reg = L1Wavelet2D(0.1f0)
+        reg = L1Wavelet(0.1f0; dims = 2)
         op = get_operator(reg, x; threaded = false)
         result = op * x
         @test eltype(result) == Float32
@@ -70,7 +70,7 @@ end
 
     @testset "High levels wavelet" begin
         x = rand(32, 32)
-        reg = L1Wavelet2D(0.1; levels = 4)  # High decomposition level
+        reg = L1Wavelet(0.1; levels = 4, dims = 2)  # High decomposition level
         op = get_operator(reg, x; threaded = false)
         result = op * x
         @test length(result) == length(x)
@@ -102,11 +102,11 @@ end
         @test res_calc ≈ λ * norm(x, 1)
     end
 
-    @testset "L1Wavelet2D NamedDims" for threaded in [false, true]
+    @testset "L1Wavelet NamedDims" for threaded in [false, true]
         x = rand(16, 16)
         x_named = NamedDimsArray(x, (:x, :y))
         λ = 0.1
-        reg = L1Wavelet2D(λ; levels = 2)
+        reg = L1Wavelet(λ; levels = 2, dims = 2)
         op = get_operator(reg, x_named; threaded)
         coeffs = op * x_named
         manual = dwt(x, wavelet(WT.db2), 2)
@@ -115,11 +115,11 @@ end
         @test res_calc ≈ λ * sum(abs, manual)
     end
 
-    @testset "L1Wavelet3D NamedDims" for threaded in [false, true]
+    @testset "L1Wavelet NamedDims" for threaded in [false, true]
         x = rand(8, 8, 8)
         x_named = NamedDimsArray(x, (:x, :y, :z))
         λ = 0.25
-        reg = L1Wavelet3D(λ; levels = 1)
+        reg = L1Wavelet(λ; levels = 1, dims = 3)
         op = get_operator(reg, x_named; threaded)
         coeffs = op * x_named
         x_rec = op' * coeffs
@@ -174,8 +174,8 @@ end
         @test Ristretto.scale_regularization(TotalVariation3D(0.2), factor).λ ≈ 0.2 * factor
         @test Ristretto.scale_regularization(L1TemporalFourier(0.3), factor).λ ≈ 0.3 * factor
         @test Ristretto.scale_regularization(LowRank(0.4), factor).λ ≈ 0.4 * factor
-        @test Ristretto.scale_regularization(L1Wavelet2D(0.5), factor).λ ≈ 0.5 * factor
-        @test Ristretto.scale_regularization(L1Wavelet3D(0.5), factor).λ ≈ 0.5 * factor
+        @test Ristretto.scale_regularization(L1Wavelet(0.5; dims = 2), factor).λ ≈ 0.5 * factor
+        @test Ristretto.scale_regularization(L1Wavelet(0.5; dims = 3), factor).λ ≈ 0.5 * factor
 
         # array-valued λ is scaled elementwise
         λ_arr = rand(4, 4)
@@ -191,7 +191,7 @@ end
     end
 
     @testset "auxiliary fields are preserved" begin
-        reg = L1Wavelet2D(0.5; levels = 3)
+        reg = L1Wavelet(0.5; levels = 3, dims = 2)
         scaled = Ristretto.scale_regularization(reg, 2.0)
         @test scaled.wavelet == reg.wavelet
         @test scaled.levels == reg.levels

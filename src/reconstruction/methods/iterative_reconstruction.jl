@@ -73,7 +73,7 @@ allocation for this feature.
 
 ```julia
 trace = IterationTrace(x -> nrmse(x, reference))
-reconstruct(acq, IterativeReconstruction(L1Wavelet2D(0.01); maxit = 60, on_iteration = trace))
+reconstruct(acq, IterativeReconstruction(L1Wavelet(0.01); maxit = 60, on_iteration = trace))
 trace.iterations, trace.times, trace.values  # for an NRMSE-vs-iteration / -vs-time plot
 ```
 """

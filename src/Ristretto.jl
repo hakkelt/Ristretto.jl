@@ -65,12 +65,12 @@ const LBFGS = ProximalAlgorithms.LimitedMemoryBFGS
 # See NAMING.md for the rules governing this split.
 
 # Regularization terms
-export L2Image, L1Image, L1Wavelet2D, L1Wavelet3D, L1Contourlet, TotalVariation2D, TotalVariation3D, L1TemporalFourier, LowRank
+export L2Image, L1Image, L1Wavelet, L1Contourlet, TotalVariation2D, TotalVariation3D, L1TemporalFourier, LowRank
 export AnisotropicTotalVariation2D, AnisotropicTotalVariation3D
 export TemporalTotalVariation, JointSparsity, LocallyLowRank, ReferencePrior, NonNegative, BoxConstraint
 export SecondOrderTotalVariation2D, SecondOrderTotalVariation3D, MultiScaleLowRank, StructuredLowRank
 export EdgePreservingRoughness2D, EdgePreservingRoughness3D, TotalGeneralizedVariation2D, TotalGeneralizedVariation3D
-export L0Image, L0Wavelet2D, L0Wavelet3D, PlugAndPlay
+export L0Image, L0Wavelet, PlugAndPlay
 # Established second names for two of the terms above (NAMING.md rule 2.1)
 export Tikhonov, LLR
 
@@ -121,7 +121,7 @@ export LinearOrdering, GoldenAngle, TinyGoldenAngle, Archimedean, VariableDensit
 # Individual names reexported from dependencies because a non-expert has to type them.
 # Never reexport a whole dependency (NAMING.md rule 6.4).
 export NamedDimsArray, dimnames, unname   # build the input array
-export WT, wavelet                        # L1Wavelet2D(λ; wavelet = WT.db4)
+export WT, wavelet                        # L1Wavelet(λ; wavelet = WT.db4)
 export ContourletParams, parabolic_levels # L1Contourlet
 
 # Extension surface: dispatch on these, subtype them, or implement them for a new component.

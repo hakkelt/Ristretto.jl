@@ -436,13 +436,13 @@ jim(abs.(unname(x_zf)); title = "zero-filled, undersampled", size = (480, 420))
 #-
 ## λ is larger here than on the phantom of tutorial 5: this is 0.3 T data with four channels, so
 ## the SNR is low and the noise, not the aliasing, is what limits the result. The values below are
-## the minima of a λ sweep on this exact acquisition (the sweep for `L1Wavelet2D` is the cell after
+## the minima of a λ sweep on this exact acquisition (the sweep for `L1Wavelet` is the cell after
 ## the panels, and it prints its own minimum rather than leaving you to read it off the plot).
 methods = (
     "L2Image (CG-SENSE)" => IterativeReconstruction(L2Image(1.0f-2); maxit = 30),
-    "L1Wavelet2D" => IterativeReconstruction(L1Wavelet2D(6.0f-3); maxit = 60),
+    "L1Wavelet" => IterativeReconstruction(L1Wavelet(6.0f-3); maxit = 60),
     "TotalVariation2D" => IterativeReconstruction(TotalVariation2D(6.0f-3); maxit = 60),
-    "wavelet + TV" => IterativeReconstruction(L1Wavelet2D(5.0f-3), TotalVariation2D(3.0f-3); algorithm = ADMM(), maxit = 60),
+    "wavelet + TV" => IterativeReconstruction(L1Wavelet(5.0f-3), TotalVariation2D(3.0f-3); algorithm = ADMM(), maxit = 60),
     "TGV" => IterativeReconstruction(TotalGeneralizedVariation2D(6.0f-3); algorithm = ADMM(), maxit = 60),
 )
 
@@ -484,7 +484,7 @@ jim(
 ## noise for blur faster than it removes aliasing.
 λs = [1.0e-3, 3.0e-3, 6.0e-3, 1.0e-2, 2.0e-2, 5.0e-2]
 errs = map(λs) do λ
-    rel_err(reconstruct(acq_us, IterativeReconstruction(L1Wavelet2D(λ); maxit = 60)))
+    rel_err(reconstruct(acq_us, IterativeReconstruction(L1Wavelet(λ); maxit = 60)))
 end
 for (λ, e) in zip(λs, errs)
     println("λ = ", rpad(λ, 8), " relative error ", round(e, digits = 4))
@@ -526,7 +526,7 @@ acq_pi = AcquisitionInfo(
 
 x_grappa = reconstruct(acq_pi, GRAPPA(kernel_size = (3, 2), calib_size = (size(ksp, 1), 24)))
 x_sense = reconstruct(acq_pi, IterativeReconstruction(L2Image(1.0f-2); maxit = 30))
-x_sense_cs = reconstruct(acq_pi, IterativeReconstruction(L1Wavelet2D(1.0f-2); maxit = 60))
+x_sense_cs = reconstruct(acq_pi, IterativeReconstruction(L1Wavelet(1.0f-2); maxit = 60))
 
 println("GRAPPA               ", round(rel_err(x_grappa), digits = 4))
 println("SENSE (L2, CG)       ", round(rel_err(x_sense), digits = 4))
@@ -553,7 +553,7 @@ jim(
 #
 # For plain SENSE there is a closed-form $g$ map, because the reconstruction is a linear
 # operator you can write down. Every interesting reconstruction in this tutorial is **not**
-# linear: `L1Wavelet2D` thresholds, `TotalVariation2D` and TGV solve a non-smooth problem, GRAPPA
+# linear: `L1Wavelet` thresholds, `TotalVariation2D` and TGV solve a non-smooth problem, GRAPPA
 # fits kernels from the data. There is no matrix to invert, so there is no analytic $g$.
 #
 # ### How pseudo-replicas answer it anyway
@@ -623,7 +623,7 @@ jim(
 # everywhere, but part of that is bias, not a better-conditioned inverse.
 
 res_cs = pseudo_replica(
-    acq_us, IterativeReconstruction(L1Wavelet2D(2.0f-2); maxit = 30);
+    acq_us, IterativeReconstruction(L1Wavelet(2.0f-2); maxit = 30);
     replicas = 16, noise_std = noise_level, scaling = NoScaling()
 )
 

@@ -17,7 +17,7 @@ all other dimensions, the entries of `x` along the dimension `dim`.
   images using correlated sparsity*, Magn Reson Imaging 2011, and Huang et al., *Fast multi-contrast MRI
   reconstruction*, Magn Reson Imaging 2014.
 - Applied to a sparsifying transform of the image it becomes the multi-contrast analogue of
-  [`L1Wavelet2D`](@ref); applied directly in image domain it is the multi-channel analogue of
+  [`L1Wavelet`](@ref); applied directly in image domain it is the multi-channel analogue of
   [`L1Image`](@ref).
 - [`TotalVariation2D`](@ref) and [`TotalVariation3D`](@ref) use the same mixed norm, with the groups formed
   by the gradient directions instead of an image dimension.

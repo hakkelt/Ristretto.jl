@@ -619,7 +619,7 @@ end
     end
 
     @testset "maxit/reltol are method-owned" begin
-        reg = L1Wavelet2D(1.0f-3)
+        reg = L1Wavelet(1.0f-3; dims = 2)
         @test iteration_numbers(
             IterativeReconstruction(reg; algorithm = FISTA(maxit = 7), maxit = nothing, reltol = nothing)
         ) == collect(1:7)
