@@ -87,7 +87,8 @@ function simulate_acquisition(
         _simulate_on_finer_grid(phantom, acq_info, grid)
     end
     smaps = _returned_maps(acq_info, grid, keep_sensitivity_maps)
-    return NonCartesianAcquisitionInfo(acq_info; kspace_data = ksp, sensitivity_maps = smaps)
+    frame_dims = _simulation_frame_dims_count(acq_info, phantom)
+    return NonCartesianAcquisitionInfo(acq_info; kspace_data = ksp, sensitivity_maps = smaps, frame_dims)
 end
 
 # The k-space of `image` on the reconstruction grid itself, `size(image)[1:nspatial] == image_size`.
@@ -143,7 +144,8 @@ function _simulate_on_grid(image, acq_info::NonCartesianAcquisitionInfo; operato
     # those batch axes.
     traj = acq_info.trajectory
     nspatial = acq_info.is3D ? 3 : 2
-    nsample = ndims(traj) - 1 - _simulation_frame_dims_count(traj, image, nspatial, acq_info.kspace_data)
+    nframe = _simulation_frame_dims_count(acq_info, image)
+    nsample = ndims(traj) - 1 - nframe
     sample_dims = size(traj)[2:(nsample + 1)]
     batch_dims = size(image)[(nspatial + 1):end]
     ncoil = isnothing(acq_info.sensitivity_maps) ? () : (size(acq_info.sensitivity_maps, nspatial + 1),)
@@ -156,7 +158,7 @@ function _simulate_on_grid(image, acq_info::NonCartesianAcquisitionInfo; operato
         ksp = NamedDimsArray{(sample_dimnames..., coil_dimnames..., batch_dimnames...)}(NamedDims.unname(ksp))
     end
 
-    acq_info = NonCartesianAcquisitionInfo(acq_info; kspace_data = ksp)
+    acq_info = NonCartesianAcquisitionInfo(acq_info; kspace_data = ksp, frame_dims = nframe)
     E = get_encoding_operator(acq_info; fast_planning = true, operator_kwargs...)
     if eltype(image) <: Real
         image = complex.(image)
@@ -165,13 +167,15 @@ function _simulate_on_grid(image, acq_info::NonCartesianAcquisitionInfo; operato
     return ksp
 end
 
-# The frame axes of a trajectory being simulated. An acquisition that carries k-space has had them
-# read by its constructor already. Otherwise they are the trajectory's trailing axes named like the
+# The frame axes of a trajectory being simulated. An acquisition that carries k-space, or was given
+# `frame_dims`, states them already. Otherwise they are the trajectory's trailing axes named like the
 # image's trailing batch axes, any sample axis remaining; a plain-array trajectory has no names to
 # tell a frame axis from a sample axis of the same size (24 spokes for a 24-frame cine), so it is
 # shared, as the constructor reads it when the sizes alone allow both.
-function _simulation_frame_dims_count(traj, image, nspatial::Int, ksp)
-    isnothing(ksp) || return _trajectory_frame_dims_count(traj, ksp)
+function _simulation_frame_dims_count(acq_info::NonCartesianAcquisitionInfo, image)
+    isnothing(acq_info.frame_dims) || return acq_info.frame_dims
+    traj = acq_info.trajectory
+    nspatial = acq_info.is3D ? 3 : 2
     (traj isa NamedDimsArray && image isa NamedDimsArray) || return 0
     s = dimnames(traj)[2:end]
     b = dimnames(image)[(nspatial + 1):end]
@@ -417,7 +421,7 @@ function _simulate_on_finer_grid(phantom, acq_info::NonCartesianAcquisitionInfo,
     w = map(CartesianIndices(size(host_traj)[2:end])) do I
         amplitude * cispi(2 * sum(T(host_traj[d, I]) * recon[d] * δ[d] for d in 1:nspatial))
     end
-    nframe = _simulation_frame_dims_count(traj, phantom, nspatial, acq_info.kspace_data)
+    nframe = _simulation_frame_dims_count(acq_info, phantom)
     out = unname(K) .* _broadcast_weights(unname(K), w, nframe)
     return K isa NamedDimsArray ? NamedDimsArray{dimnames(K)}(out) : out
 end

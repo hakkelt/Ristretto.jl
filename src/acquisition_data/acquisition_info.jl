@@ -19,6 +19,7 @@ abstract type AcquisitionInfo end
             shifted_kspace_dims::Union{Tuple,Integer,Symbol}=(),
             shifted_image_dims::Union{Tuple,Integer,Symbol}=(),
             header=nothing,
+            frame_dims=nothing,
     )
 
 Smart constructor that dispatches to either `CartesianAcquisitionInfo` or
@@ -30,6 +31,8 @@ Smart constructor that dispatches to either `CartesianAcquisitionInfo` or
 For non-Cartesian acquisitions, `dcf` may be provided as an optional density
 compensation array and `subsampling` is not allowed. Leaving `dcf` at `nothing` keeps
 the encoding operator's adjoint the true adjoint; see [`NonCartesianAcquisitionInfo`](@ref).
+`frame_dims` is the number of trailing trajectory axes that are per-frame axes, for a layout that
+does not say so by itself (also there).
 
 `header` holds the acquisition's metadata (geometry, sequence parameters, anything else): a
 [`Header`](@ref), stored as given and not copied, or keywords for one as a `NamedTuple` or another
@@ -56,9 +59,11 @@ function AcquisitionInfo(
         shifted_kspace_dims::Union{Tuple, Integer, Symbol} = (),
         shifted_image_dims::Union{Tuple, Integer, Symbol} = (),
         header = nothing,
+        frame_dims::Union{Nothing, Integer} = nothing,
     )
     if isnothing(trajectory)
         @argcheck isnothing(dcf) "dcf can only be used with trajectory-based acquisitions"
+        @argcheck isnothing(frame_dims) "frame_dims can only be used with trajectory-based acquisitions"
         return CartesianAcquisitionInfo(
             kspace_data;
             is3D,
@@ -80,6 +85,7 @@ function AcquisitionInfo(
         shifted_kspace_dims,
         shifted_image_dims,
         header,
+        frame_dims,
     )
 end
 

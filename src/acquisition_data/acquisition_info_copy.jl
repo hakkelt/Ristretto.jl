@@ -42,6 +42,9 @@ function _copy_with_overrides(config::NonCartesianAcquisitionInfo; kwargs...)
     shifted_kspace_dims = get(kw, :shifted_kspace_dims, config.shifted_kspace_dims)
     shifted_image_dims = get(kw, :shifted_image_dims, config.shifted_image_dims)
     header = get(kw, :header, config.header)
+    # The frame-axis count is kept rather than read again from the new arrays, where it could come
+    # out differently (a task's k-space without the axis the split removed).
+    frame_dims = get(kw, :frame_dims, config.frame_dims)
     return NonCartesianAcquisitionInfo(
         kspace_data;
         trajectory,
@@ -51,6 +54,7 @@ function _copy_with_overrides(config::NonCartesianAcquisitionInfo; kwargs...)
         shifted_kspace_dims,
         shifted_image_dims,
         header,
+        frame_dims,
     )
 end
 

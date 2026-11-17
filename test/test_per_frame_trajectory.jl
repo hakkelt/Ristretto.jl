@@ -177,3 +177,51 @@ end
     )
     @test size(simulate_acquisition(rand(ComplexF32, n, n, nsl), multislice; inverse_crime_check = false, keep_sensitivity_maps = true).kspace_data) == (ns, nsp, nc, nsl)
 end
+
+@testitem "Per-frame trajectory: frame_dims for an ambiguous layout" tags = [:acquisition, :nfft, :reconstruction] setup = [PerFrameTrajectory] begin
+    using Ristretto
+    using Ristretto: NonCartesianAcquisitionInfo, get_image_dims, _get_sample_dims_count
+    using NamedDims
+
+    n, ns, nsp, nt = 32, 64, 24, 6
+    traj = NamedDimsArray{(:coord, :sample, :spoke, :time)}(rotating_series(ns, nsp, nt))
+    img = moving_square(n, nt)
+    one_coil = simulate_acquisition(
+        NamedDimsArray{(:x, :y, :time)}(img),
+        NonCartesianAcquisitionInfo(;
+            trajectory = traj, sensitivity_maps = NamedDimsArray{(:x, :y, :coil)}(ones(ComplexF32, n, n, 1)),
+            image_size = (n, n),
+        ); inverse_crime_check = false
+    )
+    ksp = parent(one_coil.kspace_data)
+
+    # Single-coil k-space without a coil axis has the trajectory's own names, which fit both a
+    # shared trajectory over three sample axes and a per-frame one: shared unless told.
+    k3 = NamedDimsArray{(:sample, :spoke, :time)}(ksp[:, :, 1, :])
+    @test _get_sample_dims_count(NonCartesianAcquisitionInfo(k3; trajectory = traj, image_size = (n, n))) == 3
+    acq = NonCartesianAcquisitionInfo(k3; trajectory = traj, image_size = (n, n), frame_dims = 1)
+    @test acq.frame_dims == 1
+    @test get_image_dims(acq) == (:x, :y, :time)
+    @test AcquisitionInfo(k3; trajectory = traj, image_size = (n, n), frame_dims = 1).frame_dims == 1
+    xc = reconstruct(acq, IterativeReconstruction(; maxit = 30); verbosity = Silent())
+    @test size(xc) == (n, n, nt)
+    @test align_nrmse(xc, img) < 0.15
+
+    # The count is checked against the layout.
+    @test_throws "frame_dims must be between 0 and 2" NonCartesianAcquisitionInfo(k3; trajectory = traj, image_size = (n, n), frame_dims = 3)
+    @test_throws "must be the last k-space axes" NonCartesianAcquisitionInfo(
+        NamedDimsArray{(:sample, :spoke, :echo)}(ksp[:, :, 1, :]); trajectory = traj, image_size = (n, n), frame_dims = 1
+    )
+
+    # Copies keep the count; a task of a split over a singleton :coil axis (k-space without that
+    # axis) keeps it too, so the split solve matches the unsplit one.
+    @test AcquisitionInfo(acq; kspace_data = 2 .* k3).frame_dims == 1
+    acq_c = NonCartesianAcquisitionInfo(NamedDimsArray{(:sample, :spoke, :coil, :time)}(ksp); trajectory = traj, image_size = (n, n))
+    @test acq_c.frame_dims == 1
+    method = IterativeReconstruction(TemporalTotalVariation(1.0e-3; time_dim = :time); maxit = 20)
+    xt = reconstruct(acq_c, method; verbosity = Silent())
+    xt_whole = reconstruct(acq_c, method; verbosity = Silent(), disable_task_splitting = true)
+    @test size(xt) == (n, n, 1, nt)
+    @test parent(xt) ≈ parent(xt_whole) rtol = 1.0e-3
+    @test align_nrmse(xt[:, :, 1, :], img) < 0.15
+end

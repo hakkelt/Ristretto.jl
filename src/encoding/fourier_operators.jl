@@ -153,7 +153,7 @@ function get_fourier_operator(
         info.kspace_data,
         info.image_size,
         info.trajectory;
-        dcf = info.dcf,
+        dcf = info.dcf, frame_dims = _frame_dims(info),
         threaded, m, sigma, precompute, fast_planning,
     )
 end
@@ -163,13 +163,14 @@ function get_fourier_operator(
         image_size::Tuple,
         trajectory::NamedDimsArray;
         dcf = nothing,
+        frame_dims::Union{Nothing, Integer} = nothing,
         threaded::Bool = true,
         m::Union{Nothing, Integer} = nothing,
         sigma::Union{Nothing, Real} = nothing,
         precompute = nothing,
         fast_planning::Bool = false,
     )
-    fourier_dims = _trajectory_sample_dims_count(trajectory, ksp)
+    fourier_dims = ndims(trajectory) - 1 - something(frame_dims, _trajectory_frame_dims_count(trajectory, ksp))
     ksp_dimnames = dimnames(ksp)
     traj_dimnames = dimnames(trajectory)
     @argcheck ksp_dimnames[1:fourier_dims] == traj_dimnames[2:(fourier_dims + 1)] "k-space dimension names must match trajectory sample dimension names"
@@ -191,8 +192,8 @@ end
 
 """
     get_fourier_operator(ksp::AbstractArray, image_size::Tuple, trajectory::AbstractArray;
-                          dcf=nothing, threaded=true, m=nothing, sigma=nothing, precompute=nothing,
-                          fast_planning=false)
+                          dcf=nothing, frame_dims=nothing, threaded=true, m=nothing, sigma=nothing,
+                          precompute=nothing, fast_planning=false)
 
 Non-Cartesian (NFFT-backed) Fourier operator. `m`, `sigma` (`σ`) and `precompute` expose the
 gridding operating point: `m` is the interpolation kernel's half-width, `sigma` its oversampling
@@ -218,7 +219,8 @@ adjoint-assuming algorithm. See `NFFTOp`'s docstring (`deps/AbstractOperators/NF
 the full contract.
 
 A trajectory with trailing frame axes (one trajectory per frame, see
-[`NonCartesianAcquisitionInfo`](@ref)) builds one `NFFTOp` per frame, each from its own slice of
+[`NonCartesianAcquisitionInfo`](@ref); `frame_dims` gives their number, read from the layout when
+`nothing`) builds one `NFFTOp` per frame, each from its own slice of
 `trajectory` and of an array `dcf`, and applies them with a spreading `BatchOp`: frame `t` of the
 image goes through frame `t`'s NFFT, repeated over the axes between the samples and the frames
 (coils, slabs). The frames are then the parallel layer when `threaded`.
@@ -232,13 +234,14 @@ function get_fourier_operator(
         image_size::Tuple,
         trajectory::AbstractArray;
         dcf = nothing,
+        frame_dims::Union{Nothing, Integer} = nothing,
         threaded::Bool = true,
         m::Union{Nothing, Integer} = nothing,
         sigma::Union{Nothing, Real} = nothing,
         precompute = nothing,
         fast_planning::Bool = false,
     )
-    nframe = _trajectory_frame_dims_count(trajectory, ksp)
+    nframe = something(frame_dims, _trajectory_frame_dims_count(trajectory, ksp))
     return _nfft_operator(ksp, image_size, trajectory, nframe; dcf, threaded, m, sigma, precompute, fast_planning)
 end
 

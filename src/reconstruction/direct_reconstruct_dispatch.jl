@@ -215,8 +215,7 @@ function _direct_coil_dim(acq::NonCartesianAcquisitionInfo)
     else
         # A per-frame trajectory's frame axes end the k-space, so only a k-space with more axes than
         # samples and frames together has a coil axis.
-        nframe = _trajectory_frame_dims_count(acq.trajectory, acq.kspace_data)
-        ndims(acq.kspace_data) > _get_sample_dims_count(acq) + nframe || return 0
+        ndims(acq.kspace_data) > _get_sample_dims_count(acq) + _frame_dims(acq) || return 0
     end
     return length(acq.image_size) + 1
 end

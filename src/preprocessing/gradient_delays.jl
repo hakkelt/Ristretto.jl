@@ -159,7 +159,7 @@ function estimate_gradient_delays(
     )
     # A device array stays on the device (see `_project_readouts`); the trajectory is on the host.
     kspace = acq.kspace_data isa AbstractArray ? acq.kspace_data : _adapt_any(Array, acq.kspace_data)
-    traj, ksp = _pooled_spokes(acq.trajectory, kspace)
+    traj, ksp = _pooled_spokes(acq.trajectory, kspace, _frame_dims(acq))
     @argcheck size(traj, 1) >= 2 "Trajectory must have at least 2 spatial dimensions (got $(size(traj, 1)))"
     return _estimate_delays_core(traj, ksp, method, acq.image_size[1])
 end
@@ -167,8 +167,7 @@ end
 # Gradient delays are a property of the readout hardware, the same in every frame, so the spokes
 # of a per-frame trajectory are pooled across frames into one `(coord, sample, spoke)` trajectory
 # and a matching `(sample, spoke, rest...)` k-space.
-function _pooled_spokes(trajectory, kspace)
-    nframe = _trajectory_frame_dims_count(trajectory, kspace)
+function _pooled_spokes(trajectory, kspace, nframe::Int)
     traj = unname(trajectory)
     ksp = unname(kspace)
     nframe == 0 && return traj, ksp

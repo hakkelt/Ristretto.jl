@@ -20,11 +20,15 @@ end
 
 function get_acquisition_info_slice(acq_info::NonCartesianAcquisitionInfo, plan, idx, kspace_data, slice_sensitivity_maps)
     ksp = acq_info.kspace_data
-    nframe = _trajectory_frame_dims_count(acq_info.trajectory, ksp)
+    nframe = _frame_dims(acq_info)
     trajectory = slice_frames(acq_info.trajectory, nframe, ndims(ksp), plan.kspace_batch_dims, idx)
     dcf = slice_frames(acq_info.dcf, nframe, ndims(ksp), plan.kspace_batch_dims, idx)
     sensitivity_maps = slice_sensitivity_maps_of(acq_info, idx, slice_sensitivity_maps)
-    return NonCartesianAcquisitionInfo(acq_info; kspace_data, trajectory, dcf, sensitivity_maps)
+    # The task's k-space lacks the split axes, so its layout alone may read differently (a single
+    # coil left after splitting over `:coil`): the frame count goes with it, less the frame axes
+    # the split indexed away.
+    frame_dims = nframe - (ndims(acq_info.trajectory) - ndims(trajectory))
+    return NonCartesianAcquisitionInfo(acq_info; kspace_data, trajectory, dcf, sensitivity_maps, frame_dims)
 end
 
 # Maps with a slice axis (4-D for a 2-D encoding) go to each task one slice at a time.

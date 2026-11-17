@@ -8,6 +8,7 @@
             shifted_kspace_dims::Tuple=(),
             shifted_image_dims::Tuple=(),
             header=nothing,
+            frame_dims=nothing,
     )
 
 Container for non-Cartesian MRI acquisition settings.
@@ -27,10 +28,13 @@ when it matches the trailing k-space axes — by name for a `NamedDimsArray`, by
 and each frame is then encoded with its own NFFT (see [`get_fourier_operator`](@ref)). A
 trajectory without frame axes is shared by every batch element, as before.
 
-For plain arrays the match is by size alone, so a trajectory whose trailing size also matches the
-axis right after the samples (a coil count equal to the frame count, or data without a coil axis)
-is read as sharing one trajectory over more sample axes, which is what such a trajectory always
-meant. Name the axes to make a per-frame trajectory unambiguous there.
+When both readings fit, the trajectory is read as shared, over more sample axes. That happens for
+plain arrays whose trailing size also matches the axis right after the samples (a coil count equal
+to the frame count), and for single-coil k-space without a coil axis, whose names then equal the
+trajectory's (`(:sample, :spoke, :time)` for `(:coord, :sample, :spoke, :time)`). `frame_dims`
+states the number of trailing frame axes instead (`frame_dims = 1` there). The count is stored
+with the acquisition: copies, preprocessing and the per-task acquisitions of task splitting keep
+it rather than reading the layout again.
 
 `dcf` is forwarded to `NFFTOp` unchanged and follows its contract: `nothing` (the default)
 applies **no** density compensation, so the encoding operator's adjoint is the true adjoint; an
@@ -49,8 +53,9 @@ struct NonCartesianAcquisitionInfo{K, T, D, S, I, SD, ID} <: AcquisitionInfo
     shifted_image_dims::ID
     is3D::Bool
     header::Header
+    frame_dims::Union{Nothing, Int}
 
-    function NonCartesianAcquisitionInfo(ksp, traj, dcf, smaps, img_size, sK, sI, hdr = nothing)
+    function NonCartesianAcquisitionInfo(ksp, traj, dcf, smaps, img_size, sK, sI, hdr = nothing, frame_dims = nothing)
         @argcheck !isnothing(traj) "trajectory must be provided"
         nd = ndims(traj)
         @argcheck nd > 1 "trajectory must have at least 2 dimensions"
@@ -70,8 +75,8 @@ struct NonCartesianAcquisitionInfo{K, T, D, S, I, SD, ID} <: AcquisitionInfo
             if ksp isa NamedDimsArray
                 @argcheck traj isa NamedDimsArray "trajectory must be a NamedDimsArray when k-space data is a NamedDimsArray"
             end
-            nframe = _trajectory_frame_dims_count(traj, ksp)
-            fourier_dims = ndims(traj) - 1 - nframe
+            frame_dims = isnothing(frame_dims) ? _trajectory_frame_dims_count(traj, ksp) : _check_frame_dims(frame_dims, traj, ksp)
+            fourier_dims = ndims(traj) - 1 - frame_dims
             # Compared axis by axis: `fourier_dims` is only known at run time, and `==` on tuples of
             # unknown length infers as `Union{Missing, Bool}`, a runtime dispatch.
             @argcheck ndims(ksp) >= fourier_dims && all(i -> size(ksp, i) == size(traj, i + 1), 1:fourier_dims) "k-space data dimensions must match trajectory sample dimensions"
@@ -114,8 +119,9 @@ struct NonCartesianAcquisitionInfo{K, T, D, S, I, SD, ID} <: AcquisitionInfo
         _check_same_storage(ksp, dcf, "dcf")
         hdr = _to_header(hdr)
         _complete_geometry!(hdr, img_size)
+        isnothing(frame_dims) || (frame_dims = Int(frame_dims))
         return new{typeof(ksp), typeof(traj), typeof(dcf), typeof(smaps), typeof(img_size), typeof(sK), typeof(sI)}(
-            ksp, traj, dcf, smaps, img_size, sK, sI, is3D, hdr
+            ksp, traj, dcf, smaps, img_size, sK, sI, is3D, hdr, frame_dims
         )
     end
 end
@@ -129,7 +135,8 @@ NonCartesianAcquisitionInfo(
     shifted_kspace_dims::Union{Tuple, Integer, Symbol} = (),
     shifted_image_dims::Union{Tuple, Integer, Symbol} = (),
     header = nothing,
-) = NonCartesianAcquisitionInfo(kspace_data, trajectory, dcf, sensitivity_maps, image_size, shifted_kspace_dims, shifted_image_dims, header)
+    frame_dims::Union{Nothing, Integer} = nothing,
+) = NonCartesianAcquisitionInfo(kspace_data, trajectory, dcf, sensitivity_maps, image_size, shifted_kspace_dims, shifted_image_dims, header, frame_dims)
 
 NonCartesianAcquisitionInfo(;
     kspace_data = nothing,
@@ -140,7 +147,8 @@ NonCartesianAcquisitionInfo(;
     shifted_kspace_dims::Union{Tuple, Integer, Symbol} = (),
     shifted_image_dims::Union{Tuple, Integer, Symbol} = (),
     header = nothing,
-) = NonCartesianAcquisitionInfo(kspace_data, trajectory, dcf, sensitivity_maps, image_size, shifted_kspace_dims, shifted_image_dims, header)
+    frame_dims::Union{Nothing, Integer} = nothing,
+) = NonCartesianAcquisitionInfo(kspace_data, trajectory, dcf, sensitivity_maps, image_size, shifted_kspace_dims, shifted_image_dims, header, frame_dims)
 
 """
     _trajectory_frame_dims_count(trajectory, kspace) -> Int
@@ -174,13 +182,26 @@ function _frame_dims_count(s::Tuple, k::Tuple)
     return 0
 end
 
-"""
-    _trajectory_sample_dims_count(trajectory, kspace) -> Int
 
-Number of trajectory axes that index samples within one frame: every non-coordinate axis of a
-shared trajectory, all but the frame axes of a per-frame one.
-"""
-_trajectory_sample_dims_count(traj, ksp) = ndims(traj) - 1 - _trajectory_frame_dims_count(traj, ksp)
+# A frame-axis count given to the constructor: the trajectory's last `frame_dims` axes must be the
+# k-space's last axes, by name for `NamedDimsArray`s and by size otherwise, and at least one
+# trajectory axis must remain for the samples.
+function _check_frame_dims(frame_dims::Integer, traj, ksp)
+    n = ndims(traj) - 1
+    @argcheck 0 <= frame_dims < n "frame_dims must be between 0 and $(n - 1) for a trajectory with $n non-coordinate axes, got $frame_dims"
+    @argcheck ndims(ksp) >= frame_dims "frame_dims ($frame_dims) exceeds the number of k-space axes ($(ndims(ksp)))"
+    if traj isa NamedDimsArray && ksp isa NamedDimsArray
+        t, k = dimnames(traj)[(end - frame_dims + 1):end], dimnames(ksp)[(end - frame_dims + 1):end]
+        @argcheck t == k "the last $frame_dims trajectory axes $t must be the last k-space axes, got $k"
+    else
+        t, k = size(traj)[(end - frame_dims + 1):end], size(ksp)[(end - frame_dims + 1):end]
+        @argcheck t == k "the last $frame_dims trajectory axes (size $t) must match the last k-space axes (size $k)"
+    end
+    return Int(frame_dims)
+end
+
+# The number of the trajectory's trailing axes that are frame axes (`0` for a shared trajectory).
+_frame_dims(acq::NonCartesianAcquisitionInfo) = something(acq.frame_dims, 0)
 
 function _get_acq_info_meta(info::NonCartesianAcquisitionInfo)
     meta = String[]

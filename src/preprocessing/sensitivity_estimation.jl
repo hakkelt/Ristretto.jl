@@ -145,7 +145,7 @@ function estimate_sensitivities(
     # instead of once per frame. A per-frame trajectory samples different k-space locations in each
     # frame, so there the frames are gridded one by one and the *images* are averaged.
     nfourier = _get_sample_dims_count(acq)
-    nframe = _trajectory_frame_dims_count(acq.trajectory, acq.kspace_data)
+    nframe = _frame_dims(acq)
     avg_idx = _calibration_average_indices(acq.kspace_data, average_dims, nfourier, nspatial)
 
     # One image per coil (and per remaining batch slab) from the density-compensated gridding
@@ -176,12 +176,12 @@ end
 # carries them too, so an unnamed k-space grids through the plain-array operator.
 function _grid_coil_images(ksp::AbstractArray, acq::NonCartesianAcquisitionInfo, dcf, threaded::Bool)
     return if ksp isa NamedDimsArray
-        𝒩 = get_fourier_operator(ksp, acq.image_size, acq.trajectory; dcf, threaded)
+        𝒩 = get_fourier_operator(ksp, acq.image_size, acq.trajectory; dcf, frame_dims = _frame_dims(acq), threaded)
         𝒩' * ksp
     else
         traj = acq.trajectory isa NamedDimsArray ? unname(acq.trajectory) : acq.trajectory
         raw_dcf = dcf isa NamedDimsArray ? unname(dcf) : dcf
-        𝒩 = get_fourier_operator(ksp, acq.image_size, traj; dcf = raw_dcf, threaded)
+        𝒩 = get_fourier_operator(ksp, acq.image_size, traj; dcf = raw_dcf, frame_dims = _frame_dims(acq), threaded)
         𝒩' * ksp
     end
 end

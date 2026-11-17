@@ -67,7 +67,7 @@ function density_compensation(
     # the k-space only says which storage they go to, and is never copied.
     ksp = acq.kspace_data
     array_type = isnothing(ksp) ? Array : Base.typename(_array_type_of(ksp)).wrapper
-    nframe = _trajectory_frame_dims_count(acq.trajectory, ksp)
+    nframe = _frame_dims(acq)
     dcf = if nframe == 0
         compute_dcf(acq.trajectory, acq.image_size, method; array_type)
     else
