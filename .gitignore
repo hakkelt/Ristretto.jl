@@ -5,7 +5,6 @@ docs/src/tutorials/
 *.jl.mem
 Manifest.toml
 Manifest-v*.toml
-.serena/
 # SLURM job output. The benchmark SLURM scripts themselves are tracked (benchmark/slurm/).
 /benchmark/**/slurm_*.txt
 # Site configuration of the benchmark SLURM scripts: paths of one machine (copy site.env.example).
