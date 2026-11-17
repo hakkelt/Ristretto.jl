@@ -42,9 +42,7 @@ end
 
 function materialize(reg::ReferencePrior, x::Variable{T}; threaded::Bool) where {T}
     @argcheck size(reg.reference) == size(~x) "reference must have the same size as the image variable"
-    if reg.λ isa AbstractArray
-        @argcheck size(reg.λ) == size(~x) "Incompatible sizes"
-    end
+    _check_λ_size(reg, size(~x), "the image")
     R = real(T)
     λ = R.(reg.λ)
     reference = T.(unname(reg.reference))

@@ -216,6 +216,18 @@ returning `reg` unchanged.
 """
 scale_regularization(reg::Regularization, factor::Real) = reg
 
+# An array `λ` weights the term element by element and has the size of the whole image (or of the
+# whole transform), which a task holding one batch element does not: such a term acts on every
+# image dimension, so the reconstruction is not split into tasks. A scalar `λ` acts element-wise
+# and leaves every dimension free.
+_elementwise_affected_dims(reg::Regularization, image_dims) = reg.λ isa AbstractArray ? Tuple(image_dims) : ()
+
+function _check_λ_size(reg::Regularization, expected::Tuple, what)
+    reg.λ isa AbstractArray || return nothing
+    @argcheck size(reg.λ) == expected "$(nameof(typeof(reg))): an array λ must have the size of $what, $expected, got $(size(reg.λ))"
+    return nothing
+end
+
 """
 	_check_spatial_dims(dims, name)
 

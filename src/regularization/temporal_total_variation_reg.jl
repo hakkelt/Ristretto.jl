@@ -8,7 +8,8 @@ Create a temporal total variation regularization term with parameter `λ`. The r
 
 # Arguments
 - `λ`: Regularization parameter, can be a scalar or an array matching the size of `δₜx`
-  (i.e. the size of `x` with the temporal dimension reduced by one).
+  (i.e. the size of `x` with the temporal dimension reduced by one). An array `λ` covers the
+  whole image, so the reconstruction is then not split into tasks over batch dimensions.
 - `time_dim`: (optional) Dimension along which to take the differences. Can be an `Integer` (1-based index)
 or a `Symbol` (dimension name). If not provided, it will be inferred as the dimension named `:time` if `x` is a
 `NamedDimsArray`.
@@ -44,6 +45,7 @@ function get_operator(reg::TemporalTotalVariation, x::AbstractArray; threaded::B
 end
 
 function get_affected_dims(reg::TemporalTotalVariation, image_dims)
+    reg.λ isa AbstractArray && return Tuple(image_dims)
     return (image_dims[get_time_dim(reg.time_dim, image_dims)],)
 end
 
@@ -56,8 +58,9 @@ bind_dimensions(reg::TemporalTotalVariation, image_dims) = TemporalTotalVariatio
 
 function materialize(reg::TemporalTotalVariation, x::Variable{T}; threaded::Bool) where {T}
     R = real(T)
-    λ = R.(reg.λ)
     op = get_operator(reg, ~x; threaded)
+    _check_λ_size(reg, size(op, 1), "the temporal differences δₜx")
+    λ = R.(reg.λ)
     repr = if reg.λ isa AbstractArray
         "‖Γ .* δₜ$(get_name(x))‖₁"
     else

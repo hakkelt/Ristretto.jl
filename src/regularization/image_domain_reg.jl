@@ -10,7 +10,9 @@ The regularization term is given by `λ²‖x‖₂²`, or `‖Γ .* x‖₂²` 
 is the name most readers will reach for first. The two names are the same type.
 
 # Arguments
-- `λ`: Regularization parameter, can be a scalar or an array of the same size as `x`.
+- `λ`: Regularization parameter, can be a scalar or an array of the same size as `x`. An array
+  `λ` covers the whole image, so the reconstruction is then not split into tasks over batch
+  dimensions.
 
 # Notes
 - This regularization term is also known as ridge regression, or (in BART's `-R Q`) the
@@ -26,17 +28,13 @@ const Tikhonov = L2Image
 
 get_operator(::L2Image, x::AbstractArray; threaded::Bool = true) = identity_operator(x)
 
-function get_affected_dims(::L2Image, image_dims)
-    return () # L2Image regularization applies element-wise, so no specific dimensions are affected
-end
+get_affected_dims(reg::L2Image, image_dims) = _elementwise_affected_dims(reg, image_dims)
 
 # λ²‖x‖² is homogeneous of degree 2 in x, same as the data-consistency term, so no correction is
 # needed (see scale_regularization docstring): falls back to the generic no-op method.
 
 function materialize(reg::L2Image, x::Variable{T}; threaded::Bool) where {T}
-    if reg.λ isa AbstractArray
-        @argcheck size(reg.λ) == size(x) "Incompatible sizes"
-    end
+    _check_λ_size(reg, size(~x), "the image")
     R = real(T)
     λ = R.(reg.λ)
     op = get_operator(reg, ~x; threaded)
@@ -55,7 +53,9 @@ Create a L1 image regularization term with parameter `λ`. The regularization te
 or `‖Γ .* x‖₁` if `λ` is an array `Γ` of the same size as `x`.
 
 # Arguments
-- `λ`: Regularization parameter, can be a scalar or an array of the same size as `x`.
+- `λ`: Regularization parameter, can be a scalar or an array of the same size as `x`. An array
+  `λ` covers the whole image, so the reconstruction is then not split into tasks over batch
+  dimensions.
 """
 struct L1Image{T} <: Regularization
     λ::T
@@ -63,14 +63,13 @@ end
 
 get_operator(::L1Image, x::AbstractArray; threaded::Bool = true) = identity_operator(x)
 
-function get_affected_dims(::L1Image, image_dims)
-    return () # L1-image regularization applies element-wise, so no specific dimensions are affected
-end
+get_affected_dims(reg::L1Image, image_dims) = _elementwise_affected_dims(reg, image_dims)
 
 # L1 norm is homogeneous of degree 1, so λ scales linearly (see scale_regularization docstring).
 scale_regularization(reg::L1Image, factor::Real) = L1Image(reg.λ .* factor)
 
 function materialize(reg::L1Image, x::Variable{T}; threaded::Bool) where {T}
+    _check_λ_size(reg, size(~x), "the image")
     R = real(T)
     λ = R.(reg.λ)
     op = get_operator(reg, ~x; threaded)
