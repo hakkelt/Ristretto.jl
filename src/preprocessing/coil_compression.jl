@@ -181,7 +181,7 @@ _coil_compression_matrix(method::CoilCompression, data, n_virtual, c_idx) =
     compress_coils(acq::AcquisitionInfo, n_virtual::Integer; method = SVDCompression(), coil_dim = nothing)
     compress_coils(data::AbstractArray, n_virtual::Integer; method = SVDCompression(), coil_dim = nothing)
     compress_coils(acq::AcquisitionInfo, C::AbstractArray; coil_dim = nothing)
-    compress_coils(data::AbstractArray, C::AbstractArray; coil_dim = nothing)
+    compress_coils(data::AbstractArray, C::AbstractArray; coil_dim = nothing, image_space = nothing)
 
 Compress multi-coil k-space data to fewer virtual channels and return the compressed acquisition
 (or array). An acquisition's sensitivity maps, if it has any, are compressed with the same matrix.
@@ -194,6 +194,12 @@ the whole data set, `(n_virtual, n_coils, n_readout)` for one per readout positi
 `coil_dim` names or indexes the coil axis; by default it is the `:coil` dimension of named data,
 else dimension 4 of data with four or more dimensions and dimension 3 otherwise.
 
+A per-readout matrix is applied along the readout of k-space after an inverse Fourier transform
+along it, and directly to image-space data such as sensitivity maps. `image_space` (`true` or
+`false`) says which `data` is; by default it is read from the dimension names (image space when
+`:x` is present or `:kx` absent), and an unnamed array with a per-readout matrix throws. The
+acquisition methods and `compress_coils(data, n_virtual)` set it themselves.
+
 # Example
 ```julia
 acq = compress_coils(acq, 8)                      # compute and apply
@@ -203,20 +209,30 @@ acq = compress_coils(acq, C)                      # ... apply to another scan
 ```
 """
 function compress_coils(
-        x::Union{AcquisitionInfo, AbstractArray}, n_virtual::Integer;
+        acq::AcquisitionInfo, n_virtual::Integer;
         method::CoilCompression = SVDCompression(), coil_dim = nothing,
     )
-    return compress_coils(x, coil_compression_matrix(x, n_virtual; method, coil_dim); coil_dim)
+    return compress_coils(acq, coil_compression_matrix(acq, n_virtual; method, coil_dim); coil_dim)
+end
+
+# The matrix is computed from k-space, so the data it is applied to here is k-space.
+function compress_coils(
+        data::AbstractArray, n_virtual::Integer;
+        method::CoilCompression = SVDCompression(), coil_dim = nothing,
+    )
+    C = coil_compression_matrix(data, n_virtual; method, coil_dim)
+    return compress_coils(data, C; coil_dim, image_space = false)
 end
 
 function compress_coils(acq::AcquisitionInfo, C::AbstractArray; coil_dim = nothing)
     _reject_partitioned(acq.kspace_data, "coil compression")
-    compressed_ksp = compress_coils(acq.kspace_data, C; coil_dim)
-    compressed_sens = isnothing(acq.sensitivity_maps) ? nothing : compress_coils(acq.sensitivity_maps, C; coil_dim)
+    compressed_ksp = compress_coils(acq.kspace_data, C; coil_dim, image_space = false)
+    compressed_sens = isnothing(acq.sensitivity_maps) ? nothing :
+        compress_coils(acq.sensitivity_maps, C; coil_dim, image_space = true)
     return AcquisitionInfo(acq; kspace_data = compressed_ksp, sensitivity_maps = compressed_sens)
 end
 
-function compress_coils(data::AbstractArray, C::AbstractMatrix; coil_dim = nothing)
+function compress_coils(data::AbstractArray, C::AbstractMatrix; coil_dim = nothing, image_space = nothing)
     c_idx = _resolve_coil_dim(data, coil_dim)
 
     Nc = size(data, c_idx)
@@ -237,11 +253,11 @@ function compress_coils(data::AbstractArray, C::AbstractMatrix; coil_dim = nothi
     return _rewrap_like(data, comp_data)
 end
 
-function compress_coils(data::AbstractArray, C::AbstractArray; coil_dim = nothing)
+function compress_coils(data::AbstractArray, C::AbstractArray; coil_dim = nothing, image_space = nothing)
     @argcheck ndims(C) == 3 "the compression matrix must have 2 dimensions (n_virtual, n_coils) or 3 (n_virtual, n_coils, n_readout), got $(ndims(C))"
     # Device data is compressed slice-wise on the host and moved back.
     if _is_device(data)
-        return _to_storage_of(data, compress_coils(_adapt_any(Array, data), _to_host(C); coil_dim))
+        return _to_storage_of(data, compress_coils(_adapt_any(Array, data), _to_host(C); coil_dim, image_space))
     end
     c_idx = _resolve_coil_dim(data, coil_dim)
 
@@ -251,11 +267,20 @@ function compress_coils(data::AbstractArray, C::AbstractArray; coil_dim = nothin
     @argcheck size(C, 3) == Nx "Compression matrix readout dimension ($(size(C, 3))) must match data readout dimension ($Nx)"
 
     raw = unname(data)
-    is_image_space = data isa NamedDimsArray && (:x ∈ dimnames(data) || :kx ∉ dimnames(data))
+    is_image_space = _is_image_space(data, image_space)
 
     hybrid = is_image_space ? raw : ifft(ifftshift(raw, 1), 1)
     comp_hybrid = _apply_slicewise_compression(hybrid, C, c_idx)
     comp_data = is_image_space ? comp_hybrid : fftshift(fft(comp_hybrid, 1), 1)
 
     return _rewrap_like(data, comp_data)
+end
+
+# Whether `data` is in image space (sensitivity maps) or k-space. Per-readout matrices act along the
+# readout in the hybrid (x, ky, kz) space, so k-space is first transformed along its first axis and
+# image-space data is not. Named data says which it is; plain arrays must be told.
+function _is_image_space(data, image_space)
+    image_space isa Bool && return image_space
+    data isa NamedDimsArray && return :x ∈ dimnames(data) || :kx ∉ dimnames(data)
+    throw(ArgumentError("a per-readout compression matrix acts on k-space and on image-space data differently, and an unnamed array does not say which it is; pass `image_space = true` (sensitivity maps) or `image_space = false` (k-space)"))
 end

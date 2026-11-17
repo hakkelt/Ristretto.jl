@@ -95,6 +95,14 @@ end
     C_geom = coil_compression_matrix(acq_sim, Nv; method = GeometricCompression())
     @test size(C_geom) == (Nv, Nc, Nx)
     @test compress_coils(acq_sim, C_geom).kspace_data == acq_geom.kspace_data
+    # Unnamed data does not say whether it is k-space or image space, which a per-readout matrix
+    # treats differently: it must be told.
+    raw_ksp, raw_sens = parent(acq_sim.kspace_data), parent(acq_sim.sensitivity_maps)
+    @test_throws "pass `image_space = true` (sensitivity maps) or `image_space = false` (k-space)" compress_coils(raw_ksp, C_geom)
+    @test compress_coils(raw_ksp, C_geom; image_space = false) == parent(acq_geom.kspace_data)
+    @test compress_coils(raw_sens, C_geom; image_space = true) == parent(acq_geom.sensitivity_maps)
+    @test compress_coils(raw_ksp, Nv; method = GeometricCompression()) == parent(acq_geom.kspace_data)
+    @test compress_coils(raw_ksp, C; image_space = true) == compress_coils(raw_ksp, C)
     @test size(acq_geom.kspace_data, :coil) == Nv
     @test size(acq_geom.sensitivity_maps, :coil) == Nv
     rec_geom = reconstruct(acq_geom, DirectReconstruction(); verbosity = Silent())
@@ -107,7 +115,8 @@ end
         test_on_devices(a -> compress_coils(a, coil_compression_matrix(a, Nv; method)), acq_sim; backends = all_backends())
     end
     test_on_devices(k -> compress_coils(k, C), acq_sim.kspace_data; backends = all_backends())
-    test_on_devices(k -> compress_coils(k, C_geom), acq_sim.kspace_data; backends = all_backends())
+    # A bare device array carries no names, so the k-space must be stated.
+    test_on_devices(k -> compress_coils(k, C_geom; image_space = false), acq_sim.kspace_data; backends = all_backends())
 
     # Preprocessing steps compose: each returns the acquisition alone.
     @test compress_coils(prewhiten(acq_sim, Matrix{ComplexF32}(I, Nc, Nc)), Nv) isa CartesianAcquisitionInfo
