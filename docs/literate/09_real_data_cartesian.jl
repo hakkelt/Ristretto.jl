@@ -441,8 +441,8 @@ jim(abs.(unname(x_zf)); title = "zero-filled, undersampled", size = (480, 420))
 methods = (
     "L2Image (CG-SENSE)" => IterativeReconstruction(L2Image(1.0f-2); maxit = 30),
     "L1Wavelet" => IterativeReconstruction(L1Wavelet(6.0f-3); maxit = 60),
-    "TotalVariation2D" => IterativeReconstruction(TotalVariation2D(6.0f-3); maxit = 60),
-    "wavelet + TV" => IterativeReconstruction(L1Wavelet(5.0f-3), TotalVariation2D(3.0f-3); algorithm = ADMM(), maxit = 60),
+    "TotalVariation" => IterativeReconstruction(TotalVariation(6.0f-3); maxit = 60),
+    "wavelet + TV" => IterativeReconstruction(L1Wavelet(5.0f-3), TotalVariation(3.0f-3); algorithm = ADMM(), maxit = 60),
     "TGV" => IterativeReconstruction(TotalGeneralizedVariation2D(6.0f-3); algorithm = ADMM(), maxit = 60),
 )
 
@@ -553,7 +553,7 @@ jim(
 #
 # For plain SENSE there is a closed-form $g$ map, because the reconstruction is a linear
 # operator you can write down. Every interesting reconstruction in this tutorial is **not**
-# linear: `L1Wavelet` thresholds, `TotalVariation2D` and TGV solve a non-smooth problem, GRAPPA
+# linear: `L1Wavelet` thresholds, `TotalVariation` and TGV solve a non-smooth problem, GRAPPA
 # fits kernels from the data. There is no matrix to invert, so there is no analytic $g$.
 #
 # ### How pseudo-replicas answer it anyway

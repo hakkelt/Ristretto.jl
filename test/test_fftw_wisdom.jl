@@ -69,7 +69,7 @@ end
     traj = radial_trajectory(256, 128)
     radial = NonCartesianAcquisitionInfo(zeros(ComplexF32, 256, 128, 8); trajectory = traj, image_size = (128, 128))
     cgsense = IterativeReconstruction(; algorithm = CGNR(), maxit = 10)
-    admm(maxit) = IterativeReconstruction(TotalVariation2D(1.0e-3); algorithm = ADMM(; cg_maxit = 10), maxit)
+    admm(maxit) = IterativeReconstruction(TotalVariation(1.0e-3; dims = 2); algorithm = ADMM(; cg_maxit = 10), maxit)
     config(mode) = ReconstructionConfig(; fft_planning = mode, threaded = false)
 
     # A forced mode wins over the score either way.

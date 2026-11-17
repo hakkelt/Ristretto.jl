@@ -9,7 +9,7 @@ using Ristretto
 using Adapt, CUDA
 
 acq_gpu = adapt(CuArray, acq)           # k-space, sensitivity maps and dcf move to the GPU
-img_gpu = reconstruct(acq_gpu, IterativeReconstruction(TotalVariation2D(1e-3)))
+img_gpu = reconstruct(acq_gpu, IterativeReconstruction(TotalVariation(1e-3)))
 img = Array(img_gpu)                    # back to host memory
 ```
 

@@ -1,15 +1,18 @@
 """
-	SecondOrderTotalVariation2D(λ)
+	SecondOrderTotalVariation(λ; dims = nothing)
 
-Create a second-order Total Variation regularization term for 2D images with parameter `λ`:
-`λ‖∇²x‖_{2,1} = λ ∑_voxels ‖(∂ₓₓx, ∂ₓᵧx, ∂ᵧₓx, ∂ᵧᵧx)‖₂`, where the four second derivatives are obtained by
-applying the finite-difference gradient twice.
+Create a second-order Total Variation regularization term with parameter `λ`: `λ‖∇²x‖_{2,1}`, the sum
+over voxels of the Euclidean norm of the second derivatives along the spatial dimensions, obtained by
+applying the finite-difference gradient twice. A 2D term has four of them,
+`λ ∑_voxels ‖(∂ₓₓx, ∂ₓᵧx, ∂ᵧₓx, ∂ᵧᵧx)‖₂`, and a 3D term nine.
 
 # Arguments
 - `λ`: Regularization parameter, must be a scalar.
+- `dims`: the dimensions the term acts on, as for [`L1Wavelet`](@ref): by default the spatial dimensions
+  the acquisition encodes.
 
 # Notes
-- First-order TV ([`TotalVariation2D`](@ref)) penalizes any deviation from a *piecewise constant* image and
+- First-order TV ([`TotalVariation`](@ref)) penalizes any deviation from a *piecewise constant* image and
   therefore produces staircasing on smooth intensity ramps — a well known artifact on, e.g., coil-shading or
   slow tissue transitions. Second-order TV penalizes deviations from a *piecewise linear* image instead, so
   ramps cost nothing and staircasing disappears; the price is that genuine edges are blurred more than by
@@ -21,65 +24,41 @@ applying the finite-difference gradient twice.
   TotalGeneralizedVariation2D). See Chambolle & Lions, *Image recovery via total variation minimization and
   related problems*, Numer Math 1997, and Bredies, Kunisch & Pock, *Total generalized variation*,
   SIAM J Imaging Sci 2010.
-- Dimensions beyond the first two are treated as batch dimensions: each 2D slice is regularized
-  independently.
+- Dimensions beyond the spatial ones are treated as batch dimensions: each 2D slice or 3D volume is
+  regularized independently.
 """
-struct SecondOrderTotalVariation2D{T} <: Regularization
+struct SecondOrderTotalVariation{T, D} <: Regularization
     λ::T
+    dims::D
+    function SecondOrderTotalVariation(λ; dims = nothing)
+        _check_spatial_dims(dims, "SecondOrderTotalVariation")
+        return new{typeof(λ), typeof(dims)}(λ, dims)
+    end
 end
 
-"""
-	SecondOrderTotalVariation3D(λ)
+_with_dims(reg::SecondOrderTotalVariation, dims) = SecondOrderTotalVariation(reg.λ; dims)
 
-Create a second-order Total Variation regularization term for 3D images with parameter `λ`:
-`λ‖∇²x‖_{2,1}`, the sum over voxels of the Euclidean norm of the nine second derivatives along the three
-spatial dimensions. See [`SecondOrderTotalVariation2D`](@ref) for when to prefer second-order TV over
-first-order TV.
-
-# Arguments
-- `λ`: Regularization parameter, must be a scalar.
-"""
-struct SecondOrderTotalVariation3D{T} <: Regularization
-    λ::T
-end
-
-_sotv_spatial_dims(::SecondOrderTotalVariation2D) = 2
-_sotv_spatial_dims(::SecondOrderTotalVariation3D) = 3
-
-_sotv_first_order(reg::SecondOrderTotalVariation2D) = TotalVariation2D(reg.λ)
-_sotv_first_order(reg::SecondOrderTotalVariation3D) = TotalVariation3D(reg.λ)
-
-"""
-	get_operator(reg::SecondOrderTotalVariation2D, x; threaded=true)
-
-Return the operator computing all second derivatives of `x`. The gradient operator is applied twice: the
-first application appends a direction axis, and the second is batched over that axis (and over any
-non-spatial dimension of `x`), so the result carries two direction axes as its two trailing dimensions.
-"""
-function get_operator(
-        reg::Union{SecondOrderTotalVariation2D, SecondOrderTotalVariation3D}, x::AbstractArray; threaded::Bool = true
-    )
-    n_spatial = _sotv_spatial_dims(reg)
-    @argcheck ndims(x) >= n_spatial "$(typeof(reg).name.name) requires at least $n_spatial dimensions in the input variable"
+# All second derivatives of `x` along its first `N` dimensions, repeated over the others.
+function _sotv_operator(::Val{N}, x::AbstractArray; threaded::Bool = true) where {N}
     # First derivative: (spatial..., batch...) -> (spatial..., batch..., direction)
-    Δ = get_operator(_sotv_first_order(reg), x; threaded)
+    Δ = _tv_operator(Val(N), x; threaded)
     inner = Δ isa NamedDimsOp ? parent(Δ) : Δ
-    spatial_size = size(x)[1:n_spatial]
+    spatial_size = ntuple(i -> size(x, i), Val(N))
     # Everything the first gradient leaves after the spatial dimensions -- the original batch dimensions and
     # the direction axis it appended -- is a batch dimension for the second gradient.
-    batch_size = size(inner, 1)[(n_spatial + 1):end]
+    batch_size = size(inner, 1)[(N + 1):end]
     Δ2 = Variation(
-        view(unname(x), ntuple(_ -> Colon(), n_spatial)..., (ones(Int, ndims(x) - n_spatial)...));
+        view(unname(x), ntuple(_ -> Colon(), Val(N))..., (ones(Int, ndims(x) - N)...));
         threaded = threaded && isempty(batch_size)
     )
     if !isempty(batch_size)
-        Δ2 = _batch_gradient(Δ2, x, n_spatial, batch_size; threaded)
+        Δ2 = _batch_gradient(Δ2, x, N, batch_size; threaded)
     end
     Δ2 = reshape(Δ2, spatial_size..., size(Δ2, 1)[2:end]...)
     composed = Δ2 * inner
     if x isa NamedDimsArray
         output_dimnames = (
-            dimnames(x)[1:n_spatial]..., dimnames(x)[(n_spatial + 1):end]...,
+            dimnames(x)[1:N]..., dimnames(x)[(N + 1):end]...,
             :direction, :direction2,
         )
         composed = NamedDimsOp{dimnames(x), output_dimnames}(composed)
@@ -87,22 +66,29 @@ function get_operator(
     return composed
 end
 
-function get_affected_dims(reg::SecondOrderTotalVariation2D, image_dims)
-    return image_dims[1:2]
+"""
+	get_operator(reg::SecondOrderTotalVariation, x; threaded=true)
+
+Return the operator computing all second derivatives of `x`. The gradient operator is applied twice: the
+first application appends a direction axis, and the second is batched over that axis (and over any
+non-spatial dimension of `x`), so the result carries two direction axes as its two trailing dimensions.
+"""
+function get_operator(reg::SecondOrderTotalVariation, x::AbstractArray; threaded::Bool = true)
+    N = _spatial_ndims(reg, dims_of(x))
+    return _sotv_operator(Val(N), x; threaded)
 end
 
-function get_affected_dims(reg::SecondOrderTotalVariation3D, image_dims)
-    return image_dims[1:3]
-end
+get_affected_dims(reg::SecondOrderTotalVariation, image_dims) = image_dims[1:_spatial_ndims(reg, image_dims)]
 
 # λ‖∇²x‖_{2,1} is homogeneous of degree 1, so λ scales linearly (see scale_regularization docstring).
-scale_regularization(reg::SecondOrderTotalVariation2D, factor::Real) = SecondOrderTotalVariation2D(reg.λ .* factor)
-scale_regularization(reg::SecondOrderTotalVariation3D, factor::Real) = SecondOrderTotalVariation3D(reg.λ .* factor)
+scale_regularization(reg::SecondOrderTotalVariation, factor::Real) =
+    SecondOrderTotalVariation(reg.λ .* factor; dims = reg.dims)
 
-function materialize(
-        reg::Union{SecondOrderTotalVariation2D, SecondOrderTotalVariation3D}, x::Variable{T}; threaded::Bool
-    ) where {T}
-    n_spatial = _sotv_spatial_dims(reg)
+bind_dimensions(reg::SecondOrderTotalVariation, image_dims) = _with_dims(reg, _spatial_ndims(reg, image_dims))
+_default_spatial_dims(reg::SecondOrderTotalVariation, n::Int) = reg.dims === nothing ? _with_dims(reg, n) : reg
+
+function materialize(reg::SecondOrderTotalVariation, x::Variable{T}; threaded::Bool) where {T}
+    n_spatial = _spatial_ndims(reg, dims_of(~x))
     Δ² = get_operator(reg, ~x; threaded)
     # The two trailing axes are the two direction axes, so collapsing them groups the `n_spatial^2` second
     # derivatives of one voxel into one row of the matrix `NormL21` takes the row-wise ℓ₂ norm of.

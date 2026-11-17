@@ -34,7 +34,7 @@ The rule is satisfied when the *penalty* is legible, by whatever means:
 
 - by an explicit norm prefix — `L1Image`, `L2Image`, `L1Wavelet`, `L1Contourlet`,
   `L1TemporalFourier`, `L0Image`, `L0Wavelet`;
-- by a penalty name that is itself standard — `TotalVariation2D`, `TotalGeneralizedVariation2D`,
+- by a penalty name that is itself standard — `TotalVariation`, `TotalGeneralizedVariation2D`,
   `JointSparsity`, `LowRank`, `LocallyLowRank`, `MultiScaleLowRank`, `StructuredLowRank`,
   `EdgePreservingRoughness2D`, `ReferencePrior`, `PlugAndPlay`.
 
@@ -85,17 +85,17 @@ const PDHG     = ChambollePock  # primal-dual hybrid gradient: SigPy, MRpro, the
 ```
 
 **Rule 2.2** — Do not add an alias merely to shorten a name, and never add one that cannot name a
-single type (`TV` cannot stand for both `TotalVariation2D` and `TotalVariation3D`).
+single type (`TV` cannot stand for both `TotalVariation` and `TemporalTotalVariation`).
 
 ## 3. Dimensionality
 
 **Rule 3.1** — Spatial dimensionality is the `dims` keyword of one type per family, not a type
-suffix: `L1Wavelet(λ; dims)`, `L0Wavelet(; dims)`. `dims = nothing`, the default, stands for the
-spatial dimensions the acquisition encodes (2 for a 2D acquisition, 3 for a 3D one); `2`, `3` or a
-tuple of the image's leading dimension names selects them explicitly. The families
-`TotalVariation2D/3D`, `AnisotropicTotalVariation2D/3D`, `SecondOrderTotalVariation2D/3D`,
-`EdgePreservingRoughness2D/3D` and `TotalGeneralizedVariation2D/3D` carry a `2D` / `3D` suffix
-instead, and `PlugAndPlay` a `spatial_dims` field.
+suffix: `L1Wavelet(λ; dims)`, `L0Wavelet(; dims)`, `TotalVariation(λ; dims)`,
+`AnisotropicTotalVariation(λ; dims)`, `SecondOrderTotalVariation(λ; dims)`. `dims = nothing`, the
+default, stands for the spatial dimensions the acquisition encodes (2 for a 2D acquisition, 3 for
+a 3D one); `2`, `3` or a tuple of the image's leading dimension names selects them explicitly. The
+families `EdgePreservingRoughness2D/3D` and `TotalGeneralizedVariation2D/3D` carry a `2D` / `3D`
+suffix instead, and `PlugAndPlay` a `spatial_dims` field.
 
 **Rule 3.2** — A family that offers a 2D member should offer the 3D member too. A missing twin is a
 gap, not a design decision; if it is deliberate, say why in the docstring.

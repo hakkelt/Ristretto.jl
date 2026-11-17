@@ -20,7 +20,7 @@ or a `Symbol` (dimension name). If not provided, it will be inferred as the dime
   irregular motion; unlike [`LowRank`](@ref) it makes no assumption about the number of temporal basis
   functions.
 - It is frequently combined with [`LowRank`](@ref) (the "L+S"-style models, see [`Component`](@ref)) or with
-  spatial regularizers such as [`TotalVariation2D`](@ref).
+  spatial regularizers such as [`TotalVariation`](@ref).
 """
 struct TemporalTotalVariation{T, D} <: Regularization
     λ::T

@@ -84,7 +84,7 @@
                 Matrix{ComplexF32},
                 reconstruct(
                     acq_with_data,
-                    IterativeReconstruction(L1Wavelet(0.003; dims = 2), TotalVariation2D(0.001); maxit = 100); verbosity = Silent()
+                    IterativeReconstruction(L1Wavelet(0.003; dims = 2), TotalVariation(0.001; dims = 2); maxit = 100); verbosity = Silent()
                 ),
             )
 
@@ -94,7 +94,7 @@
             @test error_norm < 0.3
 
             test_on_devices(acq_with_data; rtol = 1.0e-3) do a
-                reconstruct(a, IterativeReconstruction(L1Wavelet(0.003; dims = 2), TotalVariation2D(0.001); maxit = 100); verbosity = Silent())
+                reconstruct(a, IterativeReconstruction(L1Wavelet(0.003; dims = 2), TotalVariation(0.001; dims = 2); maxit = 100); verbosity = Silent())
             end
         end
 
@@ -1009,7 +1009,7 @@ end
         return NonCartesianAcquisitionInfo(ksp; trajectory, image_size = (n, n), sensitivity_maps = maps)
     end
     nrmse(x, ref) = norm(abs.(unname(parent(x))) .- abs.(ref)) / norm(ref)
-    tv = IterativeReconstruction(; regularization = TotalVariation2D(1.0e-3), maxit = 40)
+    tv = IterativeReconstruction(; regularization = TotalVariation(1.0e-3; dims = 2), maxit = 40)
     config = ReconstructionConfig()
 
     @testset "multislice, shared trajectory, maps per slice" begin

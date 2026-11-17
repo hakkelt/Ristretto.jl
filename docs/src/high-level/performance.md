@@ -122,7 +122,7 @@ measure once:
 config = ReconstructionConfig(; fft_planning = :measure)
 x̂₀ = reconstruct(acq, DirectReconstruction(); config)   # pays for the measured plans
 x̂s = map((1e-4, 3e-4, 1e-3)) do λ                         # reuse them: plan in microseconds
-    reconstruct(acq, IterativeReconstruction(TotalVariation2D(λ)); config)
+    reconstruct(acq, IterativeReconstruction(TotalVariation(λ)); config)
 end
 ```
 

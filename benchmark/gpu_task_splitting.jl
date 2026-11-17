@@ -45,7 +45,7 @@ end
 
 methods = (
     "CG-SENSE (20 it)" => IterativeReconstruction(L2Image(0.01f0); maxit = 20),
-    "TV (20 it)" => IterativeReconstruction(TotalVariation2D(0.001f0); maxit = 20),
+    "TV (20 it)" => IterativeReconstruction(TotalVariation(0.001f0); maxit = 20),
 )
 cases = [
     ("multislice", 64, 8, 16, :z),

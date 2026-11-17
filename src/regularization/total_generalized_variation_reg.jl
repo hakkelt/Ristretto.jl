@@ -18,8 +18,8 @@ for jointly with the image (see [`materialize_with_auxiliaries`](@ref)).
 
 # Notes
 - TGV is the standard answer to the staircasing artifact of total variation. Where
-  [`TotalVariation2D`](@ref) forces the image towards piecewise constant and
-  [`SecondOrderTotalVariation2D`](@ref) forces it towards piecewise linear (blurring genuine edges), TGV
+  [`TotalVariation`](@ref) forces the image towards piecewise constant and
+  [`SecondOrderTotalVariation`](@ref) forces it towards piecewise linear (blurring genuine edges), TGV
   balances the two automatically: `w` takes over the smooth part of the gradient, so `∇x − w` stays small on
   ramps, while at an edge `w` cannot follow the jump and the first-order term acts exactly as TV does. It
   preserves edges *and* reproduces smooth intensity variation. Introduced by Bredies, Kunisch & Pock,
@@ -73,8 +73,8 @@ const _TGV = Union{TotalGeneralizedVariation2D, TotalGeneralizedVariation3D}
 _tgv_ndims(::TotalGeneralizedVariation2D) = 2
 _tgv_ndims(::TotalGeneralizedVariation3D) = 3
 
-_tgv_gradient(reg::TotalGeneralizedVariation2D) = TotalVariation2D(reg.λ)
-_tgv_gradient(reg::TotalGeneralizedVariation3D) = TotalVariation3D(reg.λ)
+_tgv_gradient(reg::TotalGeneralizedVariation2D) = TotalVariation(reg.λ; dims = 2)
+_tgv_gradient(reg::TotalGeneralizedVariation3D) = TotalVariation(reg.λ; dims = 3)
 
 """
 	get_operator(reg::TotalGeneralizedVariation2D, x; threaded=true)

@@ -14,7 +14,7 @@ package extension, loaded with its package:
 ```julia
 using Ristretto, FileIO, NIfTI
 
-img = reconstruct(acq, IterativeReconstruction(TotalVariation2D(1e-3)))
+img = reconstruct(acq, IterativeReconstruction(TotalVariation(1e-3)))
 settag!(img, :reader, "A")
 save("recon.nii", img)                                   # also writes recon.json
 save(File{format"NIfTI"}("recon.nii.gz"), img; sidecar = false)

@@ -872,7 +872,7 @@ end
     )
     methods = (
         DirectReconstruction(),
-        IterativeReconstruction(; regularization = TotalVariation2D(1.0f-3), maxit = 3),
+        IterativeReconstruction(; regularization = TotalVariation(1.0f-3; dims = 2), maxit = 3),
         IterativeReconstruction(; maxit = 3),
     )
     for backend in fft_backends()

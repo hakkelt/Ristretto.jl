@@ -62,7 +62,7 @@ L1Image
 
 ### Wavelet Domain Regularization
 
-#### 2D Wavelet Sparsity
+#### Wavelet Sparsity
 
 Promotes sparsity in the wavelet domain:
 
@@ -75,17 +75,20 @@ L1Wavelet
 - Most MRI applications (anatomy has multi-scale features)
 - Standard compressed sensing reconstruction
 
-#### 3D Wavelet Sparsity
+#### [Spatial dimensions: the `dims` keyword](@id spatial-dims)
 
-For volumetric / multislice data, promotes sparsity in 3D wavelet domain:
+Every spatial regularizer — the wavelet, total-variation, edge-preserving and total generalized
+variation terms — acts on two or three dimensions of the image and repeats over the others.
+Which ones is the `dims` keyword:
 
-```@docs
-L1Wavelet
-```
+| `dims` | acts on | example |
+|---|---|---|
+| `nothing` (default) | the spatial dimensions the acquisition encodes: 2 for a 2D acquisition, also a multi-slice one, 3 for a 3D acquisition | `L1Wavelet(5e-3)` |
+| `2` or `3` | the first two or three dimensions of the image | `TotalVariation(1e-3; dims = 3)` |
+| a tuple of names | those dimensions, which must be the leading ones of the image | `L1Wavelet(5e-3; dims = (:x, :y))` on a 3D volume: slice by slice; `L1Wavelet(5e-3; dims = (:x, :y, :slice))` on a multi-slice acquisition: a 3D transform across the slices |
 
-**When to use:**
-- 3D acquisitions or multi-slice 2D data
-- When you want to exploit 3D structure
+A 3D term across the slices of a multi-slice acquisition couples the slices, so they are no longer
+reconstructed as separate tasks (see [Task Splitting](task_splitting.md)).
 
 ### Contourlet Domain Regularization
 
@@ -104,12 +107,12 @@ L1Contourlet
 
 ### Total Variation
 
-#### 2D Total Variation
+#### Isotropic Total Variation
 
 Promotes piecewise-constant images by penalizing rapid changes:
 
 ```@docs
-TotalVariation2D
+TotalVariation
 ```
 
 **When to use:**
@@ -119,22 +122,13 @@ TotalVariation2D
 
 **Practical tip:** TV can create a "cartoon-like" appearance. Use lower λ values (1e-4 to 5e-3) to preserve texture.
 
-#### 3D Total Variation
-
-For volumetric / multislice data, promotes piecewise-constant structure in 3D:
-
-```@docs
-TotalVariation3D
-```
-
 #### Anisotropic Total Variation
 
 The same finite differences, summed with an ℓ₁ norm instead of the isotropic ℓ₂,₁ mixed norm — the
 directional derivatives are penalized independently rather than as a gradient vector per pixel:
 
 ```@docs
-AnisotropicTotalVariation2D
-AnisotropicTotalVariation3D
+AnisotropicTotalVariation
 ```
 
 **When to use:**
@@ -143,15 +137,14 @@ AnisotropicTotalVariation3D
 
 **The trade-off:** the penalty is not rotation invariant. It is cheapest for horizontal and vertical
 edges, so diagonal boundaries can pick up a faint staircase texture that
-[`TotalVariation2D`](@ref) does not produce. Isotropic TV remains the default for anatomy.
+[`TotalVariation`](@ref) does not produce. Isotropic TV remains the default for anatomy.
 
 #### Second-Order Total Variation
 
 Penalizes the second derivatives instead of the first, so a smooth intensity ramp costs nothing:
 
 ```@docs
-SecondOrderTotalVariation2D
-SecondOrderTotalVariation3D
+SecondOrderTotalVariation
 ```
 
 **When to use:**
@@ -161,7 +154,7 @@ SecondOrderTotalVariation3D
 **Example:**
 ```@example reg
 # first-order TV for the edges, second-order for the ramps
-img = reconstruct(acq, IterativeReconstruction(TotalVariation2D(1e-3), SecondOrderTotalVariation2D(2e-3)))
+img = reconstruct(acq, IterativeReconstruction(TotalVariation(1e-3), SecondOrderTotalVariation(2e-3)))
 nothing # hide
 ```
 
@@ -178,7 +171,7 @@ TotalGeneralizedVariation3D
 ```
 
 **When to use:**
-- The default replacement for [`TotalVariation2D`](@ref) whenever staircasing is a concern, i.e. on any image that is not genuinely piecewise constant — which in MRI is most of them
+- The default replacement for [`TotalVariation`](@ref) whenever staircasing is a concern, i.e. on any image that is not genuinely piecewise constant — which in MRI is most of them
 - Especially worthwhile at high acceleration, where the TV staircasing artifact is strongest
 - Use [`TotalGeneralizedVariation3D`](@ref) for volumetric data, so that the auxiliary field and the
   symmetrized gradient run over all three spatial dimensions instead of treating slices independently
@@ -202,8 +195,8 @@ image decomposition into a piecewise-constant "cartoon" part and a piecewise-lin
 
 ```@example reg
 components = (
-    Component(:cartoon, TotalVariation2D(1e-3)),
-    Component(:ramp, SecondOrderTotalVariation2D(1e-3)),
+    Component(:cartoon, TotalVariation(1e-3)),
+    Component(:ramp, SecondOrderTotalVariation(1e-3)),
 )
 img = reconstruct(acq, IterativeReconstruction(components...; algorithm = ADMM(), maxit = 500))
 img.cartoon   # the edges, shorthand for img.components.cartoon
@@ -283,7 +276,7 @@ img = reconstruct(acq_dynamic, IterativeReconstruction(TemporalTotalVariation(2e
 nothing # hide
 ```
 
-**Practical tip:** Like spatial TV, this term uses a non-tight operator, so reconstruction falls back to ADMM. It is the temporal counterpart of [`TotalVariation2D`](@ref) and is often combined with it (`(TotalVariation2D(1e-3), TemporalTotalVariation(2e-2))`) — the "spatiotemporal TV" of the golden-angle radial sparse parallel (GRASP) literature.
+**Practical tip:** Like spatial TV, this term uses a non-tight operator, so reconstruction falls back to ADMM. It is the temporal counterpart of [`TotalVariation`](@ref) and is often combined with it (`(TotalVariation(1e-3), TemporalTotalVariation(2e-2))`) — the "spatiotemporal TV" of the golden-angle radial sparse parallel (GRASP) literature.
 
 ### Low-Rank Regularization
 
@@ -504,7 +497,6 @@ sparsifying transform, each taking `threshold` (penalty form) XOR `count` (const
 ```@docs
 L0Image
 L0Wavelet
-L0Wavelet
 ```
 
 **When to use:**
@@ -627,7 +619,7 @@ RegularizedLeastSquares.jl (used by MRIReco.jl) has `PositiveRegularization` and
 ```@example reg
 # MRI images are complex: project onto the real non-negative orthant each iteration
 img = reconstruct(
-    acq, IterativeReconstruction(TotalVariation2D(1e-3), NonNegative(; complex_handling = :real))
+    acq, IterativeReconstruction(TotalVariation(1e-3), NonNegative(; complex_handling = :real))
 )
 nothing # hide
 ```
@@ -639,7 +631,7 @@ that can handle the combination (ADMM as soon as there is more than one non-smoo
 non-tight operator):
 
 ```@example reg
-method = IterativeReconstruction(L1Wavelet(5e-3), TotalVariation2D(1e-3), L1TemporalFourier(2e-2))
+method = IterativeReconstruction(L1Wavelet(5e-3), TotalVariation(1e-3), L1TemporalFourier(2e-2))
 ```
 
 ## Starting Values for λ
@@ -650,7 +642,7 @@ The ranges below are the λ whose error was within 5 % of the best on each of th
 joined: a Shepp-Logan phantom simulated off-grid (128², 8 coils, 4× variable density, 30 dB),
 tutorial 9's real 0.3 T brain slice (3× variable density), tutorial 7's torso cine (its fixed ky
 lines, and a variant with the lines shifted from frame to frame), a 64³ phantom for
-`L1Wavelet` and `TotalVariation3D`, and the sweeps on real OCMR
+`L1Wavelet` and `TotalVariation`, and the sweeps on real OCMR
 cine data printed in tutorial 10. The start value is near the middle of the cases' optima. Data
 simulated on the reconstruction grid with little noise, as in tutorial 5, want λ at the bottom of
 the range or below it. They
@@ -663,8 +655,8 @@ blurry → decrease it; move in factors of 2–3.
 | `L1Image` | `3e-3` | `1e-3` … `1e-2` | only for images sparse in themselves; on the brain slice it hardly changes the error |
 | `L1Wavelet` | `5e-3` | `2e-3` … `3e-2` | |
 | `L1Contourlet` | `1e-3` | `1.5e-4` … `7e-3` | the phantom's optimum is 15× below the brain's |
-| `TotalVariation2D/3D`, `AnisotropicTotalVariation2D/3D` | `7e-3` | `1.5e-3` … `1.5e-2` | |
-| `SecondOrderTotalVariation2D/3D` | `5e-3` | `1e-3` … `1.5e-2` | |
+| `TotalVariation`, `AnisotropicTotalVariation` | `7e-3` | `1.5e-3` … `1.5e-2` | |
+| `SecondOrderTotalVariation` | `5e-3` | `1e-3` … `1.5e-2` | |
 | `TotalGeneralizedVariation2D/3D` | `5e-3` | `1e-3` … `1.5e-2` | `ratio` left at `2.0` |
 | `EdgePreservingRoughness2D/3D` | `5e-3` | `1e-3` … `1.5e-2` | `δ` at the 15th percentile of the gradient magnitudes of an unregularized reconstruction |
 | `L1TemporalFourier` | `1e-3` | `3e-4` … `2e-3` | |
@@ -686,22 +678,22 @@ blurry → decrease it; move in factors of 2–3.
 
 | Data | First choice | Common combinations |
 |---|---|---|
-| Static 2D/3D anatomy | [`L1Wavelet`](@ref) / [`L1Wavelet`](@ref) | + [`TotalVariation2D`](@ref) |
-| Piecewise-constant anatomy, strong edges | [`TotalVariation2D`](@ref) / [`TotalVariation3D`](@ref) | + [`L1Wavelet`](@ref) |
-| Edges *and* smooth intensity variation (staircasing is a problem) | [`TotalGeneralizedVariation2D`](@ref) | infimal convolution: [`TotalVariation2D`](@ref) + [`SecondOrderTotalVariation2D`](@ref) as components |
+| Static 2D/3D anatomy | [`L1Wavelet`](@ref) | + [`TotalVariation`](@ref) |
+| Piecewise-constant anatomy, strong edges | [`TotalVariation`](@ref) | + [`L1Wavelet`](@ref) |
+| Edges *and* smooth intensity variation (staircasing is a problem) | [`TotalGeneralizedVariation2D`](@ref) | infimal convolution: [`TotalVariation`](@ref) + [`SecondOrderTotalVariation`](@ref) as components |
 | Smooth penalty wanted (gradient-based solver, model-based recon) | [`EdgePreservingRoughness2D`](@ref) | + [`L1Wavelet`](@ref) |
 | ℓ₁ amplitude bias is a problem | [`L0Image`](@ref) / [`L0Wavelet`](@ref) / [`L0Wavelet`](@ref) | warm-started from an ℓ₁ solution |
 | A trained or off-the-shelf denoiser is available | [`PlugAndPlay`](@ref) | — |
-| Periodic dynamics (cine, cardiac) | [`L1TemporalFourier`](@ref) | + [`TotalVariation2D`](@ref) |
-| Irregular dynamics (free-breathing, real-time) | [`TemporalTotalVariation`](@ref) | + [`TotalVariation2D`](@ref) |
+| Periodic dynamics (cine, cardiac) | [`L1TemporalFourier`](@ref) | + [`TotalVariation`](@ref) |
+| Irregular dynamics (free-breathing, real-time) | [`TemporalTotalVariation`](@ref) | + [`TotalVariation`](@ref) |
 | Strong global spatiotemporal correlation (DCE, perfusion) | [`LowRank`](@ref) | L+S: [`LowRank`](@ref) + [`TemporalTotalVariation`](@ref), see [Image Decomposition](image_decomposition.md) |
-| Spatially varying dynamics, parameter mapping | [`LocallyLowRank`](@ref) | + [`TotalVariation2D`](@ref) |
+| Spatially varying dynamics, parameter mapping | [`LocallyLowRank`](@ref) | + [`TotalVariation`](@ref) |
 | Dynamics at several spatial scales at once | [`MultiScaleLowRank`](@ref) | one [`LocallyLowRank`](@ref) component per scale |
 | Multi-contrast / multi-echo / diffusion | [`JointSparsity`](@ref) | + [`L1Wavelet`](@ref) |
 | A high-quality prior image exists | [`ReferencePrior`](@ref) | + [`L1Wavelet`](@ref) |
 | Real-valued images, physical range known | [`NonNegative`](@ref) / [`BoxConstraint`](@ref) | + any penalty |
 | Parallel imaging without sparsity assumptions | [`L2Image`](@ref) | — |
-| Multi-coil data with no sensitivity maps and no calibration region | [`StructuredLowRank`](@ref) | + [`TotalVariation2D`](@ref) on the combined image |
+| Multi-coil data with no sensitivity maps and no calibration region | [`StructuredLowRank`](@ref) | + [`TotalVariation`](@ref) on the combined image |
 
 ## References
 

@@ -284,7 +284,7 @@ for their specific update rules and references.
 **Example:**
 ```@example algorithms
 # Multiple regularizers
-regs = (L1Wavelet(5e-3), TotalVariation2D(1e-3))
+regs = (L1Wavelet(5e-3), TotalVariation(1e-3))
 img = reconstruct(data, IterativeReconstruction(regs...; algorithm = ADMM(), maxit = 50));
 nothing # hide
 ```
@@ -355,7 +355,7 @@ every block, the large-norm data block dictates it, and the data dual barely mov
   the two
 
 ```@example algorithms
-img = reconstruct(acq, IterativeReconstruction(TotalVariation2D(1e-2); algorithm = PDHG(), maxit = 500))
+img = reconstruct(acq, IterativeReconstruction(TotalVariation(1e-2); algorithm = PDHG(), maxit = 500))
 nothing # hide
 ```
 
@@ -378,7 +378,7 @@ as `beta_f`, which caps the primal step at about ``2/\|\mathcal{A}\|^2``.
 - `maxit`, `tol`.
 
 ```@example algorithms
-img = reconstruct(acq, IterativeReconstruction(TotalVariation2D(1e-2); algorithm = VuCondat(), maxit = 500))
+img = reconstruct(acq, IterativeReconstruction(TotalVariation(1e-2); algorithm = VuCondat(), maxit = 500))
 nothing # hide
 ```
 

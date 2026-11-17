@@ -91,8 +91,8 @@ reaches NRMSE 0.008 where the anisotropic one reaches 0.0033.
 function ristretto_regularizer(c::BenchCase, method::Symbol, λ::Real)
     method = penalty_of(method)
     vol = c.family === :volume
-    method === :tv && return vol ? TotalVariation3D(λ) : TotalVariation2D(λ)
-    method === :atv && return vol ? AnisotropicTotalVariation3D(λ) : AnisotropicTotalVariation2D(λ)
+    method === :tv && return vol ? TotalVariation(λ; dims = 3) : TotalVariation(λ)
+    method === :atv && return vol ? AnisotropicTotalVariation(λ; dims = 3) : AnisotropicTotalVariation(λ)
     method === :wavelet && return vol ?
         L1Wavelet(λ; wavelet = Ristretto.WT.db2, levels = WAVELET_LEVELS, dims = 3) :
         L1Wavelet(λ; wavelet = Ristretto.WT.db2, levels = WAVELET_LEVELS)

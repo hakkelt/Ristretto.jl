@@ -29,7 +29,7 @@ if length(ARGS) >= 1 && ARGS[1] == "child"
         elseif name == "radial_tv"
             traj = Float32.(radial_trajectory(2n, 32))
             acq = AcquisitionInfo(; trajectory = traj, image_size = (n, n), sensitivity_maps = smaps)
-            return simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true), IterativeReconstruction(TotalVariation2D(0.001f0); maxit = 20)
+            return simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true), IterativeReconstruction(TotalVariation(0.001f0); maxit = 20)
         elseif name == "cine_lowrank"
             nt = 8
             cine = NamedDimsArray{(:x, :y, :time)}(stack(circshift(img, (0, t)) for t in 1:nt))

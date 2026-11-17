@@ -12,7 +12,7 @@
 # 1. The common test problem
 # 2. Image-domain terms — `L2Image`, `L1Image`
 # 3. Transform sparsity — `L1Wavelet`, `L1Contourlet`
-# 4. Total variation — `TotalVariation2D/3D`, anisotropic, second order, TGV, Huber
+# 4. Total variation — `TotalVariation`, anisotropic, second order, TGV, Huber
 # 5. Non-convex sparsity — `L0Image`, `L0Wavelet`
 # 6. Plug-and-play priors
 # 7. Joint sparsity and reference priors
@@ -242,8 +242,8 @@ jim(x3d_wav[:, :, 9:4:29]; title = "L1Wavelet, four slices", nrow = 1, size = (1
 # >   It cannot be split, so it costs more, but it exploits correlation between neighbouring slices
 # >   and usually gives the better image — provided the slices really are a contiguous volume.
 # >
-# > The same applies to every other `2D`/`3D` pair in this tutorial (`TotalVariation2D/3D`,
-# > `AnisotropicTotalVariation2D/3D`, and the rest).
+# > The same applies to every other `2D`/`3D` pair in this tutorial (`TotalVariation`,
+# > `AnisotropicTotalVariation`, and the rest).
 
 # ### `L1Contourlet`
 #
@@ -287,7 +287,7 @@ jim(
 
 # ## 4. Total variation
 #
-# ### `TotalVariation2D`
+# ### `TotalVariation`
 #
 # **Problem:** $\min_x \tfrac12\|\mathcal{A}x - y\|_2^2 +
 # \lambda\sum_{\text{pixels}} \|\nabla x\|_2$
@@ -320,11 +320,11 @@ jim(
 #   `GradientOp` transform instead, because `TVRegularization` routes through an inexact nested
 #   dual solve.
 
-reg_tv = TotalVariation2D(1.0f-3)
+reg_tv = TotalVariation(1.0f-3)
 ∇ = get_operator(reg_tv, x_true)
 grad = ∇ * x_noisy
 
-x_tv = show_recon(IterativeReconstruction(reg_tv; maxit = 60), "TotalVariation2D λ=1e-3")
+x_tv = show_recon(IterativeReconstruction(reg_tv; maxit = 60), "TotalVariation λ=1e-3")
 jim(
     jim(grad[:, :, 1]; title = "dx"),
     jim(grad[:, :, 2]; title = "dy"),
@@ -332,15 +332,15 @@ jim(
     layout = (1, 3), size = (1050, 300)
 )
 
-# ### `TotalVariation3D`
+# ### `TotalVariation`
 #
 # **Problem:** $\min_x \tfrac12\|\mathcal{A}x - y\|_2^2 +
 # \lambda\sum_{\text{voxels}} \|\nabla_{3D} x\|_2$
 #
-# **Description:** the same penalty as `TotalVariation2D` with the gradient taken over all three
+# **Description:** the same penalty as `TotalVariation` with the gradient taken over all three
 # spatial dimensions, so through-plane structure is regularized too.
 #
-# **References:** as `TotalVariation2D` above (Rudin–Osher–Fatemi 1992; Block, Uecker & Frahm
+# **References:** as `TotalVariation` above (Rudin–Osher–Fatemi 1992; Block, Uecker & Frahm
 # 2007), both cited in full in the previous section.
 #
 # **Availability in other toolboxes:**
@@ -352,11 +352,11 @@ jim(
 #   shape and the dimensions the gradient acts over, so 3D is the same type with different
 #   arguments.
 
-x3d_tv = reconstruct(data3d, IterativeReconstruction(TotalVariation3D(1.0f-3); maxit = 30))
+x3d_tv = reconstruct(data3d, IterativeReconstruction(TotalVariation(1.0f-3; dims = 3); maxit = 30))
 println("3D TV NRMSE: ", round(nrmse(x3d_tv, x3d), digits = 4))
-jim(x3d_tv[:, :, 9:4:29]; title = "TotalVariation3D, four slices", nrow = 1, size = (1000, 280))
+jim(x3d_tv[:, :, 9:4:29]; title = "TotalVariation, four slices", nrow = 1, size = (1000, 280))
 
-# ### `AnisotropicTotalVariation2D` / `AnisotropicTotalVariation3D`
+# ### `AnisotropicTotalVariation`
 #
 # **Problem:** $\min_x \tfrac12\|\mathcal{A}x - y\|_2^2 +
 # \lambda\big(\|\nabla_x x\|_1 + \|\nabla_y x\|_1\big)$ — the same finite differences as above,
@@ -391,8 +391,8 @@ jim(x3d_tv[:, :, 9:4:29]; title = "TotalVariation3D, four slices", nrow = 1, siz
 #   (its `TVRegularization` is the isotropic one).
 
 x_tv_aniso = show_recon(
-    IterativeReconstruction(AnisotropicTotalVariation2D(1.0f-3); maxit = 60),
-    "AnisotropicTotalVariation2D λ=1e-3"
+    IterativeReconstruction(AnisotropicTotalVariation(1.0f-3); maxit = 60),
+    "AnisotropicTotalVariation λ=1e-3"
 )
 jim(
     jim(x_tv; title = "isotropic TV"),
@@ -442,7 +442,7 @@ jim(
 
 x_tv2 = show_recon(
     IterativeReconstruction(
-        TotalVariation2D(1.0f-3), SecondOrderTotalVariation2D(2.0f-3);
+        TotalVariation(1.0f-3), SecondOrderTotalVariation(2.0f-3);
         algorithm = ADMM(), maxit = 60
     ),
     "TV + second-order TV"
@@ -811,7 +811,7 @@ println(NonNegative())
 println(BoxConstraint(0.0, 1.0))
 
 try
-    reconstruct(data, IterativeReconstruction(TotalVariation2D(1.0f-3), NonNegative()))
+    reconstruct(data, IterativeReconstruction(TotalVariation(1.0f-3), NonNegative()))
 catch e
     println("\nOn complex data, default (:error): ", sprint(showerror, e))
 end
@@ -821,9 +821,9 @@ end
 # Shepp–Logan phantom used throughout this tutorial, adding that constraint to TV should only
 # help — it rules out images the true one could never be.
 
-x_tv_only = show_recon(IterativeReconstruction(TotalVariation2D(1.0f-3); maxit = 60), "TV alone")
+x_tv_only = show_recon(IterativeReconstruction(TotalVariation(1.0f-3); maxit = 60), "TV alone")
 x_tv_pos = show_recon(
-    IterativeReconstruction(TotalVariation2D(1.0f-3), NonNegative(; complex_handling = :real); maxit = 60),
+    IterativeReconstruction(TotalVariation(1.0f-3), NonNegative(; complex_handling = :real); maxit = 60),
     "TV + NonNegative(:real)"
 )
 println("NonNegative(:real) improves on TV alone: ", nrmse1(x_tv_pos) < nrmse1(x_tv_only))
@@ -837,8 +837,8 @@ side_by_side(x_tv_only, x_tv_pos; titles = ("TV alone", "TV + NonNegative(:real)
 # `algorithm = ...` keyword is needed here either.
 
 x_combo = show_recon(
-    IterativeReconstruction(L1Wavelet(1.5f-3), TotalVariation2D(5.0f-4); maxit = 60),
-    "L1Wavelet + TotalVariation2D"
+    IterativeReconstruction(L1Wavelet(1.5f-3), TotalVariation(5.0f-4); maxit = 60),
+    "L1Wavelet + TotalVariation"
 )
 jim(
     jim(x_wav; title = "wavelet only"),
@@ -858,7 +858,7 @@ jim(
 # the bottom of those ranges, and that is right for this phantom: it is simulated on the
 # reconstruction grid (the inverse crime, tutorial 03 §6) with little noise, so there is little
 # noise and no model error for a penalty to suppress. On this data the total-variation terms do
-# best at about `1e-3`, and `TotalVariation2D` at the table's `7e-3` has about four times the
+# best at about `1e-3`, and `TotalVariation` at the table's `7e-3` has about four times the
 # error. Measured or off-grid data put the optimum higher.
 #
 # Too noisy or aliased → increase λ; too smooth → decrease it; move in factors of 2–3.

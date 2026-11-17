@@ -14,9 +14,9 @@ using TestItems
         @test result_threaded ≈ result_sequential
     end
 
-    @testset "TotalVariation2D with threading" begin
+    @testset "TotalVariation with threading" begin
         x = rand(10, 10, 3)
-        reg = TotalVariation2D(0.1)
+        reg = TotalVariation(0.1; dims = 2)
         op_threaded = get_operator(reg, x; threaded = true)
         op_sequential = get_operator(reg, x; threaded = false)
         @test size(op_threaded) == size(op_sequential)
@@ -55,7 +55,7 @@ end
 @testitem "Edge Cases" tags = [:regularization] setup = [RegTestSetup] begin
     @testset "Small arrays" begin
         x = rand(2, 2)
-        reg = TotalVariation2D(0.1)
+        reg = TotalVariation(0.1; dims = 2)
         op = get_operator(reg, x; threaded = false)
         result = op * x
         @test length(result) == 2 * length(x)
@@ -128,11 +128,11 @@ end
         @test res_calc ≈ λ * sum(abs, Array(coeffs))
     end
 
-    @testset "TotalVariation2D NamedDims" for threaded in [false, true]
+    @testset "TotalVariation NamedDims" for threaded in [false, true]
         x = rand(8, 8)
         x_named = NamedDimsArray(x, (:x, :y))
         λ = 0.3
-        reg = TotalVariation2D(λ)
+        reg = TotalVariation(λ; dims = 2)
         op = get_operator(reg, x_named; threaded)
         g = op * x_named
         manual = similar(Array(g))
@@ -145,11 +145,11 @@ end
         @test res_calc ≈ λ * sum(sqrt.(sum(abs2, manual; dims = 3)))
     end
 
-    @testset "TotalVariation3D NamedDims" for threaded in [false, true]
+    @testset "TotalVariation NamedDims" for threaded in [false, true]
         x = rand(6, 6, 6)
         x_named = NamedDimsArray(x, (:x, :y, :z))
         λ = 0.4
-        reg = TotalVariation3D(λ)
+        reg = TotalVariation(λ; dims = 3)
         op = get_operator(reg, x_named; threaded)
         g = op * x_named
         manual = similar(Array(g))
@@ -170,8 +170,8 @@ end
     @testset "L1-type terms scale λ linearly" begin
         factor = 3.5
         @test Ristretto.scale_regularization(L1Image(0.1), factor).λ ≈ 0.1 * factor
-        @test Ristretto.scale_regularization(TotalVariation2D(0.2), factor).λ ≈ 0.2 * factor
-        @test Ristretto.scale_regularization(TotalVariation3D(0.2), factor).λ ≈ 0.2 * factor
+        @test Ristretto.scale_regularization(TotalVariation(0.2; dims = 2), factor).λ ≈ 0.2 * factor
+        @test Ristretto.scale_regularization(TotalVariation(0.2; dims = 3), factor).λ ≈ 0.2 * factor
         @test Ristretto.scale_regularization(L1TemporalFourier(0.3), factor).λ ≈ 0.3 * factor
         @test Ristretto.scale_regularization(LowRank(0.4), factor).λ ≈ 0.4 * factor
         @test Ristretto.scale_regularization(L1Wavelet(0.5; dims = 2), factor).λ ≈ 0.5 * factor

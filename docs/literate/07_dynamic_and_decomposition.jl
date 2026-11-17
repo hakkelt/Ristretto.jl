@@ -167,7 +167,7 @@ x_ttv = reconstruct(
 x_spatiotemporal = reconstruct(
     data_dyn,
     IterativeReconstruction(
-        TotalVariation2D(1.0f-3), TemporalTotalVariation(2.0f-2; time_dim = :time);
+        TotalVariation(1.0f-3), TemporalTotalVariation(2.0f-2; time_dim = :time);
         algorithm = ADMM(), maxit = 60
     )
 )
@@ -351,7 +351,7 @@ end
 img_multi = reconstruct(
     data_dyn,
     IterativeReconstruction(
-        Component(:structured, LowRank(5.0f-2; time_dim = :time), TotalVariation2D(5.0f-4)),
+        Component(:structured, LowRank(5.0f-2; time_dim = :time), TotalVariation(5.0f-4)),
         Component(:sparse, L1Image(5.0f-3));
         maxit = 40
     )

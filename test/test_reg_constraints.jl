@@ -74,7 +74,7 @@ using TestItems
     end
 end
 
-@testitem "TotalVariation2D + NonNegative(:real) selects ADMM and beats TV alone" tags = [:regularization, :reconstruction, :minimizer] begin
+@testitem "TotalVariation + NonNegative(:real) selects ADMM and beats TV alone" tags = [:regularization, :reconstruction, :minimizer] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -98,7 +98,7 @@ end
     λ = 2.34f-2
 
     tv_only = reconstruct(
-        data, IterativeReconstruction(TotalVariation2D(λ); algorithm = ADMM(maxit = 50));
+        data, IterativeReconstruction(TotalVariation(λ; dims = 2); algorithm = ADMM(maxit = 50));
         verbosity = Silent(),
     )
     @test minimum(real.(tv_only)) < 0  # TV alone overshoots negative -- the premise this test checks
@@ -108,7 +108,7 @@ end
     tv_plus_nn = reconstruct(
         data,
         IterativeReconstruction(
-            TotalVariation2D(λ), NonNegative(; complex_handling = :real);
+            TotalVariation(λ; dims = 2), NonNegative(; complex_handling = :real);
             algorithm = ADMM(maxit = 50), on_iteration = cb,
         );
         verbosity = Silent(),

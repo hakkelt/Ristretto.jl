@@ -23,10 +23,10 @@ using TestItems
     @testset "get_operator is the gradient operator" for threaded in [false, true]
         x = randn(6, 6)
         @test get_operator(EdgePreservingRoughness2D(0.1), x; threaded) * x ≈
-            get_operator(TotalVariation2D(0.1), x; threaded) * x
+            get_operator(TotalVariation(0.1; dims = 2), x; threaded) * x
         x3 = randn(4, 4, 4)
         @test get_operator(EdgePreservingRoughness3D(0.1), x3; threaded) * x3 ≈
-            get_operator(TotalVariation3D(0.1), x3; threaded) * x3
+            get_operator(TotalVariation(0.1; dims = 3), x3; threaded) * x3
     end
 
     @testset "calculate is the Huber potential of every difference" begin

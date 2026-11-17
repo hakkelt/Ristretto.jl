@@ -211,7 +211,7 @@ println("POGM    NRMSE ", round(nrmse1(x_pogm), digits = 4))
 
 x_admm = reconstruct(
     data,
-    IterativeReconstruction(L1Wavelet(1.5f-3), TotalVariation2D(5.0f-4); algorithm = ADMM(), maxit = 50)
+    IterativeReconstruction(L1Wavelet(1.5f-3), TotalVariation(5.0f-4); algorithm = ADMM(), maxit = 50)
 )
 println("ADMM    NRMSE ", round(nrmse1(x_admm), digits = 4))
 
@@ -570,7 +570,7 @@ t_estimate = minimum(@elapsed(estimate_opnorm(𝒜)) for _ in 1:5)
 println("the operator-norm estimate costs ", round(1000 * t_estimate, digits = 1), " ms")
 
 for kwargs in ((;), (; disable_operator_normalization = true))
-    m = IterativeReconstruction(TotalVariation2D(5.0f-4); algorithm = ADMM(), maxit = 30, kwargs...)
+    m = IterativeReconstruction(TotalVariation(5.0f-4); algorithm = ADMM(), maxit = 30, kwargs...)
     x̂ = reconstruct(data, m)                              # warm up
     t = minimum(@elapsed(reconstruct(data, m)) for _ in 1:3)
     println(
@@ -824,10 +824,10 @@ batch_dims = (:slice, :time)      # the non-Fourier dimensions of this layout
 regularizers = (
     L1Image(1.0f-3),
     L1Wavelet(1.0f-3),
-    TotalVariation2D(1.0f-3),
+    TotalVariation(1.0f-3),
     NonNegative(),
-    L1Wavelet(1.0f-3; dims = 3),
-    TotalVariation3D(1.0f-3),
+    L1Wavelet(1.0f-3; dims = (:x, :y, :slice)),
+    TotalVariation(1.0f-3; dims = (:x, :y, :slice)),
     L1TemporalFourier(1.0f-2; time_dim = :time),
     TemporalTotalVariation(1.0f-2; time_dim = :time),
     LowRank(1.0f-1; time_dim = :time),
@@ -852,8 +852,8 @@ end
 # | term | couples | because |
 # |---|---|---|
 # | `L1Image`, `NonNegative` | nothing at all | the penalty is a sum over voxels; every voxel is independent of every other, so both `:slice` and `:time` stay splittable |
-# | `L1Wavelet`, `TotalVariation2D` | `:x`, `:y` | a 2D transform mixes neighbouring pixels within a frame, and nothing across frames |
-# | `L1Wavelet`, `TotalVariation3D` | `:x`, `:y`, `:slice` | the third axis of the transform is the slice axis, so slices can no longer be solved apart — `:time` still can |
+# | `L1Wavelet`, `TotalVariation` | `:x`, `:y` | a 2D transform mixes neighbouring pixels within a frame, and nothing across frames |
+# | the same with `dims = (:x, :y, :slice)` | `:x`, `:y`, `:slice` | the third axis of the transform is the slice axis, so slices can no longer be solved apart — `:time` still can |
 # | `L1TemporalFourier`, `TemporalTotalVariation` | `:time` | the penalty is defined on differences (or a Fourier transform) *along* time, so a frame's value constrains its neighbours' — slices stay independent |
 # | `LowRank`, `LocallyLowRank` | everything | the Casorati matrix is space × time; a nuclear norm on it is a joint property of all voxels and all frames at once, and cannot be evaluated on a piece of it |
 # | `L0Image(; count = k)` | everything | a *budget* of k non-zeros is a statement about the whole coefficient array — split it in two and each half would get its own budget of k. The threshold form, `L0Image(; threshold = λ)`, is a per-voxel test and couples nothing |
@@ -992,7 +992,7 @@ config = ReconstructionConfig(;
 )
 
 x1 = reconstruct(data, IterativeReconstruction(L1Wavelet(2.0f-3); maxit = 30); config = config)
-x2 = reconstruct(data, IterativeReconstruction(TotalVariation2D(1.0f-3); maxit = 30); config = config)
+x2 = reconstruct(data, IterativeReconstruction(TotalVariation(1.0f-3); maxit = 30); config = config)
 println("reused config for two methods: ", round(nrmse1(x1), digits = 4), ", ", round(nrmse1(x2), digits = 4))
 
 #-

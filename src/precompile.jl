@@ -19,7 +19,7 @@ PrecompileTools.@setup_workload begin
 
                 traj = Float32.(radial_trajectory(2n, 8))
                 radial = simulate_acquisition(img, AcquisitionInfo(; trajectory = traj, image_size = (n, n), sensitivity_maps = smaps); inverse_crime_check = false, keep_sensitivity_maps = true)
-                reconstruct(radial, IterativeReconstruction(TotalVariation2D(0.001f0); maxit = 2); verbosity = Silent())
+                reconstruct(radial, IterativeReconstruction(TotalVariation(0.001f0); maxit = 2); verbosity = Silent())
 
                 cine = NamedDimsArray{(:x, :y, :time)}(stack(circshift(img, (0, t)) for t in 1:nt))
                 acq_cine = AcquisitionInfo(

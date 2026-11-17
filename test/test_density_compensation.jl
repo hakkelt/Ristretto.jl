@@ -181,7 +181,7 @@ end
     end
     test_on_devices(a -> reconstruct(density_compensation(a; method = PipeMenonDCF(maxit = 20)); verbosity = Silent()), acq)
     test_on_devices(acq; rtol = 1.0e-3) do a
-        reconstruct(a, IterativeReconstruction(TotalVariation2D(1.0e-3); maxit = 20); verbosity = Silent())
+        reconstruct(a, IterativeReconstruction(TotalVariation(1.0e-3; dims = 2); maxit = 20); verbosity = Silent())
     end
 end
 

@@ -23,7 +23,7 @@ using TestItems
         x = randn(8, 8)
         op = get_operator(TotalGeneralizedVariation2D(0.1), x; threaded)
         @test size(op, 1) == (64, 2)
-        @test op * x ≈ reshape(get_operator(TotalVariation2D(0.1), x; threaded) * x, 64, 2)
+        @test op * x ≈ reshape(get_operator(TotalVariation(0.1; dims = 2), x; threaded) * x, 64, 2)
         @test_throws ArgumentError get_operator(TotalGeneralizedVariation2D(0.1), randn(8); threaded)
     end
 
@@ -99,7 +99,7 @@ end
     error_to_truth(z) = relative_error(z, truth)
 
     @testset "TGV beats TV on a ramp with an edge" begin
-        tv = denoise(TotalVariation2D(0.05), noisy)
+        tv = denoise(TotalVariation(0.05; dims = 2), noisy)
         tgv = denoise(TotalGeneralizedVariation2D(0.05), noisy)
         @test error_to_truth(tgv) < error_to_truth(tv)
         @test error_to_truth(tgv) < error_to_truth(noisy)
@@ -108,7 +108,7 @@ end
     @testset "a large ratio degenerates to total variation" begin
         # Driving the second-order weight up forces the auxiliary field to a constant, which leaves exactly
         # the total variation term -- TV is a limiting case of TGV, not a different model.
-        tv = denoise(TotalVariation2D(0.05), noisy)
+        tv = denoise(TotalVariation(0.05; dims = 2), noisy)
         tgv = denoise(TotalGeneralizedVariation2D(0.05; ratio = 1.0e4), noisy)
         @test norm(tgv .- tv) / norm(tv) < 0.05
     end
@@ -145,8 +145,8 @@ end
     error_to_truth(z) = relative_error(z, truth)
 
     components = (
-        Component(:cartoon, TotalVariation2D(0.05)),
-        Component(:ramp, SecondOrderTotalVariation2D(0.05)),
+        Component(:cartoon, TotalVariation(0.05; dims = 2)),
+        Component(:ramp, SecondOrderTotalVariation(0.05; dims = 2)),
     )
 
     model, vars, auxiliaries = Ristretto.build_model(
@@ -161,7 +161,7 @@ end
     # It must also beat plain first-order TV on this ramp-plus-edge image, which is the whole point of
     # splitting the image into a cartoon and a ramp part.
     tv_model, tv_x, _ = Ristretto.build_model(
-        Eye(noisy), noisy, (TotalVariation2D(0.05),); threaded = false, x₀ = copy(noisy),
+        Eye(noisy), noisy, (TotalVariation(0.05; dims = 2),); threaded = false, x₀ = copy(noisy),
     )
     solve(tv_model, ADMM(maxit = 200, rho = 1.0))
     @test error_to_truth(total) < error_to_truth(copy(~tv_x))
@@ -206,7 +206,7 @@ end
     )
     @test length(tgv_aux) == 1
     tv_terms, _, tv_aux = Ristretto.build_model(
-        get_encoding_operator(acq), acq.kspace_data, (TotalVariation2D(0.001),); threaded = false,
+        get_encoding_operator(acq), acq.kspace_data, (TotalVariation(0.001; dims = 2),); threaded = false,
     )
     @test tv_aux == ()
     # The data term itself is the plain least-squares one, in both models: the normal-operator
@@ -240,7 +240,7 @@ end
         x = randn(6, 6, 6)
         op = get_operator(TotalGeneralizedVariation3D(0.1), x; threaded)
         @test size(op, 1) == (216, 3)
-        @test op * x ≈ reshape(get_operator(TotalVariation3D(0.1), x; threaded) * x, 216, 3)
+        @test op * x ≈ reshape(get_operator(TotalVariation(0.1; dims = 3), x; threaded) * x, 216, 3)
         @test_throws ArgumentError get_operator(TotalGeneralizedVariation3D(0.1), randn(6, 6); threaded)
     end
 
@@ -308,5 +308,5 @@ end
     error_to_truth(z) = relative_error(z, truth)
 
     @test error_to_truth(denoise(TotalGeneralizedVariation3D(0.05), noisy)) <
-        error_to_truth(denoise(TotalVariation3D(0.05), noisy))
+        error_to_truth(denoise(TotalVariation(0.05; dims = 3), noisy))
 end

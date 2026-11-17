@@ -379,7 +379,7 @@ x_cg = reconstruct(
     data_radial, IterativeReconstruction(L2Image(1.0f-4); algorithm = CGNR(), maxit = 20)
 )
 x_tv = reconstruct(
-    data_radial, IterativeReconstruction(TotalVariation2D(1.0f-3); maxit = 40)
+    data_radial, IterativeReconstruction(TotalVariation(1.0f-3); maxit = 40)
 )
 
 println("CG-SENSE          ", round(aligned_nrmse(x_cg), digits = 4))
@@ -403,7 +403,7 @@ println(
 )
 
 x_us_adj = reconstruct(density_compensation(data_us))
-x_us_tv = reconstruct(data_us, IterativeReconstruction(TotalVariation2D(2.0f-3); maxit = 60))
+x_us_tv = reconstruct(data_us, IterativeReconstruction(TotalVariation(2.0f-3); maxit = 60))
 
 println("adjoint + DCF ", round(aligned_nrmse(x_us_adj), digits = 4))
 println("TV            ", round(aligned_nrmse(x_us_tv), digits = 4))

@@ -115,8 +115,8 @@ is used like any other regularizer, not as a component.
 Two related models *are* expressible as components, because they really are
 additive splittings:
 
-- **Infimal-convolution TV**: `Component(:cartoon, TotalVariation2D(λ))` plus
-  `Component(:ramp, SecondOrderTotalVariation2D(λ))` splits the image into a
+- **Infimal-convolution TV**: `Component(:cartoon, TotalVariation(λ))` plus
+  `Component(:ramp, SecondOrderTotalVariation(λ))` splits the image into a
   piecewise-constant and a piecewise-linear part.
 - **Multi-scale low rank**: one [`LocallyLowRank`](@ref) component per block
   size gives the exact model of Ong & Lustig, with the scales separated;
@@ -135,7 +135,7 @@ regularization API:
 
 ```@example decomposition
 IterativeReconstruction(
-    Component(:structured, L1Wavelet(0.01), TotalVariation2D(0.005)),
+    Component(:structured, L1Wavelet(0.01), TotalVariation(0.005)),
     Component(:sparse, L1Image(0.05)))
 ```
 

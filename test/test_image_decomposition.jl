@@ -264,7 +264,7 @@ end
     acq_with_data = simulate_acquisition(img_true, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
 
     components = (
-        Component(:multi, L1Wavelet(0.001; dims = 2), TotalVariation2D(0.001)),
+        Component(:multi, L1Wavelet(0.001; dims = 2), TotalVariation(0.001; dims = 2)),
         Component(:sparse, L1Image(0.001)),
     )
 

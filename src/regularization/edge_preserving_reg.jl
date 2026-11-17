@@ -24,11 +24,11 @@ applied to every first-order finite difference along the two spatial dimensions.
   approaches the anisotropic total variation `λ‖∇x‖₁`. Small differences are therefore penalized
   quadratically (which suppresses noise without the amplitude bias of an ℓ₁ term) while large ones are
   penalized only linearly (which preserves edges).
-- Unlike [`TotalVariation2D`](@ref), the penalty is differentiable everywhere, so gradient-based algorithms
+- Unlike [`TotalVariation`](@ref), the penalty is differentiable everywhere, so gradient-based algorithms
   can use it directly instead of taking a proximal step. That also means it does not produce the exactly
   piecewise-constant, staircased solutions of TV.
 - The Huber potential is applied to each directional difference separately (an anisotropic penalty), matching
-  the usual formulation of roughness penalties; [`TotalVariation2D`](@ref) instead couples the directions
+  the usual formulation of roughness penalties; [`TotalVariation`](@ref) instead couples the directions
   through a per-voxel ℓ₂ norm.
 """
 struct EdgePreservingRoughness2D{T, S} <: Regularization
@@ -60,8 +60,8 @@ struct EdgePreservingRoughness3D{T, S} <: Regularization
 end
 
 # The gradient operator is the same one total variation uses; only the potential applied to it differs.
-_epr_gradient(reg::EdgePreservingRoughness2D) = TotalVariation2D(reg.λ)
-_epr_gradient(reg::EdgePreservingRoughness3D) = TotalVariation3D(reg.λ)
+_epr_gradient(reg::EdgePreservingRoughness2D) = TotalVariation(reg.λ; dims = 2)
+_epr_gradient(reg::EdgePreservingRoughness3D) = TotalVariation(reg.λ; dims = 3)
 
 function get_operator(
         reg::Union{EdgePreservingRoughness2D, EdgePreservingRoughness3D}, x::AbstractArray; threaded::Bool = true

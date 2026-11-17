@@ -233,7 +233,7 @@ end
     acq = CartesianAcquisitionInfo(; is3D = false, image_size = (nx, ny), subsampling = mask, sensitivity_maps = smaps)
     data = simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
 
-    reg = TotalVariation2D(1.0e-2)
+    reg = TotalVariation(1.0e-2; dims = 2)
     admm = IterativeReconstruction(reg; algorithm = ADMM(rho = 0.05, maxit = 1000, tol = 0.0, cg_tol = 0.0, cg_maxit = 10), maxit = 1000, reltol = 0.0)
     pdhg = IterativeReconstruction(reg; algorithm = PDHG(maxit = 5000, tol = 0.0), maxit = 5000, reltol = 0.0)
     x_admm = reconstruct(data, admm; verbosity = Silent())
@@ -261,7 +261,7 @@ end
     acq = CartesianAcquisitionInfo(; is3D = false, image_size = (nx, ny), subsampling = mask, sensitivity_maps = smaps)
     data = simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
 
-    reg = TotalVariation2D(1.0e-2)
+    reg = TotalVariation(1.0e-2; dims = 2)
     admm = IterativeReconstruction(reg; algorithm = ADMM(rho = 0.05, maxit = 1000, tol = 0.0, cg_tol = 0.0, cg_maxit = 10), maxit = 1000, reltol = 0.0)
     vc = IterativeReconstruction(reg; algorithm = VuCondat(maxit = 5000, tol = 0.0), maxit = 5000, reltol = 0.0)
     x_admm = reconstruct(data, admm; verbosity = Silent())
@@ -285,7 +285,7 @@ end
     acq = NonCartesianAcquisitionInfo(nothing; trajectory = traj, image_size = (nx, ny), sensitivity_maps = smaps)
     data = simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
 
-    reg = AnisotropicTotalVariation2D(1.0e-3)
+    reg = AnisotropicTotalVariation(1.0e-3; dims = 2)
     # 1500 iterations are within 4e-4 of the solution 6000 reach, far inside the 1e-2 tested below.
     ref = IterativeReconstruction(reg; algorithm = VuCondat(maxit = 1500, tol = 0.0), maxit = 1500, reltol = 0.0)
     x_ref = reconstruct(data, ref; verbosity = Silent())
@@ -354,7 +354,7 @@ end
     # carries `gradient_norm`), and a non-smooth one past it.
     selected(reg) = (trace = IterationTrace(x -> 0.0); reconstruct(data, IterativeReconstruction(reg; maxit = 2, on_iteration = trace); verbosity = Silent()); keys(trace.metrics[1]))
     @test :gradient_norm in selected(reg)
-    @test :gradient_norm ∉ selected(TotalVariation2D(1.0e-2))
+    @test :gradient_norm ∉ selected(TotalVariation(1.0e-2; dims = 2))
 end
 
 @testitem "CGNR on radial data beats the plain adjoint" tags = [:reconstruction, :nfft, :quality] begin
@@ -649,7 +649,7 @@ end
     using Ristretto: _scale_admm_penalty
     import Ristretto.ProximalAlgorithms as PA
 
-    method = IterativeReconstruction(; regularization = TotalVariation2D(0.01))
+    method = IterativeReconstruction(; regularization = TotalVariation(0.01; dims = 2))
     config = ReconstructionConfig()
     scaled(alg; m = method) = _scale_admm_penalty(alg, nothing, nothing, 2.0, m, config; eltype_real = Float32)
 
@@ -667,7 +667,7 @@ end
     alg = scaled(ADMM(; penalty_sequence = PA.ResidualBalancingPenalty()))
     @test !haskey(alg.kwargs, :rho_scale)
     @test scaled(FISTA(; maxit = 3)).kwargs == FISTA(; maxit = 3).kwargs
-    opt_out = IterativeReconstruction(; regularization = TotalVariation2D(0.01), disable_operator_normalization = true)
+    opt_out = IterativeReconstruction(; regularization = TotalVariation(0.01; dims = 2), disable_operator_normalization = true)
     @test !haskey(scaled(ADMM(; rho = 0.05f0); m = opt_out).kwargs, :rho_scale)
 end
 
@@ -693,7 +693,7 @@ end
     rec(d, λ) = reconstruct(
         d,
         IterativeReconstruction(;
-            regularization = TotalVariation2D(λ), maxit = 10, reltol = 0,
+            regularization = TotalVariation(λ; dims = 2), maxit = 10, reltol = 0,
             algorithm = ADMM(; rho = 0.05, maxit = 10, tol = 0, cg_tol = 0, cg_maxit = 5),
         );
         verbosity = Silent(),
