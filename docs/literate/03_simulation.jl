@@ -60,10 +60,10 @@ animate_slices(x3d; title = i -> "3D Shepp-Logan, slice $i of 32", fps = 6, size
 
 # ## 2. Coil sensitivity maps
 #
-# `coil_sensitivities(nx, ny[, nz], ncoils)` returns smooth complex profiles arranged around the
+# `coil_sensitivities((nx, ny[, nz]), ncoils)` returns smooth complex profiles arranged around the
 # field of view — enough structure for parallel imaging to be non-trivial.
 
-smaps = coil_sensitivities(128, 128, 8)
+smaps = coil_sensitivities((128, 128), 8)
 println(size(smaps), " ", eltype(smaps))
 jim(smaps; title = "Coil sensitivity maps (magnitude)", nrow = 2, size = (800, 400))
 
@@ -73,7 +73,7 @@ jim(angle.(smaps); title = "Coil sensitivity phase", nrow = 2, size = (800, 400)
 
 #-
 ## 3D maps: (nx, ny, nz, ncoils).
-smaps3d = coil_sensitivities(64, 64, 16, 8)
+smaps3d = coil_sensitivities((64, 64, 16), 8)
 println(size(smaps3d))
 jim(smaps3d[:, :, 8, :]; title = "3D maps, central slice", nrow = 2, size = (800, 400))
 
@@ -261,7 +261,7 @@ jim(
 
 nx, ny, nc = 128, 128, 8
 x = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-smaps = coil_sensitivities(nx, ny, nc)
+smaps = coil_sensitivities((nx, ny), nc)
 pattern = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(3), 4.0; center_fraction = 0.05), (nx, ny))
 
 acq = AcquisitionInfo(;
@@ -286,7 +286,7 @@ jim(
 x3 = create_shepp_logan_phantom(64, 64, 32; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
 acq3 = AcquisitionInfo(;
     image_size = (64, 64, 32),
-    sensitivity_maps = coil_sensitivities(64, 64, 32, 4),
+    sensitivity_maps = coil_sensitivities((64, 64, 32), 4),
     subsampling = create_sampling_pattern(
         VariableDensitySampling(PolynomialDistribution(3), 4.0; center_fraction = 0.05), (64, 64, 32)
     ),
@@ -325,7 +325,7 @@ area_sampled_phantom(n) = create_shepp_logan_phantom(
 nfine = 202  # ≈ 1.58 × 128
 x_fine = area_sampled_phantom(nfine)
 acq_fine = AcquisitionInfo(;
-    is3D = false, image_size = (nx, ny), sensitivity_maps = coil_sensitivities(nfine, nfine, nc),
+    is3D = false, image_size = (nx, ny), sensitivity_maps = coil_sensitivities((nfine, nfine), nc),
     subsampling = pattern,
 )
 data_fine = simulate_acquisition(x_fine, acq_fine)
@@ -522,7 +522,7 @@ animate_slices(
 # already the right idiom for "a different pattern per frame" when every frame selects the same
 # *number* of samples (see below).
 
-smaps_dyn = coil_sensitivities(64, 64, 4)
+smaps_dyn = coil_sensitivities((64, 64), 4)
 subsampling_same = (:, 1:2:64)
 acq_dyn_same = AcquisitionInfo(
     nothing; is3D = false, image_size = (64, 64),

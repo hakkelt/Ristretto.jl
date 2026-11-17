@@ -332,7 +332,7 @@ end
     N, ncoil = 32, 4
     img = zeros(ComplexF32, N, N)
     img[8:24, 10:22] .= 1
-    smaps = ComplexF32.(coil_sensitivities(N, N, ncoil))
+    smaps = ComplexF32.(coil_sensitivities((N, N), ncoil))
     coil_imgs = img .* smaps
     ksp = NamedDimsArray{(:kx, :ky, :coil)}(
         ComplexF32.(fftshift(fft(ifftshift(coil_imgs, (1, 2)), (1, 2)), (1, 2)))

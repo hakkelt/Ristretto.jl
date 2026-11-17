@@ -8,7 +8,7 @@ according to various sampling strategies used in compressed sensing MRI.
 
 """
 	get_subsampled_fourier_operator(info::CartesianAcquisitionInfo)
-    get_subsampled_fourier_operator(subsampled_ksp, img_size, subsampling; shifted_kspace_dims=(), shifted_image_dims=(), threaded=true, fast_planning=false)
+    get_subsampled_fourier_operator(subsampled_ksp, img_size, subsampling; shifted_kspace_dims = (), shifted_image_dims = (), threaded = true, fft_planning = :measure)
 
 Create a combined Fourier transform and subsampling operator.
 
@@ -19,7 +19,7 @@ Create a combined Fourier transform and subsampling operator.
 - `shifted_kspace_dims::Tuple=()`: Dimensions in k‑space where the DC is at the first index (useful for pre‑shifted data)
 - `shifted_image_dims::Tuple=()`: Image dimensions requiring fft shift (equivalent to an kspace-domain sign-alternation)
 - `threaded::Bool=true`: Whether to use multi-threading
-- `fast_planning::Bool=false`: Whether to use fast FFTW planning
+- `fft_planning::Symbol = :measure`: how FFTW plans the transforms, `:measure` or `:estimate` (faster to plan, slower to run)
 
 # Returns
 - Composed operator `𝒫 * ℱ` where `ℱ` is Fourier transform and `𝒫` is subsampling
@@ -41,20 +41,20 @@ function get_subsampled_fourier_operator(
         shifted_kspace_dims::Tuple = (),
         shifted_image_dims::Tuple = (),
         threaded::Bool = true,
-        fast_planning::Bool = false
+        fft_planning::Symbol = :measure
     )
     ksp, 𝒫 = _build_subsampling_context(subsampled_ksp, img_size, subsampling; threaded)
     is3D = length(img_size) == 3
     ℱ = ksp isa NamedDimsArray ?
-        get_fourier_operator(ksp; shifted_kspace_dims, shifted_image_dims, threaded, fast_planning) :
-        get_fourier_operator(ksp, is3D; shifted_kspace_dims, shifted_image_dims, threaded, fast_planning)
+        get_fourier_operator(ksp; shifted_kspace_dims, shifted_image_dims, threaded, fft_planning) :
+        get_fourier_operator(ksp; is3D, shifted_kspace_dims, shifted_image_dims, threaded, fft_planning)
     return 𝒫 * ℱ
 end
 
-function get_subsampled_fourier_operator(info::CartesianAcquisitionInfo; threaded::Bool = true, fast_planning::Bool = false)
+function get_subsampled_fourier_operator(info::CartesianAcquisitionInfo; threaded::Bool = true, fft_planning::Symbol = :measure)
     @argcheck !isnothing(info.kspace_data) "The provided CartesianAcquisitionInfo does not contain k-space data, which is required to build the subsampled Fourier operator."
     @argcheck !isnothing(info.subsampling) "CartesianAcquisitionInfo must include a subsampling pattern to build a subsampled Fourier operator."
-    return get_subsampled_fourier_operator(info.kspace_data, info.image_size, info.subsampling; shifted_kspace_dims = info.shifted_kspace_dims, shifted_image_dims = info.shifted_image_dims, threaded, fast_planning)
+    return get_subsampled_fourier_operator(info.kspace_data, info.image_size, info.subsampling; shifted_kspace_dims = info.shifted_kspace_dims, shifted_image_dims = info.shifted_image_dims, threaded, fft_planning)
 end
 
 

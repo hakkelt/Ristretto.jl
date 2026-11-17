@@ -21,7 +21,7 @@ if length(ARGS) >= 1 && ARGS[1] == "child"
     function problem(name)
         n, nc = 64, 4
         img = ComplexF32.([hypot(i - n / 2, j - n / 3) < n / 4 for i in 1:n, j in 1:n])
-        smaps = coil_sensitivities(n, n, nc)
+        smaps = coil_sensitivities((n, n), nc)
         if name == "cartesian_wavelet"
             pattern = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(3), 3.0; center_fraction = 0.1), (n, n))
             acq = AcquisitionInfo(is3D = false, image_size = (n, n), subsampling = pattern, sensitivity_maps = smaps)

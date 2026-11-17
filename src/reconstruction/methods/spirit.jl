@@ -1,5 +1,5 @@
 """
-    SPIRiTConsistency{K, R <: Real} <: Regularization
+    SPIRiTConsistency(kernel, λ = 1.0)
 
 Self-consistency k-space convolution regularization term ``\\tfrac{\\lambda}{2}\\|(I - G)\\,k\\|_2^2``
 for SPIRiT reconstruction (Lustig & Pauly 2010, MRM 64:457-471), where ``k`` is the multi-channel
@@ -8,9 +8,11 @@ k-space and ``G`` the calibrated coil-mixing convolution.
 struct SPIRiTConsistency{K, R <: Real} <: Regularization
     kernel::K
     λ::R
+    function SPIRiTConsistency(kernel::K, λ::R = 1.0) where {K, R <: Real}
+        @argcheck λ >= 0 "λ must be non-negative"
+        return new{K, R}(kernel, λ)
+    end
 end
-
-SPIRiTConsistency(kernel; λ = 1.0) = SPIRiTConsistency(kernel, Float64(λ))
 
 scale_regularization(reg::SPIRiTConsistency, factor::Real) = SPIRiTConsistency(reg.kernel, reg.λ * factor)
 
@@ -255,7 +257,7 @@ function lower(method::SPIRiT, acq::CartesianAcquisitionInfo)
     end
     kernel = _calibrate_spirit_kernel(acq, method)
     return IterativeReconstruction(
-        SPIRiTConsistency(kernel; λ = method.λ);
+        SPIRiTConsistency(kernel, method.λ);
         signal_model = KSpaceToImage(method.coil_combination),
         fidelity = HardConsistency(),
         algorithm = FISTA(adaptive = true),

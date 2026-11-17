@@ -8,12 +8,12 @@
     @testset "Fourier Operator" begin
         ksp = rand(ComplexF32, 64, 64)
         wrapped_ksp = NamedDimsArray{(:kx, :ky)}(ksp)
-        @testset "simple 2D" for threaded in (true, false), fast_planning in (true, false)
-            ℱ = get_fourier_operator(ksp, false; threaded, fast_planning)
+        @testset "simple 2D" for threaded in (true, false), fft_planning in (:estimate, :measure)
+            ℱ = get_fourier_operator(ksp; is3D = false, threaded, fft_planning)
             img = ℱ' * ksp
             @test img ≈ ifft(fftshift(ksp))
 
-            ℱ = get_fourier_operator(wrapped_ksp; threaded, fast_planning)
+            ℱ = get_fourier_operator(wrapped_ksp; threaded, fft_planning)
             @test ℱ isa Ristretto.NamedDimsOp
             img = ℱ' * wrapped_ksp
             @test unname(img) ≈ ifft(fftshift(ksp))
@@ -22,12 +22,12 @@
 
         ksp = rand(ComplexF32, 64, 64, 64)
         wrapped_ksp = NamedDimsArray{(:kx, :ky, :kz)}(ksp)
-        @testset "simple 3D" for threaded in (true, false), fast_planning in (true, false)
-            ℱ = get_fourier_operator(ksp, true; threaded, fast_planning)
+        @testset "simple 3D" for threaded in (true, false), fft_planning in (:estimate, :measure)
+            ℱ = get_fourier_operator(ksp; is3D = true, threaded, fft_planning)
             img = ℱ' * ksp
             @test img ≈ ifft(fftshift(ksp))
 
-            ℱ = get_fourier_operator(wrapped_ksp; threaded, fast_planning)
+            ℱ = get_fourier_operator(wrapped_ksp; threaded, fft_planning)
             @test ℱ isa Ristretto.NamedDimsOp
             img = ℱ' * wrapped_ksp
             @test unname(img) ≈ ifft(fftshift(ksp))
@@ -36,12 +36,12 @@
 
         ksp = rand(ComplexF32, 64, 64, 8)
         wrapped_ksp = NamedDimsArray{(:kx, :ky, :z)}(ksp)
-        @testset "multiplanar" for threaded in (true, false), fast_planning in (true, false)
-            ℱ = get_fourier_operator(ksp, false; threaded, fast_planning)
+        @testset "multiplanar" for threaded in (true, false), fft_planning in (:estimate, :measure)
+            ℱ = get_fourier_operator(ksp; is3D = false, threaded, fft_planning)
             img = ℱ' * ksp
             @test img ≈ ifft(fftshift(ksp, (1, 2)), (1, 2))
 
-            ℱ = get_fourier_operator(wrapped_ksp; threaded, fast_planning)
+            ℱ = get_fourier_operator(wrapped_ksp; threaded, fft_planning)
             @test ℱ isa Ristretto.NamedDimsOp
             img = ℱ' * wrapped_ksp
             @test unname(img) ≈ ifft(fftshift(ksp, (1, 2)), (1, 2))
@@ -60,11 +60,11 @@ end
     @testset "AcquisitionInfo API" begin
         ksp = rand(ComplexF32, 32, 32)
         info = Ristretto.AcquisitionInfo(ksp; is3D = false)
-        @testset "2D Array fully-sampled" for threaded in (true, false), fast_planning in (true, false)
-            ℱ = get_fourier_operator(info; threaded, fast_planning)
+        @testset "2D Array fully-sampled" for threaded in (true, false), fft_planning in (:estimate, :measure)
+            ℱ = get_fourier_operator(info; threaded, fft_planning)
             img = ℱ' * ksp
             @test img ≈ ifft(fftshift(ksp))
-            𝒜 = get_encoding_operator(info; threaded, fast_planning)
+            𝒜 = get_encoding_operator(info; threaded, fft_planning)
             @test 𝒜' * ksp ≈ ifft(fftshift(ksp))
             @test 𝒜 * img ≈ ksp
         end
@@ -74,8 +74,8 @@ end
         wrapped_ksp = NamedDimsArray{(:kx, :ky, :coil)}(ksp)
         wrapped_smaps = NamedDimsArray{(:x, :y, :coil)}(smaps)
         info = Ristretto.AcquisitionInfo(wrapped_ksp; sensitivity_maps = wrapped_smaps)
-        @testset "2D NamedDims with smaps" for threaded in (true, false), fast_planning in (true, false)
-            𝒜 = get_encoding_operator(info; threaded, fast_planning)
+        @testset "2D NamedDims with smaps" for threaded in (true, false), fft_planning in (:estimate, :measure)
+            𝒜 = get_encoding_operator(info; threaded, fft_planning)
             img = 𝒜' * wrapped_ksp
             @test unname(img) ≈ unname(dropdims(sum(conj.(wrapped_smaps) .* ifft(fftshift(ksp, (1, 2)), (1, 2)), dims = :coil), dims = :coil))
             @test dimnames(img) == (:x, :y)
@@ -88,8 +88,8 @@ end
         mask = rand(Bool, 32, 32)
         subs_ksp = full_ksp[mask]
         info = Ristretto.AcquisitionInfo(subs_ksp; image_size = (32, 32), subsampling = mask)
-        @testset "2D Array subsampled mask" for threaded in (true, false), fast_planning in (true, false)
-            𝒜 = get_encoding_operator(info; threaded, fast_planning)
+        @testset "2D Array subsampled mask" for threaded in (true, false), fft_planning in (:estimate, :measure)
+            𝒜 = get_encoding_operator(info; threaded, fft_planning)
             img = 𝒜' * subs_ksp
             masked_ksp = similar(full_ksp)
             masked_ksp .= 0
@@ -164,7 +164,7 @@ end
             smaps = rand(ComplexF32, 64, 64, 8)
             wrapped_smaps = NamedDimsArray{(:x, :y, :coil)}(smaps)
 
-            𝒮 = get_sensitivity_map_operator(smaps, false; threaded)
+            𝒮 = get_sensitivity_map_operator(smaps; is3D = false, threaded)
             @test 𝒮 isa Compose
             img2 = 𝒮 * img
             @test img2 ≈ reshape(img, 64, 64, 1) .* smaps
@@ -186,7 +186,7 @@ end
             smaps = rand(ComplexF32, 64, 64, 64, 8)
             wrapped_smaps = NamedDimsArray{(:x, :y, :z, :coil)}(smaps)
 
-            𝒮 = get_sensitivity_map_operator(smaps, true; threaded)
+            𝒮 = get_sensitivity_map_operator(smaps; is3D = true, threaded)
             @test 𝒮 isa Compose
             img2 = 𝒮 * img
             @test img2 ≈ reshape(img, 64, 64, 64, 1) .* smaps
@@ -215,7 +215,7 @@ end
     @testset "Full Encoding Operator" begin
         @testset "2D Cartesian" begin
             ksp = rand(ComplexF32, 64, 64)
-            ℱ = get_encoding_operator(ksp, false)
+            ℱ = get_encoding_operator(ksp; is3D = false)
             img = ℱ' * ksp
             @test img ≈ ifft(fftshift(ksp))
             ksp2 = ℱ * img
@@ -233,7 +233,7 @@ end
 
         @testset "2D Cartesian batched" begin
             ksp = rand(ComplexF32, 64, 64, 10)
-            ℱ = get_encoding_operator(ksp, false)
+            ℱ = get_encoding_operator(ksp; is3D = false)
             img = ℱ' * ksp
             @test img ≈ ifft(fftshift(ksp, (1, 2)), (1, 2))
             ksp2 = ℱ * img
@@ -252,7 +252,7 @@ end
         @testset "2D Cartesian PI" begin
             ksp = rand(ComplexF32, 64, 64, 8)
             smaps = rand(ComplexF32, 64, 64, 8)
-            ℱ = get_encoding_operator(ksp, false; sensitivity_maps = smaps)
+            ℱ = get_encoding_operator(ksp; is3D = false, sensitivity_maps = smaps)
             img = ℱ' * ksp
             @test img ≈ dropdims(sum(conj.(smaps) .* ifft(fftshift(ksp, (1, 2)), (1, 2)), dims = 3), dims = 3)
             ksp2 = ℱ * img
@@ -272,7 +272,7 @@ end
         @testset "Multiplanar Cartesian PI" begin
             ksp = rand(ComplexF32, 64, 64, 8, 10)
             smaps = rand(ComplexF32, 64, 64, 8)
-            ℱ = get_encoding_operator(ksp, false; sensitivity_maps = smaps)
+            ℱ = get_encoding_operator(ksp; is3D = false, sensitivity_maps = smaps)
             img = ℱ' * ksp
             @test img ≈ dropdims(sum(conj.(smaps) .* ifft(fftshift(ksp, (1, 2)), (1, 2)), dims = 3), dims = 3)
             ksp2 = ℱ * img
@@ -305,7 +305,7 @@ end
             # Same off-by-one as above, on the un-named branch of `_compose_with_sensitivity`.
             ksp = rand(ComplexF32, 64, 64, 8, 10)
             smaps = rand(ComplexF32, 64, 64, 8)
-            ℱ = get_encoding_operator(ksp, false; sensitivity_maps = smaps)
+            ℱ = get_encoding_operator(ksp; is3D = false, sensitivity_maps = smaps)
             @test size(ℱ, 2) == (64, 64, 10)
             img = ℱ' * ksp
             @test size(img) == (64, 64, 10)
@@ -343,7 +343,7 @@ end
         @testset "3D Cartesian PI" begin
             ksp = rand(ComplexF32, 64, 64, 64, 8)
             smaps = rand(ComplexF32, 64, 64, 64, 8)
-            ℱ = get_encoding_operator(ksp, true; sensitivity_maps = smaps)
+            ℱ = get_encoding_operator(ksp; is3D = true, sensitivity_maps = smaps)
             img = ℱ' * ksp
             @test img ≈ dropdims(sum(conj.(smaps) .* ifft(fftshift(ksp, (1, 2, 3)), (1, 2, 3)), dims = 4), dims = 4)
             ksp2 = ℱ * img
@@ -364,7 +364,7 @@ end
             ksp = rand(ComplexF32, 64, 64)
             mask = rand(Bool, 64, 64)
             ksp_subsampled = ksp[mask]
-            ℱ = get_encoding_operator(ksp_subsampled, false; subsampling = mask)
+            ℱ = get_encoding_operator(ksp_subsampled; is3D = false, subsampling = mask)
             img = ℱ' * ksp_subsampled
             temp = zeros(ComplexF32, 64, 64)
             temp[mask] .= ksp_subsampled
@@ -388,7 +388,7 @@ end
             ksp = rand(ComplexF32, 64, 64)
             idx = 1:5:64
             ksp_subsampled = fftshift(ksp, (1, 2))[:, idx]
-            ℱ = get_encoding_operator(ksp_subsampled, false; image_size = (64, 64), subsampling = (:, idx))
+            ℱ = get_encoding_operator(ksp_subsampled; is3D = false, image_size = (64, 64), subsampling = (:, idx))
             img = ℱ' * ksp_subsampled
             temp = zeros(ComplexF32, 64, 64)
             temp[:, idx] .= ksp_subsampled
@@ -414,7 +414,7 @@ end
             idx = 1:5:64
             mask = rand(Bool, 64)
             ksp_subsampled = fftshift(ksp, (1, 2))[idx, mask, :]
-            ℱ = get_encoding_operator(ksp_subsampled, false; image_size = (64, 64), sensitivity_maps = smaps, subsampling = (idx, mask))
+            ℱ = get_encoding_operator(ksp_subsampled; is3D = false, image_size = (64, 64), sensitivity_maps = smaps, subsampling = (idx, mask))
             img = ℱ' * ksp_subsampled
             temp = zero(ksp)
             temp[idx, mask, :] .= ksp_subsampled
@@ -439,7 +439,7 @@ end
             ksp = rand(ComplexF32, 64, 64, 64)
             mask = rand(Bool, 64, 64, 64)
             ksp_subsampled = fftshift(ksp, (1, 2, 3))[mask]
-            ℱ = get_encoding_operator(ksp_subsampled, true; subsampling = (mask,))
+            ℱ = get_encoding_operator(ksp_subsampled; is3D = true, subsampling = (mask,))
             img = ℱ' * ksp_subsampled
             temp = zeros(ComplexF32, 64, 64, 64)
             temp[mask] .= ksp_subsampled
@@ -463,7 +463,7 @@ end
             ksp = rand(ComplexF32, 64, 64, 64)
             idx = CartesianIndices((64, 64))[1:5:(64 * 64)]
             ksp_subsampled = fftshift(ksp, (1, 2, 3))[:, idx]
-            ℱ = get_encoding_operator(ksp_subsampled, true; image_size = (64, 64, 64), subsampling = (:, idx))
+            ℱ = get_encoding_operator(ksp_subsampled; is3D = true, image_size = (64, 64, 64), subsampling = (:, idx))
             img = ℱ' * ksp_subsampled
             temp = zeros(ComplexF32, 64, 64, 64)
             temp[:, idx] .= ksp_subsampled
@@ -497,7 +497,7 @@ end
                 ksp_subsampled[:, :, slice] .= ksp[masks[slice], :, slice]
             end
 
-            ℱ = get_encoding_operator(ksp_subsampled, false; subsampling = masks)
+            ℱ = get_encoding_operator(ksp_subsampled; is3D = false, subsampling = masks)
             img = ℱ' * ksp_subsampled
             temp = zeros(ComplexF32, 64, 64, 8, 10)
             for slice in axes(temp, 4)
@@ -595,7 +595,7 @@ end
     @testset "NamedDims 2D image with smaps" begin
         nx, ny, nc = 16, 16, 2
         img = NamedDimsArray{(:x, :y)}(rand(ComplexF32, nx, ny))
-        smaps = NamedDimsArray{(:x, :y, :coil)}(coil_sensitivities(nx, ny, nc))
+        smaps = NamedDimsArray{(:x, :y, :coil)}(coil_sensitivities((nx, ny), nc))
         acq = AcquisitionInfo(is3D = false, sensitivity_maps = smaps)
         result = simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
         @test result.kspace_data isa NamedDimsArray
@@ -614,7 +614,7 @@ end
     @testset "NamedDims 3D image with smaps" begin
         nx, ny, nz, nc = 8, 8, 4, 2
         img = NamedDimsArray{(:x, :y, :z)}(rand(ComplexF32, nx, ny, nz))
-        smaps = NamedDimsArray{(:x, :y, :z, :coil)}(coil_sensitivities(nx, ny, nz, nc))
+        smaps = NamedDimsArray{(:x, :y, :z, :coil)}(coil_sensitivities((nx, ny, nz), nc))
         acq = AcquisitionInfo(is3D = true, sensitivity_maps = smaps)
         result = simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
         @test result.kspace_data isa NamedDimsArray
@@ -633,7 +633,7 @@ end
     @testset "Real (non-complex) image input" begin
         nx, ny, nc = 16, 16, 2
         img = rand(Float32, nx, ny)
-        smaps = ComplexF32.(coil_sensitivities(nx, ny, nc))
+        smaps = ComplexF32.(coil_sensitivities((nx, ny), nc))
         acq = AcquisitionInfo(is3D = false, sensitivity_maps = smaps)
         result = simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
         @test eltype(result.kspace_data) == ComplexF32
@@ -643,7 +643,7 @@ end
         nx, ny, nc = 16, 16, 2
         img = NamedDimsArray{(:x, :y)}(rand(ComplexF32, nx, ny))
         mask = rand(Bool, nx, ny)
-        smaps = NamedDimsArray{(:x, :y, :coil)}(coil_sensitivities(nx, ny, nc))
+        smaps = NamedDimsArray{(:x, :y, :coil)}(coil_sensitivities((nx, ny), nc))
         acq = AcquisitionInfo(is3D = false, sensitivity_maps = smaps, subsampling = (mask,))
         result = simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
         @test result.kspace_data isa NamedDimsArray
@@ -667,7 +667,7 @@ end
         traj[1, i, s] = rr * cos(ang)
         traj[2, i, s] = rr * sin(ang)
     end
-    smaps = coil_sensitivities(nx, ny, nc)
+    smaps = coil_sensitivities((nx, ny), nc)
 
     @testset "matches building the encoding operator by hand" begin
         acq = NonCartesianAcquisitionInfo(nothing; trajectory = traj, image_size = (nx, ny), sensitivity_maps = smaps)
@@ -676,7 +676,7 @@ end
 
         placeholder = zeros(ComplexF32, nread, nspokes, nc)
         acq_manual = NonCartesianAcquisitionInfo(placeholder; trajectory = traj, image_size = (nx, ny), sensitivity_maps = smaps)
-        y_manual = get_encoding_operator(acq_manual; fast_planning = true) * x
+        y_manual = get_encoding_operator(acq_manual; fft_planning = :estimate) * x
         @test result.kspace_data == y_manual
     end
 
@@ -819,10 +819,10 @@ end
         @test isempty(threaded_parts(get_subsampling_operator(acq; threaded = false)))
         # With one thread even `threaded = true` builds a serial batch loop.
         Threads.nthreads() > 1 && @test !isempty(threaded_parts(get_subsampling_operator(acq)))
-        A = get_encoding_operator(acq; threaded = false, fast_planning = true)
+        A = get_encoding_operator(acq; threaded = false, fft_planning = :estimate)
         @test isempty(threaded_parts(A))
         x = randn(ComplexF32, size(A, 2))
-        @test A * x ≈ get_encoding_operator(acq; threaded = true, fast_planning = true) * x
+        @test A * x ≈ get_encoding_operator(acq; threaded = true, fft_planning = :estimate) * x
     end
 end
 
@@ -843,7 +843,7 @@ end
     ksp = NamedDimsArray{(:kxy, :coil, :echo)}(zeros(ComplexF32, count(mask), ncoils, nechoes))
     smaps = NamedDimsArray{(:x, :y, :coil)}(randn(ComplexF32, n, n, ncoils))
     acq = CartesianAcquisitionInfo(ksp; is3D = false, image_size = (n, n), subsampling = mask, sensitivity_maps = smaps)
-    A = get_encoding_operator(acq; fast_planning = true)
+    A = get_encoding_operator(acq; fft_planning = :estimate)
     ref = AbstractOperators.estimate_opnorm(Ristretto.unname(A); threaded = false)
     for _ in 1:3
         @test AbstractOperators.estimate_opnorm(A; threaded = true) ≈ ref rtol = 1.0e-3
@@ -859,7 +859,8 @@ end
     using Random
 
     # A cine with its own ky mask per frame and maps shared by every frame. With threads the
-    # default build batches one coil-fused operator per frame; `fast_planning` keeps the chain.
+    # default build batches one coil-fused operator per frame; it must agree with a second build
+    # planned with `fft_planning = :estimate`.
     Random.seed!(0)
     n, nc, nt, ns = 32, 4, 5, 12
     subs = [
@@ -873,7 +874,7 @@ end
     ksp = randn(ComplexF32, n, ns, nc, nt)
     acq = CartesianAcquisitionInfo(ksp; is3D = false, image_size = (n, n), subsampling = subs, sensitivity_maps = smaps)
     A = get_encoding_operator(acq)
-    chain = get_encoding_operator(acq; fast_planning = true)
+    chain = get_encoding_operator(acq; fft_planning = :estimate)
     Threads.nthreads() > 1 && @test occursin("SpreadingBatchOp", string(nameof(typeof(A))))
     x = randn(ComplexF32, size(A, 2))
     y = randn(ComplexF32, size(A, 1))
@@ -896,7 +897,7 @@ end
     ksp_nt = randn(ComplexF32, n, ns, nt, nt)
     acq_nt = CartesianAcquisitionInfo(ksp_nt; is3D = false, image_size = (n, n), subsampling = subs, sensitivity_maps = smaps_nt)
     A_nt = get_encoding_operator(acq_nt)
-    chain_nt = get_encoding_operator(acq_nt; fast_planning = true)
+    chain_nt = get_encoding_operator(acq_nt; fft_planning = :estimate)
     @test A_nt * x ≈ chain_nt * x
     @test A_nt' * randn(ComplexF32, size(A_nt, 1)) isa AbstractArray
 end

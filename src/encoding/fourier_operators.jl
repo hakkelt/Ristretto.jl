@@ -6,8 +6,8 @@ between image space and k-space (frequency domain) representations in MRI data.
 """
 
 """
-    get_fourier_operator(ksp, [is3D], [shifted_kspace_dims], [shifted_image_dims]; threaded=true, fast_planning=false)
-    get_fourier_operator(info::CartesianAcquisitionInfo; threaded=true, fast_planning=false)
+    get_fourier_operator(ksp; is3D, shifted_kspace_dims = (), shifted_image_dims = (), threaded = true, fft_planning = :measure)
+    get_fourier_operator(info::CartesianAcquisitionInfo; threaded = true, fft_planning = :measure)
     get_fourier_operator(info::NonCartesianAcquisitionInfo; threaded=true, m=nothing, sigma=nothing, precompute=nothing)
     get_fourier_operator(ksp, image_size, trajectory; dcf=nothing, threaded=true, m=nothing, sigma=nothing, precompute=nothing)
 
@@ -20,18 +20,20 @@ For non-Cartesian acquisitions it maps images on a Cartesian grid to
 trajectory-sampled k-space.
 
 For named-dimension Cartesian arrays, 2D versus 3D is inferred from the
-presence of `:kz`. For plain arrays, `is3D` must be provided explicitly.
+presence of `:kz`. For plain arrays, the `is3D` keyword must be given.
 For non-Cartesian inputs, dispatch is selected by passing
 `NonCartesianAcquisitionInfo` or the explicit `(ksp, image_size, trajectory)`
 arguments.
 
 # Arguments with explicit Cartesian types
 - `ksp`: Cartesian k-space data array (`NamedDimsArray` or `AbstractArray`)
-- `is3D::Bool`: Whether the Cartesian data is 3D
+- `is3D::Bool`: keyword, whether the Cartesian data is 3D. Required for a plain array; inferred from
+  `:kz` for a `NamedDimsArray`
 - `shifted_kspace_dims`: K-space dimensions where the DC is already at the first index
 - `shifted_image_dims`: Image dimensions requiring fftshift / sign alternation
 - `threaded::Bool`: Whether to use multi-threading for FFT/NFFT construction
-- `fast_planning::Bool`: If true, use FFTW.ESTIMATE for faster DFT planning
+- `fft_planning::Symbol = :measure`: how FFTW plans the transforms: `:measure` times candidate
+  algorithms for a faster plan, `:estimate` plans instantly from a heuristic
 
 # Arguments with explicit non-Cartesian types
 - `ksp`: Non-Cartesian k-space data array
@@ -56,12 +58,12 @@ arguments.
 
 # Method Variants
 - **NamedDimsArray (Cartesian)**: infers 2D vs 3D from `:kz`
-- **AbstractArray (Cartesian)**: requires explicit `is3D`
+- **AbstractArray (Cartesian)**: requires the `is3D` keyword
 - **CartesianAcquisitionInfo**: extracts Cartesian settings from the acquisition struct
 - **NonCartesianAcquisitionInfo**: constructs an NFFT-backed operator from trajectory metadata
 - **(ksp, image_size, trajectory)**: explicit non-Cartesian constructor
 """
-function get_fourier_operator(info::CartesianAcquisitionInfo; threaded::Bool = true, fast_planning::Bool = false)
+function get_fourier_operator(info::CartesianAcquisitionInfo; threaded::Bool = true, fft_planning::Symbol = :measure)
     @argcheck !isnothing(info.kspace_data) "The provided CartesianAcquisitionInfo does not contain k-space data, which is required to build the Fourier operator."
     if isnothing(info.subsampling)
         ksp = info.kspace_data
@@ -73,22 +75,22 @@ function get_fourier_operator(info::CartesianAcquisitionInfo; threaded::Bool = t
     shifted_image_dims = info.shifted_image_dims
     shifted_kspace_dims = info.shifted_kspace_dims
     return get_fourier_operator(
-        ksp,
-        info.is3D;
+        ksp;
+        is3D = info.is3D,
         shifted_kspace_dims,
         shifted_image_dims,
         threaded,
-        fast_planning,
+        fft_planning,
     )
 end
 
 function get_fourier_operator(
-        ksp::NamedDimsArray,
-        is3D::Bool = (:kz ∈ dimnames(ksp));
+        ksp::NamedDimsArray;
+        is3D::Bool = (:kz ∈ dimnames(ksp)),
         shifted_kspace_dims::Union{Tuple, Integer, Symbol} = (),
         shifted_image_dims::Union{Tuple, Integer, Symbol} = (),
         threaded::Bool = true,
-        fast_planning::Bool = false,
+        fft_planning::Symbol = :measure,
     )
     ksp_dimnames = dimnames(ksp)
     @argcheck :kx ∈ ksp_dimnames "k-space array must have a dimension named :kx for Cartesian data"
@@ -109,20 +111,20 @@ function get_fourier_operator(
         shifted_image_dims, is3D, ksp, "shifted_image_dims", (:x, :y, :z)
     )
     ℱ = get_fourier_operator(
-        parent(ksp), is3D; shifted_kspace_dims, shifted_image_dims, threaded, fast_planning
+        parent(ksp); is3D, shifted_kspace_dims, shifted_image_dims, threaded, fft_planning
     )
     return NamedDimsOp{img_dimnames, ksp_dimnames}(ℱ)
 end
 
 function get_fourier_operator(
-        ksp::AbstractArray,
-        is3D::Bool;
+        ksp::AbstractArray;
+        is3D::Bool,
         shifted_kspace_dims::Union{Tuple, Integer, Symbol} = (),
         shifted_image_dims::Union{Tuple, Integer, Symbol} = (),
         threaded::Bool = true,
-        fast_planning::Bool = false,
+        fft_planning::Symbol = :measure,
     )
-    flags = _fftw_flags(fast_planning, ksp)
+    flags = _fftw_flags(fft_planning, ksp)
     ksp_dims = is3D ? (1, 2, 3) : (1, 2)
     ℱ = DFT(ksp, ksp_dims; normalization = FFTWOperators.BACKWARD, flags, threaded)
     shifted_kspace_dims = _normalize_shifted_dims(
@@ -146,7 +148,7 @@ function get_fourier_operator(
         m::Union{Nothing, Integer} = nothing,
         sigma::Union{Nothing, Real} = nothing,
         precompute = nothing,
-        fast_planning::Bool = false,
+        fft_planning::Symbol = :measure,
     )
     @argcheck !isnothing(info.kspace_data) "The provided NonCartesianAcquisitionInfo does not contain k-space data, which is required to build the NFFT operator."
     return get_fourier_operator(
@@ -154,7 +156,7 @@ function get_fourier_operator(
         info.image_size,
         info.trajectory;
         dcf = info.dcf, frame_dims = _frame_dims(info),
-        threaded, m, sigma, precompute, fast_planning,
+        threaded, m, sigma, precompute, fft_planning,
     )
 end
 
@@ -168,7 +170,7 @@ function get_fourier_operator(
         m::Union{Nothing, Integer} = nothing,
         sigma::Union{Nothing, Real} = nothing,
         precompute = nothing,
-        fast_planning::Bool = false,
+        fft_planning::Symbol = :measure,
     )
     fourier_dims = ndims(trajectory) - 1 - something(frame_dims, _trajectory_frame_dims_count(trajectory, ksp))
     ksp_dimnames = dimnames(ksp)
@@ -185,7 +187,7 @@ function get_fourier_operator(
     # left to guess it from sizes, which can be ambiguous (a coil count equal to the frame count).
     nframe = ndims(trajectory) - 1 - fourier_dims
     𝒩 = _nfft_operator(
-        parent(ksp), image_size, parent(trajectory), nframe; dcf = raw_dcf, threaded, m, sigma, precompute, fast_planning
+        parent(ksp), image_size, parent(trajectory), nframe; dcf = raw_dcf, threaded, m, sigma, precompute, fft_planning
     )
     return NamedDimsOp{image_dimnames, ksp_dimnames}(𝒩)
 end
@@ -193,7 +195,7 @@ end
 """
     get_fourier_operator(ksp::AbstractArray, image_size::Tuple, trajectory::AbstractArray;
                           dcf=nothing, frame_dims=nothing, threaded=true, m=nothing, sigma=nothing,
-                          precompute=nothing, fast_planning=false)
+                          precompute=nothing, fft_planning = :measure)
 
 Non-Cartesian (NFFT-backed) Fourier operator. `m`, `sigma` (`σ`) and `precompute` expose the
 gridding operating point: `m` is the interpolation kernel's half-width, `sigma` its oversampling
@@ -206,7 +208,7 @@ NFFT.jl's own higher-accuracy default (`m=5, sigma=2.0`) or MRIReco's faster, le
 `docs/src/high-level/performance.md` for the measured table.
 
 The FFT inside the NFFT, and the one of its Toeplitz normal operator, are planned with
-`FFTW.MEASURE`, as the Cartesian DFT is; `fast_planning = true` uses `FFTW.ESTIMATE`, which plans
+`FFTW.MEASURE`, as the Cartesian DFT is; `fft_planning = :estimate` uses `FFTW.ESTIMATE`, which plans
 faster but can pick a several times slower FFT.
 
 `dcf` (density compensation) is forwarded to `NFFTOp` unchanged: `nothing` (the default) applies
@@ -239,17 +241,17 @@ function get_fourier_operator(
         m::Union{Nothing, Integer} = nothing,
         sigma::Union{Nothing, Real} = nothing,
         precompute = nothing,
-        fast_planning::Bool = false,
+        fft_planning::Symbol = :measure,
     )
     nframe = something(frame_dims, _trajectory_frame_dims_count(trajectory, ksp))
-    return _nfft_operator(ksp, image_size, trajectory, nframe; dcf, threaded, m, sigma, precompute, fast_planning)
+    return _nfft_operator(ksp, image_size, trajectory, nframe; dcf, threaded, m, sigma, precompute, fft_planning)
 end
 
 # The NFFT operator of `trajectory` over the batch axes of `ksp`, whose last `nframe` axes are the
 # trajectory's frame axes (`0` for a shared trajectory).
-function _nfft_operator(ksp, image_size, trajectory, nframe::Int; dcf, threaded, m, sigma, precompute, fast_planning)
+function _nfft_operator(ksp, image_size, trajectory, nframe::Int; dcf, threaded, m, sigma, precompute, fft_planning)
     fourier_dims = ndims(trajectory) - 1 - nframe
-    nfft_kwargs = _nfft_operating_point_kwargs(m, sigma, precompute, fast_planning, ksp)
+    nfft_kwargs = _nfft_operating_point_kwargs(m, sigma, precompute, fft_planning, ksp)
     if _is_device(ksp)
         # One transform for the whole stack: the axes after the samples are the batch, the last
         # `nframe` of them frames with trajectories of their own. The device plan's FFT is not
@@ -346,19 +348,19 @@ const DEFAULT_NFFT_PRECOMPUTE = NFFT.TENSOR
 # Always forward a concrete operating point: leaving `m`/`sigma`/`precompute` at `nothing`
 # substitutes Ristretto's own (lower-accuracy, faster) default rather than NFFT.jl's own default -- see
 # `DEFAULT_NFFT_M` and friends for the measured justification. The FFT inside the NFFT is planned
-# like the Cartesian DFT: `MEASURE` unless `fast_planning`. `ESTIMATE`, NFFT.jl's own default, picks
+# like the Cartesian DFT: `MEASURE` unless `fft_planning = :estimate`. `ESTIMATE`, NFFT.jl's own default, picks
 # a 3.3x slower plan for the 192×192 oversampled grid of a 128×128 image on an EPYC 7352.
-function _nfft_operating_point_kwargs(m, sigma, precompute, fast_planning::Bool, ksp)
+function _nfft_operating_point_kwargs(m, sigma, precompute, fft_planning::Symbol, ksp)
     return (
         m = isnothing(m) ? DEFAULT_NFFT_M : m,
         σ = isnothing(sigma) ? DEFAULT_NFFT_SIGMA : sigma,
         precompute = isnothing(precompute) ? DEFAULT_NFFT_PRECOMPUTE : precompute,
-        fftflags = _fftw_flags(fast_planning, ksp),
+        fftflags = _fftw_flags(fft_planning, ksp),
     )
 end
 
 """
-    _axis_dft_op(template, dims::Tuple; kspace_shift = false, threaded = true, fast_planning = false)
+    _axis_dft_op(template, dims::Tuple; kspace_shift = false, threaded = true, fft_planning = :measure)
 
 Bare `BACKWARD`-normalized `DFT` over `dims` of an array shaped like `template`, optionally with an
 `fftshift` on the k-space (codomain) side. `op * x` is `fft(x, dims)` (or `fftshift(fft(x, dims), dims)`
@@ -368,9 +370,9 @@ so `get_fourier_operator` — which assumes a full Cartesian layout — does not
 """
 function _axis_dft_op(
         template::AbstractArray, dims::Tuple;
-        kspace_shift::Bool = false, threaded::Bool = true, fast_planning::Bool = false,
+        kspace_shift::Bool = false, threaded::Bool = true, fft_planning::Symbol = :measure,
     )
-    flags = _fftw_flags(fast_planning, template)
+    flags = _fftw_flags(fft_planning, template)
     ℱ = DFT(template, dims; normalization = FFTWOperators.BACKWARD, flags, threaded)
     return kspace_shift ? fftshift_op(ℱ; codomain_shifts = dims) : ℱ
 end

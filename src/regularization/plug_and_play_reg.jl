@@ -57,7 +57,7 @@ function _denoise(f::DenoiserProx, slice::AbstractArray{<:Complex}, σ)
 end
 
 """
-	PlugAndPlay(denoiser; strength=1, complex_handling=:magnitude, spatial_dims=nothing)
+	PlugAndPlay(denoiser; strength = 1, complex_handling = :magnitude, dims = nothing)
 
 Create a plug-and-play regularization term: the proximal operator of the regularizer is replaced by an
 off-the-shelf image `denoiser`, so that any denoiser can act as an implicit image prior in an iterative
@@ -65,15 +65,16 @@ reconstruction.
 
 # Arguments
 - `denoiser`: A callable `denoiser(image, σ)` returning a denoised copy of `image`, where `σ` is the noise
-  standard deviation to remove. It is called once per batch slice (see `spatial_dims`).
+  standard deviation to remove. It is called once per batch slice (see `dims`).
 - `strength`: (optional) Scales the noise level handed to the denoiser: the prox at step size `γ` calls the
   denoiser with `σ = strength * sqrt(γ)`. This is the tuning knob that plays the role of `λ` in an explicit
   penalty; larger values denoise more aggressively.
 - `complex_handling`: (optional) How to apply a real-valued denoiser to a complex image. `:magnitude`
   (default) denoises the magnitude and keeps the phase, `:split` denoises the real and imaginary parts
   separately, and `:native` passes the complex array to the denoiser unchanged.
-- `spatial_dims`: (optional) Number of leading dimensions forming one image for the denoiser. Defaults to
-  `min(ndims(x), 2)` if not given; everything after them is looped over.
+- `dims`: (optional) the leading dimensions forming one image for the denoiser, as for
+  [`L1Wavelet`](@ref): by default the spatial dimensions the acquisition encodes, so a 2D denoiser
+  for a 2D acquisition and a 3D one for a 3D acquisition. Every dimension after them is looped over.
 
 # Notes
 - Plug-and-play priors were introduced by Venkatakrishnan, Bouman & Wohlberg, *Plug-and-play priors for model
@@ -102,42 +103,43 @@ julia> soft_threshold(img, σ) = sign.(img) .* max.(abs.(img) .- σ^2, 0);
 julia> reg = PlugAndPlay(soft_threshold; strength=sqrt(0.1));
 ```
 """
-struct PlugAndPlay{D, T} <: Regularization
+struct PlugAndPlay{D, T, S} <: Regularization
     denoiser::D
     strength::T
     complex_handling::Symbol
-    spatial_dims::Union{Nothing, Int}
+    dims::S
     function PlugAndPlay(
-            denoiser::D; strength::T = 1, complex_handling::Symbol = :magnitude,
-            spatial_dims::Union{Nothing, Int} = nothing
-        ) where {D, T}
+            denoiser::D; strength::T = 1, complex_handling::Symbol = :magnitude, dims::S = nothing
+        ) where {D, T, S}
         @argcheck strength isa Real "strength must be a scalar"
         @argcheck strength >= 0 "strength must be non-negative"
         @argcheck complex_handling in (:split, :magnitude, :native) "complex_handling must be :split, :magnitude or :native, got :$complex_handling"
-        @argcheck spatial_dims === nothing || spatial_dims > 0 "spatial_dims must be positive"
-        return new{D, T}(denoiser, strength, complex_handling, spatial_dims)
+        check_spatial_dims(dims, "PlugAndPlay")
+        return new{D, T, S}(denoiser, strength, complex_handling, dims)
     end
 end
 
 get_operator(::PlugAndPlay, x::AbstractArray; threaded::Bool = true) = identity_operator(x)
 
-_pnp_spatial_dims(reg::PlugAndPlay, n::Int) = reg.spatial_dims === nothing ? min(n, 2) : min(reg.spatial_dims, n)
+_with_dims(reg::PlugAndPlay, dims) =
+    PlugAndPlay(reg.denoiser; strength = reg.strength, complex_handling = reg.complex_handling, dims)
 
-function get_affected_dims(reg::PlugAndPlay, image_dims)
-    # The denoiser sees the leading dimensions jointly; the rest are looped over and stay splittable.
-    return image_dims[1:_pnp_spatial_dims(reg, length(image_dims))]
-end
+# The denoiser sees the leading dimensions jointly; the rest are looped over and stay splittable.
+get_affected_dims(reg::PlugAndPlay, image_dims) = image_dims[1:_spatial_ndims(reg, image_dims)]
 
 # The denoiser is a black box: nothing is known about how its output scales with its input, so the noise
 # level it is asked to remove is scaled with the image instead (σ has the units of the image).
 scale_regularization(reg::PlugAndPlay, factor::Real) = PlugAndPlay(
     reg.denoiser; strength = reg.strength * factor, complex_handling = reg.complex_handling,
-    spatial_dims = reg.spatial_dims
+    dims = reg.dims
 )
+
+bind_dimensions(reg::PlugAndPlay, image_dims) = _with_dims(reg, _spatial_ndims(reg, image_dims))
+default_spatial_dims(reg::PlugAndPlay, n::Int) = reg.dims === nothing ? _with_dims(reg, n) : reg
 
 function materialize(reg::PlugAndPlay, x::Variable{T}; threaded::Bool) where {T}
     x_val = ~x
-    n_spatial = _pnp_spatial_dims(reg, ndims(x_val))
+    n_spatial = _spatial_ndims(reg, dims_of(x_val))
     spatial_size = NTuple{n_spatial, Int}(size(x_val)[1:n_spatial])
     num_batch = prod(size(x_val)[(n_spatial + 1):end]; init = 1)
     f = DenoiserProx(reg.denoiser, real(T)(reg.strength), reg.complex_handling, spatial_size, num_batch)

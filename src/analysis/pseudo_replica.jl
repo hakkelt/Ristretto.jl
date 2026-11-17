@@ -2,7 +2,7 @@
     pseudo_replica(
         acq::AcquisitionInfo,
         method::ReconstructionMethod = DirectReconstruction();
-        replicas::Int = 64,
+        replicas::Integer = 64,
         noise_std::Real = 1.0,
         rng::AbstractRNG = Random.default_rng(),
         kwargs...,
@@ -17,7 +17,7 @@ Reconstructs `replicas` noisy realizations of the k-space data and returns `(mea
 function pseudo_replica(
         acq::AcquisitionInfo,
         method::ReconstructionMethod = DirectReconstruction();
-        replicas::Int = 64,
+        replicas::Integer = 64,
         noise_std::Real = 1.0,
         rng::AbstractRNG = Random.default_rng(),
         kwargs...,

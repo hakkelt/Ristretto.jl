@@ -173,8 +173,8 @@ end
 
     # The identity model: the variable is the image.
     struct IdentityModel <: SignalModel end
-    Ristretto.model_encoding_operator(::IdentityModel, acq; threaded, fast_planning) =
-        get_encoding_operator(acq; threaded, fast_planning)
+    Ristretto.model_encoding_operator(::IdentityModel, acq; threaded, fft_planning) =
+        get_encoding_operator(acq; threaded, fft_planning)
     Ristretto.apply_signal_model(::IdentityModel, x̂, acq; threaded) = x̂
     Ristretto.variable_dims(::IdentityModel, acq) = Ristretto.variable_dims(nothing, acq)
     Ristretto.variable_size(::IdentityModel, acq) = Ristretto.variable_size(nothing, acq)

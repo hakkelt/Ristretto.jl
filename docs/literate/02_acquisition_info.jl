@@ -62,7 +62,7 @@ AcquisitionInfo(nothing; is3D = false, image_size = (128, 128))
 # | 2D | `(kx, ky, coil[, slice])` | `(x, y, coil[, slice])` |
 # | 3D | `(kx, ky, kz, coil)` | `(x, y, z, coil)` |
 
-smaps = coil_sensitivities(64, 64, 8)
+smaps = coil_sensitivities((64, 64), 8)
 acq = AcquisitionInfo(rand(ComplexF32, 64, 64, 8); is3D = false, sensitivity_maps = smaps)
 
 #-
@@ -264,7 +264,7 @@ end
 # sampling pattern without rebuilding everything.
 
 info = AcquisitionInfo(rand(ComplexF32, 64, 64, 8); is3D = false)
-info_with_maps = AcquisitionInfo(info; sensitivity_maps = coil_sensitivities(64, 64, 8))
+info_with_maps = AcquisitionInfo(info; sensitivity_maps = coil_sensitivities((64, 64), 8))
 
 #-
 noisy = info_with_maps.kspace_data .+ 0.01f0 .* randn(ComplexF32, size(info_with_maps.kspace_data))
@@ -304,7 +304,7 @@ acq_ops = AcquisitionInfo(
     is3D = false,
     image_size = (64, 64),
     subsampling = (mask_acq,),
-    sensitivity_maps = coil_sensitivities(64, 64, 8),
+    sensitivity_maps = coil_sensitivities((64, 64), 8),
 )
 
 𝒜 = get_encoding_operator(acq_ops)

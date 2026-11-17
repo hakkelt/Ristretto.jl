@@ -29,7 +29,7 @@ struct PartitionedKSpace{T, N, A <: AbstractArray{T}, D}
     ragged_dim::Int
     dimnames::D
 
-    function PartitionedKSpace(parts::Vector{A}, ragged_dim::Int, names::D) where {T, A <: AbstractArray{T}, D}
+    function PartitionedKSpace(parts::Vector{A}, ragged_dim::Integer, names::D) where {T, A <: AbstractArray{T}, D}
         @argcheck !isempty(parts) "PartitionedKSpace needs at least one part"
         M = ndims(first(parts))
         @argcheck all(p -> ndims(p) == M, parts) "every part must have the same number of dimensions"
@@ -48,7 +48,7 @@ struct PartitionedKSpace{T, N, A <: AbstractArray{T}, D}
     end
 end
 
-function PartitionedKSpace(parts::AbstractVector; ragged_dim::Int, dimnames = nothing)
+function PartitionedKSpace(parts::AbstractVector; ragged_dim::Integer, dimnames = nothing)
     parts = collect(parts)
     if !isnothing(dimnames)
         # Each part carries the part-dimension names, so a task-splitting slice of a partitioned

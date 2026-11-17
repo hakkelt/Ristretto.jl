@@ -121,8 +121,8 @@ function materialize(reg::MultiScaleLowRank, x::Variable{T}; threaded::Bool) whe
     scales = Tuple(
         BlockNuclearNorm(
             λ_j, _llr_block_size(block_size, spatial_size, coil_dim),
-            spatial_size, size(x_val, time_dim), num_batch, threaded;
-            shift = reg.shift, rng = reg.rng
+            spatial_size, size(x_val, time_dim), num_batch;
+            threaded, shift = reg.shift, rng = reg.rng
         ) for (λ_j, block_size) in zip(λs, reg.block_sizes)
     )
     f = ProximalAverage(scales, _mslr_weights(reg, real(T)))

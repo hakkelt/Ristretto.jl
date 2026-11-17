@@ -46,7 +46,7 @@ x_true = create_shepp_logan_phantom(
 ## Noise on the image itself, at a clinical SNR (tutorial 03 §7): `snr` is the mean signal in a box
 ## at the centre of the image over the noise level, the ratio `estimate_snr` measures back.
 x_noisy = add_noise(x_true; snr = 100)
-smaps = coil_sensitivities(nx, ny, nc)
+smaps = coil_sensitivities((nx, ny), nc)
 pattern = create_sampling_pattern(
     VariableDensitySampling(PolynomialDistribution(3), 4.0; center_fraction = 0.05), (nx, ny)
 )
@@ -218,7 +218,7 @@ jim(
 #   shape (`MRIOperators.WaveletOp((nx, ny, nz))`).
 
 x3d = create_shepp_logan_phantom(64, 64, 32; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-smaps3d = coil_sensitivities(64, 64, 32, 4)
+smaps3d = coil_sensitivities((64, 64, 32), 4)
 pattern3d = create_sampling_pattern(
     VariableDensitySampling(PolynomialDistribution(3), 4.0; center_fraction = 0.05), (64, 64, 32)
 )
@@ -710,8 +710,8 @@ n = 64
 base_fillings = [0.1, 0.3, 0.5, 0.7, 0.9, 1.0]
 echo_intensities = [TubesIntensities(tube_fillings = base_fillings .* w) for w in (1.0, 0.7, 0.45)]
 ## Named dimensions, so the term says which axis the contrasts live on by name rather than by
-## position: `dim = :echo` reads as what it means and survives a change in the dimension order,
-## where `dim = 3` silently regularizes the wrong axis.
+## position: `group_dim = :echo` reads as what it means and survives a change in the dimension order,
+## where `group_dim = 3` silently regularizes the wrong axis.
 echoes = NamedDimsArray{(:x, :y, :echo)}(
     create_tubes_phantom(n, n, :axial; ti = echo_intensities, eltype = ComplexF32)
 )
@@ -719,7 +719,7 @@ echoes = NamedDimsArray{(:x, :y, :echo)}(
 acq_me = AcquisitionInfo(;
     is3D = false,
     image_size = (n, n),
-    sensitivity_maps = NamedDimsArray{(:x, :y, :coil)}(coil_sensitivities(n, n, 4)),
+    sensitivity_maps = NamedDimsArray{(:x, :y, :coil)}(coil_sensitivities((n, n), 4)),
     subsampling = create_sampling_pattern(
         VariableDensitySampling(PolynomialDistribution(3), 3.0; center_fraction = 0.05), (n, n)
     ),
@@ -728,7 +728,7 @@ data_me = simulate_acquisition(echoes, acq_me; keep_sensitivity_maps = true)
 println(dimnames(data_me.kspace_data), " ", size(data_me.kspace_data))
 
 x_joint = reconstruct(
-    data_me, IterativeReconstruction(JointSparsity(5.0f-3; dim = :echo); maxit = 40)
+    data_me, IterativeReconstruction(JointSparsity(5.0f-3; group_dim = :echo); maxit = 40)
 )
 println("joint NRMSE: ", round(nrmse(x_joint, echoes), digits = 4))
 jim(x_joint; title = "JointSparsity — three echoes", nrow = 1, size = (900, 300))

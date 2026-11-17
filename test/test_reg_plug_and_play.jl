@@ -10,10 +10,11 @@ using TestItems
         reg = PlugAndPlay(soft_threshold; strength = 0.3)
         @test reg.strength == 0.3
         @test reg.complex_handling == :magnitude
-        @test reg.spatial_dims === nothing
+        @test reg.dims === nothing
         @test_throws ArgumentError PlugAndPlay(soft_threshold; strength = -1)
         @test_throws "complex_handling must be :split, :magnitude or :native, got :real" PlugAndPlay(soft_threshold; complex_handling = :real)
-        @test_throws ArgumentError PlugAndPlay(soft_threshold; spatial_dims = 0)
+        @test_throws "PlugAndPlay: `dims` must be 2 or 3" PlugAndPlay(soft_threshold; dims = 0)
+        @test_throws ArgumentError PlugAndPlay(soft_threshold; dims = (:x,))
     end
 
     @testset "get_operator" begin
@@ -26,7 +27,7 @@ using TestItems
 
     @testset "a soft-threshold denoiser reproduces L1Image" for λ in (0.05, 0.4), γ in (0.3, 1.0)
         x = randn(8, 8, 3)
-        pnp, _ = prox_of(PlugAndPlay(soft_threshold; strength = sqrt(λ)), x, γ)
+        pnp, _ = prox_of(PlugAndPlay(soft_threshold; strength = sqrt(λ), dims = 2), x, γ)
         l1, _ = prox_of(L1Image(λ), x, γ)
         @test pnp ≈ l1
     end
@@ -60,12 +61,12 @@ using TestItems
         seen = Tuple{Vararg{Int}}[]
         recording(image, σ) = (push!(seen, size(image)); image)
         x = randn(6, 6, 4, 2)
-        prox_of(PlugAndPlay(recording; spatial_dims = 2), x)
+        prox_of(PlugAndPlay(recording; dims = 2), x)
         @test length(seen) == 8
         @test all(==((6, 6)), seen)
 
         empty!(seen)
-        prox_of(PlugAndPlay(recording; spatial_dims = 3), x)
+        prox_of(PlugAndPlay(recording; dims = 3), x)
         @test length(seen) == 2
         @test all(==((6, 6, 4)), seen)
     end
@@ -75,8 +76,17 @@ using TestItems
             PlugAndPlay(soft_threshold), (:x, :y, :slice)
         ) == (:x, :y)
         @test Ristretto.get_affected_dims(
-            PlugAndPlay(soft_threshold; spatial_dims = 3), (:x, :y, :z, :time)
+            PlugAndPlay(soft_threshold; dims = 3), (:x, :y, :z, :time)
         ) == (:x, :y, :z)
+        @test Ristretto.get_affected_dims(
+            PlugAndPlay(soft_threshold; dims = (:x, :y)), (:x, :y, :z, :time)
+        ) == (:x, :y)
+        @test_throws "an image with a `:z` dimension" Ristretto.get_affected_dims(
+            PlugAndPlay(soft_threshold), (:x, :y, :z, :time)
+        )
+        # `reconstruct` fills in the acquisition's dimensionality.
+        @test Ristretto.default_spatial_dims(PlugAndPlay(soft_threshold), 3).dims == 3
+        @test Ristretto.default_spatial_dims(PlugAndPlay(soft_threshold; dims = 2), 3).dims == 2
     end
 
     @testset "FISTA rejects it (not provably convex); ISTA and ADMM accept it" begin

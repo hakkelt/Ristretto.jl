@@ -10,7 +10,7 @@ using TestItems
     n = 64
     img_true = zeros(ComplexF32, n, n)
     img_true[16:48, 20:44] .= 1
-    smaps = ComplexF32.(coil_sensitivities(n, n, 8))
+    smaps = ComplexF32.(coil_sensitivities((n, n), 8))
     pattern = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(3), 4.0; center_fraction = 0.15), (n, n))
     mask = pattern[2]
     sim = simulate_acquisition(

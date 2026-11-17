@@ -143,19 +143,19 @@ function output_dims(model::KSpaceToImage, acq::AcquisitionInfo)
 end
 
 """
-    model_encoding_operator(model, acq::AcquisitionInfo; threaded::Bool, fast_planning::Bool)
+    model_encoding_operator(model, acq::AcquisitionInfo; threaded::Bool, fft_planning::Symbol)
 
 Encoding operator mapping the reconstruction optimization variable to the measured k-space:
 - `nothing` — the physical encoding operator `𝒜`.
 - `TemporalBasis` — `𝒜 * ℳ`, with `ℳ` expanding subspace coefficients to the image series.
 - `KSpaceToImage` — just the subsampling operator `𝒫` (the variable *is* k-space).
 """
-function model_encoding_operator(::Nothing, acq::AcquisitionInfo; threaded::Bool, fast_planning::Bool)
-    return get_encoding_operator(acq; threaded, fast_planning)
+function model_encoding_operator(::Nothing, acq::AcquisitionInfo; threaded::Bool, fft_planning::Symbol)
+    return get_encoding_operator(acq; threaded, fft_planning)
 end
 
-function model_encoding_operator(model::TemporalBasis, acq::AcquisitionInfo; threaded::Bool, fast_planning::Bool)
-    𝒜 = get_encoding_operator(acq; threaded, fast_planning)
+function model_encoding_operator(model::TemporalBasis, acq::AcquisitionInfo; threaded::Bool, fft_planning::Symbol)
+    𝒜 = get_encoding_operator(acq; threaded, fft_planning)
     ℳ = signal_model_operator(model, acq; threaded)
     if 𝒜 isa NamedDimsOp && ℳ isa NamedDimsOp
         @argcheck dimnames(𝒜, 2) == dimnames(ℳ, 1) "signal model codomain does not match encoding operator domain"
@@ -163,7 +163,7 @@ function model_encoding_operator(model::TemporalBasis, acq::AcquisitionInfo; thr
     return 𝒜 * ℳ
 end
 
-function model_encoding_operator(::KSpaceToImage, acq::AcquisitionInfo; threaded::Bool, fast_planning::Bool)
+function model_encoding_operator(::KSpaceToImage, acq::AcquisitionInfo; threaded::Bool, fft_planning::Symbol)
     isnothing(acq.subsampling) || return get_subsampling_operator(acq; threaded)
     raw = unname(acq.kspace_data)
     P = Eye(eltype(raw), size(raw)...; array_type = _array_type_of(raw))
@@ -186,7 +186,7 @@ function apply_signal_model(model::KSpaceToImage, x̂, acq::AcquisitionInfo; thr
 end
 
 """
-    build_encoding_operator(acq::AcquisitionInfo, method::ReconstructionMethod; threaded::Bool = true, fast_planning::Bool = false)
+    build_encoding_operator(acq::AcquisitionInfo, method::ReconstructionMethod; threaded::Bool = true, fft_planning::Symbol = :measure)
 
 Builds the encoding operator mapping the reconstruction optimization variable to the measured
 k-space, dispatching on the method's signal model (via [`model_encoding_operator`](@ref)).
@@ -195,24 +195,24 @@ function build_encoding_operator(
         acq::AcquisitionInfo,
         method::ReconstructionMethod;
         threaded::Bool = true,
-        fast_planning::Bool = false,
+        fft_planning::Symbol = :measure,
     )
     model = method isa IterativeReconstruction ? method.signal_model : nothing
-    return model_encoding_operator(model, acq; threaded, fast_planning)
+    return model_encoding_operator(model, acq; threaded, fft_planning)
 end
 
 """
-    _fast_planning(method, acq, config; threaded = config.threaded) -> Bool
+    _fft_planning(method, acq, config; threaded = config.threaded) -> Symbol
 
-Whether `method`'s encoding operator plans its FFTs with `FFTW.ESTIMATE` (`true`) rather than
-`FFTW.MEASURE`, as `config.fft_planning` asks: `:estimate` and `:measure` force the choice,
-`:auto` takes `MEASURE` when [`_measure_score`](@ref) is not negative. Under a provider other
-than FFTW itself (MKL) the planner flags do nothing, and `ESTIMATE` is returned.
+How `method`'s encoding operator plans its FFTs, `:estimate` or `:measure`, as
+`config.fft_planning` asks: `:estimate` and `:measure` force the choice, `:auto` takes `:measure`
+when [`_measure_score`](@ref) is not negative. Under a provider other than FFTW itself (MKL) the
+planner flags do nothing, and `:estimate` is returned.
 """
-function _fast_planning(method::ReconstructionMethod, acq::AcquisitionInfo, config; threaded::Bool = config.threaded)
-    config.fft_planning === :auto || return config.fft_planning === :estimate
-    FFTW.fftw_provider == "fftw" || return true
-    return _measure_score(method, acq; threaded) < 0
+function _fft_planning(method::ReconstructionMethod, acq::AcquisitionInfo, config; threaded::Bool = config.threaded)
+    config.fft_planning === :auto || return config.fft_planning
+    FFTW.fftw_provider == "fftw" || return :estimate
+    return _measure_score(method, acq; threaded) < 0 ? :estimate : :measure
 end
 
 """

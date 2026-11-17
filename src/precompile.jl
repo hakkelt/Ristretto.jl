@@ -9,7 +9,7 @@ PrecompileTools.@setup_workload begin
     PrecompileTools.@compile_workload begin
         withenv("RISTRETTO_FFTW_WISDOM" => "off") do
             Base.ScopedValues.with(_FFTW_RIGOR => FFTW.ESTIMATE) do
-                smaps = coil_sensitivities(n, n, nc)
+                smaps = coil_sensitivities((n, n), nc)
                 pattern = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(3), 2.0; center_fraction = 0.2), (n, n))
 
                 acq = AcquisitionInfo(is3D = false, image_size = (n, n), subsampling = pattern, sensitivity_maps = smaps)

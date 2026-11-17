@@ -136,7 +136,7 @@ function _reconstruct_dispatch_plain(acq_data, method::ReconstructionMethod, x�
                     𝒜 = build_encoding_operator(
                         local_acq, method;
                         threaded = local_conf.threaded,
-                        fast_planning = _fast_planning(method, local_acq, local_conf),
+                        fft_planning = _fft_planning(method, local_acq, local_conf),
                     )
                     slice_result = _reconstruct(local_acq, method, local_x₀, local_conf; 𝒜)
                     AbstractOperators.recycle!(pool, 𝒜)
@@ -163,12 +163,12 @@ function _reconstruct(
         acq_data, method::ReconstructionMethod, x₀, config;
         scale_override = nothing, 𝒜 = nothing, prior = nothing, density_weights = _density_weights,
     )
-    fast_planning = _fast_planning(method, acq_data, config)
+    fft_planning = _fft_planning(method, acq_data, config)
     built_here = isnothing(𝒜)
     if built_here
         @step "Constructing encoding operator" config begin
             𝒜 = build_encoding_operator(
-                acq_data, method; threaded = config.threaded, fast_planning
+                acq_data, method; threaded = config.threaded, fft_planning
             )
         end
     end
@@ -259,7 +259,7 @@ function _reconstruct_components(
     if built_here
         @step "Constructing encoding operator" config begin
             𝒜 = build_encoding_operator(
-                acq_data, method; threaded = config.threaded, fast_planning = _fast_planning(method, acq_data, config)
+                acq_data, method; threaded = config.threaded, fft_planning = _fft_planning(method, acq_data, config)
             )
         end
     end

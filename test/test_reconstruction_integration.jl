@@ -10,7 +10,7 @@
         @testset "Fully-sampled without regularization" begin
             nx, ny, nc = 32, 32, 4
             img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-            smaps = coil_sensitivities(nx, ny, nc)
+            smaps = coil_sensitivities((nx, ny), nc)
 
             acq = AcquisitionInfo(is3D = false, sensitivity_maps = smaps)
             acq_with_data = simulate_acquisition(img_true, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
@@ -24,7 +24,7 @@
         @testset "Undersampled with L2Image regularization" begin
             nx, ny, nc = 32, 32, 4
             img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-            smaps = coil_sensitivities(nx, ny, nc)
+            smaps = coil_sensitivities((nx, ny), nc)
 
             pdf = VariableDensitySampling(PolynomialDistribution(3), 2.0; center_fraction = 0.15)
             pattern = create_sampling_pattern(pdf, (nx, ny))
@@ -50,7 +50,7 @@
             Random.seed!(20260829)
             nx, ny, nc = 32, 32, 4
             img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-            smaps = coil_sensitivities(nx, ny, nc)
+            smaps = coil_sensitivities((nx, ny), nc)
 
             pdf = UniformRandomSampling(3.0; center_fraction = 0.1)
             pattern = create_sampling_pattern(pdf, (nx, ny))
@@ -72,7 +72,7 @@
             Random.seed!(20260829)
             nx, ny, nc = 32, 32, 4
             img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-            smaps = coil_sensitivities(nx, ny, nc)
+            smaps = coil_sensitivities((nx, ny), nc)
 
             pdf = VariableDensitySampling(PolynomialDistribution(3), 2.0; center_fraction = 0.15)
             pattern = create_sampling_pattern(pdf, (nx, ny))
@@ -101,7 +101,7 @@
         @testset "Different algorithms" begin
             nx, ny, nc = 32, 32, 4
             img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-            smaps = coil_sensitivities(nx, ny, nc)
+            smaps = coil_sensitivities((nx, ny), nc)
 
             pdf = UniformRandomSampling(2.0; center_fraction = 0.15)
             pattern = create_sampling_pattern(pdf, (nx, ny))
@@ -138,7 +138,7 @@
         @testset "With initial guess" begin
             nx, ny, nc = 32, 32, 4
             img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-            smaps = coil_sensitivities(nx, ny, nc)
+            smaps = coil_sensitivities((nx, ny), nc)
 
             pdf = VariableDensitySampling(PolynomialDistribution(3), 3.0; center_fraction = 0.1)
             pattern = create_sampling_pattern(pdf, (nx, ny))
@@ -174,7 +174,7 @@ end
         @testset "Fully-sampled 3D" begin
             nx, ny, nz, nc = 16, 16, 16, 4
             img_true = create_shepp_logan_phantom(nx, ny, nz; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-            smaps = coil_sensitivities(nx, ny, nz, nc)
+            smaps = coil_sensitivities((nx, ny, nz), nc)
 
             acq = AcquisitionInfo(is3D = true, sensitivity_maps = smaps)
             acq_with_data = simulate_acquisition(img_true, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
@@ -188,7 +188,7 @@ end
         @testset "Undersampled 3D with regularization" begin
             nx, ny, nz, nc = 16, 16, 16, 4
             img_true = create_shepp_logan_phantom(nx, ny, nz; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-            smaps = coil_sensitivities(nx, ny, nz, nc)
+            smaps = coil_sensitivities((nx, ny, nz), nc)
 
             pdf = UniformRandomSampling(4.0; center_fraction = 0.1)
             pattern = create_sampling_pattern(pdf, (nx, ny, nz))
@@ -223,7 +223,7 @@ end
             img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
             img_true_ms = repeat(img_true, 1, 1, nslices)
 
-            smaps = coil_sensitivities(nx, ny, nc)
+            smaps = coil_sensitivities((nx, ny), nc)
             smaps_ms = repeat(smaps, 1, 1, 1, nslices)
 
             ksp_ms = zeros(ComplexF32, nx, ny, nc, nslices)
@@ -245,7 +245,7 @@ end
         @testset "Multi-slice with regularization and task splitting" begin
             nx, ny, nslices, nc = 16, 16, 3, 2
 
-            smaps = coil_sensitivities(nx, ny, nc)
+            smaps = coil_sensitivities((nx, ny), nc)
             smaps_ms = repeat(smaps, 1, 1, 1, nslices)
 
             ksp_ms = rand(ComplexF32, nx, ny, nc, nslices)
@@ -266,7 +266,7 @@ end
             intensities = ComplexF32[0.1, 1.0, 5.0, 20.0]
             img_true_ms = cat((intensities[s] .* img_true for s in eachindex(intensities))...; dims = 3)
 
-            smaps = coil_sensitivities(nx, ny, nc)
+            smaps = coil_sensitivities((nx, ny), nc)
             smaps_ms = repeat(smaps, 1, 1, 1, length(intensities))
 
             ksp_ms = zeros(ComplexF32, nx, ny, nc, length(intensities))
@@ -306,7 +306,7 @@ end
             img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
             img_true_ms = cat(img_true, zeros(ComplexF32, nx, ny), img_true; dims = 3)
 
-            smaps = coil_sensitivities(nx, ny, nc)
+            smaps = coil_sensitivities((nx, ny), nc)
             smaps_ms = repeat(smaps, 1, 1, 1, 3)
 
             ksp_ms = zeros(ComplexF32, nx, ny, nc, 3)
@@ -336,7 +336,7 @@ end
         @testset "ReconstructionConfig object usage" begin
             nx, ny, nc = 32, 32, 4
             img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-            smaps = coil_sensitivities(nx, ny, nc)
+            smaps = coil_sensitivities((nx, ny), nc)
 
             pdf = UniformRandomSampling(3.0; center_fraction = 0.1)
             pattern = create_sampling_pattern(pdf, (nx, ny))
@@ -365,7 +365,7 @@ end
         @testset "Threading configuration" begin
             nx, ny, nc = 32, 32, 4
             img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-            smaps = coil_sensitivities(nx, ny, nc)
+            smaps = coil_sensitivities((nx, ny), nc)
 
             acq = AcquisitionInfo(is3D = false, sensitivity_maps = smaps)
             acq_with_data = simulate_acquisition(img_true, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
@@ -379,7 +379,7 @@ end
         @testset "Scaling strategies" begin
             nx, ny, nc = 32, 32, 4
             img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-            smaps = coil_sensitivities(nx, ny, nc)
+            smaps = coil_sensitivities((nx, ny), nc)
 
             pdf = UniformRandomSampling(3.0; center_fraction = 0.1)
             pattern = create_sampling_pattern(pdf, (nx, ny))
@@ -399,7 +399,7 @@ end
         @testset "FixedScaling" begin
             nx, ny, nc = 32, 32, 4
             img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-            smaps = coil_sensitivities(nx, ny, nc)
+            smaps = coil_sensitivities((nx, ny), nc)
 
             acq = AcquisitionInfo(is3D = false, sensitivity_maps = smaps)
             acq_with_data = simulate_acquisition(img_true, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
@@ -438,7 +438,7 @@ end
             nx, ny, nc = 32, 32, 4
 
             ksp = NamedDimsArray{(:kx, :ky, :coil)}(rand(ComplexF32, nx, ny, nc))
-            smaps = NamedDimsArray{(:x, :y, :coil)}(coil_sensitivities(nx, ny, nc))
+            smaps = NamedDimsArray{(:x, :y, :coil)}(coil_sensitivities((nx, ny), nc))
 
             acq = AcquisitionInfo(ksp; sensitivity_maps = smaps)
 
@@ -452,7 +452,7 @@ end
             nx, ny, nslices, nc = 16, 16, 3, 2
 
             ksp = NamedDimsArray{(:kx, :ky, :coil, :z)}(rand(ComplexF32, nx, ny, nc, nslices))
-            smaps = NamedDimsArray{(:x, :y, :coil, :z)}(repeat(coil_sensitivities(nx, ny, nc), 1, 1, 1, nslices))
+            smaps = NamedDimsArray{(:x, :y, :coil, :z)}(repeat(coil_sensitivities((nx, ny), nc), 1, 1, 1, nslices))
 
             acq = AcquisitionInfo(ksp; sensitivity_maps = smaps)
 
@@ -481,7 +481,7 @@ end
         @testset "Operator normalization" begin
             nx, ny, nc = 32, 32, 4
             img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-            smaps = coil_sensitivities(nx, ny, nc)
+            smaps = coil_sensitivities((nx, ny), nc)
 
             pdf = UniformRandomSampling(3.0; center_fraction = 0.1)
             pattern = create_sampling_pattern(pdf, (nx, ny))
@@ -503,7 +503,7 @@ end
             img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
             img_true_ms = repeat(img_true, 1, 1, nslices)
 
-            smaps = coil_sensitivities(nx, ny, nc)
+            smaps = coil_sensitivities((nx, ny), nc)
             smaps_ms = repeat(smaps, 1, 1, 1, nslices)
 
             ksp_ms = zeros(ComplexF32, nx, ny, nc, nslices)
@@ -534,7 +534,7 @@ end
 
         @testset "x₀ with task splitting" begin
             nx, ny, nslices, nc = 16, 16, 3, 2
-            smaps = coil_sensitivities(nx, ny, nc)
+            smaps = coil_sensitivities((nx, ny), nc)
             smaps_ms = repeat(smaps, 1, 1, 1, nslices)
             ksp_ms = rand(ComplexF32, nx, ny, nc, nslices)
             acq_ms = AcquisitionInfo(ksp_ms; is3D = false, sensitivity_maps = smaps_ms)
@@ -569,7 +569,7 @@ end
     @testset "Verbose progress output" begin
         nx, ny, nc = 16, 16, 2
         img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-        smaps = coil_sensitivities(nx, ny, nc)
+        smaps = coil_sensitivities((nx, ny), nc)
         acq = AcquisitionInfo(is3D = false, sensitivity_maps = smaps)
         acq_with_data = simulate_acquisition(img_true, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
 
@@ -584,7 +584,7 @@ end
 
     @testset "MultiThreadingExecutor task splitting" begin
         nx, ny, nslices, nc = 16, 16, 4, 2
-        smaps = coil_sensitivities(nx, ny, nc)
+        smaps = coil_sensitivities((nx, ny), nc)
         smaps_ms = repeat(smaps, 1, 1, 1, nslices)
         ksp_ms = rand(ComplexF32, nx, ny, nc, nslices)
         acq_ms = AcquisitionInfo(ksp_ms; is3D = false, sensitivity_maps = smaps_ms)
@@ -604,7 +604,7 @@ end
     using GeometricMedicalPhantoms
 
     nx, ny, nslices, nc = 128, 128, 2, 4
-    smaps = repeat(coil_sensitivities(nx, ny, nc), 1, 1, 1, nslices)
+    smaps = repeat(coil_sensitivities((nx, ny), nc), 1, 1, 1, nslices)
     ksp = rand(ComplexF32, nx, ny, nc, nslices)
     acq = AcquisitionInfo(ksp; is3D = false, sensitivity_maps = smaps)
     method = IterativeReconstruction(L2Image(0.01f0); maxit = 5)

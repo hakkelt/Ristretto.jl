@@ -99,7 +99,7 @@ function _simulate_on_grid(image, acq_info::CartesianAcquisitionInfo)
     end
     ksp = _kspace_template(image, acq_info)
     acq_info = CartesianAcquisitionInfo(acq_info; kspace_data = ksp)
-    E = get_encoding_operator(acq_info; fast_planning = true)
+    E = get_encoding_operator(acq_info; fft_planning = :estimate)
     if eltype(image) <: Real
         image = complex.(image)
     end
@@ -159,7 +159,7 @@ function _simulate_on_grid(image, acq_info::NonCartesianAcquisitionInfo; operato
     end
 
     acq_info = NonCartesianAcquisitionInfo(acq_info; kspace_data = ksp, frame_dims = nframe)
-    E = get_encoding_operator(acq_info; fast_planning = true, operator_kwargs...)
+    E = get_encoding_operator(acq_info; fft_planning = :estimate, operator_kwargs...)
     if eltype(image) <: Real
         image = complex.(image)
     end

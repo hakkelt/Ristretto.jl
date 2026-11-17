@@ -18,18 +18,19 @@ const _WISDOM_DIRTY = Ref(false)
 const _FFTW_RIGOR = Base.ScopedValues.ScopedValue{Union{Nothing, UInt32}}(nothing)
 
 """
-    _fftw_flags(fast_planning::Bool, x::AbstractArray) -> UInt32
+    _fftw_flags(fft_planning::Symbol, x::AbstractArray) -> UInt32
 
-The FFTW planner flags for a plan Ristretto is about to make on arrays like `x`: `ESTIMATE` under
-`fast_planning`, else `MEASURE`, unless [`plan_fft_wisdom`](@ref) forces a rigor. Loads the on-disk
+The FFTW planner flags for a plan Ristretto is about to make on arrays like `x`: `ESTIMATE` for
+`fft_planning = :estimate`, `MEASURE` for `:measure`, unless [`plan_fft_wisdom`](@ref) forces a rigor. Loads the on-disk
 wisdom first, so an `ESTIMATE` plan of a problem measured in an earlier session gets the measured
 plan. A device plan is not FFTW's: it gets `ESTIMATE`, which it ignores, and leaves the wisdom
 alone.
 """
-function _fftw_flags(fast_planning::Bool, x::AbstractArray)
+function _fftw_flags(fft_planning::Symbol, x::AbstractArray)
+    @argcheck fft_planning in (:estimate, :measure) "fft_planning must be :estimate or :measure, got $(repr(fft_planning))"
     _is_device(x) && return FFTW.ESTIMATE
     _load_fftw_wisdom()
-    flags = something(_FFTW_RIGOR[], fast_planning ? FFTW.ESTIMATE : FFTW.MEASURE)
+    flags = something(_FFTW_RIGOR[], fft_planning === :estimate ? FFTW.ESTIMATE : FFTW.MEASURE)
     flags == FFTW.ESTIMATE || (_WISDOM_DIRTY[] = true)
     return flags
 end
@@ -170,7 +171,7 @@ is what Ristretto does on its own for a long solve.
 function plan_fft_wisdom(acq::AcquisitionInfo; rigor::Symbol = :patient, threaded::Bool = true)
     @argcheck haskey(_FFTW_RIGORS, rigor) "rigor must be one of $(keys(_FFTW_RIGORS))"
     Base.ScopedValues.with(_FFTW_RIGOR => _FFTW_RIGORS[rigor]) do
-        𝒜 = model_encoding_operator(nothing, acq; threaded, fast_planning = false)
+        𝒜 = model_encoding_operator(nothing, acq; threaded, fft_planning = :measure)
         AbstractOperators.get_normal_op(𝒜)
     end
     _WISDOM_DIRTY[] = true

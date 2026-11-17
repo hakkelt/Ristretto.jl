@@ -129,7 +129,7 @@ coil sum of squares is one wherever there is signal, which is the conventional S
 using Ristretto
 using GeometricMedicalPhantoms: create_shepp_logan_phantom, MRISheppLoganIntensities
 x = create_shepp_logan_phantom(64, 64, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-acq = AcquisitionInfo(simulate_acquisition(x, AcquisitionInfo(; image_size = (64, 64), sensitivity_maps = coil_sensitivities(64, 64, 8)); inverse_crime_check = false))
+acq = AcquisitionInfo(simulate_acquisition(x, AcquisitionInfo(; image_size = (64, 64), sensitivity_maps = coil_sensitivities((64, 64), 8)); inverse_crime_check = false))
 ```
 
 ```@docs

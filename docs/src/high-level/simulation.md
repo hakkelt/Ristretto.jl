@@ -184,7 +184,7 @@ the reconstruction's size will do: against the latter every edge counts as error
 
 ```@example simulation
 phantom(n) = create_shepp_logan_phantom(n, n, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32, supersample = 4)
-acq = AcquisitionInfo(is3D = false, image_size = (128, 128), sensitivity_maps = coil_sensitivities(202, 202, 8))
+acq = AcquisitionInfo(is3D = false, image_size = (128, 128), sensitivity_maps = coil_sensitivities((202, 202), 8))
 data = simulate_acquisition(phantom(202), acq)   # 128² k-space, no sensitivity maps
 truth = phantom(128)                             # what a reconstruction of `data` is scored against
 ```

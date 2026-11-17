@@ -1,5 +1,5 @@
 """
-	BlockNuclearNorm(λ, block_size, spatial_size, num_frames, num_batch, threaded; shift=:none, rng=Random.default_rng())
+	BlockNuclearNorm(λ, block_size, spatial_size, num_frames, num_batch; threaded = true, shift = :none, rng = Random.default_rng())
 
 Proximable function implementing the sum of nuclear norms of the Casorati matrices of a set of
 non-overlapping spatial blocks: `f(x) = λ ∑_b ‖𝓧_b‖_*`, where `𝓧_b` is the `(∏ block_size) × num_frames`
@@ -31,8 +31,8 @@ end
 
 function BlockNuclearNorm(
         λ::R, block_size::NTuple{N, Int}, spatial_size::NTuple{N, Int},
-        num_frames::Int, num_batch::Int, threaded::Bool;
-        shift::Symbol = :none, rng::RNG = Random.default_rng()
+        num_frames::Int, num_batch::Int;
+        threaded::Bool = true, shift::Symbol = :none, rng::RNG = Random.default_rng()
     ) where {R <: Real, N, RNG}
     @argcheck shift in (:none, :fixed, :random) "shift must be :none, :fixed or :random, got :$shift"
     if shift !== :none
@@ -345,8 +345,8 @@ function materialize(reg::LocallyLowRank, x::Variable{T}; threaded::Bool) where 
     block_size = _llr_block_size(reg.block_size, spatial_size, _resolve_coil_dim(reg.coil_dim, dims))
     num_batch = prod(size(x_val)[(time_dim + 1):end]; init = 1)
     f = BlockNuclearNorm(
-        real(T)(reg.λ), block_size, spatial_size, size(x_val, time_dim), num_batch, threaded;
-        shift = reg.shift, rng = reg.rng
+        real(T)(reg.λ), block_size, spatial_size, size(x_val, time_dim), num_batch;
+        threaded, shift = reg.shift, rng = reg.rng
     )
     op = get_operator(reg, x_val; threaded)
     repr = @sprintf "%g ⋅ ∑_b ‖𝓧_b(%s)‖_*" real(T)(reg.λ) get_name(x)

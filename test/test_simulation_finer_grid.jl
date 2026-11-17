@@ -42,7 +42,7 @@ end
 @testitem "simulate_acquisition: finer phantom with coils, subsampling and batch axes" tags = [:simulation] setup = [FinerGridSetup] begin
     using Ristretto, NamedDims
     n, fine, nc = 48, 77, 3
-    maps_fine = ComplexF64.(coil_sensitivities(fine, fine, nc))
+    maps_fine = ComplexF64.(coil_sensitivities((fine, fine), nc))
     pattern = create_sampling_pattern(UniformRandomSampling(2.0; center_fraction = 0.1), (n, n))
     acq = AcquisitionInfo(is3D = false, image_size = (n, n), subsampling = pattern, sensitivity_maps = maps_fine)
     img = stack(blob(fine, fine; centre = (c, 0.1)) for c in (-0.2, 0.0, 0.3))
@@ -87,7 +87,7 @@ end
     acq3 = AcquisitionInfo(is3D = true, image_size = (n, n, 8))
     @test_logs (:warn, r"along spatial axes 3 the phantom has") simulate_acquisition(blob(51, 51, 8), acq3)
     @test_throws ArgumentError simulate_acquisition(blob(n - 1, n), acq; inverse_crime_check = false)
-    maps = ComplexF64.(coil_sensitivities(n, n, 2))
+    maps = ComplexF64.(coil_sensitivities((n, n), 2))
     acq_maps = AcquisitionInfo(is3D = false, image_size = (n, n), sensitivity_maps = maps)
     @test_throws ArgumentError simulate_acquisition(blob(51, 51), acq_maps)
     @test simulate_acquisition(blob(n, n), acq_maps; inverse_crime_check = false, keep_sensitivity_maps = true).sensitivity_maps == maps

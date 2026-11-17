@@ -45,7 +45,7 @@ jim(x_true; title = "Shepp–Logan phantom (ground truth)", size = (400, 350))
 
 #-
 ## Smooth, complex-valued receive profiles for an 8-element array.
-smaps = coil_sensitivities(nx, ny, nc)
+smaps = coil_sensitivities((nx, ny), nc)
 jim(smaps; title = "Coil sensitivity maps", nrow = 2, size = (800, 400))
 
 # Simulated maps already satisfy $\sum_c |S_c(r)|^2 = 1$. Measured ones do not — their scale
@@ -84,7 +84,7 @@ acq = AcquisitionInfo(;
     is3D = false,
     image_size = (nx, ny),
     subsampling = pattern,
-    sensitivity_maps = coil_sensitivities(nfine, nfine, nc),
+    sensitivity_maps = coil_sensitivities((nfine, nfine), nc),
 )
 x_fine = phantom(nfine) + 0.01f0 * randn(ComplexF32, nfine, nfine)
 data = simulate_acquisition(x_fine, acq; keep_sensitivity_maps = true)

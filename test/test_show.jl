@@ -22,10 +22,10 @@ using TestItems
         LowRank(; max_rank = 2, time_dim = 3) => "LowRank(; max_rank = 2, time_dim = 3)",
         LocallyLowRank(0.05; block_size = 8, shift = :random) => "LocallyLowRank(0.05; block_size = 8, shift = :random)",
         MultiScaleLowRank(0.05; block_sizes = (4, 8)) => "MultiScaleLowRank(0.05; block_sizes = (4, 8))",
-        StructuredLowRank(; λ = 0.03, window = (6, 6)) => "StructuredLowRank(; λ = 0.03, window = (6, 6))",
+        StructuredLowRank(0.03; window = (6, 6)) => "StructuredLowRank(0.03; window = (6, 6))",
         StructuredLowRank(; max_rank = 4, window = (5, 5), structure = :s) =>
             "StructuredLowRank(; max_rank = 4, window = (5, 5), structure = :s)",
-        JointSparsity(0.1; dim = :echo) => "JointSparsity(0.1; dim = :echo)",
+        JointSparsity(0.1; group_dim = :echo) => "JointSparsity(0.1; group_dim = :echo)",
         NonNegative() => "NonNegative()",
         NonNegative(; complex_handling = :real) => "NonNegative(; complex_handling = :real)",
         BoxConstraint(0.0, 1.0) => "BoxConstraint(0.0, 1.0)",

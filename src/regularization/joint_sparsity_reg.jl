@@ -1,17 +1,17 @@
 """
-	JointSparsity(λ; dim)
+	JointSparsity(λ; group_dim)
 
 Create a joint-sparsity (group-sparsity, ℓ₂,₁ mixed norm) regularization term with parameter `λ`.
 The regularization term is given by `λ ∑ᵢ ‖xᵢ‖₂`, where the groups `xᵢ` collect, for every position along
-all other dimensions, the entries of `x` along the dimension `dim`.
+all other dimensions, the entries of `x` along the dimension `group_dim`.
 
 # Arguments
 - `λ`: Regularization parameter, must be a scalar.
-- `dim`: Dimension defining the groups. Can be an `Integer` (1-based index) or a `Symbol` (dimension name,
+- `group_dim`: Dimension defining the groups. Can be an `Integer` (1-based index) or a `Symbol` (dimension name,
   requires `x` to be a `NamedDimsArray`).
 
 # Notes
-- The ℓ₂,₁ norm enforces a *common support*: entries are driven to zero jointly across `dim` instead of
+- The ℓ₂,₁ norm enforces a *common support*: entries are driven to zero jointly across `group_dim` instead of
   independently, which is the right prior when the same anatomy is imaged with several contrasts, echoes,
   diffusion directions or velocity encodings. See Majumdar & Ward, *Joint reconstruction of multiecho MR
   images using correlated sparsity*, Magn Reson Imaging 2011, and Huang et al., *Fast multi-contrast MRI
@@ -24,16 +24,16 @@ all other dimensions, the entries of `x` along the dimension `dim`.
 """
 struct JointSparsity{T, D} <: Regularization
     λ::T
-    dim::D
-    function JointSparsity(λ::T; dim::D) where {T, D}
+    group_dim::D
+    function JointSparsity(λ::T; group_dim::D) where {T, D}
         @argcheck λ isa Real "JointSparsity requires a scalar λ"
-        _check_dim_spec(dim, "dim"; allow_nothing = false)
-        return new{T, D}(λ, dim)
+        _check_dim_spec(group_dim, "group_dim"; allow_nothing = false)
+        return new{T, D}(λ, group_dim)
     end
 end
 
 # The group dimension is found the same way as a temporal dimension: by index or by name.
-_group_dim(reg::JointSparsity, dims) = get_time_dim(reg.dim, dims)
+_group_dim(reg::JointSparsity, dims) = get_time_dim(reg.group_dim, dims)
 
 """
 	_joint_sparsity_shape(x, group_dim)
@@ -64,9 +64,9 @@ function get_affected_dims(reg::JointSparsity, image_dims)
 end
 
 # The ℓ₂,₁ norm is homogeneous of degree 1, so λ scales linearly (see scale_regularization docstring).
-scale_regularization(reg::JointSparsity, factor::Real) = JointSparsity(reg.λ * factor; dim = reg.dim)
+scale_regularization(reg::JointSparsity, factor::Real) = JointSparsity(reg.λ * factor; group_dim = reg.group_dim)
 
-bind_dimensions(reg::JointSparsity, image_dims) = JointSparsity(reg.λ; dim = _group_dim(reg, image_dims))
+bind_dimensions(reg::JointSparsity, image_dims) = JointSparsity(reg.λ; group_dim = _group_dim(reg, image_dims))
 
 function materialize(reg::JointSparsity, x::Variable{T}; threaded::Bool) where {T}
     R = real(T)

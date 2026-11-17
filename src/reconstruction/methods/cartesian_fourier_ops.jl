@@ -1,5 +1,5 @@
 """
-    _cartesian_fourier_op(acq::CartesianAcquisitionInfo, template::AbstractArray; threaded = true, fast_planning = true)
+    _cartesian_fourier_op(acq::CartesianAcquisitionInfo, template::AbstractArray; threaded = true, fft_planning = :estimate)
 
 Bare Cartesian Fourier operator (image → k-space) for `acq`, planned for an array shaped like
 `template`. Honors `shifted_kspace_dims` / `shifted_image_dims`; `op * x` is the forward transform,
@@ -9,12 +9,12 @@ Bare Cartesian Fourier operator (image → k-space) for `acq`, planned for an ar
 outputs stay plain; the direct methods re-attach dimension names themselves.
 """
 function _cartesian_fourier_op(
-        acq::CartesianAcquisitionInfo, template::AbstractArray; threaded::Bool = true, fast_planning::Bool = true
+        acq::CartesianAcquisitionInfo, template::AbstractArray; threaded::Bool = true, fft_planning::Symbol = :estimate
     )
     is3D = acq.is3D
     sk = _normalize_shifted_dims(acq.shifted_kspace_dims, is3D, acq.kspace_data, "shifted_kspace_dims", (:kx, :ky, :kz))
     si = _normalize_shifted_dims(acq.shifted_image_dims, is3D, acq.kspace_data, "shifted_image_dims", (:x, :y, :z))
-    return get_fourier_operator(template, is3D; shifted_kspace_dims = sk, shifted_image_dims = si, threaded, fast_planning)
+    return get_fourier_operator(template; is3D, shifted_kspace_dims = sk, shifted_image_dims = si, threaded, fft_planning)
 end
 
 # Thin direction-named aliases over a `_cartesian_fourier_op` result.

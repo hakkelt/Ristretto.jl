@@ -15,7 +15,7 @@ struct POCS{C <: CoilCombination} <: DirectMethod
     reltol::Float64
     coil_combination::C
     function POCS(;
-            maxit::Int = 20,
+            maxit::Integer = 20,
             reltol::Real = 1.0e-4,
             coil_combination::CoilCombination = AdjointSensitivity(),
         )

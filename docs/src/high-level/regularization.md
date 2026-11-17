@@ -15,7 +15,7 @@ using Random
 Random.seed!(0)
 n, nc, nt = 64, 8, 8
 phantom = create_shepp_logan_phantom(n, n, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-smaps = coil_sensitivities(n, n, nc)
+smaps = coil_sensitivities((n, n), nc)
 pattern = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(3), 3.0; center_fraction = 0.08), (n, n))
 simulate(x, acq) = add_noise(simulate_acquisition(x, acq; inverse_crime_check = false, keep_sensitivity_maps = true); snr_db = 30)
 acq = simulate(phantom, AcquisitionInfo(; image_size = (n, n), subsampling = pattern, sensitivity_maps = smaps))
@@ -78,7 +78,7 @@ L1Wavelet
 #### [Spatial dimensions: the `dims` keyword](@id spatial-dims)
 
 Every spatial regularizer — the wavelet, total-variation, edge-preserving and total generalized
-variation terms — acts on two or three dimensions of the image and repeats over the others.
+variation terms, and the denoiser window of `PlugAndPlay` — acts on two or three dimensions of the image and repeats over the others.
 Which ones is the `dims` keyword:
 
 | `dims` | acts on | example |
@@ -420,7 +420,7 @@ acq = acq_calibrationless # hide
 rec = reconstruct(
     acq,
     IterativeReconstruction(
-        StructuredLowRank(; λ = 0.03, window = (6, 6));
+        StructuredLowRank(0.03; window = (6, 6));
         signal_model = KSpaceToImage(RootSumSquares()),
         algorithm = ADMM(),
         maxit = 100,
@@ -457,7 +457,7 @@ partial-Fourier problem (62 % of `ky` from one side) they cut the NRMSE from 0.1
 0.123 (`:s`) and 0.132 (`:g`).
 
 ```@example reg
-StructuredLowRank(; λ = 0.02, window = (5, 5), structure = :s)
+StructuredLowRank(0.02; window = (5, 5), structure = :s)
 ```
 
 The reflection about DC uses Ristretto's centered k-space convention by default; pass `kspace_center`
@@ -476,7 +476,7 @@ first entry of a built-in model is the approximation band — the plain unweight
 difference weight vanishes at DC and the detail bands alone constrain nothing there.
 
 ```@example reg
-StructuredLowRank(; λ = 0.03, window = (6, 6), weights = :tv)
+StructuredLowRank(0.03; window = (6, 6), weights = :tv)
 ```
 
 !!! note "When the weighting pays"
@@ -561,11 +561,11 @@ JointSparsity
 **Example:**
 ```@example reg
 # echoes stored along dimension 3, sharing the same support
-img = reconstruct(acq_multiecho, IterativeReconstruction(JointSparsity(1e-2; dim = 3)))
+img = reconstruct(acq_multiecho, IterativeReconstruction(JointSparsity(1e-2; group_dim = 3)))
 nothing # hide
 ```
 
-**Practical tip:** Joint sparsity is most effective on a sparsifying transform of the images. Combining `JointSparsity` with a wavelet regularizer per contrast (`(JointSparsity(1e-2; dim = 3), L1Wavelet(1e-3))`) is a common compromise.
+**Practical tip:** Joint sparsity is most effective on a sparsifying transform of the images. Combining `JointSparsity` with a wavelet regularizer per contrast (`(JointSparsity(1e-2; group_dim = 3), L1Wavelet(1e-3))`) is a common compromise.
 
 ### Reference-Image Prior
 

@@ -227,7 +227,7 @@ end
     img = zeros(ComplexF32, nx, ny)
     img[6:18, 8:16] .= 1
     img[10:13, 10:13] .= 2
-    smaps = coil_sensitivities(nx, ny, 4)
+    smaps = coil_sensitivities((nx, ny), 4)
     mask = rand(nx, ny) .< 0.5
     mask[:, (ny ÷ 2 - 2):(ny ÷ 2 + 3)] .= true
     acq = CartesianAcquisitionInfo(; is3D = false, image_size = (nx, ny), subsampling = mask, sensitivity_maps = smaps)
@@ -255,7 +255,7 @@ end
     img = zeros(ComplexF32, nx, ny)
     img[6:18, 8:16] .= 1
     img[10:13, 10:13] .= 2
-    smaps = coil_sensitivities(nx, ny, 4)
+    smaps = coil_sensitivities((nx, ny), 4)
     mask = rand(nx, ny) .< 0.5
     mask[:, (ny ÷ 2 - 2):(ny ÷ 2 + 3)] .= true
     acq = CartesianAcquisitionInfo(; is3D = false, image_size = (nx, ny), subsampling = mask, sensitivity_maps = smaps)
@@ -281,7 +281,7 @@ end
     img[10:22, 8:20] .= 1
     img[14:17, 12:15] .= 2
     traj = radial_trajectory(64, 24; ordering = GoldenAngle())
-    smaps = coil_sensitivities(nx, ny, 4)
+    smaps = coil_sensitivities((nx, ny), 4)
     acq = NonCartesianAcquisitionInfo(nothing; trajectory = traj, image_size = (nx, ny), sensitivity_maps = smaps)
     data = simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
 
@@ -335,7 +335,7 @@ end
     img = zeros(ComplexF32, nx, ny)
     img[6:18, 8:16] .= 1
     img[10:13, 10:13] .= 2
-    smaps = coil_sensitivities(nx, ny, 4)
+    smaps = coil_sensitivities((nx, ny), 4)
     mask = rand(nx, ny) .< 0.5
     mask[:, (ny ÷ 2 - 2):(ny ÷ 2 + 3)] .= true
     acq = CartesianAcquisitionInfo(; is3D = false, image_size = (nx, ny), subsampling = mask, sensitivity_maps = smaps)
@@ -367,7 +367,7 @@ end
     img = zeros(ComplexF32, nx, ny)
     img[10:22, 10:22] .= 1
     traj = radial_trajectory(64, 64; ordering = GoldenAngle())
-    smaps = coil_sensitivities(nx, ny, 4)
+    smaps = coil_sensitivities((nx, ny), 4)
     acq = NonCartesianAcquisitionInfo(nothing; trajectory = traj, image_size = (nx, ny), sensitivity_maps = smaps)
     data = simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
 
@@ -539,7 +539,7 @@ end
         nx, ny = 32, 32
         Random.seed!(5)
         x_true = ComplexF32.(rand(Float32, nx, ny))
-        smaps = unname(coil_sensitivities(nx, ny, 4))
+        smaps = unname(coil_sensitivities((nx, ny), 4))
         # A smooth intensity ramp makes the coil coverage Σ|S_c|² span two orders of magnitude,
         # which is exactly what a diagonal image-domain preconditioner is for.
         smaps = ComplexF32.(smaps .* reshape(range(0.05f0, 1.0f0, length = nx), nx, 1, 1))
@@ -684,7 +684,7 @@ end
     img = zeros(ComplexF32, nx, ny)
     img[10:22, 10:22] .= 1
     traj = radial_trajectory(64, 32; ordering = GoldenAngle())
-    smaps = coil_sensitivities(nx, ny, 4)
+    smaps = coil_sensitivities((nx, ny), 4)
     acq = NonCartesianAcquisitionInfo(nothing; trajectory = traj, image_size = (nx, ny), sensitivity_maps = smaps)
     data = simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
     c = 1.0f3

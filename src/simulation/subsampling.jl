@@ -167,7 +167,7 @@ function _systematic_strides(R::Int, n::Int)
     return (d, _systematic_strides(R ÷ d, n - 1)...)
 end
 
-function _create_sampling_pattern(subsampling::RegularLatticeSampling, dims, center_region)
+function _create_sampling_pattern(subsampling::RegularLatticeSampling, dims, center_region, ::AbstractRNG)
     mask = falses(dims)
     strides = _systematic_strides(round(Int, subsampling.acceleration), length(dims))
     mask[ntuple(i -> 1:strides[i]:dims[i], length(dims))...] .= true
@@ -177,7 +177,7 @@ function _create_sampling_pattern(subsampling::RegularLatticeSampling, dims, cen
     return mask
 end
 
-function _create_sampling_pattern(subsampling::PartialFourierSampling, dims, center_region)
+function _create_sampling_pattern(subsampling::PartialFourierSampling, dims, center_region, ::AbstractRNG)
     mask = falses(dims)
     # The acquired band is the first `partial_fourier` of the last dimension, fully sampled.
     last_acquired = round(Int, subsampling.partial_fourier * dims[end])
@@ -186,7 +186,7 @@ function _create_sampling_pattern(subsampling::PartialFourierSampling, dims, cen
 end
 
 """
-    create_sampling_pattern(subsampling::Subsampling, dims; subsample_freq_encoding=false, number_of_trials=5)
+    create_sampling_pattern(subsampling::Subsampling, dims; subsample_freq_encoding = false, number_of_trials = 5, rng = Random.default_rng())
 
 Create a k-space sampling pattern for the given subsampling strategy and k-space size `dims`
 (a 2- or 3-tuple). Unless `number_of_trials == 1`, several candidate patterns are generated and
@@ -197,9 +197,18 @@ over `dims[2:end]` and returned as `(:, mask)`, ready to be used as the `subsamp
 of `AcquisitionInfo`. With `subsample_freq_encoding = true` all dimensions are subsampled and a
 `Bool` mask of size `dims` is returned instead.
 
+Every random draw comes from `rng`, so a seeded generator (`Random.Xoshiro(1)`) reproduces the
+pattern.
+
 See also [`to_displayable_mask`](@ref) to convert either return form into a full-size mask.
 """
-function create_sampling_pattern(subsampling::Subsampling, dims::NTuple{N, Int}; subsample_freq_encoding::Bool = false, number_of_trials::Int = 5) where {N}
+create_sampling_pattern(subsampling::Subsampling, dims::Tuple{Vararg{Integer}}; kwargs...) =
+    create_sampling_pattern(subsampling, map(Int, dims); kwargs...)
+
+function create_sampling_pattern(
+        subsampling::Subsampling, dims::NTuple{N, Int}; subsample_freq_encoding::Bool = false,
+        number_of_trials::Integer = 5, rng::AbstractRNG = Random.default_rng(),
+    ) where {N}
     @argcheck N == 2 || N == 3 "Only 2D and 3D sampling patterns are supported"
     if subsampling isa PoissonDiskSampling
         @argcheck (N == 2 && subsample_freq_encoding) || (N == 3 && !subsample_freq_encoding) "Only 2D Poisson disk sampling patterns are supported"
@@ -213,12 +222,12 @@ function create_sampling_pattern(subsampling::Subsampling, dims::NTuple{N, Int};
     end
     center_region = get_fully_sampled_region(dims, _center_fraction(subsampling))
     if number_of_trials == 1
-        mask = _create_sampling_pattern(subsampling, dims, center_region)
+        mask = _create_sampling_pattern(subsampling, dims, center_region, rng)
     else
         best_mask = nothing
         best_sidelobe_ratio = Inf
         for _ in 1:number_of_trials
-            mask = _create_sampling_pattern(subsampling, dims, center_region)
+            mask = _create_sampling_pattern(subsampling, dims, center_region, rng)
             sidelobe_ratio = get_sidelobe_to_peak_ratio(mask)
             if sidelobe_ratio < best_sidelobe_ratio
                 best_sidelobe_ratio = sidelobe_ratio
@@ -234,7 +243,7 @@ function create_sampling_pattern(subsampling::Subsampling, dims::NTuple{N, Int};
     end
 end
 
-function _create_sampling_pattern(subsampling::Subsampling, dims, center_region)
+function _create_sampling_pattern(subsampling::Subsampling, dims, center_region, rng::AbstractRNG)
     W = construct_weights(subsampling, dims)
     mask = falses(dims)
     num_samples = round(Int, prod(dims) / subsampling.acceleration)
@@ -244,13 +253,13 @@ function _create_sampling_pattern(subsampling::Subsampling, dims, center_region)
         num_samples -= prod(map(length, center_region))
     end
     num_samples = max(num_samples, 0) # the center region may already exceed the sample budget
-    for idx in sample(vec(CartesianIndices(dims)), ProbabilityWeights(vec(W)), num_samples; replace = false)
+    for idx in sample(rng, vec(CartesianIndices(dims)), ProbabilityWeights(vec(W)), num_samples; replace = false)
         mask[idx] = true
     end
     return mask
 end
 
-function _create_sampling_pattern(subsampling::PoissonDiskSampling, dims, center_region)
+function _create_sampling_pattern(subsampling::PoissonDiskSampling, dims, center_region, rng::AbstractRNG)
     mask = falses(dims)
     num_samples = round(Int, prod(dims) / subsampling.acceleration)
     if !isnothing(center_region)
@@ -266,7 +275,7 @@ function _create_sampling_pattern(subsampling::PoissonDiskSampling, dims, center
     attempts = 0
     max_attempts = num_samples * 10
     while length(points) < num_samples && attempts < max_attempts
-        candidate = CartesianIndex(rand(1:dims[1]), rand(1:dims[2]))
+        candidate = CartesianIndex(rand(rng, 1:dims[1]), rand(rng, 1:dims[2]))
         if !mask[candidate] && all(p -> norm(Tuple(p) .- Tuple(candidate)) >= min_dist, points)
             push!(points, candidate)
             mask[candidate] = true
@@ -302,6 +311,8 @@ dimension is fully sampled (a 2D acquisition, so `dims` must be two-dimensional 
 per-axis tuple with one selector per dimension of `dims` — `:`, a `Bool` vector, or an index vector
 or range, e.g. `(:, [1, 3, 5])`.
 """
+to_displayable_mask(pattern, dims::Tuple{Vararg{Integer}}) = to_displayable_mask(pattern, map(Int, dims))
+
 function to_displayable_mask(pattern, dims::NTuple{N, Int}) where {N}
     if pattern isa Tuple && length(pattern) == 2 && first(pattern) isa Colon && pattern[2] isa AbstractVector{Bool}
         # `(:, keep)` says "every readout sample, the phase encodes `keep` selects", which is a

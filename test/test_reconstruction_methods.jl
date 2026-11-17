@@ -279,7 +279,7 @@ end
         kernel[cx, cy, c, c] = 0.0
     end
 
-    reg = SPIRiTConsistency(kernel; λ = 1.0)
+    reg = SPIRiTConsistency(kernel, 1.0)
     @test Ristretto.scale_regularization(reg, 2.0).λ == 2.0
     @test Ristretto.bind_dimensions(reg, (:x, :y)) === reg
 
@@ -560,7 +560,7 @@ end
     Nx, Ny, Nc = 32, 32, 2
     img = zeros(ComplexF32, Nx, Ny)
     img[9:24, 9:24] .= 1
-    smaps = coil_sensitivities(Nx, Ny, Nc)
+    smaps = coil_sensitivities((Nx, Ny), Nc)
 
     acq = simulate_acquisition(
         img, AcquisitionInfo(nothing; is3D = false, image_size = (Nx, Ny), sensitivity_maps = smaps); inverse_crime_check = false, keep_sensitivity_maps = true

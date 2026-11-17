@@ -84,7 +84,7 @@ end
     # Multi-slice, so `get_task_splitting_plan` splits it into one task per slice.
     function multislice_acquisition(nx = 16, ny = 16, nslices = 4, nc = 2; seed = 7)
         Random.seed!(seed)
-        smaps = repeat(coil_sensitivities(nx, ny, nc), 1, 1, 1, nslices)
+        smaps = repeat(coil_sensitivities((nx, ny), nc), 1, 1, 1, nslices)
         kspace = rand(ComplexF32, nx, ny, nc, nslices)
         return AcquisitionInfo(kspace; is3D = false, sensitivity_maps = smaps)
     end
@@ -122,7 +122,7 @@ end
     function radial_case(; N = 64, ncoil = 4, nsamp = 128, nspokes = 96)
         img = zeros(ComplexF32, N, N)
         img[16:48, 20:44] .= 1
-        smaps = ComplexF32.(coil_sensitivities(N, N, ncoil))
+        smaps = ComplexF32.(coil_sensitivities((N, N), ncoil))
         traj = Float32.(radial_trajectory(nsamp, nspokes))
         sim = simulate_acquisition(
             NamedDimsArray{(:x, :y)}(img),

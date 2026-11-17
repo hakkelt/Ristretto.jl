@@ -205,7 +205,7 @@ area_sampled_phantom(n) = create_shepp_logan_phantom(
     n, n, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32, supersample = 4
 )
 x_true = area_sampled_phantom(nx)
-smaps_fine = coil_sensitivities(nfine, nfine, 4)
+smaps_fine = coil_sensitivities((nfine, nfine), 4)
 
 acq_radial = AcquisitionInfo(; trajectory = traj, image_size = (nx, ny), sensitivity_maps = smaps_fine)
 data_radial = simulate_acquisition(area_sampled_phantom(nfine), acq_radial; keep_sensitivity_maps = false)
@@ -329,7 +329,7 @@ println("estimated maps: ", size(maps_estimated), " ", typeof(maps_estimated))
 ## of magnitudes; the estimate is zero where ESPIRiT's eigenvalue test finds no coil signal, which
 ## is the black background the simulated maps do not have.
 side_by_side(
-    abs.(coil_sensitivities(nx, ny, 4)[:, :, 1]), abs.(unname(maps_estimated)[:, :, 1]);
+    abs.(coil_sensitivities((nx, ny), 4)[:, :, 1]), abs.(unname(maps_estimated)[:, :, 1]);
     titles = ("|S| coil 1, simulated", "|S| coil 1, estimated"), size = (900, 420)
 )
 

@@ -29,7 +29,7 @@ Pkg.add(url = "https://github.com/hakkelt/Ristretto.jl")
 using Ristretto
 using GeometricMedicalPhantoms: create_shepp_logan_phantom, MRISheppLoganIntensities
 x = create_shepp_logan_phantom(64, 64, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-sensitivity_maps = coil_sensitivities(64, 64, 8)
+sensitivity_maps = coil_sensitivities((64, 64), 8)
 kspace = simulate_acquisition(x, AcquisitionInfo(; image_size = (64, 64), sensitivity_maps); inverse_crime_check = false).kspace_data
 ```
 

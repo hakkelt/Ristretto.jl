@@ -30,7 +30,7 @@ Random.seed!(0);
 
 Nx, Ny, Nc = 128, 128, 8
 img_pi = ComplexF32.(abs.(create_shepp_logan_phantom(Nx, Ny, :axial; ti = MRISheppLoganIntensities())))
-sens = coil_sensitivities(Nx, Ny, Nc)
+sens = coil_sensitivities((Nx, Ny), Nc)
 
 R = 2
 acs = (Ny ÷ 2 - 11):(Ny ÷ 2 + 12)
@@ -319,7 +319,7 @@ plot(
 # would vary it per echo, which helps considerably more — and the data is noisy, so both effects a
 # subspace model is good at are in play.
 
-smaps_dyn = NamedDimsArray{(:x, :y, :coil)}(coil_sensitivities(n, n, ncoils))
+smaps_dyn = NamedDimsArray{(:x, :y, :coil)}(coil_sensitivities((n, n), ncoils))
 
 mask_dyn = falses(n)
 mask_dyn[1:3:n] .= true
@@ -446,7 +446,7 @@ kernel = Ristretto._calibrate_spirit_kernel(
 x_ksp_spirit = reconstruct(
     acq_pi,
     IterativeReconstruction(
-        SPIRiTConsistency(kernel; λ = 1.0);
+        SPIRiTConsistency(kernel, 1.0);
         signal_model = KSpaceToImage(RootSumSquares()),
         ## POGM carries the gradient-based adaptive restart by default, which is what the
         ## `FISTA(adaptive = true)` this cell used to name was after.
@@ -478,7 +478,7 @@ side_by_side(
 #
 # `StructuredLowRank` is that regularizer, in two forms:
 #
-# - `StructuredLowRank(; λ, window = ...)` — the nuclear norm of the lifted matrix, i.e. its
+# - `StructuredLowRank(λ; window = ...)` — the nuclear norm of the lifted matrix, i.e. its
 #   convex relaxation. This is LORAKS' C-matrix penalty (Haldar 2014).
 # - `StructuredLowRank(; max_rank, window = ...)` — a hard cap on the rank, imposed by truncating
 #   the SVD of the lifted matrix each iteration. This is SAKE (Shin et al. 2014), and it is the
@@ -541,7 +541,7 @@ slr(reg) = reconstruct(
     )
 )
 
-x_loraks = slr(StructuredLowRank(; λ = 1.0f-2, window = (5, 5)))     # convex, LORAKS-C
+x_loraks = slr(StructuredLowRank(1.0f-2; window = (5, 5)))     # convex, LORAKS-C
 x_sake = slr(StructuredLowRank(; max_rank = 25, window = (5, 5)))    # non-convex, SAKE
 
 println("zero-filled RSS      ", round(nrmse(x_zf, img_pi), digits = 4))

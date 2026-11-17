@@ -12,7 +12,6 @@ const _ShownAsConstructor = Union{
 # keyword of the same name.
 _positional_fields(x) = ()
 _positional_fields(x::Regularization) = hasfield(typeof(x), :λ) ? (:λ,) : ()
-_positional_fields(::StructuredLowRank) = ()
 _positional_fields(::PlugAndPlay) = (:denoiser,)
 _positional_fields(::BoxConstraint) = (:lower, :upper)
 _positional_fields(::ReferencePrior) = (:λ, :reference)
@@ -28,10 +27,10 @@ _positional_fields(::FixedScaling) = (:scale,)
 _required_keywords(x) = ()
 _required_keywords(::LowRank) = (:max_rank,)
 _required_keywords(::Union{L0Image, L0Wavelet}) = (:threshold, :count)
-_required_keywords(::JointSparsity) = (:dim,)
+_required_keywords(::JointSparsity) = (:group_dim,)
 _required_keywords(::LocallyLowRank) = (:block_size,)
 _required_keywords(::MultiScaleLowRank) = (:block_sizes,)
-_required_keywords(::StructuredLowRank) = (:λ, :max_rank, :window)
+_required_keywords(::StructuredLowRank) = (:max_rank, :window)
 
 _constructor_of(x) = Base.typename(typeof(x)).wrapper
 

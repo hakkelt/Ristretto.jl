@@ -38,7 +38,7 @@ x_noisy = x_true + 0.02f0 * randn(ComplexF32, nx, ny)
 acq = AcquisitionInfo(;
     is3D = false,
     image_size = (nx, ny),
-    sensitivity_maps = coil_sensitivities(nx, ny, nc),
+    sensitivity_maps = coil_sensitivities((nx, ny), nc),
     subsampling = create_sampling_pattern(
         VariableDensitySampling(PolynomialDistribution(3), 4.0; center_fraction = 0.05), (nx, ny)
     ),
@@ -118,7 +118,7 @@ using Ristretto.AbstractOperators: DiagOp
 
 ## The tutorial's own maps, multiplied by a smooth 20x falloff along x: a real image, a real
 ## sampling pattern, and a coil array with the geometry the preconditioner assumes.
-maps_flat = coil_sensitivities(nx, ny, nc)
+maps_flat = coil_sensitivities((nx, ny), nc)
 falloff = Float32[0.05f0 + 0.95f0 * exp(-3.0f0 * ((i - 1) / (nx - 1))^2) for i in 1:nx, _ in 1:ny]
 maps_shaded = copy(maps_flat)
 for c in axes(maps_shaded, 3)
@@ -671,7 +671,7 @@ compare_options(data, nrmse1)
 traj_no = radial_trajectory(256, 200; ordering = GoldenAngle())
 acq_noncart = AcquisitionInfo(;
     trajectory = traj_no, image_size = (nx, ny),
-    sensitivity_maps = coil_sensitivities(nx, ny, nc),
+    sensitivity_maps = coil_sensitivities((nx, ny), nc),
 )
 data_noncart = simulate_acquisition(x_noisy, acq_noncart; keep_sensitivity_maps = true)
 
@@ -743,7 +743,7 @@ end
 
 n_ms, nslices, nc_ms = 128, 32, 4
 vol = create_shepp_logan_phantom(n_ms, n_ms, nslices; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-smaps_ms = NamedDimsArray{(:x, :y, :coil)}(coil_sensitivities(n_ms, n_ms, nc_ms))
+smaps_ms = NamedDimsArray{(:x, :y, :coil)}(coil_sensitivities((n_ms, n_ms), nc_ms))
 
 acq_ms = AcquisitionInfo(
     NamedDimsArray{(:kx, :ky, :coil, :slice)}(zeros(ComplexF32, n_ms, n_ms, nc_ms, nslices));

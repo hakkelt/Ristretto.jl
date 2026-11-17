@@ -1,6 +1,5 @@
 """
-    coil_sensitivities(nx::Int, ny::Int, nc::Int) -> Array{ComplexF32, 3}
-    coil_sensitivities(nx::Int, ny::Int, nz::Int, nc::Int) -> Array{ComplexF32, 4}
+    coil_sensitivities([T = ComplexF32,] dims, ncoils) -> Array{T}
 
 Generate simulated sensitivity maps for multi-coil MRI receivers.
 
@@ -31,40 +30,54 @@ The sensitivity maps are constructed using:
    intensity while maintaining spatial encoding information.
 
 # Arguments
-- `nx::Int`: Number of pixels in x-direction
-- `ny::Int`: Number of pixels in y-direction
-- `nz::Int`: Number of pixels in z-direction (for 3D sensitivities)
-- `nc::Int`: Number of coils
+- `T`: (optional) complex element type of the maps. Default `ComplexF32`.
+- `dims`: image size, `(nx, ny)` or `(nx, ny, nz)`. In 3D the 2D maps are repeated along `z`.
+- `ncoils`: number of coils.
 
 # Returns
-- `Array{ComplexF32, 3}`: Sensitivity maps of size (nx, ny, nc), where each slice along
-  dimension 3 represents one coil's complex-valued sensitivity profile.
+- `Array{T}` of size `(dims..., ncoils)`: one complex-valued sensitivity profile per slice along
+  the last dimension.
+
+# Example
+```julia
+smaps = coil_sensitivities((128, 128), 8)              # 128×128×8 ComplexF32
+smaps = coil_sensitivities(ComplexF64, (64, 64, 16), 4) # 64×64×16×4 ComplexF64
+```
 
 """
-function coil_sensitivities(nx::Int, ny::Int, nc::Int)
-    # Written as an explicit `Float32` loop rather than a chain of broadcasts over `Float64`
-    # coordinate matrices: the broadcast form left `mag`/`phase` inferred as `Any` (JET's
-    # `@test_opt` reports the runtime dispatch), and it also materialized two temporary
-    # `nx * ny` matrices per coil.
-    smaps = Array{ComplexF32}(undef, nx, ny, nc)
-    xs = range(-1.0f0, 1.0f0; length = nx)
-    ys = range(-1.0f0, 1.0f0; length = ny)
-    σ = 0.6f0
+coil_sensitivities(dims::Tuple{Vararg{Integer}}, ncoils::Integer) =
+    coil_sensitivities(ComplexF32, dims, ncoils)
+
+function coil_sensitivities(::Type{T}, dims::Tuple{Vararg{Integer}}, ncoils::Integer) where {T}
+    @argcheck T <: Complex "coil_sensitivities: the element type must be complex, got $T"
+    @argcheck length(dims) in (2, 3) "coil_sensitivities: dims must be (nx, ny) or (nx, ny, nz), got $(repr(dims))"
+    @argcheck all(>(0), dims) "coil_sensitivities: dims must be positive, got $(repr(dims))"
+    @argcheck ncoils > 0 "coil_sensitivities: ncoils must be positive, got $ncoils"
+    nx, ny, nc = Int(dims[1]), Int(dims[2]), Int(ncoils)
+    smaps = _coil_sensitivities_2d(T, nx, ny, nc)
+    length(dims) == 2 && return smaps
+    return repeat(reshape(smaps, nx, ny, 1, nc), 1, 1, Int(dims[3]), 1)
+end
+
+function _coil_sensitivities_2d(::Type{T}, nx::Int, ny::Int, nc::Int) where {T <: Complex}
+    # An explicit loop in the real type of `T` rather than broadcasts over coordinate matrices:
+    # the broadcast form infers `mag`/`phase` as `Any` (JET's `@test_opt` reports the runtime
+    # dispatch) and allocates two `nx * ny` temporaries per coil.
+    R = real(T)
+    smaps = Array{T}(undef, nx, ny, nc)
+    xs = range(-one(R), one(R); length = nx)
+    ys = range(-one(R), one(R); length = ny)
+    σ = R(0.6)
     for c in 1:nc
-        cx = Float32(cos(2π * (c - 1) / nc))
-        cy = Float32(sin(2π * (c - 1) / nc))
+        cx = R(cos(2π * (c - 1) / nc))
+        cy = R(sin(2π * (c - 1) / nc))
         for j in 1:ny, i in 1:nx
             X, Y = xs[i], ys[j]
             mag = exp(-((X - cx)^2 + (Y - cy)^2) / (2σ^2))
-            smaps[i, j, c] = mag * cis(0.5f0 * X + 0.3f0 * Y)
+            smaps[i, j, c] = mag * cis(R(0.5) * X + R(0.3) * Y)
         end
     end
-    denom = sqrt.(sum(abs2, smaps; dims = 3) .+ eps(Float32))
+    denom = sqrt.(sum(abs2, smaps; dims = 3) .+ eps(R))
     smaps ./= denom
     return smaps
-end
-
-function coil_sensitivities(nx::Int, ny::Int, nz::Int, nc::Int)
-    sm2d = reshape(coil_sensitivities(nx, ny, nc), nx, ny, 1, nc)
-    return repeat(sm2d, 1, 1, nz, 1)
 end

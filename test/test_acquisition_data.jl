@@ -347,7 +347,7 @@ end
             img,
             AcquisitionInfo(;
                 is3D = false, image_size = (nx, ny), subsampling = pattern,
-                sensitivity_maps = coil_sensitivities(nx, ny, nc),
+                sensitivity_maps = coil_sensitivities((nx, ny), nc),
             ); inverse_crime_check = false, keep_sensitivity_maps = true
         )
         @test check_applicable(GRAPPA(), data) === nothing
@@ -685,4 +685,19 @@ end
         end
     end
     @test resolve_config(ReconstructionConfig(), host, DirectReconstruction()).disable_task_splitting === false
+end
+
+@testitem "create_sampling_pattern: random generator and integer sizes" tags = [:simulation] begin
+    using Random: Xoshiro
+    for sub in (
+            UniformRandomSampling(3; center_fraction = 0.1),
+            VariableDensitySampling(GaussianDistribution(), 3),
+            PoissonDiskSampling(3),
+        )
+        kw = sub isa PoissonDiskSampling ? (; subsample_freq_encoding = true) : (;)
+        a = create_sampling_pattern(sub, (32, 32); rng = Xoshiro(7), kw...)
+        b = create_sampling_pattern(sub, (Int32(32), Int16(32)); rng = Xoshiro(7), number_of_trials = Int8(5), kw...)
+        @test a == b
+    end
+    @test size(to_displayable_mask(create_sampling_pattern(UniformRandomSampling(2), (16, 16)), (Int32(16), 16))) == (16, 16)
 end

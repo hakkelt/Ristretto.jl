@@ -120,7 +120,8 @@ function _hlrp_prox_slab!(yr, xr, f::HankelLowRankProx, b::Int, threshold, ::Val
 end
 
 """
-	StructuredLowRank(; λ=nothing, max_rank=nothing, window, structure=:c, weights=nothing, batch_dims=nothing, kspace_center=nothing)
+	StructuredLowRank(λ; window, structure = :c, weights = nothing, batch_dims = nothing, kspace_center = nothing)
+	StructuredLowRank(; max_rank, window, structure = :c, weights = nothing, batch_dims = nothing, kspace_center = nothing)
 
 Calibrationless structured low-rank k-space regularization — the SAKE / LORAKS-C / ALOHA family.
 Exactly one of `λ` or `max_rank` must be given.
@@ -229,8 +230,8 @@ struct StructuredLowRank{T, N, W} <: Regularization
     weights::W
     batch_dims::Union{Nothing, Tuple}
     kspace_center::Union{Nothing, NTuple{N, Int}}
-    function StructuredLowRank(;
-            λ::Union{Real, Nothing} = nothing, max_rank::Union{Integer, Nothing} = nothing,
+    function StructuredLowRank(
+            λ::Union{Real, Nothing} = nothing; max_rank::Union{Integer, Nothing} = nothing,
             window, structure::Symbol = :c, weights = nothing, batch_dims = nothing,
             kspace_center = nothing,
         )
@@ -291,8 +292,8 @@ end
 # scale-invariant (rank(factor * M) == rank(M)), so it needs no correction.
 function scale_regularization(reg::StructuredLowRank, factor::Real)
     reg.λ === nothing && return reg
-    return StructuredLowRank(;
-        λ = reg.λ * factor, window = reg.window, structure = reg.structure,
+    return StructuredLowRank(
+        reg.λ * factor; window = reg.window, structure = reg.structure,
         weights = reg.weights, batch_dims = reg.batch_dims, kspace_center = reg.kspace_center,
     )
 end

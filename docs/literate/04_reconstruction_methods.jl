@@ -75,7 +75,7 @@ nx, ny, nc = 128, 128, 8
 x_true = NamedDimsArray{(:x, :y)}(
     create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
 )
-smaps = NamedDimsArray{(:x, :y, :coil)}(coil_sensitivities(nx, ny, nc))
+smaps = NamedDimsArray{(:x, :y, :coil)}(coil_sensitivities((nx, ny), nc))
 
 acq_full = AcquisitionInfo(
     NamedDimsArray{(:kx, :ky, :coil)}(zeros(ComplexF32, nx, ny, nc));
@@ -234,7 +234,7 @@ side_by_side(
 
 Nc = 8
 img_pi = ComplexF32.(abs.(create_shepp_logan_phantom(Nx, Ny, :axial; ti = MRISheppLoganIntensities())))
-sens = coil_sensitivities(Nx, Ny, Nc)
+sens = coil_sensitivities((Nx, Ny), Nc)
 
 ## R = 2 with a 24-line ACS block in the centre — `RegularLatticeSampling` states exactly this
 ## (tutorial 03 §3): every second phase encode, plus a fully sampled centre 24/128 of k-space wide.

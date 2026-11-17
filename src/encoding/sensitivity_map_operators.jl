@@ -7,13 +7,13 @@ single-coil images into multi-coil images and vice versa.
 """
 
 """
-	get_sensitivity_map_operator(sensitivity_maps, [is3D]; batch_dims=nothing, threaded=true)
+	get_sensitivity_map_operator(sensitivity_maps; is3D, batch_dims = nothing, threaded = true)
 
 Create a sensitivity map operator for parallel MRI reconstruction.
 
 # Arguments
 - `sensitivity_maps`: Sensitivity maps for each coil (NamedDimsArray or AbstractArray)
-- `is3D::Bool`: Whether the sensitivity maps are 3D (required for AbstractArray; auto-detected for NamedDimsArray)
+- `is3D::Bool`: keyword, whether the sensitivity maps are 3D (required for an AbstractArray; detected from the names of a NamedDimsArray)
 - `batch_dims`: Batch dimensions specification (NamedTuple for NamedDimsArray, Tuple for AbstractArray, optional)
 - `threaded::Bool=true`: Whether to use multi-threading for operations
 
@@ -22,7 +22,7 @@ Create a sensitivity map operator for parallel MRI reconstruction.
 
 # Method Variants
 - **NamedDimsArray**: Automatically detects 2D vs 3D from dimension names, uses NamedTuple for batch_dims
-- **AbstractArray**: Requires explicit `is3D` parameter, uses Tuple for batch_dims
+- **AbstractArray**: Requires the `is3D` keyword, uses Tuple for batch_dims
 
 # Required dimension names (NamedDimsArray method)
 - `:x`: First spatial dimension (required, must be first dimension)
@@ -74,7 +74,7 @@ function get_sensitivity_map_operator(
     end
     tuple_batch_dims = isnothing(batch_dims) ? nothing : Tuple(batch_dims)
     𝒮 = get_sensitivity_map_operator(
-        parent(sensitivity_maps), is3D; batch_dims = tuple_batch_dims, threaded
+        parent(sensitivity_maps); is3D, batch_dims = tuple_batch_dims, threaded
     )
     if isnothing(batch_dims) || isempty(batch_dims)
         domain_dims = filter(!=(:coil), dn)
@@ -93,13 +93,13 @@ function get_sensitivity_map_operator(info::CartesianAcquisitionInfo; threaded::
         # Derive batch dims from k-space/fourier layout if possible
         return get_sensitivity_map_operator(smaps; threaded)
     else
-        return get_sensitivity_map_operator(smaps, info.is3D; threaded)
+        return get_sensitivity_map_operator(smaps; is3D = info.is3D, threaded)
     end
 end
 
 function get_sensitivity_map_operator(
-        sensitivity_maps::AbstractArray,
-        is3D::Bool;
+        sensitivity_maps::AbstractArray;
+        is3D::Bool,
         batch_dims::Union{Tuple, Nothing} = nothing,
         threaded::Bool = true,
     )

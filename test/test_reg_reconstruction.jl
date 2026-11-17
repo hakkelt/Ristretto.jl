@@ -82,7 +82,7 @@ using TestItems
             LowRank(0.02f0; time_dim = 3),
             TemporalTotalVariation(0.02f0; time_dim = 3),
             L1TemporalFourier(0.02f0; time_dim = 3),
-            JointSparsity(0.02f0; dim = 3),
+            JointSparsity(0.02f0; group_dim = 3),
             TotalVariation(0.02f0; dims = 2),
             AnisotropicTotalVariation(0.02f0; dims = 2),
             SecondOrderTotalVariation(0.02f0; dims = 2),

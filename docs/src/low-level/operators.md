@@ -47,7 +47,7 @@ using Ristretto: get_encoding_operator
 n, nc = 64, 8
 ky = falses(n); ky[1:2:n] .= true
 mask = (:, ky)
-sensitivity_maps = coil_sensitivities(n, n, nc)
+sensitivity_maps = coil_sensitivities((n, n), nc)
 ksp = rand(ComplexF32, n, count(ky), nc)
 acq = AcquisitionInfo(ksp; is3D = false, sensitivity_maps, image_size = (n, n), subsampling = mask)
 x = rand(ComplexF32, n, n)
@@ -58,19 +58,19 @@ with the same keywords `AcquisitionInfo` takes:
 
 ```@example operators
 𝒜 = get_encoding_operator(acq)
-𝒜 = get_encoding_operator(ksp, false; sensitivity_maps, image_size = (64, 64), subsampling = mask)
+𝒜 = get_encoding_operator(ksp; is3D = false, sensitivity_maps, image_size = (64, 64), subsampling = mask)
 x̂ = 𝒜' * (𝒜 * x)
 nothing # hide
 ```
 
 Keywords: `sensitivity_maps`, `image_size` (required with a subsampling pattern), `subsampling`,
-`threaded = true`, and `fast_planning = false`: the FFTs are planned with `FFTW.MEASURE`, or with
-the quicker `FFTW.ESTIMATE` when `fast_planning = true`. With named k-space, the operator maps the dimension names: its domain is named
+`threaded = true`, and `fft_planning = :measure`: the FFTs are planned with `FFTW.MEASURE`, or with
+the quicker `FFTW.ESTIMATE` when `fft_planning = :estimate`. With named k-space, the operator maps the dimension names: its domain is named
 `:x`, `:y`, `:z`, its codomain `:kx`, `:ky`, `:kz`, and batch names pass through.
 
 ## Fourier Operators
 
-`get_fourier_operator(x, is3D)` transforms the first two (or three) dimensions and leaves the
+`get_fourier_operator(x; is3D)` transforms the first two (or three) dimensions and leaves the
 others, coils and batch dimensions, untouched:
 
 ```math
@@ -82,7 +82,7 @@ up to that factor.
 
 ## Sensitivity Map Operators
 
-`get_sensitivity_map_operator(smaps, is3D; batch_dims)` maps a single image to one image per coil,
+`get_sensitivity_map_operator(smaps; is3D, batch_dims)` maps a single image to one image per coil,
 and its adjoint combines them:
 
 ```math

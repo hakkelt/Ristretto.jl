@@ -102,7 +102,7 @@ struct L0Wavelet{T, W, D} <: Regularization
     dims::D
     function L0Wavelet(;
             threshold::Union{Real, Nothing} = nothing, count::Union{Integer, Nothing} = nothing,
-            wavelet::W = WT.db2, levels::Int = 2, dims::D = nothing,
+            wavelet::W = WT.db2, levels::Integer = 2, dims::D = nothing,
         ) where {W, D}
         _check_l0_args(threshold, count, "L0Wavelet")
         check_spatial_dims(dims, "L0Wavelet")

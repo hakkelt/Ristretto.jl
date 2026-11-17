@@ -345,7 +345,7 @@ end
             img,
             AcquisitionInfo(;
                 is3D = false, image_size = (nx, ny),
-                sensitivity_maps = coil_sensitivities(nx, ny, nc),
+                sensitivity_maps = coil_sensitivities((nx, ny), nc),
                 subsampling = create_sampling_pattern(RegularLatticeSampling(2; center_fraction = 0.2), (nx, ny)),
             ); inverse_crime_check = false, keep_sensitivity_maps = true
         )

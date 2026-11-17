@@ -119,7 +119,7 @@ mask_y[1:4:n] .= true
 mask_y[(n ÷ 2 - 4):(n ÷ 2 + 4)] .= true
 println("acceleration: ", round(n / sum(mask_y), digits = 2), "×")
 
-smaps = NamedDimsArray{(:x, :y, :coil)}(coil_sensitivities(n, n, nc))
+smaps = NamedDimsArray{(:x, :y, :coil)}(coil_sensitivities((n, n), nc))
 acq_dyn = AcquisitionInfo(;
     is3D = false, image_size = (n, n), sensitivity_maps = smaps, subsampling = (:, mask_y)
 )

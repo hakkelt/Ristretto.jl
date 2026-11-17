@@ -59,7 +59,7 @@ using Ristretto
 using NamedDims
 ksp = rand(ComplexF32, 64, 64, 8)
 ksp_named = NamedDimsArray{(:kx, :ky, :coil)}(ksp)
-smaps = NamedDimsArray{(:x, :y, :coil)}(coil_sensitivities(64, 64, 4))
+smaps = NamedDimsArray{(:x, :y, :coil)}(coil_sensitivities((64, 64), 4))
 measured_ksp = NamedDimsArray{(:sample, :spoke, :coil)}(rand(ComplexF32, 64, 32, 4))
 ```
 

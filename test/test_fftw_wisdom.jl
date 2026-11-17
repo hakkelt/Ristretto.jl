@@ -25,7 +25,7 @@ end
     dir = mktempdir()
     withenv("RISTRETTO_FFTW_WISDOM" => dir) do
         ksp = zeros(ComplexF32, 48, 40, 3)
-        get_fourier_operator(ksp, false; fast_planning = false, threaded = false)
+        get_fourier_operator(ksp; is3D = false, fft_planning = :measure, threaded = false)
         _save_fftw_wisdom()
         path = fftw_wisdom_path()
         @test isfile(path) && filesize(path) > 0
@@ -49,7 +49,7 @@ end
     withenv("RISTRETTO_FFTW_WISDOM" => dir) do
         path = fftw_wisdom_path()
         write(path, "not wisdom")
-        get_fourier_operator(zeros(ComplexF32, 36, 30, 2), false; fast_planning = false, threaded = false)
+        get_fourier_operator(zeros(ComplexF32, 36, 30, 2); is3D = false, fft_planning = :measure, threaded = false)
         @test _WISDOM_DIRTY[]
         _save_fftw_wisdom()
         @test !_WISDOM_DIRTY[]
@@ -59,11 +59,14 @@ end
 end
 
 @testitem "FFT planning: fft_planning setting and the MEASURE score" tags = [:encoding, :reconstruction] begin
-    using Ristretto: NonCartesianAcquisitionInfo, _fast_planning, _measure_score,
+    using Ristretto: NonCartesianAcquisitionInfo, _fft_planning, _measure_score, get_fourier_operator,
         _applications_per_iteration, DEFAULT_ALGORITHMS
 
     @test ReconstructionConfig().fft_planning === :auto
     @test_throws ArgumentError ReconstructionConfig(; fft_planning = :patient)
+    # `:auto` needs a reconstruction to weigh; the operator getters take the planner choice itself.
+    @test_throws "fft_planning must be :estimate or :measure" get_fourier_operator(zeros(ComplexF32, 8, 8); is3D = false, fft_planning = :auto)
+    @test_throws UndefKeywordError get_fourier_operator(zeros(ComplexF32, 8, 8))
 
     cart = AcquisitionInfo(zeros(ComplexF32, 128, 128, 8); is3D = false)
     traj = radial_trajectory(256, 128)
@@ -73,9 +76,9 @@ end
     config(mode) = ReconstructionConfig(; fft_planning = mode, threaded = false)
 
     # A forced mode wins over the score either way.
-    @test _fast_planning(admm(20), radial, config(:estimate))
-    @test !_fast_planning(cgsense, cart, config(:measure))
-    @test !_fast_planning(DirectReconstruction(), cart, config(:measure))
+    @test _fft_planning(admm(20), radial, config(:estimate)) === :estimate
+    @test _fft_planning(cgsense, cart, config(:measure)) === :measure
+    @test _fft_planning(DirectReconstruction(), cart, config(:measure)) === :measure
 
     # ADMM applies the operator once per inner CG step and once for the right-hand side; a tuple of
     # candidates counts as its cheapest member.
@@ -85,9 +88,9 @@ end
 
     # Measured on one thread: a short Cartesian solve and a direct reconstruction plan with
     # ESTIMATE, a radial ADMM solve (whose oversampled grid ESTIMATE plans badly) with MEASURE.
-    @test _fast_planning(cgsense, cart, config(:auto))
-    @test _fast_planning(DirectReconstruction(), radial, config(:auto))
-    @test !_fast_planning(admm(20), radial, config(:auto))
+    @test _fft_planning(cgsense, cart, config(:auto)) === :estimate
+    @test _fft_planning(DirectReconstruction(), radial, config(:auto)) === :estimate
+    @test _fft_planning(admm(20), radial, config(:auto)) === :measure
 
     # More work raises the score, more FFTW threads lower it, and so does a smaller grid.
     score(m, a; threaded = false) = _measure_score(m, a; threaded)
@@ -104,7 +107,7 @@ end
     dir = mktempdir()
     withenv("RISTRETTO_FFTW_WISDOM" => dir) do
         acq = simulate_acquisition(
-            rand(ComplexF32, 32, 32), AcquisitionInfo(is3D = false, sensitivity_maps = coil_sensitivities(32, 32, 2)); inverse_crime_check = false, keep_sensitivity_maps = true
+            rand(ComplexF32, 32, 32), AcquisitionInfo(is3D = false, sensitivity_maps = coil_sensitivities((32, 32), 2)); inverse_crime_check = false, keep_sensitivity_maps = true
         )
         path = plan_fft_wisdom(acq; rigor = :measure, threaded = false)
         @test path == Ristretto.fftw_wisdom_path()
@@ -120,7 +123,7 @@ end
     # and must not make the next `reconstruct` rewrite the file.
     for backend in fft_backends()
         _WISDOM_DIRTY[] = false
-        get_fourier_operator(to_device(backend, zeros(ComplexF32, 48, 40, 3)), false; fast_planning = false)
+        get_fourier_operator(to_device(backend, zeros(ComplexF32, 48, 40, 3)); is3D = false, fft_planning = :measure)
         @test !_WISDOM_DIRTY[]
     end
 end

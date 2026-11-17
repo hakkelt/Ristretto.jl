@@ -62,8 +62,8 @@ for the set, not for a norm: `NonNegative`, `BoxConstraint`, `HardConsistency`.
 constraint are two proximal operators on the *same* transform (nothing else differs — same operator,
 same `get_affected_dims`/`scale_regularization` shape aside from the constraint's
 scale-invariance), they are one type with two mutually exclusive arguments, not two type names:
-`L0Image(; threshold, count)`, `L0Wavelet(; threshold, count)` (there is no `SparsityLimit`), `StructuredLowRank(; λ, max_rank)`
-(no `StructuredRankLimit`) and `LowRank(λ)` / `LowRank(; max_rank)` (no `RankLimit`). Exactly one
+`L0Image(; threshold, count)`, `L0Wavelet(; threshold, count)` (there is no `SparsityLimit`), `StructuredLowRank(λ)` /
+`StructuredLowRank(; max_rank)` (no `StructuredRankLimit`) and `LowRank(λ)` / `LowRank(; max_rank)` (no `RankLimit`). Exactly one
 of the two must be given; the constructor rejects both and neither.
 
 **Rule 1.4 — Acronyms are kept when they are the field's own.** `GRAPPA`, `SPIRiT`, `ESPIRiT`,
@@ -97,11 +97,11 @@ single type (`TV` cannot stand for both `TotalVariation` and `TemporalTotalVaria
 them explicitly.
 
 **Rule 3.2** — A term that takes `dims` supports both the 2D and the 3D case. `L1Contourlet` applies
-a 2D transform only and takes no `dims`; `PlugAndPlay` names the number of
-dimensions its denoiser sees `spatial_dims`.
+a 2D transform only and takes no `dims`. `PlugAndPlay` takes `dims` for the dimensions its denoiser
+sees together.
 
 **Rule 3.3** — A dimension selected at runtime (a time axis, a coil axis) is a field, never a type
-suffix: `time_dim`, `dim`. `TemporalTotalVariation` needs no suffix because the temporal axis is
+suffix: `time_dim`, `coil_dim`, `group_dim`. `TemporalTotalVariation` needs no suffix because the temporal axis is
 one-dimensional by construction.
 
 ## 4. Abstract types

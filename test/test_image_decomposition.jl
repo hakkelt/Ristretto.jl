@@ -185,7 +185,7 @@ end
         sparse_true[i, j] = 1.0 + 0im
     end
     img_true = smooth_true + sparse_true
-    smaps = coil_sensitivities(nx, ny, nc)
+    smaps = coil_sensitivities((nx, ny), nc)
 
     pdf = VariableDensitySampling(PolynomialDistribution(3), 2.0; center_fraction = 0.15)
     pattern = create_sampling_pattern(pdf, (nx, ny))
@@ -259,7 +259,7 @@ end
 
     nx, ny, nc = 16, 16, 2
     img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-    smaps = coil_sensitivities(nx, ny, nc)
+    smaps = coil_sensitivities((nx, ny), nc)
     acq = AcquisitionInfo(is3D = false, sensitivity_maps = smaps)
     acq_with_data = simulate_acquisition(img_true, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
 
@@ -282,7 +282,7 @@ end
 
     nx, ny, nslices, nc = 16, 16, 3, 2
     img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-    smaps = coil_sensitivities(nx, ny, nc)
+    smaps = coil_sensitivities((nx, ny), nc)
     smaps_ms = repeat(smaps, 1, 1, 1, nslices)
     ksp_ms = zeros(ComplexF32, nx, ny, nc, nslices)
     for s in 1:nslices
@@ -317,7 +317,7 @@ end
     # component name must be an error, not a silent warm start from zero.
     nx, ny, nc = 16, 16, 2
     img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-    smaps = coil_sensitivities(nx, ny, nc)
+    smaps = coil_sensitivities((nx, ny), nc)
     acq = simulate_acquisition(img_true, AcquisitionInfo(is3D = false, sensitivity_maps = smaps); inverse_crime_check = false, keep_sensitivity_maps = true)
 
     components = (Component(:lowrank, L2Image(0.01)), Component(:sparse, L1Image(0.01)))
