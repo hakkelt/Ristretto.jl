@@ -614,9 +614,7 @@ end
         @test !isempty(lines)
     end
 
-    # `IterativeReconstruction`'s own `maxit`/`reltol` win over the algorithm object's, and `nothing`
-    # hands them back to it -- this pair is the regression test for the silent clobber that made
-    # `algorithm = FISTA(maxit = ...)` unreachable.
+    # The iteration count a solve runs, read from the verbose display.
     function iteration_numbers(method)
         seen = Int[]
         sink = (s...) -> begin
@@ -627,14 +625,23 @@ end
         return seen
     end
 
-    @testset "maxit/reltol are method-owned" begin
+    @testset "maxit/reltol of the method and of the algorithm" begin
         reg = L1Wavelet(1.0f-3; dims = 2)
         @test iteration_numbers(
             IterativeReconstruction(reg; algorithm = FISTA(maxit = 7), maxit = nothing, reltol = nothing)
         ) == collect(1:7)
-        @test iteration_numbers(
-            IterativeReconstruction(reg; algorithm = FISTA(maxit = 7), maxit = 4, reltol = 0)
-        ) == collect(1:4)
+        # An algorithm's own maxit and tol win over the method's defaults; set on both, they conflict.
+        @test iteration_numbers(IterativeReconstruction(reg; algorithm = FISTA(maxit = 7), reltol = 0)) == collect(1:7)
+        @test iteration_numbers(IterativeReconstruction(reg; algorithm = FISTA(), maxit = 4, reltol = 0)) == collect(1:4)
+        @test iteration_numbers(IterativeReconstruction(reg; algorithm = FISTA(tol = 0), maxit = 5)) == collect(1:5)
+        @test_throws "both the method and its algorithm set the iteration limit" IterativeReconstruction(
+            reg; algorithm = FISTA(maxit = 7), maxit = 4
+        )
+        @test_throws "both the method and its algorithm set the stopping tolerance" IterativeReconstruction(
+            reg; algorithm = FISTA(tol = 1.0e-6), reltol = 1.0e-3
+        )
+        # A tuple of algorithms: one that sets maxit is enough for the conflict.
+        @test_throws ArgumentError IterativeReconstruction(reg; algorithm = (CG(), FISTA(maxit = 7)), maxit = 4)
         # keyword-only: there is no positional form
         @test_throws MethodError IterativeReconstruction(reg, 5)
     end

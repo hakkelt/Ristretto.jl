@@ -234,13 +234,13 @@ end
     data = simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
 
     reg = TotalVariation(1.0e-2; dims = 2)
-    admm = IterativeReconstruction(reg; algorithm = ADMM(rho = 0.05, maxit = 1000, tol = 0.0, cg_tol = 0.0, cg_maxit = 10), maxit = 1000, reltol = 0.0)
-    pdhg = IterativeReconstruction(reg; algorithm = PDHG(maxit = 5000, tol = 0.0), maxit = 5000, reltol = 0.0)
+    admm = IterativeReconstruction(reg; algorithm = ADMM(rho = 0.05, maxit = 1000, tol = 0.0, cg_tol = 0.0, cg_maxit = 10))
+    pdhg = IterativeReconstruction(reg; algorithm = PDHG(maxit = 5000, tol = 0.0))
     x_admm = reconstruct(data, admm; verbosity = Silent())
     x_pdhg = reconstruct(data, pdhg; verbosity = Silent())
     @test norm(x_pdhg - x_admm) / norm(x_admm) < 1.0e-2
 
-    short = IterativeReconstruction(reg; algorithm = PDHG(maxit = 50, tol = 0.0), maxit = 50, reltol = 0.0)
+    short = IterativeReconstruction(reg; algorithm = PDHG(maxit = 50, tol = 0.0))
     test_on_devices(a -> reconstruct(a, short; verbosity = Silent()), data; rtol = 1.0e-3)
 end
 
@@ -262,8 +262,8 @@ end
     data = simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
 
     reg = TotalVariation(1.0e-2; dims = 2)
-    admm = IterativeReconstruction(reg; algorithm = ADMM(rho = 0.05, maxit = 1000, tol = 0.0, cg_tol = 0.0, cg_maxit = 10), maxit = 1000, reltol = 0.0)
-    vc = IterativeReconstruction(reg; algorithm = VuCondat(maxit = 5000, tol = 0.0), maxit = 5000, reltol = 0.0)
+    admm = IterativeReconstruction(reg; algorithm = ADMM(rho = 0.05, maxit = 1000, tol = 0.0, cg_tol = 0.0, cg_maxit = 10))
+    vc = IterativeReconstruction(reg; algorithm = VuCondat(maxit = 5000, tol = 0.0))
     x_admm = reconstruct(data, admm; verbosity = Silent())
     x_vc = reconstruct(data, vc; verbosity = Silent())
     @test norm(x_vc - x_admm) / norm(x_admm) < 1.0e-2
@@ -287,11 +287,11 @@ end
 
     reg = AnisotropicTotalVariation(1.0e-3; dims = 2)
     # 1500 iterations are within 4e-4 of the solution 6000 reach, far inside the 1e-2 tested below.
-    ref = IterativeReconstruction(reg; algorithm = VuCondat(maxit = 1500, tol = 0.0), maxit = 1500, reltol = 0.0)
+    ref = IterativeReconstruction(reg; algorithm = VuCondat(maxit = 1500, tol = 0.0))
     x_ref = reconstruct(data, ref; verbosity = Silent())
     # The density-compensated, block-preconditioned steps reconstruct derives...
     err(x) = norm(x - x_ref) / norm(x_ref)
-    cp = IterativeReconstruction(reg; algorithm = ChambollePock(maxit = 300, tol = 0.0), maxit = 300, reltol = 0.0)
+    cp = IterativeReconstruction(reg; algorithm = ChambollePock(maxit = 300, tol = 0.0))
     @test err(reconstruct(data, cp; verbosity = Silent())) < 1.0e-2
     # A density compensation that is zero at the k-space centre, as a ramp is: the zero weights are
     # raised to the smallest positive one, so the centre samples stay in the data term.
@@ -306,7 +306,7 @@ end
     @test err(reconstruct(data0, cp; verbosity = Silent())) < 1.0e-2
     # ...against one scalar step, which a given `ratio` leaves in place: further from the
     # solution after the same number of iterations.
-    short(alg) = err(reconstruct(data, IterativeReconstruction(reg; algorithm = alg, maxit = 60, reltol = 0.0); verbosity = Silent()))
+    short(alg) = err(reconstruct(data, IterativeReconstruction(reg; algorithm = alg); verbosity = Silent()))
     @test short(ChambollePock(maxit = 60, tol = 0.0)) < short(ChambollePock(maxit = 60, tol = 0.0, ratio = 1))
 
     # One trajectory per frame: the per-sample weights of each frame broadcast over its coils.
@@ -320,7 +320,7 @@ end
     x_cp_t = reconstruct(data_t, cp; verbosity = Silent(), disable_task_splitting = true)
     @test norm(x_cp_t - x_ref_t) / norm(x_ref_t) < 1.0e-2
 
-    cp_short = IterativeReconstruction(reg; algorithm = ChambollePock(maxit = 60, tol = 0.0), maxit = 60, reltol = 0.0)
+    cp_short = IterativeReconstruction(reg; algorithm = ChambollePock(maxit = 60, tol = 0.0))
     test_on_devices(a -> reconstruct(a, cp_short; verbosity = Silent()), data; rtol = 1.0e-3)
 end
 
@@ -343,10 +343,10 @@ end
 
     # Huber with a small threshold: a smooth problem, but not a quadratic one.
     reg = EdgePreservingRoughness(1.0e-2; δ = 0.01, dims = 2)
-    pogm = IterativeReconstruction(reg; algorithm = POGM(maxit = 3000, tol = 0.0), maxit = 3000, reltol = 0.0)
+    pogm = IterativeReconstruction(reg; algorithm = POGM(maxit = 3000, tol = 0.0))
     x_ref = reconstruct(data, pogm; verbosity = Silent())
     for alg in (NCG(maxit = 300, tol = 0.0), LBFGS(maxit = 300, tol = 0.0))
-        m = IterativeReconstruction(reg; algorithm = alg, maxit = 300, reltol = 0.0)
+        m = IterativeReconstruction(reg; algorithm = alg)
         @test norm(reconstruct(data, m; verbosity = Silent()) - x_ref) / norm(x_ref) < 1.0e-3
     end
 
@@ -448,8 +448,9 @@ end
 
     @test all(isfinite, with_restart)
     @test isapprox(with_restart, reference; rtol = 5.0e-2, atol = 1.0e-2)
-    # Without the restart the same run leaves the neighbourhood of the solution entirely.
-    @test norm(without_restart .- reference) > 10 * norm(with_restart .- reference)
+    # Without the restart the same run leaves the neighbourhood of the solution entirely, or
+    # diverges (a NaN distance).
+    @test !(norm(without_restart .- reference) <= 10 * norm(with_restart .- reference))
 end
 
 @testitem "NoFidelity and error handling" tags = [:minimizer] begin
@@ -693,7 +694,7 @@ end
     rec(d, λ) = reconstruct(
         d,
         IterativeReconstruction(;
-            regularization = TotalVariation(λ; dims = 2), maxit = 10, reltol = 0,
+            regularization = TotalVariation(λ; dims = 2),
             algorithm = ADMM(; rho = 0.05, maxit = 10, tol = 0, cg_tol = 0, cg_maxit = 5),
         );
         verbosity = Silent(),

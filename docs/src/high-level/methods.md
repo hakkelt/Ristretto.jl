@@ -56,8 +56,9 @@ IterativeReconstruction(
 `maxit` and `reltol` are keyword-only, as is every other tuning parameter: regularization terms are
 the only positional arguments. `reltol` is *relative*, hence the name — the absolute threshold given
 to the solver is `max(10*eps, reltol * maximum(abs, x₀))`, unlike `ProximalAlgorithms`' absolute
-`tol` on the algorithm object. Setting either to `nothing` defers to the `algorithm`'s own
-value, which is how `algorithm = FISTA(maxit = 500)` becomes reachable.
+`tol` on the algorithm object. An algorithm constructed with its own `maxit` or `tol`
+(`algorithm = FISTA(maxit = 500)`) runs by it, setting the same limit on both is an
+`ArgumentError`, and `nothing` on the method defers to the algorithm's value, its default included.
 
 #### Signal Models
 

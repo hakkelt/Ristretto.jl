@@ -48,17 +48,17 @@ function _iterative_reconstruct_core(
         (isnothing(prior.L) ? _operator_norm_for_stepsize(𝒜, method, config) : prior.L) :
         nothing
     @printing_step "Reconstructing image" config begin
-        verbose, freq, display = solver_output(config.verbosity, something(method.maxit, 100))
-        # `method.maxit` / `method.reltol` are `nothing` when the caller wants the algorithm's own
-        # values: the corresponding keyword is then left out of the `solve` call entirely, because
-        # `ProximalAlgorithms.override_parameters` merges what is passed here *last* and would
-        # otherwise silently overwrite e.g. `algorithm = FISTA(maxit = 500)`.
+        verbose, freq, display = solver_output(config.verbosity, _iteration_limit(method, selected_algorithm))
+        # The algorithm's own `maxit`/`tol` apply when it sets them or the method defers to them
+        # (`nothing`): the corresponding keyword is then left out of the `solve` call entirely,
+        # because `ProximalAlgorithms.override_parameters` merges what is passed here *last* and
+        # would otherwise overwrite e.g. `algorithm = FISTA(maxit = 500)`.
         ϵ = eps(real(eltype(_first_x0(x₀_or_x₀s))))
         solver_kwargs = (; freq, verbose, display)
-        if !isnothing(method.maxit)
+        if !isnothing(method.maxit) && !_algorithm_sets(selected_algorithm, :maxit)
             solver_kwargs = (; solver_kwargs..., maxit = method.maxit)
         end
-        if !isnothing(method.reltol)
+        if _uses_method_reltol(method, selected_algorithm)
             # Ristretto's `reltol` is relative to the initial estimate; ProximalAlgorithms' `tol` is
             # absolute, and this is where the one is turned into the other.
             tol = method.reltol == 0 ? 0 : max(ϵ * 10, method.reltol * _max_abs(x₀_or_x₀s))

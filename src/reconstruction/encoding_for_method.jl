@@ -283,7 +283,7 @@ iterations, `method.maxit` or else the algorithm's own.
 """
 _fft_transforms(::ReconstructionMethod) = 1
 function _fft_transforms(method::IterativeReconstruction)
-    maxit = something(method.maxit, _algorithm_maxit(method.algorithm))
+    maxit = _iteration_limit(method, method.algorithm)
     return 2 * max(1, maxit) * _applications_per_iteration(method.algorithm)
 end
 

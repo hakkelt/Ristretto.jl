@@ -328,14 +328,14 @@ println("ZeroFPR NRMSE ", round(nrmse1(x_zerofpr), digits = 4))
 #
 # where `x₀` is the initial guess (the direct reconstruction unless you pass one). `reltol = 0`
 # switches the test off entirely, which is what you want when comparing convergence curves.
-# Because the two are different quantities under one name, they used to be easy to confuse; the
-# method's keyword is `reltol` and the algorithm's is `tol`, and passing `tol` to
-# `IterativeReconstruction` is an error rather than a silent misreading.
+# The two are different quantities, so they have different names: the method's keyword is
+# `reltol` and the algorithm's is `tol`, and passing `tol` to `IterativeReconstruction` is an
+# error rather than a silent misreading.
 #
-# > **Note.** Setting either to `nothing` leaves the corresponding keyword out of the `solve`
-# > call altogether, so the algorithm's own value survives. That is the only way
-# > `algorithm = FISTA(maxit = 500)` becomes reachable: passed together with a `maxit` on the
-# > method, the method's value would be merged in last and overwrite it.
+# > **Note.** An algorithm constructed with its own `maxit` or `tol` runs by it:
+# > `algorithm = FISTA(maxit = 500)` runs 500 iterations. Setting the same limit on the method as
+# > well is an `ArgumentError`, and `nothing` on the method defers to the algorithm's value,
+# > its default included.
 
 x_loose = reconstruct(data, IterativeReconstruction(L1Wavelet(2.0f-3); maxit = 200, reltol = 1.0f-3))
 x_tight = reconstruct(data, IterativeReconstruction(L1Wavelet(2.0f-3); maxit = 200, reltol = 1.0f-6))
@@ -347,10 +347,10 @@ println("reltol 1e-6 NRMSE ", round(nrmse1(x_tight), digits = 4), "   (ran furth
 # noise the data term is asking it to fit. `reltol` controls how faithfully the *objective* is
 # minimized; whether that objective's minimizer is the best image is λ's job.
 
-## Defer to the algorithm's own iteration count.
+## The algorithm's own iteration count.
 x_alg = reconstruct(
     data,
-    IterativeReconstruction(L1Wavelet(2.0f-3); algorithm = FISTA(maxit = 30), maxit = nothing)
+    IterativeReconstruction(L1Wavelet(2.0f-3); algorithm = FISTA(maxit = 30))
 )
 println("algorithm-owned maxit: NRMSE ", round(nrmse1(x_alg), digits = 4))
 

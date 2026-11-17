@@ -420,12 +420,14 @@ nothing # hide
 Typical iteration counts: CG/CGNR 10–50, FISTA/POGM 50–200, ADMM 20–100. Run once with
 `verbosity = Verbose()` and a generous `maxit` to see where the objective plateaus.
 
-`maxit` and `reltol` on `IterativeReconstruction` take precedence over `maxit` and `tol` on the
-algorithm object. To let the algorithm's own values through instead, set the method's to
-`nothing`:
+`IterativeReconstruction` runs `maxit = 100` iterations and stops at `reltol = 1e-4` unless told
+otherwise. An algorithm constructed with its own `maxit`, or its own `tol` (or `stop`), runs by
+that instead; setting the same limit on both the method and the algorithm is an `ArgumentError`.
+`nothing` on the method defers to the algorithm's values, its defaults included (10 000 iterations
+for FISTA).
 
 ```@example algorithms
-img = reconstruct(acq, IterativeReconstruction(reg; algorithm = FISTA(maxit = 200), maxit = nothing))
+img = reconstruct(acq, IterativeReconstruction(reg; algorithm = FISTA(maxit = 200)))   # 200 iterations
 nothing # hide
 ```
 

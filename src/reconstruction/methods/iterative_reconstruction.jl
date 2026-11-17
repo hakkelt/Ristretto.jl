@@ -25,13 +25,16 @@ data fidelity, and signal modeling options.
 solved is `½‖𝒜x - y‖² + R(x)`: `λ` weights the regularizer in the data's own units and the result
 comes back in them. See "Operator norm, step size and λ" in `docs/src/high-level/methods.md` for
 what changed and how to migrate a `λ` tuned against the previous behaviour.
-- `maxit::Union{Nothing, Int}`: Maximum solver iterations (default `100`). `nothing` defers to the
-  `algorithm`'s own `maxit`, which is how an `algorithm = FISTA(maxit = 500)` is honoured.
+- `maxit::Union{Nothing, Int}`: Maximum solver iterations (default `100`). An `algorithm` constructed
+  with its own `maxit` (`algorithm = FISTA(maxit = 500)`) runs that many instead, and setting
+  `maxit` on both throws an `ArgumentError`. `nothing` defers to the `algorithm`'s `maxit`, its
+  own default included.
 - `reltol::Union{Nothing, Float64}`: Stopping tolerance (default `1e-4`), **relative** — hence the
   name: the absolute threshold handed to the solver is `max(10*eps, reltol * maximum(abs, x₀))`,
   where `x₀` is the initial guess. `ProximalAlgorithms`' own `tol` is absolute, which is why this
-  one is not called `tol`. `0` disables the tolerance test and `nothing` defers to the
-  `algorithm`'s own stopping criterion.
+  one is not called `tol`. An `algorithm` constructed with its own `tol` (or `stop`) stops by that
+  criterion instead, and setting `reltol` as well throws an `ArgumentError`. `0` disables the
+  tolerance test and `nothing` defers to the `algorithm`'s own stopping criterion.
 
 - `on_iteration::C`: `nothing` (default) or a callback invoked once per solver iteration; see
   "Observing the iterations" below.
@@ -124,6 +127,26 @@ function _validate_regularization(regs::Tuple)
     return regs
 end
 
+# `maxit` and `reltol` left out of a constructor call: the algorithm's own value when it sets one,
+# else Ristretto's default.
+struct _NotGiven end
+
+# Whether `algorithm` (or any algorithm of a tuple) sets the termination parameter `name`
+# (`:maxit` or `:tol`) itself.
+_algorithm_sets(alg::ProximalAlgorithms.IterativeAlgorithm, name::Symbol) = name in ProximalAlgorithms.explicit_parameters(alg)
+_algorithm_sets(algs::Tuple, name::Symbol) = any(a -> _algorithm_sets(a, name), algs)
+_algorithm_sets(_, ::Symbol) = false
+
+function _resolve_termination(given, algorithm, name::Symbol, own::Symbol, default)
+    given isa _NotGiven && return default
+    !isnothing(given) && _algorithm_sets(algorithm, own) && throw(
+        ArgumentError(
+            "both the method and its algorithm set the $(own == :tol ? "stopping tolerance" : "iteration limit"): `$name = $given` on the method and `$own` on the algorithm; set only one of them"
+        )
+    )
+    return given
+end
+
 # Keyword constructor
 function IterativeReconstruction(;
         regularization = (),
@@ -132,8 +155,8 @@ function IterativeReconstruction(;
         signal_model = nothing,
         exact_opnorm::Bool = false,
         disable_operator_normalization::Union{Nothing, Bool} = nothing,
-        maxit::Union{Nothing, Integer} = 100,
-        reltol::Union{Nothing, Real} = 1.0e-4,
+        maxit::Union{Nothing, Integer, _NotGiven} = _NotGiven(),
+        reltol::Union{Nothing, Real, _NotGiven} = _NotGiven(),
         on_iteration = nothing,
     )
     regs_tuple = ensure_tuple(regularization)
@@ -144,8 +167,8 @@ function IterativeReconstruction(;
         signal_model,
         exact_opnorm,
         disable_operator_normalization;
-        maxit,
-        reltol,
+        maxit = _resolve_termination(maxit, algorithm, :maxit, :maxit, 100),
+        reltol = _resolve_termination(reltol, algorithm, :reltol, :tol, 1.0e-4),
         on_iteration,
     )
 end
@@ -159,8 +182,8 @@ function IterativeReconstruction(
         signal_model = nothing,
         exact_opnorm::Bool = false,
         disable_operator_normalization::Union{Nothing, Bool} = nothing,
-        maxit::Union{Nothing, Integer} = 100,
-        reltol::Union{Nothing, Real} = 1.0e-4,
+        maxit::Union{Nothing, Integer, _NotGiven} = _NotGiven(),
+        reltol::Union{Nothing, Real, _NotGiven} = _NotGiven(),
         on_iteration = nothing,
     )
     regs = (reg, more_regs...)
@@ -181,17 +204,25 @@ end
 # task-splitting path needs this per slice (λ is scale-compensated there); going through the
 # keyword constructor keeps that call site from having to be edited every time a field is added.
 function _with_regularization(method::IterativeReconstruction, regs::Tuple)
-    return IterativeReconstruction(;
-        regularization = regs,
-        algorithm = method.algorithm,
-        fidelity = method.fidelity,
-        signal_model = method.signal_model,
-        exact_opnorm = method.exact_opnorm,
-        disable_operator_normalization = method.disable_operator_normalization,
+    return IterativeReconstruction(
+        regs,
+        method.algorithm,
+        method.fidelity,
+        method.signal_model,
+        method.exact_opnorm,
+        method.disable_operator_normalization;
         maxit = method.maxit,
         reltol = method.reltol,
         on_iteration = method.on_iteration,
     )
 end
 
-progress_total(method::IterativeReconstruction, acq_data) = method.maxit
+# The iteration limit and the tolerance a solve with `algorithm` (the one selected from
+# `method.algorithm`) runs with: the algorithm's own where it sets one or the method defers
+# (`nothing`), the method's otherwise.
+_iteration_limit(method::IterativeReconstruction, algorithm) =
+    (isnothing(method.maxit) || _algorithm_sets(algorithm, :maxit)) ? _algorithm_maxit(algorithm) : method.maxit
+_uses_method_reltol(method::IterativeReconstruction, algorithm) =
+    !isnothing(method.reltol) && !_algorithm_sets(algorithm, :tol)
+
+progress_total(method::IterativeReconstruction, acq_data) = _iteration_limit(method, method.algorithm)
