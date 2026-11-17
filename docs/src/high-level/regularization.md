@@ -85,7 +85,7 @@ Which ones is the `dims` keyword:
 |---|---|---|
 | `nothing` (default) | the spatial dimensions the acquisition encodes: 2 for a 2D acquisition, also a multi-slice one, 3 for a 3D acquisition | `L1Wavelet(5e-3)` |
 | `2` or `3` | the first two or three dimensions of the image | `TotalVariation(1e-3; dims = 3)` |
-| a tuple of names | those dimensions, which must be the leading ones of the image | `L1Wavelet(5e-3; dims = (:x, :y))` on a 3D volume: slice by slice; `L1Wavelet(5e-3; dims = (:x, :y, :slice))` on a multi-slice acquisition: a 3D transform across the slices |
+| a tuple of names | those dimensions, which must be the leading ones of the image | `L1Wavelet(5e-3; dims = (:x, :y))` on a 3D volume: slice by slice; `L1Wavelet(5e-3; dims = (:x, :y, :z))` on a multi-slice acquisition, whose slices are `:z`: a 3D transform across the slices |
 
 A 3D term across the slices of a multi-slice acquisition couples the slices, so they are no longer
 reconstructed as separate tasks (see [Task Splitting](task_splitting.md)).

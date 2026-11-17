@@ -15,7 +15,7 @@ dimensions of the image, applied separately for every index of the other dimensi
     acquisition, also a multi-slice one, and a 3D transform for a 3D acquisition;
   - `2` or `3`: the first two or three dimensions of the image;
   - a tuple of names or indices, which must be the leading dimensions of the image:
-    `dims = (:x, :y)` transforms a 3D volume slice by slice, `dims = (:x, :y, :slice)` applies a
+    `dims = (:x, :y)` transforms a 3D volume slice by slice, `dims = (:x, :y, :z)` applies a
     3D transform across the slices of a multi-slice acquisition.
 
   Outside `reconstruct` there is no acquisition to read this from: the default is a 2D transform
