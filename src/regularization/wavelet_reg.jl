@@ -29,7 +29,7 @@ struct L1Wavelet{T, W, D} <: Regularization
     levels::Int
     dims::D
     function L1Wavelet(λ; wavelet = WT.db2, levels = 2, dims = nothing)
-        _check_spatial_dims(dims, "L1Wavelet")
+        check_spatial_dims(dims, "L1Wavelet")
         return new{typeof(λ), typeof(wavelet), typeof(dims)}(λ, wavelet, levels, dims)
     end
 end
@@ -72,7 +72,7 @@ scale_regularization(reg::L1Wavelet, factor::Real) =
     L1Wavelet(reg.λ .* factor; wavelet = reg.wavelet, levels = reg.levels, dims = reg.dims)
 
 bind_dimensions(reg::L1Wavelet, image_dims) = _with_dims(reg, _spatial_ndims(reg, image_dims))
-_default_spatial_dims(reg::L1Wavelet, n::Int) = reg.dims === nothing ? _with_dims(reg, n) : reg
+default_spatial_dims(reg::L1Wavelet, n::Int) = reg.dims === nothing ? _with_dims(reg, n) : reg
 
 function materialize(reg::L1Wavelet, x::Variable{T}; threaded::Bool) where {T}
     𝒲 = get_operator(reg, ~x; threaded)

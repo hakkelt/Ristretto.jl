@@ -229,12 +229,14 @@ function _check_λ_size(reg::Regularization, expected::Tuple, what)
 end
 
 """
-	_check_spatial_dims(dims, name)
+	check_spatial_dims(dims, name)
 
-Validate the `dims` argument of a spatial regularization: `nothing`, `2`, `3`, or a tuple of two
-or three dimension names or indices. `name` names the regularization in the error message.
+Validate the `dims` argument of a spatial regularization in its constructor: `nothing`, `2`, `3`, or
+a tuple of two or three dimension names or indices; throw an `ArgumentError` otherwise. `name`
+names the regularization in the error message. See [`default_spatial_dims`](@ref) for the whole
+`dims` protocol.
 """
-function _check_spatial_dims(dims, name)
+function check_spatial_dims(dims, name)
     dims === nothing && return nothing
     if dims isa Integer
         @argcheck dims in (2, 3) "$name: `dims` must be 2 or 3 when it is a number, got $dims"
@@ -245,20 +247,22 @@ function _check_spatial_dims(dims, name)
 end
 
 """
-	_resolve_spatial_dims(dims, image_dims, name) -> Int
+	resolve_spatial_dims(dims, image_dims, name) -> Int
 
 The number of leading image dimensions a spatial regularization with the argument `dims` acts on,
-for an image with the dimensions `image_dims` (names, or `1:ndims`):
+for an image with the dimensions `image_dims` (names, or `1:ndims`). `name` names the
+regularization in error messages. A regularization calls it wherever it needs the number, in
+`get_operator`, `get_affected_dims` and `bind_dimensions`:
 
 - `nothing`: 2 for an image with two dimensions, and for a named image without a `:z` dimension.
   Any other image does not say which it is — `:z` names the third encoded dimension of a 3D
   acquisition and, as often, the slices of a 2D one — so this is an error there (`reconstruct`
-  fills in the acquisition's own dimensionality beforehand, see `_default_spatial_dims`);
+  fills in the acquisition's own dimensionality beforehand, see `default_spatial_dims`);
 - `2` or `3`: that many;
 - a tuple of names or indices: its length, after checking that it lists the leading dimensions
   of the image in order. The transforms act on leading dimensions and repeat over the rest.
 """
-function _resolve_spatial_dims(dims, image_dims, name)
+function resolve_spatial_dims(dims, image_dims, name)
     n = if dims === nothing
         if first(image_dims) isa Symbol
             @argcheck length(image_dims) == 2 || !(:z in image_dims) "$name: an image with a `:z` dimension does not tell a 2D from a 3D transform outside `reconstruct`; pass `dims = 2` or `dims = 3`"
@@ -278,17 +282,39 @@ function _resolve_spatial_dims(dims, image_dims, name)
 end
 
 _spatial_ndims(reg::Regularization, image_dims) =
-    _resolve_spatial_dims(reg.dims, image_dims, nameof(typeof(reg)))
+    resolve_spatial_dims(reg.dims, image_dims, nameof(typeof(reg)))
 
 """
-	_default_spatial_dims(reg, n)
+	default_spatial_dims(reg, n)
 
 `reg` with `dims = nothing` replaced by the number `n` of spatial dimensions the acquisition
-encodes. Regularizations without a `dims` argument, and those whose `dims` is set, are returned
-as they are.
+encodes (2 or 3). `reconstruct` calls it on every regularization before anything else, so a
+spatial regularization constructed without `dims` acts on the acquisition's own dimensions. The
+fallback returns `reg` unchanged, which is right for regularizations without a `dims` argument;
+one with such an argument implements a method. Those whose `dims` is set are returned as they are.
+
+A spatial regularization takes part in the `dims` protocol with three pieces: its constructor
+validates `dims` with [`check_spatial_dims`](@ref), this method fills in the acquisition default,
+and the interface methods resolve `dims` against the image with [`resolve_spatial_dims`](@ref):
+
+```julia
+struct MyPenalty{T, D} <: Ristretto.Regularization
+    λ::T
+    dims::D
+    function MyPenalty(λ::T; dims::D = nothing) where {T, D}
+        Ristretto.check_spatial_dims(dims, "MyPenalty")
+        return new{T, D}(λ, dims)
+    end
+end
+
+Ristretto.default_spatial_dims(reg::MyPenalty, n::Int) =
+    reg.dims === nothing ? MyPenalty(reg.λ; dims = n) : reg
+Ristretto.get_affected_dims(reg::MyPenalty, image_dims) =
+    image_dims[1:Ristretto.resolve_spatial_dims(reg.dims, image_dims, "MyPenalty")]
+```
 """
-_default_spatial_dims(reg::Regularization, n::Int) = reg
-_default_spatial_dims(regs::Tuple, n::Int) = map(r -> _default_spatial_dims(r, n), regs)
+default_spatial_dims(reg::Regularization, n::Int) = reg
+default_spatial_dims(regs::Tuple, n::Int) = map(r -> default_spatial_dims(r, n), regs)
 
 """
 	bind_dimensions(reg, image_dims)

@@ -45,7 +45,7 @@ struct TotalGeneralizedVariation{T, S, D} <: Regularization
         @argcheck λ isa Real "TotalGeneralizedVariation requires a scalar λ"
         @argcheck λ >= 0 "λ must be non-negative"
         @argcheck ratio > 0 "ratio must be positive"
-        _check_spatial_dims(dims, "TotalGeneralizedVariation")
+        check_spatial_dims(dims, "TotalGeneralizedVariation")
         return new{T, S, D}(λ, ratio, dims)
     end
 end
@@ -80,7 +80,7 @@ function scale_regularization(reg::TotalGeneralizedVariation, factor::Real)
 end
 
 bind_dimensions(reg::TotalGeneralizedVariation, image_dims) = _with_dims(reg, _spatial_ndims(reg, image_dims))
-_default_spatial_dims(reg::TotalGeneralizedVariation, n::Int) = reg.dims === nothing ? _with_dims(reg, n) : reg
+default_spatial_dims(reg::TotalGeneralizedVariation, n::Int) = reg.dims === nothing ? _with_dims(reg, n) : reg
 
 function materialize(reg::TotalGeneralizedVariation, x::Variable; threaded::Bool)
     terms, _ = materialize_with_auxiliaries(reg, x; threaded)

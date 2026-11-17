@@ -50,7 +50,7 @@ function reconstruct(
     end
     config = resolve_config(construct_config(kwargs), acq_data, method)
     t_start = time()
-    method = _default_spatial_dims(lower(method, acq_data), acq_data)
+    method = default_spatial_dims(lower(method, acq_data), acq_data)
     check_applicable(method, acq_data)
     # What the measured plans learned is saved once per reconstruction, not only at exit, so a
     # session that is killed does not plan them again next time.

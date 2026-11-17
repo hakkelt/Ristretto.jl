@@ -14,7 +14,7 @@ struct TotalVariation{T, D} <: Regularization
     λ::T
     dims::D
     function TotalVariation(λ; dims = nothing)
-        _check_spatial_dims(dims, "TotalVariation")
+        check_spatial_dims(dims, "TotalVariation")
         return new{typeof(λ), typeof(dims)}(λ, dims)
     end
 end
@@ -52,7 +52,7 @@ get_affected_dims(reg::TotalVariation, image_dims) = image_dims[1:_spatial_ndims
 scale_regularization(reg::TotalVariation, factor::Real) = TotalVariation(reg.λ .* factor; dims = reg.dims)
 
 bind_dimensions(reg::TotalVariation, image_dims) = _with_dims(reg, _spatial_ndims(reg, image_dims))
-_default_spatial_dims(reg::TotalVariation, n::Int) = reg.dims === nothing ? _with_dims(reg, n) : reg
+default_spatial_dims(reg::TotalVariation, n::Int) = reg.dims === nothing ? _with_dims(reg, n) : reg
 
 """
 	AnisotropicTotalVariation(λ; dims = nothing)
@@ -77,7 +77,7 @@ struct AnisotropicTotalVariation{T, D} <: Regularization
     λ::T
     dims::D
     function AnisotropicTotalVariation(λ; dims = nothing)
-        _check_spatial_dims(dims, "AnisotropicTotalVariation")
+        check_spatial_dims(dims, "AnisotropicTotalVariation")
         return new{typeof(λ), typeof(dims)}(λ, dims)
     end
 end
@@ -98,7 +98,7 @@ scale_regularization(reg::AnisotropicTotalVariation, factor::Real) =
     AnisotropicTotalVariation(reg.λ .* factor; dims = reg.dims)
 
 bind_dimensions(reg::AnisotropicTotalVariation, image_dims) = _with_dims(reg, _spatial_ndims(reg, image_dims))
-_default_spatial_dims(reg::AnisotropicTotalVariation, n::Int) = reg.dims === nothing ? _with_dims(reg, n) : reg
+default_spatial_dims(reg::AnisotropicTotalVariation, n::Int) = reg.dims === nothing ? _with_dims(reg, n) : reg
 
 function materialize(reg::AnisotropicTotalVariation, x::Variable{T}; threaded::Bool) where {T}
     N = _spatial_ndims(reg, dims_of(~x))

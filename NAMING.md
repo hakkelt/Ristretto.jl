@@ -177,7 +177,9 @@ subtype, or implement.
 - `CartesianAcquisitionInfo` and `NonCartesianAcquisitionInfo`, the two concrete acquisition types
   `AcquisitionInfo(...)` dispatches to;
 - the regularizer interface: `get_operator`, `materialize`, `materialize_with_auxiliaries`,
-  `materialize_all`, `get_affected_dims`, `scale_regularization`, `bind_dimensions`, `calculate`;
+  `materialize_all`, `get_affected_dims`, `scale_regularization`, `bind_dimensions`, `calculate`, and
+  the `dims` protocol of a spatial regularizer: `default_spatial_dims`, `resolve_spatial_dims`,
+  `check_spatial_dims`;
 - the method interface hook a new method may override: `check_applicable`;
 - the scaling interface: `get_scale`, the one function a custom `Scaling` implements;
 - the signal-model interface a custom `SignalModel` implements: `model_encoding_operator`,

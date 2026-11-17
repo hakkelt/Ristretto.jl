@@ -163,6 +163,10 @@ exported there. A regularizer is `struct Foo{T} <: Regularization` plus:
   possibly `nothing`/`Symbol`): resolve it to a concrete index here. Generic fallback is identity.
 - `materialize_with_auxiliaries` — only if the term introduces extra optimization variables
   (see `TotalGeneralizedVariation`).
+- A spatial term (one acting on the leading image dimensions, like `L1Wavelet` or
+  `TotalVariation`) takes a `dims = nothing` keyword: validate it with `check_spatial_dims` in the
+  constructor, resolve it with `resolve_spatial_dims` wherever the dimension count is needed, and
+  implement `default_spatial_dims(reg::Foo, n)` so `reconstruct` fills in the acquisition's 2 or 3.
 - A new proximal function with no MRI-specific content belongs in the `deps/ProximalOperators` fork,
   not here (`NAMING.md` §7); `ProximalAverage` and `IndAffineCG` went that way.
 

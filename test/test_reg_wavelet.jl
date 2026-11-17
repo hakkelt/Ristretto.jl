@@ -223,16 +223,16 @@ end
         acq3 = simulate_acquisition(x, AcquisitionInfo(; is3D = true, image_size = (16, 16, 4)); inverse_crime_check = false)
         with_dims(dims) = IterativeReconstruction(L1Wavelet(1.0f-2; levels = 1, dims); maxit = 5)
         default = with_dims(nothing)
-        @test Ristretto._default_spatial_dims(default, acq2).regularization[1].dims == 2
-        @test Ristretto._default_spatial_dims(default, acq3).regularization[1].dims == 3
+        @test Ristretto.default_spatial_dims(default, acq2).regularization[1].dims == 2
+        @test Ristretto.default_spatial_dims(default, acq3).regularization[1].dims == 3
         @test unname(reconstruct(acq2, default)) ≈ unname(reconstruct(acq2, with_dims(2)))
         @test unname(reconstruct(acq3, default)) ≈ unname(reconstruct(acq3, with_dims(3)))
         @test !(unname(reconstruct(acq3, default)) ≈ unname(reconstruct(acq3, with_dims(2))))
 
         components = IterativeReconstruction(Component(:a, L1Wavelet(1.0f-2)), Component(:b, L1Image(1.0f-2)))
-        @test Ristretto._default_spatial_dims(components, acq3).regularization[1].regularizations[1].dims == 3
+        @test Ristretto.default_spatial_dims(components, acq3).regularization[1].regularizations[1].dims == 3
         explicit = IterativeReconstruction(L0Wavelet(threshold = 0.1, dims = 2))
-        @test Ristretto._default_spatial_dims(explicit, acq3).regularization[1].dims == 2
+        @test Ristretto.default_spatial_dims(explicit, acq3).regularization[1].dims == 2
     end
 
     @testset "a 2D transform of a volume is the transform of each slice" begin

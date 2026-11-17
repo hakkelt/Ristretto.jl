@@ -16,7 +16,7 @@ end
 
 function get_task_splitting_plan(acq_data, method::ReconstructionMethod, config)
     _task_splitting_disabled(config, acq_data, method) && return nothing
-    method = _default_spatial_dims(method, acq_data)
+    method = default_spatial_dims(method, acq_data)
 
     # Determine which image/variable dimensions can be used for task splitting
     image_dims = get_image_dims(acq_data)

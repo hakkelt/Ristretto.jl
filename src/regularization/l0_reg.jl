@@ -105,7 +105,7 @@ struct L0Wavelet{T, W, D} <: Regularization
             wavelet::W = WT.db2, levels::Int = 2, dims::D = nothing,
         ) where {W, D}
         _check_l0_args(threshold, count, "L0Wavelet")
-        _check_spatial_dims(dims, "L0Wavelet")
+        check_spatial_dims(dims, "L0Wavelet")
         T = threshold === nothing ? Float64 : typeof(threshold)
         return new{T, W, D}(threshold, count === nothing ? nothing : Int(count), wavelet, levels, dims)
     end
@@ -133,7 +133,7 @@ function scale_regularization(reg::L0Wavelet, factor::Real)
 end
 
 bind_dimensions(reg::L0Wavelet, image_dims) = _with_dims(reg, _spatial_ndims(reg, image_dims))
-_default_spatial_dims(reg::L0Wavelet, n::Int) = reg.dims === nothing ? _with_dims(reg, n) : reg
+default_spatial_dims(reg::L0Wavelet, n::Int) = reg.dims === nothing ? _with_dims(reg, n) : reg
 
 function materialize(reg::L0Wavelet, x::Variable{T}; threaded::Bool) where {T}
     op = get_operator(reg, ~x; threaded)

@@ -188,8 +188,8 @@ end
         @test get_affected_dims(F(0.1; dims = (:x, :y, :slice)), multislice) == multislice
         @test bind_dimensions(F(0.1; dims = (:x, :y, :z)), volume).dims == 3
         @test scale_regularization(F(0.1; dims = 3), 2.0).dims == 3
-        @test Ristretto._default_spatial_dims(F(0.1), 3).dims == 3
-        @test Ristretto._default_spatial_dims(F(0.1; dims = 2), 3).dims == 2
+        @test Ristretto.default_spatial_dims(F(0.1), 3).dims == 3
+        @test Ristretto.default_spatial_dims(F(0.1; dims = 2), 3).dims == 2
         @test_throws "unnamed dimensions does not tell a 2D from a 3D transform" get_operator(F(0.1), rand(8, 8, 4))
     end
 

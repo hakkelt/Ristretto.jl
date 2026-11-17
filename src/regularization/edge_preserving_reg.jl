@@ -41,7 +41,7 @@ struct EdgePreservingRoughness{T, S, D} <: Regularization
         @argcheck λ isa Real "EdgePreservingRoughness requires a scalar λ"
         @argcheck λ >= 0 "λ must be non-negative"
         @argcheck δ > 0 "δ must be positive"
-        _check_spatial_dims(dims, "EdgePreservingRoughness")
+        check_spatial_dims(dims, "EdgePreservingRoughness")
         return new{T, S, D}(λ, δ, dims)
     end
 end
@@ -68,7 +68,7 @@ function scale_regularization(reg::EdgePreservingRoughness, factor::Real)
 end
 
 bind_dimensions(reg::EdgePreservingRoughness, image_dims) = _with_dims(reg, _spatial_ndims(reg, image_dims))
-_default_spatial_dims(reg::EdgePreservingRoughness, n::Int) = reg.dims === nothing ? _with_dims(reg, n) : reg
+default_spatial_dims(reg::EdgePreservingRoughness, n::Int) = reg.dims === nothing ? _with_dims(reg, n) : reg
 
 function materialize(reg::EdgePreservingRoughness, x::Variable{T}; threaded::Bool) where {T}
     ∇ = get_operator(reg, ~x; threaded)

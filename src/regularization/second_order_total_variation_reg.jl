@@ -31,7 +31,7 @@ struct SecondOrderTotalVariation{T, D} <: Regularization
     λ::T
     dims::D
     function SecondOrderTotalVariation(λ; dims = nothing)
-        _check_spatial_dims(dims, "SecondOrderTotalVariation")
+        check_spatial_dims(dims, "SecondOrderTotalVariation")
         return new{typeof(λ), typeof(dims)}(λ, dims)
     end
 end
@@ -85,7 +85,7 @@ scale_regularization(reg::SecondOrderTotalVariation, factor::Real) =
     SecondOrderTotalVariation(reg.λ .* factor; dims = reg.dims)
 
 bind_dimensions(reg::SecondOrderTotalVariation, image_dims) = _with_dims(reg, _spatial_ndims(reg, image_dims))
-_default_spatial_dims(reg::SecondOrderTotalVariation, n::Int) = reg.dims === nothing ? _with_dims(reg, n) : reg
+default_spatial_dims(reg::SecondOrderTotalVariation, n::Int) = reg.dims === nothing ? _with_dims(reg, n) : reg
 
 function materialize(reg::SecondOrderTotalVariation, x::Variable{T}; threaded::Bool) where {T}
     n_spatial = _spatial_ndims(reg, dims_of(~x))

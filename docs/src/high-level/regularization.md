@@ -693,6 +693,26 @@ blurry → decrease it; move in factors of 2–3.
 | Parallel imaging without sparsity assumptions | [`L2Image`](@ref) | — |
 | Multi-coil data with no sensitivity maps and no calibration region | [`StructuredLowRank`](@ref) | + [`TotalVariation`](@ref) on the combined image |
 
+## Writing a Regularizer
+
+A regularization outside this package subtypes `Ristretto.Regularization` and implements the
+interface below, which [the low-level tutorial](../tutorials/12_low_level_interface.md) walks
+through; `materialize` itself is documented under
+[Custom Reconstruction](../low-level/custom_reconstruction.md). A spatial term, one acting on the
+leading image dimensions, also takes the `dims` keyword of the built-in spatial terms through
+`check_spatial_dims`, `resolve_spatial_dims` and `default_spatial_dims`.
+
+```@docs
+Ristretto.get_operator
+Ristretto.scale_regularization
+Ristretto.bind_dimensions
+Ristretto.calculate
+Ristretto.materialize_all
+Ristretto.default_spatial_dims
+Ristretto.resolve_spatial_dims
+Ristretto.check_spatial_dims
+```
+
 ## References
 
 Sparsity and total variation:
