@@ -64,7 +64,7 @@ end
 
 Return the gradient operator of the first-order part of the TGV term, collapsed to the
 `(length(x), N)` shape the auxiliary field `w` lives in, `N` being the spatial dimensionality of the term.
-The second-order part uses [`SymmetrizedVariation`](@ref), which is built in
+The second-order part uses AbstractOperators' `SymmetrizedVariation`, which is built in
 [`materialize_with_auxiliaries`](@ref) because it acts on `w` rather than on `x`.
 """
 function get_operator(reg::TotalGeneralizedVariation, x::AbstractArray; threaded::Bool = true)
