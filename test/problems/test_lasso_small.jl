@@ -18,6 +18,8 @@ Base.:*(K::StackedWithIdentity, x) = ArrayPartition(K.A * x, copy(x))
 LinearAlgebra.mul!(y::ArrayPartition, K::StackedWithIdentity, x) = (mul!(y.x[1], K.A, x); y.x[2] .= x; y)
 LinearAlgebra.mul!(x, K::StackedWithIdentityAdjoint, y::ArrayPartition) = (mul!(x, K.A', y.x[1]); x .+= y.x[2]; x)
 using ProximalAlgorithms
+using JLArrays: JLArrays, JLArray
+using RecursiveArrayTools: ArrayPartition
 using ProximalAlgorithms:
     LBFGS,
     Broyden,
@@ -147,6 +149,17 @@ using ProximalAlgorithms:
             expected = ProximalAlgorithms._pogm_restart(a, b, c)
             @test ProximalAlgorithms._pogm_restart(view(a, :), view(b, :), view(c, :)) == expected
         end
+        # Partitioned iterates of device arrays (JLArrays refuse scalar indexing): summed part by part,
+        # in the package extension (Julia 1.9 and later).
+        if isdefined(Base, :get_extension)
+            split2(v) = ArrayPartition(JLArray(v[1:(n ÷ 2)]), JLArray(v[(n ÷ 2 + 1):end]))
+            JLArrays.allowscalar(false)
+            for (a, b, c) in ((w, z, x), (z, w, x), (x, z, w))
+                @test ProximalAlgorithms._pogm_restart_sum(split2(a), split2(b), split2(c)) ≈
+                    ProximalAlgorithms._pogm_restart_sum(a, b, c)
+                @test ProximalAlgorithms._pogm_restart(split2(a), split2(b), split2(c)) == ProximalAlgorithms._pogm_restart(a, b, c)
+            end
+        end
     end
 
     @testset "FastForwardBackward (custom extrapolation)" begin
@@ -177,6 +190,17 @@ using ProximalAlgorithms:
         @test x0 == x0_backup
     end
 
+    @testset "ZeroFPR (fixed step, nonmonotone)" begin
+        x0 = zeros(T, n)
+        x0_backup = copy(x0)
+        solver = ProximalAlgorithms.ZeroFPR(tol = TOL, monotonicity = R(0.2))
+        x, it = @inferred solver(x0 = x0, f = f_autodiff, A = A, g = g, Lf = Lf)
+        @test eltype(x) == T
+        @test norm(x - x_star, Inf) <= TOL
+        @test it < 20
+        @test x0 == x0_backup
+    end
+
     @testset "ZeroFPR (adaptive step)" begin
         x0 = zeros(T, n)
         x0_backup = copy(x0)
@@ -185,6 +209,17 @@ using ProximalAlgorithms:
         @test eltype(x) == T
         @test norm(x - x_star, Inf) <= TOL
         @test it < 20
+        @test x0 == x0_backup
+    end
+
+    @testset "ZeroFPR (adaptive step, nonmonotone)" begin
+        x0 = zeros(T, n)
+        x0_backup = copy(x0)
+        solver = ProximalAlgorithms.ZeroFPR(adaptive = true, tol = TOL, monotonicity = R(0.2))
+        x, it = @inferred solver(x0 = x0, f = f_autodiff, A = A, g = g)
+        @test eltype(x) == T
+        @test norm(x - x_star, Inf) <= TOL
+        @test it < 30
         @test x0 == x0_backup
     end
 
@@ -201,6 +236,17 @@ using ProximalAlgorithms:
 
     end
 
+    @testset "PANOC (fixed, nonmonotone)" begin
+        x0 = zeros(T, n)
+        x0_backup = copy(x0)
+        solver = ProximalAlgorithms.PANOC(tol = TOL, monotonicity=R(0.3))
+        x, it = @inferred solver(x0 = x0, f = f_autodiff, A = A, g = g, Lf = Lf)
+        @test eltype(x) == T
+        @test norm(x - x_star, Inf) <= TOL
+        @test it < 20
+        @test x0 == x0_backup
+    end
+
     @testset "PANOC (adaptive step)" begin
         x0 = zeros(T, n)
         x0_backup = copy(x0)
@@ -209,6 +255,17 @@ using ProximalAlgorithms:
         @test eltype(x) == T
         @test norm(x - x_star, Inf) <= TOL
         @test it < 20
+        @test x0 == x0_backup
+    end
+
+    @testset "PANOC (adaptive, nonmonotone)" begin
+        x0 = zeros(T, n)
+        x0_backup = copy(x0)
+        solver = ProximalAlgorithms.PANOC(adaptive = true, tol = TOL, monotonicity=R(0.3))
+        x, it = @inferred solver(x0 = x0, f = f_autodiff, A = A, g = g)
+        @test eltype(x) == T
+        @test norm(x - x_star, Inf) <= TOL
+        @test it < 35
         @test x0 == x0_backup
     end
 
@@ -234,6 +291,17 @@ using ProximalAlgorithms:
         @test x0 == x0_backup
     end
 
+    @testset "PANOCplus (adaptive step, nonmonotone)" begin
+        x0 = zeros(T, n)
+        x0_backup = copy(x0)
+        solver = ProximalAlgorithms.PANOCplus(adaptive = true, tol = TOL, monotonicity=R(0.1))
+        x, it = @inferred solver(x0 = x0, f = f_autodiff, A = A, g = g)
+        @test eltype(x) == T
+        @test norm(x - x_star, Inf) <= TOL
+        @test it < 40
+        @test x0 == x0_backup
+    end
+
     @testset "DouglasRachford" begin
         x0 = zeros(T, n)
         x0_backup = copy(x0)
@@ -256,6 +324,23 @@ using ProximalAlgorithms:
         x0_backup = copy(x0)
         solver = ProximalAlgorithms.DRLS(tol = 10 * TOL, directions = acc)
         z, it = @inferred solver(x0 = x0, f = fA_prox, g = g, Lf = Lf)
+        @test eltype(z) == T
+        @test norm(z - x_star, Inf) <= 10 * TOL
+        @test it < maxit
+        @test x0 == x0_backup
+    end
+
+    @testset "DouglasRachford line search ($acc) (nonmonotone)" for (acc, maxit) in [
+        (LBFGS(5), 25),
+        (Broyden(), 20),
+        (AndersonAcceleration(5), 12),
+        (NesterovExtrapolation(FixedNesterovSequence), 60),
+        (NesterovExtrapolation(SimpleNesterovSequence), 50),
+    ]
+        x0 = zeros(T, n)
+        x0_backup = copy(x0)
+        solver = ProximalAlgorithms.DRLS(tol=10 * TOL, directions=acc, monotonicity=R(0.5))
+        z, it = @inferred solver(x0=x0, f=fA_prox, g=g, Lf=Lf)
         @test eltype(z) == T
         @test norm(z - x_star, Inf) <= 10 * TOL
         @test it < maxit
