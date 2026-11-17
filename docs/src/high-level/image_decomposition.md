@@ -107,7 +107,7 @@ It is *not* a general auxiliary-variable mechanism. Regularizers such as total
 generalized variation introduce an auxiliary variable that is coupled to the
 image through a term like `‖∇x - w‖`, while being absent from the data term
 entirely. That variable is not an additive image component, so it does not
-follow from the `Component` API. [`TotalGeneralizedVariation2D`](@ref) therefore
+follow from the `Component` API. [`TotalGeneralizedVariation`](@ref) therefore
 uses a separate mechanism — a regularization may declare auxiliary variables of
 its own, which are solved for alongside the image and discarded afterwards — and
 is used like any other regularizer, not as a component.

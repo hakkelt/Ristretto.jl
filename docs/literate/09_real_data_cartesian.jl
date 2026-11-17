@@ -443,7 +443,7 @@ methods = (
     "L1Wavelet" => IterativeReconstruction(L1Wavelet(6.0f-3); maxit = 60),
     "TotalVariation" => IterativeReconstruction(TotalVariation(6.0f-3); maxit = 60),
     "wavelet + TV" => IterativeReconstruction(L1Wavelet(5.0f-3), TotalVariation(3.0f-3); algorithm = ADMM(), maxit = 60),
-    "TGV" => IterativeReconstruction(TotalGeneralizedVariation2D(6.0f-3); algorithm = ADMM(), maxit = 60),
+    "TGV" => IterativeReconstruction(TotalGeneralizedVariation(6.0f-3); algorithm = ADMM(), maxit = 60),
 )
 
 recons = map(methods) do (label, method)

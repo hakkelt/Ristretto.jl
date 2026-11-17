@@ -69,7 +69,7 @@ export L2Image, L1Image, L1Wavelet, L1Contourlet, TotalVariation, L1TemporalFour
 export AnisotropicTotalVariation
 export TemporalTotalVariation, JointSparsity, LocallyLowRank, ReferencePrior, NonNegative, BoxConstraint
 export SecondOrderTotalVariation, MultiScaleLowRank, StructuredLowRank
-export EdgePreservingRoughness2D, EdgePreservingRoughness3D, TotalGeneralizedVariation2D, TotalGeneralizedVariation3D
+export EdgePreservingRoughness, TotalGeneralizedVariation
 export L0Image, L0Wavelet, PlugAndPlay
 # Established second names for two of the terms above (NAMING.md rule 2.1)
 export Tikhonov, LLR

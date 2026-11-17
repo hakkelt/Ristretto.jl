@@ -33,7 +33,7 @@ by hand (§3–4).
 `reconstruct` assembles the optimization problem through `build_model`, which returns the terms
 together with the image variable and any auxiliary variables. Read the solution from the image
 variable: when a regularization introduces auxiliary variables of its own —
-[`TotalGeneralizedVariation2D`](@ref) is the example — the solver's variable ordering is no
+[`TotalGeneralizedVariation`](@ref) is the example — the solver's variable ordering is no
 longer a reliable way to find the image.
 
 ```@docs

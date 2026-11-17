@@ -55,8 +55,8 @@ end
         # A primal-dual solver's `solution` is the pair `(x, y)`; the callback gets `x`.
         (ChambollePock(), (TotalVariation(0.01; dims = 2),), L2Loss(), (:primal_change, :dual_change)),
         (VuCondat(), (TotalVariation(0.01; dims = 2),), L2Loss(), ()),
-        (NCG(), (EdgePreservingRoughness2D(0.01),), L2Loss(), (:objective, :stepsize, :gradient_norm)),
-        (LBFGS(), (EdgePreservingRoughness2D(0.01),), L2Loss(), (:objective, :stepsize, :gradient_norm)),
+        (NCG(), (EdgePreservingRoughness(0.01; dims = 2),), L2Loss(), (:objective, :stepsize, :gradient_norm)),
+        (LBFGS(), (EdgePreservingRoughness(0.01; dims = 2),), L2Loss(), (:objective, :stepsize, :gradient_norm)),
     )
 
     @testset "$(nameof(typeof(algorithm)))" for (algorithm, regs, fidelity, metric_keys) in cases
@@ -115,12 +115,12 @@ end
 @testitem "on_iteration sees the image, not TGV's auxiliary variable" tags = [:reconstruction, :minimizer] setup = [IterationCallbackSetup] begin
     using NamedDims
 
-    # TotalGeneralizedVariation2D solves for the image and a vector field together, so the
+    # TotalGeneralizedVariation solves for the image and a vector field together, so the
     # solver's iterate spans both; the callback must still receive only the image.
     acq, x_true = square_acquisition()
     trace = IterationTrace()
     method = IterativeReconstruction(
-        TotalGeneralizedVariation2D(0.01); algorithm = ADMM(), maxit = 4, reltol = 0, on_iteration = trace,
+        TotalGeneralizedVariation(0.01; dims = 2); algorithm = ADMM(), maxit = 4, reltol = 0, on_iteration = trace,
     )
     img = reconstruct(acq, method; verbosity = Silent())
     @test length(trace) == 4
@@ -133,7 +133,7 @@ end
         NamedDimsArray{(:x, :y)}(x_true), CartesianAcquisitionInfo(; is3D = false, image_size = size(x_true)); inverse_crime_check = false, keep_sensitivity_maps = true
     )
     trace = IterationTrace()
-    img = reconstruct(named, IterativeReconstruction(TotalGeneralizedVariation2D(0.01); algorithm = ADMM(), maxit = 4, reltol = 0, on_iteration = trace); verbosity = Silent())
+    img = reconstruct(named, IterativeReconstruction(TotalGeneralizedVariation(0.01; dims = 2); algorithm = ADMM(), maxit = 4, reltol = 0, on_iteration = trace); verbosity = Silent())
     @test dimnames(trace.values[end]) == dimnames(img)
     @test parent(trace.values[end]) ≈ parent(img)
 end

@@ -159,26 +159,25 @@ nothing # hide
 ```
 
 **Practical tip:** If you find yourself tuning the balance between first- and second-order TV, use
-[`TotalGeneralizedVariation2D`](@ref) instead: it makes the same trade-off adaptively, per voxel.
+[`TotalGeneralizedVariation`](@ref) instead: it makes the same trade-off adaptively, per voxel.
 
 #### Total Generalized Variation
 
 Balances first- and second-order behaviour automatically through an auxiliary vector field:
 
 ```@docs
-TotalGeneralizedVariation2D
-TotalGeneralizedVariation3D
+TotalGeneralizedVariation
 ```
 
 **When to use:**
 - The default replacement for [`TotalVariation`](@ref) whenever staircasing is a concern, i.e. on any image that is not genuinely piecewise constant — which in MRI is most of them
 - Especially worthwhile at high acceleration, where the TV staircasing artifact is strongest
-- Use [`TotalGeneralizedVariation3D`](@ref) for volumetric data, so that the auxiliary field and the
-  symmetrized gradient run over all three spatial dimensions instead of treating slices independently
+- On a 3D acquisition the auxiliary field and the symmetrized gradient run over all three spatial
+  dimensions; `dims = (:x, :y)` treats the slices independently instead
 
 **Example:**
 ```@example reg
-img = reconstruct(acq, IterativeReconstruction(TotalGeneralizedVariation2D(1e-3); algorithm = ADMM(), maxit = 500))
+img = reconstruct(acq, IterativeReconstruction(TotalGeneralizedVariation(1e-3); algorithm = ADMM(), maxit = 500))
 nothing # hide
 ```
 
@@ -204,7 +203,7 @@ img.ramp      # the smooth background, shorthand for img.components.ramp
 nothing # hide
 ```
 
-Compared to [`TotalGeneralizedVariation2D`](@ref) this is the older and slightly weaker model — the two parts
+Compared to [`TotalGeneralizedVariation`](@ref) this is the older and slightly weaker model — the two parts
 are separated globally rather than adaptively per voxel — but it has the advantage that the separated
 components are themselves available, which is useful when the smooth part is the bias field or the background.
 
@@ -213,8 +212,7 @@ components are themselves available, which is useful when the smooth part is the
 A smooth interpolation between a quadratic roughness penalty and total variation:
 
 ```@docs
-EdgePreservingRoughness2D
-EdgePreservingRoughness3D
+EdgePreservingRoughness
 ```
 
 **When to use:**
@@ -224,7 +222,7 @@ EdgePreservingRoughness3D
 
 **Example:**
 ```@example reg
-img = reconstruct(acq, IterativeReconstruction(EdgePreservingRoughness2D(1e-3; δ = 0.01)))
+img = reconstruct(acq, IterativeReconstruction(EdgePreservingRoughness(1e-3; δ = 0.01)))
 nothing # hide
 ```
 
@@ -657,8 +655,8 @@ blurry → decrease it; move in factors of 2–3.
 | `L1Contourlet` | `1e-3` | `1.5e-4` … `7e-3` | the phantom's optimum is 15× below the brain's |
 | `TotalVariation`, `AnisotropicTotalVariation` | `7e-3` | `1.5e-3` … `1.5e-2` | |
 | `SecondOrderTotalVariation` | `5e-3` | `1e-3` … `1.5e-2` | |
-| `TotalGeneralizedVariation2D/3D` | `5e-3` | `1e-3` … `1.5e-2` | `ratio` left at `2.0` |
-| `EdgePreservingRoughness2D/3D` | `5e-3` | `1e-3` … `1.5e-2` | `δ` at the 15th percentile of the gradient magnitudes of an unregularized reconstruction |
+| `TotalGeneralizedVariation` | `5e-3` | `1e-3` … `1.5e-2` | `ratio` left at `2.0` |
+| `EdgePreservingRoughness` | `5e-3` | `1e-3` … `1.5e-2` | `δ` at the 15th percentile of the gradient magnitudes of an unregularized reconstruction |
 | `L1TemporalFourier` | `1e-3` | `3e-4` … `2e-3` | |
 | `TemporalTotalVariation` | `4e-3` | `3e-3` … `1e-2` | |
 | `LowRank` | `2e-1` | `1e-1` … `3e-1` | on OCMR the optimum is `3e-1` with fixed and with interleaved lines; on tutorial 7's synthetic cine with the same lines in every frame no λ beat the unregularized solve |
@@ -680,8 +678,8 @@ blurry → decrease it; move in factors of 2–3.
 |---|---|---|
 | Static 2D/3D anatomy | [`L1Wavelet`](@ref) | + [`TotalVariation`](@ref) |
 | Piecewise-constant anatomy, strong edges | [`TotalVariation`](@ref) | + [`L1Wavelet`](@ref) |
-| Edges *and* smooth intensity variation (staircasing is a problem) | [`TotalGeneralizedVariation2D`](@ref) | infimal convolution: [`TotalVariation`](@ref) + [`SecondOrderTotalVariation`](@ref) as components |
-| Smooth penalty wanted (gradient-based solver, model-based recon) | [`EdgePreservingRoughness2D`](@ref) | + [`L1Wavelet`](@ref) |
+| Edges *and* smooth intensity variation (staircasing is a problem) | [`TotalGeneralizedVariation`](@ref) | infimal convolution: [`TotalVariation`](@ref) + [`SecondOrderTotalVariation`](@ref) as components |
+| Smooth penalty wanted (gradient-based solver, model-based recon) | [`EdgePreservingRoughness`](@ref) | + [`L1Wavelet`](@ref) |
 | ℓ₁ amplitude bias is a problem | [`L0Image`](@ref) / [`L0Wavelet`](@ref) / [`L0Wavelet`](@ref) | warm-started from an ℓ₁ solution |
 | A trained or off-the-shelf denoiser is available | [`PlugAndPlay`](@ref) | — |
 | Periodic dynamics (cine, cardiac) | [`L1TemporalFourier`](@ref) | + [`TotalVariation`](@ref) |
@@ -701,9 +699,9 @@ Sparsity and total variation:
 - Lustig, M., Donoho, D., & Pauly, J. M. (2007). *Sparse MRI: The application of compressed sensing for rapid MR imaging.* Magnetic Resonance in Medicine, 58(6), 1182-1195. — the original CS-MRI formulation with ℓ₁-wavelet and total variation.
 - Block, K. T., Uecker, M., & Frahm, J. (2007). *Undersampled radial MRI with multiple coils: Iterative image reconstruction using a total variation constraint.* Magnetic Resonance in Medicine, 57(6), 1086-1098.
 - Fessler, J. A. (2010). *Model-based image reconstruction for MRI.* IEEE Signal Processing Magazine, 27(4), 81-89. — quadratic and edge-preserving penalties, non-negativity.
-- Charbonnier, P., Blanc-Féraud, L., Aubert, G., & Barlaud, M. (1997). *Deterministic edge-preserving regularization in computed imaging.* IEEE Transactions on Image Processing, 6(2), 298-311. — the Huber-type potential behind [`EdgePreservingRoughness2D`](@ref).
+- Charbonnier, P., Blanc-Féraud, L., Aubert, G., & Barlaud, M. (1997). *Deterministic edge-preserving regularization in computed imaging.* IEEE Transactions on Image Processing, 6(2), 298-311. — the Huber-type potential behind [`EdgePreservingRoughness`](@ref).
 - Chambolle, A., & Lions, P.-L. (1997). *Image recovery via total variation minimization and related problems.* Numerische Mathematik, 76(2), 167-188. — infimal convolution of first- and second-order TV.
-- Bredies, K., Kunisch, K., & Pock, T. (2010). *Total generalized variation.* SIAM Journal on Imaging Sciences, 3(3), 492-526. — [`TotalGeneralizedVariation2D`](@ref).
+- Bredies, K., Kunisch, K., & Pock, T. (2010). *Total generalized variation.* SIAM Journal on Imaging Sciences, 3(3), 492-526. — [`TotalGeneralizedVariation`](@ref).
 - Knoll, F., Bredies, K., Pock, T., & Stollberger, R. (2011). *Second order total generalized variation (TGV) for MRI.* Magnetic Resonance in Medicine, 65(2), 480-491.
 - Blumensath, T., & Davies, M. E. (2009). *Iterative hard thresholding for compressed sensing.* Applied and Computational Harmonic Analysis, 27(3), 265-274. — [`L0Image`](@ref), [`L0Wavelet`](@ref) and [`L0Wavelet`](@ref).
 

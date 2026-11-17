@@ -13,7 +13,7 @@ deprecation shim. The only surviving second names are the aliases §2 explicitly
 
 **Rule 1.1 — If the field has a standard name, use it.** Prefer the name the reader will already
 know from BART, SigPy, RegularizedLeastSquares.jl or the originating paper over a name that
-describes the code. `EdgePreservingRoughness2D` stays because "edge-preserving roughness penalty"
+describes the code. `EdgePreservingRoughness` stays because "edge-preserving roughness penalty"
 is Fessler's own term, even though the implementation is a Huber loss on a gradient.
 
 Reference vocabulary, for checking a candidate name against prior art:
@@ -34,9 +34,9 @@ The rule is satisfied when the *penalty* is legible, by whatever means:
 
 - by an explicit norm prefix — `L1Image`, `L2Image`, `L1Wavelet`, `L1Contourlet`,
   `L1TemporalFourier`, `L0Image`, `L0Wavelet`;
-- by a penalty name that is itself standard — `TotalVariation`, `TotalGeneralizedVariation2D`,
+- by a penalty name that is itself standard — `TotalVariation`, `TotalGeneralizedVariation`,
   `JointSparsity`, `LowRank`, `LocallyLowRank`, `MultiScaleLowRank`, `StructuredLowRank`,
-  `EdgePreservingRoughness2D`, `ReferencePrior`, `PlugAndPlay`.
+  `EdgePreservingRoughness`, `ReferencePrior`, `PlugAndPlay`.
 
 A name that states only a transform (`Wavelet2D`, `TemporalFourier`) fails the rule. A qualifier in
 front of a standard penalty name is fine as long as the penalty survives: `LocallyLowRank`,
@@ -89,16 +89,16 @@ single type (`TV` cannot stand for both `TotalVariation` and `TemporalTotalVaria
 
 ## 3. Dimensionality
 
-**Rule 3.1** — Spatial dimensionality is the `dims` keyword of one type per family, not a type
-suffix: `L1Wavelet(λ; dims)`, `L0Wavelet(; dims)`, `TotalVariation(λ; dims)`,
-`AnisotropicTotalVariation(λ; dims)`, `SecondOrderTotalVariation(λ; dims)`. `dims = nothing`, the
-default, stands for the spatial dimensions the acquisition encodes (2 for a 2D acquisition, 3 for
-a 3D one); `2`, `3` or a tuple of the image's leading dimension names selects them explicitly. The
-families `EdgePreservingRoughness2D/3D` and `TotalGeneralizedVariation2D/3D` carry a `2D` / `3D`
-suffix instead, and `PlugAndPlay` a `spatial_dims` field.
+**Rule 3.1** — Spatial dimensionality is the `dims` keyword of one type per family, never a `2D` /
+`3D` type suffix: `L1Wavelet`, `L0Wavelet`, `TotalVariation`, `AnisotropicTotalVariation`,
+`SecondOrderTotalVariation`, `EdgePreservingRoughness`, `TotalGeneralizedVariation`.
+`dims = nothing`, the default, stands for the spatial dimensions the acquisition encodes (2 for a
+2D acquisition, 3 for a 3D one); `2`, `3` or a tuple of the image's leading dimension names selects
+them explicitly.
 
-**Rule 3.2** — A family that offers a 2D member should offer the 3D member too. A missing twin is a
-gap, not a design decision; if it is deliberate, say why in the docstring.
+**Rule 3.2** — A term that takes `dims` supports both the 2D and the 3D case. `L1Contourlet` applies
+a 2D transform only and takes no `dims`; `PlugAndPlay` names the number of
+dimensions its denoiser sees `spatial_dims`.
 
 **Rule 3.3** — A dimension selected at runtime (a time axis, a coil axis) is a field, never a type
 suffix: `time_dim`, `dim`. `TemporalTotalVariation` needs no suffix because the temporal axis is

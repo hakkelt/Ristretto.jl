@@ -449,8 +449,8 @@ x_tv2 = show_recon(
 )
 
 x_tgv = show_recon(
-    IterativeReconstruction(TotalGeneralizedVariation2D(1.0f-3); algorithm = ADMM(), maxit = 60),
-    "TotalGeneralizedVariation2D λ=1e-3"
+    IterativeReconstruction(TotalGeneralizedVariation(1.0f-3); algorithm = ADMM(), maxit = 60),
+    "TotalGeneralizedVariation λ=1e-3"
 )
 
 jim(
@@ -460,7 +460,7 @@ jim(
     layout = (1, 3), size = (1050, 300)
 )
 
-# ### `EdgePreservingRoughness2D` (Huber)
+# ### `EdgePreservingRoughness` (Huber)
 #
 # **Problem:** $\min_x \tfrac12\|\mathcal{A}x - y\|_2^2 +
 # \lambda \sum_{\text{pixels}} \phi_\delta(\nabla x)$, with
@@ -519,8 +519,8 @@ println("δ from the 15th percentile of |∇x_direct|: ", round(δ, digits = 5))
 ## solve that inner least-squares problem with CG. Ristretto has no such surrogate — it hands the term to
 ## the proximal-gradient family as a smooth function and pays the iterations instead.
 x_huber = show_recon(
-    IterativeReconstruction(EdgePreservingRoughness2D(1.0f-3; δ = δ); maxit = 300, reltol = 0.0),
-    "EdgePreservingRoughness2D"
+    IterativeReconstruction(EdgePreservingRoughness(1.0f-3; δ = δ); maxit = 300, reltol = 0.0),
+    "EdgePreservingRoughness"
 )
 jim(x_huber; title = "Huber roughness penalty", size = (400, 350))
 

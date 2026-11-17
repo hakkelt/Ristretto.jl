@@ -1,6 +1,6 @@
 using TestItems
 
-@testitem "TotalGeneralizedVariation2D regularization" tags = [:regularization] begin
+@testitem "TotalGeneralizedVariation regularization" tags = [:regularization] begin
     using Test
     using LinearAlgebra
     using Ristretto
@@ -11,26 +11,26 @@ using TestItems
 
 
     @testset "Constructor" begin
-        reg = TotalGeneralizedVariation2D(0.1)
+        reg = TotalGeneralizedVariation(0.1; dims = 2)
         @test reg.λ == 0.1
         @test reg.ratio == 2.0
-        @test TotalGeneralizedVariation2D(0.1; ratio = 3.0).ratio == 3.0
-        @test_throws ArgumentError TotalGeneralizedVariation2D(-0.1)
-        @test_throws ArgumentError TotalGeneralizedVariation2D(0.1; ratio = 0)
+        @test TotalGeneralizedVariation(0.1; ratio = 3.0, dims = 2).ratio == 3.0
+        @test_throws ArgumentError TotalGeneralizedVariation(-0.1; dims = 2)
+        @test_throws ArgumentError TotalGeneralizedVariation(0.1; ratio = 0, dims = 2)
     end
 
     @testset "get_operator is the flattened gradient" for threaded in [false, true]
         x = randn(8, 8)
-        op = get_operator(TotalGeneralizedVariation2D(0.1), x; threaded)
+        op = get_operator(TotalGeneralizedVariation(0.1; dims = 2), x; threaded)
         @test size(op, 1) == (64, 2)
         @test op * x ≈ reshape(get_operator(TotalVariation(0.1; dims = 2), x; threaded) * x, 64, 2)
-        @test_throws ArgumentError get_operator(TotalGeneralizedVariation2D(0.1), randn(8); threaded)
+        @test_throws ArgumentError get_operator(TotalGeneralizedVariation(0.1; dims = 2), randn(8); threaded)
     end
 
     @testset "materialize introduces one auxiliary field" begin
         x = Variable(randn(8, 8, 3))
         terms, auxiliaries = Ristretto.materialize_with_auxiliaries(
-            TotalGeneralizedVariation2D(0.1), x; threaded = false
+            TotalGeneralizedVariation(0.1; dims = 2), x; threaded = false
         )
         @test length(auxiliaries) == 1
         w = auxiliaries[1]
@@ -39,7 +39,7 @@ using TestItems
         @test all(iszero, ~w)   # auxiliaries start at zero
         @test terms isa Ristretto.StructuredOptimization.TermSet
         # `materialize` gives the same terms without the auxiliaries
-        @test Ristretto.materialize(TotalGeneralizedVariation2D(0.1), x; threaded = false) isa
+        @test Ristretto.materialize(TotalGeneralizedVariation(0.1; dims = 2), x; threaded = false) isa
             Ristretto.StructuredOptimization.TermSet
     end
 
@@ -62,17 +62,17 @@ using TestItems
     @testset "get_affected_dims" begin
         ksp = randn(ComplexF32, 8, 8, 4)
         info = AcquisitionInfo(ksp; image_size = (8, 8))
-        @test Ristretto.get_affected_dims(TotalGeneralizedVariation2D(0.1f0), 1:3) == 1:2
+        @test Ristretto.get_affected_dims(TotalGeneralizedVariation(0.1f0; dims = 2), 1:3) == 1:2
     end
 
     @testset "scale_regularization" begin
-        reg = Ristretto.scale_regularization(TotalGeneralizedVariation2D(0.2; ratio = 3.0), 2.5)
+        reg = Ristretto.scale_regularization(TotalGeneralizedVariation(0.2; ratio = 3.0, dims = 2), 2.5)
         @test reg.λ ≈ 0.5
         @test reg.ratio == 3.0
     end
 end
 
-@testitem "TotalGeneralizedVariation2D denoising behaviour" tags = [:regularization, :minimizer] setup = [TestHelpers] begin
+@testitem "TotalGeneralizedVariation denoising behaviour" tags = [:regularization, :minimizer] setup = [TestHelpers] begin
     using Test
     using LinearAlgebra
     using Random
@@ -100,7 +100,7 @@ end
 
     @testset "TGV beats TV on a ramp with an edge" begin
         tv = denoise(TotalVariation(0.05; dims = 2), noisy)
-        tgv = denoise(TotalGeneralizedVariation2D(0.05), noisy)
+        tgv = denoise(TotalGeneralizedVariation(0.05; dims = 2), noisy)
         @test error_to_truth(tgv) < error_to_truth(tv)
         @test error_to_truth(tgv) < error_to_truth(noisy)
     end
@@ -109,7 +109,7 @@ end
         # Driving the second-order weight up forces the auxiliary field to a constant, which leaves exactly
         # the total variation term -- TV is a limiting case of TGV, not a different model.
         tv = denoise(TotalVariation(0.05; dims = 2), noisy)
-        tgv = denoise(TotalGeneralizedVariation2D(0.05; ratio = 1.0e4), noisy)
+        tgv = denoise(TotalGeneralizedVariation(0.05; ratio = 1.0e4, dims = 2), noisy)
         @test norm(tgv .- tv) / norm(tv) < 0.05
     end
 
@@ -120,9 +120,9 @@ end
         # slice reconstructed on its own.
         other = [0.03 * i for i in 1:n, _ in 1:n] .+ 0.05 .* randn(MersenneTwister(4), n, n)
         stacked = cat(noisy, other; dims = 3)
-        result = denoise(TotalGeneralizedVariation2D(0.05), stacked; maxit = 150)
-        @test result[:, :, 1] ≈ denoise(TotalGeneralizedVariation2D(0.05), noisy; maxit = 150) rtol = 1.0e-6
-        @test result[:, :, 2] ≈ denoise(TotalGeneralizedVariation2D(0.05), other; maxit = 150) rtol = 1.0e-6
+        result = denoise(TotalGeneralizedVariation(0.05; dims = 2), stacked; maxit = 150)
+        @test result[:, :, 1] ≈ denoise(TotalGeneralizedVariation(0.05; dims = 2), noisy; maxit = 150) rtol = 1.0e-6
+        @test result[:, :, 2] ≈ denoise(TotalGeneralizedVariation(0.05; dims = 2), other; maxit = 150) rtol = 1.0e-6
     end
 end
 
@@ -167,7 +167,7 @@ end
     @test error_to_truth(total) < error_to_truth(copy(~tv_x))
 end
 
-@testitem "TotalGeneralizedVariation2D runs through reconstruct" tags = [:regularization, :integration] begin
+@testitem "TotalGeneralizedVariation runs through reconstruct" tags = [:regularization, :integration] begin
     using Test
     using LinearAlgebra
     using GeometricMedicalPhantoms
@@ -193,7 +193,7 @@ end
 
     img_recon = reconstruct(
         acq,
-        IterativeReconstruction(TotalGeneralizedVariation2D(0.005); algorithm = ADMM(rho = 1.0), maxit = 50); verbosity = Silent()
+        IterativeReconstruction(TotalGeneralizedVariation(0.005; dims = 2); algorithm = ADMM(rho = 1.0), maxit = 50); verbosity = Silent()
     )
     @test size(img_recon) == (nx, ny)
     @test all(isfinite, img_recon)
@@ -202,7 +202,7 @@ end
 
     # TGV is the term that contributes an auxiliary variable; a first-order TV term is not.
     _, _, tgv_aux = Ristretto.build_model(
-        get_encoding_operator(acq), acq.kspace_data, (TotalGeneralizedVariation2D(0.005),); threaded = false,
+        get_encoding_operator(acq), acq.kspace_data, (TotalGeneralizedVariation(0.005; dims = 2),); threaded = false,
     )
     @test length(tgv_aux) == 1
     tv_terms, _, tv_aux = Ristretto.build_model(
@@ -218,7 +218,7 @@ end
     @test SO.with_normal_op(ls_term.f, ls_op, SO.displacement(ls_term), ls_term.lambda) isa
         SO.SqrNormL2WithNormalOp
 end
-@testitem "TotalGeneralizedVariation3D regularization" tags = [:regularization] begin
+@testitem "TotalGeneralizedVariation regularization, 3D" tags = [:regularization] begin
     using Test
     using LinearAlgebra
     using Ristretto
@@ -228,26 +228,26 @@ end
 
 
     @testset "Constructor" begin
-        reg = TotalGeneralizedVariation3D(0.1)
+        reg = TotalGeneralizedVariation(0.1; dims = 3)
         @test reg.λ == 0.1
         @test reg.ratio == 2.0
-        @test TotalGeneralizedVariation3D(0.1; ratio = 3.0).ratio == 3.0
-        @test_throws ArgumentError TotalGeneralizedVariation3D(-0.1)
-        @test_throws ArgumentError TotalGeneralizedVariation3D(0.1; ratio = 0)
+        @test TotalGeneralizedVariation(0.1; ratio = 3.0, dims = 3).ratio == 3.0
+        @test_throws ArgumentError TotalGeneralizedVariation(-0.1; dims = 3)
+        @test_throws ArgumentError TotalGeneralizedVariation(0.1; ratio = 0, dims = 3)
     end
 
     @testset "get_operator is the flattened 3D gradient" for threaded in [false, true]
         x = randn(6, 6, 6)
-        op = get_operator(TotalGeneralizedVariation3D(0.1), x; threaded)
+        op = get_operator(TotalGeneralizedVariation(0.1; dims = 3), x; threaded)
         @test size(op, 1) == (216, 3)
         @test op * x ≈ reshape(get_operator(TotalVariation(0.1; dims = 3), x; threaded) * x, 216, 3)
-        @test_throws ArgumentError get_operator(TotalGeneralizedVariation3D(0.1), randn(6, 6); threaded)
+        @test_throws ArgumentError get_operator(TotalGeneralizedVariation(0.1; dims = 3), randn(6, 6); threaded)
     end
 
     @testset "materialize introduces one auxiliary field with three components" begin
         x = Variable(randn(4, 4, 4, 2))
         terms, auxiliaries = Ristretto.materialize_with_auxiliaries(
-            TotalGeneralizedVariation3D(0.1), x; threaded = false
+            TotalGeneralizedVariation(0.1; dims = 3), x; threaded = false
         )
         @test length(auxiliaries) == 1
         w = auxiliaries[1]
@@ -274,17 +274,17 @@ end
     @testset "get_affected_dims" begin
         ksp = randn(ComplexF32, 6, 6, 6, 4)
         info = AcquisitionInfo(ksp; image_size = (6, 6, 6))
-        @test Ristretto.get_affected_dims(TotalGeneralizedVariation3D(0.1f0), 1:4) == 1:3
+        @test Ristretto.get_affected_dims(TotalGeneralizedVariation(0.1f0; dims = 3), 1:4) == 1:3
     end
 
     @testset "scale_regularization" begin
-        reg = Ristretto.scale_regularization(TotalGeneralizedVariation3D(0.2; ratio = 3.0), 2.5)
+        reg = Ristretto.scale_regularization(TotalGeneralizedVariation(0.2; ratio = 3.0, dims = 3), 2.5)
         @test reg.λ ≈ 0.5
         @test reg.ratio == 3.0
     end
 end
 
-@testitem "TotalGeneralizedVariation3D denoising behaviour" tags = [:regularization, :minimizer] setup = [TestHelpers] begin
+@testitem "TotalGeneralizedVariation denoising behaviour, 3D" tags = [:regularization, :minimizer] setup = [TestHelpers] begin
     using Test
     using LinearAlgebra
     using Random
@@ -307,6 +307,6 @@ end
     noisy = truth .+ 0.05 .* randn(MersenneTwister(5), n, n, n)
     error_to_truth(z) = relative_error(z, truth)
 
-    @test error_to_truth(denoise(TotalGeneralizedVariation3D(0.05), noisy)) <
+    @test error_to_truth(denoise(TotalGeneralizedVariation(0.05; dims = 3), noisy)) <
         error_to_truth(denoise(TotalVariation(0.05; dims = 3), noisy))
 end

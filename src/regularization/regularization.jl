@@ -56,7 +56,7 @@ end
 Create the term(s) for `reg` together with the tuple of *auxiliary variables* they introduce.
 
 Most regularizations are a function of the image alone and introduce nothing, so the default simply wraps
-[`materialize`](@ref). A few — [`TotalGeneralizedVariation2D`](@ref) is the example — are defined as the
+[`materialize`](@ref). A few — [`TotalGeneralizedVariation`](@ref) is the example — are defined as the
 minimum of a joint objective over an extra field, and that field has to become a variable of the optimization
 problem: it is solved for alongside the image and discarded afterwards.
 
@@ -238,10 +238,10 @@ end
 The number of leading image dimensions a spatial regularization with the argument `dims` acts on,
 for an image with the dimensions `image_dims` (names, or `1:ndims`):
 
-- `nothing`: 3 when the image has a dimension named `:z`, else 2. An image without dimension
-  names gets a 2D transform when it has two dimensions; with more it does not say which it is,
-  so this is an error there (`reconstruct` fills in the acquisition's own dimensionality
-  beforehand, see `_default_spatial_dims`);
+- `nothing`: 2 for an image with two dimensions, and for a named image without a `:z` dimension.
+  Any other image does not say which it is — `:z` names the third encoded dimension of a 3D
+  acquisition and, as often, the slices of a 2D one — so this is an error there (`reconstruct`
+  fills in the acquisition's own dimensionality beforehand, see `_default_spatial_dims`);
 - `2` or `3`: that many;
 - a tuple of names or indices: its length, after checking that it lists the leading dimensions
   of the image in order. The transforms act on leading dimensions and repeat over the rest.
@@ -249,11 +249,11 @@ for an image with the dimensions `image_dims` (names, or `1:ndims`):
 function _resolve_spatial_dims(dims, image_dims, name)
     n = if dims === nothing
         if first(image_dims) isa Symbol
-            :z in image_dims ? 3 : 2
+            @argcheck length(image_dims) == 2 || !(:z in image_dims) "$name: an image with a `:z` dimension does not tell a 2D from a 3D transform outside `reconstruct`; pass `dims = 2` or `dims = 3`"
         else
             @argcheck length(image_dims) == 2 "$name: an image with $(length(image_dims)) unnamed dimensions does not tell a 2D from a 3D transform; pass `dims = 2` or `dims = 3`"
-            2
         end
+        2
     elseif dims isa Integer
         Int(dims)
     else

@@ -411,7 +411,7 @@ Polak-Ribière+, `LBFGS` keeps the last `memory` correction pairs.
 - ❌ Smooth terms only: a non-smooth regularizer or a constraint needs a proximal method
 
 ```@example algorithms
-img = reconstruct(acq, IterativeReconstruction(EdgePreservingRoughness2D(1e-2; δ = 0.01); algorithm = LBFGS(), maxit = 50))
+img = reconstruct(acq, IterativeReconstruction(EdgePreservingRoughness(1e-2; δ = 0.01); algorithm = LBFGS(), maxit = 50))
 nothing # hide
 ```
 

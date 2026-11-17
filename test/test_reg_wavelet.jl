@@ -199,15 +199,17 @@ end
         multislice = (:x, :y, :slice)
         volume = (:x, :y, :z, :time)
         @test get_affected_dims(L1Wavelet(0.1), multislice) == (:x, :y)
-        @test get_affected_dims(L1Wavelet(0.1), volume) == (:x, :y, :z)
+        @test get_affected_dims(L1Wavelet(0.1; dims = 3), volume) == (:x, :y, :z)
+        @test_throws "an image with a `:z` dimension does not tell a 2D from a 3D transform" get_affected_dims(L1Wavelet(0.1), volume)
         @test get_affected_dims(L1Wavelet(0.1; dims = (:x, :y)), volume) == (:x, :y)
         @test get_affected_dims(L1Wavelet(0.1; dims = (:x, :y, :slice)), multislice) == (:x, :y, :slice)
         @test get_affected_dims(L1Wavelet(0.1; dims = 3), 1:4) == 1:3
         @test get_affected_dims(L1Wavelet(0.1; dims = (1, 2)), 1:3) == 1:2
         @test get_affected_dims(L1Wavelet(0.1), 1:2) == 1:2
-        @test get_affected_dims(L0Wavelet(threshold = 0.1), volume) == (:x, :y, :z)
+        @test get_affected_dims(L0Wavelet(threshold = 0.1, dims = 3), volume) == (:x, :y, :z)
         @test get_affected_dims(L0Wavelet(count = 3), volume) == volume
-        @test bind_dimensions(L1Wavelet(0.1), volume).dims == 3
+        @test bind_dimensions(L1Wavelet(0.1; dims = (:x, :y, :z)), volume).dims == 3
+        @test bind_dimensions(L1Wavelet(0.1), multislice).dims == 2
         @test bind_dimensions(L0Wavelet(threshold = 0.1, dims = (:x, :y)), volume).dims == 2
         @test_throws "unnamed dimensions does not tell a 2D from a 3D transform" get_affected_dims(L1Wavelet(0.1), 1:3)
         @test_throws "must list the leading dimensions of the image in order" get_affected_dims(L1Wavelet(0.1; dims = (:y, :x)), multislice)
@@ -244,7 +246,7 @@ end
         named = NamedDimsArray{(:x, :y, :z)}(x)
         by_name = get_operator(L1Wavelet(0.1; levels = 1, dims = (:x, :y)), named; threaded = false)
         @test unname(by_name * named) ≈ W * x
-        volumetric = get_operator(L1Wavelet(0.1; levels = 1), named; threaded = false)
+        volumetric = get_operator(L1Wavelet(0.1; levels = 1, dims = (:x, :y, :z)), named; threaded = false)
         @test !(unname(volumetric * named) ≈ W * x)
         @test unname(volumetric * named) ≈ get_operator(L1Wavelet(0.1; levels = 1, dims = 3), x; threaded = false) * x
     end

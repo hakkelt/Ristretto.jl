@@ -94,7 +94,7 @@ Ristretto estimates $L = \|\mathcal{A}\|$ and passes $L_f = n L^2$ as the step-s
 optimization variables sharing $\mathcal{A}$; the data term is
 $\tfrac12\|\mathcal{A}(x_1 + \dots + x_n) - y\|^2$, whose gradient has Lipschitz constant
 $\|[\mathcal{A} \dots \mathcal{A}]\|^2 = n\|\mathcal{A}\|^2$). A smooth regularizer
-([`L2Image`](@ref), [`EdgePreservingRoughness2D`](@ref)) is differentiated together with the data
+([`L2Image`](@ref), [`EdgePreservingRoughness`](@ref)) is differentiated together with the data
 term, so its own constant is added: $L_g\|K\|^2$ for a term $g(Kx)$ whose gradient $\nabla g$ is
 $L_g$-Lipschitz. For the edge-preserving roughness that is $\lambda/\delta\,\|\nabla\|^2$, about
 twenty times the data term's at the default $\delta$ on a unit-norm Cartesian operator; a step

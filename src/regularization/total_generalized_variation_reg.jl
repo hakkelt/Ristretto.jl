@@ -1,8 +1,7 @@
 """
-	TotalGeneralizedVariation2D(λ; ratio=2.0)
-	TotalGeneralizedVariation3D(λ; ratio=2.0)
+	TotalGeneralizedVariation(λ; ratio = 2.0, dims = nothing)
 
-Create a second-order total generalized variation (TGV²) regularization term for 2D (resp. 3D) images:
+Create a second-order total generalized variation (TGV²) regularization term for 2D or 3D images:
 
 	TGV(x) = min_w  λ‖∇x − w‖₂,₁ + λ ⋅ ratio ⋅ ‖ℰw‖₂,₁
 
@@ -15,6 +14,8 @@ for jointly with the image (see [`materialize_with_auxiliaries`](@ref)).
 - `ratio`: (optional) Weight of the second-order term relative to the first, i.e. `α₀/α₁` in the usual
   notation. The value `2.0` recommended by Knoll et al. is the default and works well across a wide range of
   images; the result is not very sensitive to it.
+- `dims`: the dimensions the term acts on, as for [`L1Wavelet`](@ref): by default the spatial dimensions
+  the acquisition encodes.
 
 # Notes
 - TGV is the standard answer to the staircasing artifact of total variation. Where
@@ -28,83 +29,60 @@ for jointly with the image (see [`materialize_with_auxiliaries`](@ref)).
 - As `ratio → ∞` the auxiliary field is driven to a constant and TGV degenerates to plain total variation, so
   TV is a limiting case rather than a different model.
 - The auxiliary field adds one vector per voxel, which is the price of the improved model: its memory cost is
-  `N × length(image)` for an `N`-dimensional term. The symmetrized gradient has `N(N+1)/2` independent
-  components (3 in 2D, 6 in 3D).
+  `N × length(image)` for an `N`-dimensional term, since `w` has two components per voxel in 2D and three in
+  3D. The symmetrized gradient has `N(N+1)/2` independent components (3 in 2D, 6 in 3D).
 - Only splitting algorithms handle the coupled two-variable term set: use `ADMM`. The first-order term
   couples the two variables through `∇x − w`, which the proximal-gradient algorithms cannot separate.
   Convergence is sensitive to ADMM's penalty parameter on this term; if the adaptive default does not
   settle, pass a fixed `rho` (`ADMM(rho = 1.0)` is what the tests here use).
 - Dimensions beyond the spatial ones are batch dimensions, regularized independently.
 """
-struct TotalGeneralizedVariation2D{T, S} <: Regularization
+struct TotalGeneralizedVariation{T, S, D} <: Regularization
     λ::T
     ratio::S
-    function TotalGeneralizedVariation2D(λ::T; ratio::S = 2.0) where {T, S}
-        @argcheck λ isa Real "TotalGeneralizedVariation2D requires a scalar λ"
+    dims::D
+    function TotalGeneralizedVariation(λ::T; ratio::S = 2.0, dims::D = nothing) where {T, S, D}
+        @argcheck λ isa Real "TotalGeneralizedVariation requires a scalar λ"
         @argcheck λ >= 0 "λ must be non-negative"
         @argcheck ratio > 0 "ratio must be positive"
-        return new{T, S}(λ, ratio)
+        _check_spatial_dims(dims, "TotalGeneralizedVariation")
+        return new{T, S, D}(λ, ratio, dims)
     end
 end
 
-"""
-	TotalGeneralizedVariation3D(λ; ratio=2.0)
+_with_dims(reg::TotalGeneralizedVariation, dims) = TotalGeneralizedVariation(reg.λ; ratio = reg.ratio, dims)
 
-The 3D member of the TGV family: identical to [`TotalGeneralizedVariation2D`](@ref) except that the
-gradient, the auxiliary field and the symmetrized gradient run over three spatial dimensions instead of
-two, so `w` has three components per voxel and `ℰw` has six. See
-[`TotalGeneralizedVariation2D`](@ref) for the model, the arguments and the solver requirements.
-"""
-struct TotalGeneralizedVariation3D{T, S} <: Regularization
-    λ::T
-    ratio::S
-    function TotalGeneralizedVariation3D(λ::T; ratio::S = 2.0) where {T, S}
-        @argcheck λ isa Real "TotalGeneralizedVariation3D requires a scalar λ"
-        @argcheck λ >= 0 "λ must be non-negative"
-        @argcheck ratio > 0 "ratio must be positive"
-        return new{T, S}(λ, ratio)
-    end
+# The gradient over the first `N` dimensions of `x`, collapsed to the `(length(x), N)` shape of the
+# auxiliary field.
+function _tgv_operator(reg::TotalGeneralizedVariation, ::Val{N}, x::AbstractArray; threaded::Bool = true) where {N}
+    ∇ = get_operator(TotalVariation(reg.λ; dims = N), x; threaded)
+    return _collapse_direction_axes(∇, x, N)
 end
 
-const _TGV = Union{TotalGeneralizedVariation2D, TotalGeneralizedVariation3D}
-
-# The spatial dimensionality is fixed by the type; everything below is written against it so that the 2D and
-# 3D members share one implementation.
-_tgv_ndims(::TotalGeneralizedVariation2D) = 2
-_tgv_ndims(::TotalGeneralizedVariation3D) = 3
-
-_tgv_gradient(reg::TotalGeneralizedVariation2D) = TotalVariation(reg.λ; dims = 2)
-_tgv_gradient(reg::TotalGeneralizedVariation3D) = TotalVariation(reg.λ; dims = 3)
-
 """
-	get_operator(reg::TotalGeneralizedVariation2D, x; threaded=true)
+	get_operator(reg::TotalGeneralizedVariation, x; threaded=true)
 
 Return the gradient operator of the first-order part of the TGV term, collapsed to the
 `(length(x), N)` shape the auxiliary field `w` lives in, `N` being the spatial dimensionality of the term.
 The second-order part uses [`SymmetrizedVariation`](@ref), which is built in
 [`materialize_with_auxiliaries`](@ref) because it acts on `w` rather than on `x`.
 """
-function get_operator(reg::_TGV, x::AbstractArray; threaded::Bool = true)
-    N = _tgv_ndims(reg)
-    @argcheck ndims(x) >= N "$(typeof(reg).name.name) requires at least $N dimensions in the input variable"
-    ∇ = get_operator(_tgv_gradient(reg), x; threaded)
-    return _collapse_direction_axes(∇, x, N)
+function get_operator(reg::TotalGeneralizedVariation, x::AbstractArray; threaded::Bool = true)
+    N = _spatial_ndims(reg, dims_of(x))
+    return _tgv_operator(reg, Val(N), x; threaded)
 end
 
-function get_affected_dims(reg::_TGV, image_dims)
-    return image_dims[1:_tgv_ndims(reg)]
-end
+get_affected_dims(reg::TotalGeneralizedVariation, image_dims) = image_dims[1:_spatial_ndims(reg, image_dims)]
 
 # Both terms are homogeneous of degree 1 in (x, w) jointly, so λ scales linearly as for the ℓ₁-type terms.
-function scale_regularization(reg::TotalGeneralizedVariation2D, factor::Real)
-    return TotalGeneralizedVariation2D(reg.λ * factor; ratio = reg.ratio)
+function scale_regularization(reg::TotalGeneralizedVariation, factor::Real)
+    return TotalGeneralizedVariation(reg.λ * factor; ratio = reg.ratio, dims = reg.dims)
 end
 
-function scale_regularization(reg::TotalGeneralizedVariation3D, factor::Real)
-    return TotalGeneralizedVariation3D(reg.λ * factor; ratio = reg.ratio)
-end
+bind_dimensions(reg::TotalGeneralizedVariation, image_dims) = _with_dims(reg, _spatial_ndims(reg, image_dims))
+_default_spatial_dims(reg::TotalGeneralizedVariation, n::Int) = reg.dims === nothing ? _with_dims(reg, n) : reg
 
-function materialize(reg::_TGV, x::Variable; threaded::Bool)
+function materialize(reg::TotalGeneralizedVariation, x::Variable; threaded::Bool)
     terms, _ = materialize_with_auxiliaries(reg, x; threaded)
     return terms
 end
@@ -137,17 +115,14 @@ function _tgv_symmetrized_operator(
     return Reshape(from_slices * ℰ_batched * to_slices * unfold, M * batch, C)
 end
 
-function materialize_with_auxiliaries(reg::TotalGeneralizedVariation2D, x::Variable; threaded::Bool)
-    return _tgv_materialize(reg, x, Val(2); threaded)
+function materialize_with_auxiliaries(reg::TotalGeneralizedVariation, x::Variable; threaded::Bool)
+    N = _spatial_ndims(reg, dims_of(~x))
+    return _tgv_materialize(reg, x, Val(N); threaded)
 end
 
-function materialize_with_auxiliaries(reg::TotalGeneralizedVariation3D, x::Variable; threaded::Bool)
-    return _tgv_materialize(reg, x, Val(3); threaded)
-end
-
-function _tgv_materialize(reg::_TGV, x::Variable{T}, ::Val{N}; threaded::Bool) where {T, N}
+function _tgv_materialize(reg::TotalGeneralizedVariation, x::Variable{T}, ::Val{N}; threaded::Bool) where {T, N}
     x_val = ~x
-    ∇ = get_operator(reg, x_val; threaded)
+    ∇ = _tgv_operator(reg, Val(N), x_val; threaded)
     ∇_inner = ∇ isa NamedDimsOp ? parent(∇) : ∇
     spatial_size = ntuple(d -> size(x_val, d), Val(N))
     # The auxiliary field has one vector per voxel of the *whole* array (batch dimensions included), laid out

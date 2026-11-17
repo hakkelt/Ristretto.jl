@@ -17,8 +17,9 @@ dimensions of the image, applied separately for every index of the other dimensi
     `dims = (:x, :y)` transforms a 3D volume slice by slice, `dims = (:x, :y, :slice)` applies a
     3D transform across the slices of a multi-slice acquisition.
 
-  Outside `reconstruct`, the default reads the dimensionality from the names of the image (3D when
-  it has a `:z` dimension); an unnamed array with more than two dimensions needs `dims` given.
+  Outside `reconstruct` there is no acquisition to read this from: the default is a 2D transform
+  for an image with two dimensions and for a named image without a `:z` dimension, and any other
+  image needs `dims` given.
 
 An image whose size is not divisible by `2^levels` is zero-padded to the next multiple.
 """

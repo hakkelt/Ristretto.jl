@@ -342,7 +342,7 @@ end
     data = simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
 
     # Huber with a small threshold: a smooth problem, but not a quadratic one.
-    reg = EdgePreservingRoughness2D(1.0e-2; δ = 0.01)
+    reg = EdgePreservingRoughness(1.0e-2; δ = 0.01, dims = 2)
     pogm = IterativeReconstruction(reg; algorithm = POGM(maxit = 3000, tol = 0.0), maxit = 3000, reltol = 0.0)
     x_ref = reconstruct(data, pogm; verbosity = Silent())
     for alg in (NCG(maxit = 300, tol = 0.0), LBFGS(maxit = 300, tol = 0.0))

@@ -162,7 +162,7 @@ exported there. A regularizer is `struct Foo{T} <: Regularization` plus:
 - `bind_dimensions(reg::Foo, image_dims)` — only if parameterized by a dim (`time_dim`, `dim`,
   possibly `nothing`/`Symbol`): resolve it to a concrete index here. Generic fallback is identity.
 - `materialize_with_auxiliaries` — only if the term introduces extra optimization variables
-  (see `TotalGeneralizedVariation2D`).
+  (see `TotalGeneralizedVariation`).
 - A new proximal function with no MRI-specific content belongs in the `deps/ProximalOperators` fork,
   not here (`NAMING.md` §7); `ProximalAverage` and `IndAffineCG` went that way.
 

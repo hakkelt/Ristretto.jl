@@ -21,7 +21,7 @@ applying the finite-difference gradient twice. A 2D term has four of them,
   or as the infimal convolution of the two (see the *Infimal convolution TV* section of the regularization
   documentation), keeps the edge preservation of first-order TV and the ramp fidelity of the second-order
   term; that combination is also the motivation behind [total generalized variation](@ref
-  TotalGeneralizedVariation2D). See Chambolle & Lions, *Image recovery via total variation minimization and
+  TotalGeneralizedVariation). See Chambolle & Lions, *Image recovery via total variation minimization and
   related problems*, Numer Math 1997, and Bredies, Kunisch & Pock, *Total generalized variation*,
   SIAM J Imaging Sci 2010.
 - Dimensions beyond the spatial ones are treated as batch dimensions: each 2D slice or 3D volume is

@@ -365,11 +365,13 @@ end
         @test F(0.1).dims === nothing
         @test_throws "`dims` must be 2 or 3" F(0.1; dims = 1)
         @test get_affected_dims(F(0.1), multislice) == (:x, :y)
-        @test get_affected_dims(F(0.1), volume) == (:x, :y, :z)
+        @test get_affected_dims(F(0.1; dims = 3), volume) == (:x, :y, :z)
+        @test_throws "an image with a `:z` dimension does not tell a 2D from a 3D transform" get_affected_dims(F(0.1), volume)
         @test get_affected_dims(F(0.1; dims = (:x, :y)), volume) == (:x, :y)
         @test get_affected_dims(F(0.1; dims = (:x, :y, :slice)), multislice) == multislice
         @test get_affected_dims(F(0.1; dims = 3), 1:4) == 1:3
-        @test bind_dimensions(F(0.1), volume).dims == 3
+        @test bind_dimensions(F(0.1; dims = (:x, :y, :z)), volume).dims == 3
+        @test bind_dimensions(F(0.1), multislice).dims == 2
         @test scale_regularization(F(0.1; dims = 3), 2.0).dims == 3
         @test Ristretto._default_spatial_dims(F(0.1), 3).dims == 3
         @test Ristretto._default_spatial_dims(F(0.1; dims = 2), 3).dims == 2

@@ -163,10 +163,10 @@ end
 
 #-
 ## Read the solution from the image variable: when a regularizer introduces auxiliary variables
-## of its own (`TotalGeneralizedVariation2D` does), the image is not at a predictable position in
+## of its own (`TotalGeneralizedVariation` does), the image is not at a predictable position in
 ## the solver's variable tuple.
 terms_tgv, x_var, auxiliaries = build_model(
-    𝒜, y, (TotalGeneralizedVariation2D(1.0f-3),)
+    𝒜, y, (TotalGeneralizedVariation(1.0f-3),)
 )
 println("image variable:      ", size(~x_var))
 println("auxiliary variables: ", length(auxiliaries), " → ", map(a -> size(~a), auxiliaries))
