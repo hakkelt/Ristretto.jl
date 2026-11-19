@@ -276,3 +276,33 @@ end
         )
     end
 end
+
+@testitem "padded L1Wavelet: solve matches an ADMM reference" tags = [:regularization] setup = [RegTestSetup] begin
+    using LinearAlgebra, Random
+    # 15 is not a multiple of 2^levels, so the operator is WaveletOp * ZeroPad: KᴴK = I, but KKᴴ
+    # is not diagonal, and the term has no closed-form prox.
+    b = randn(Xoshiro(1), 15, 15)
+    λ = 0.3
+    reg = L1Wavelet(λ; dims = 2)
+    K = get_operator(reg, b; threaded = false)
+    @test K isa Compose
+    @test !is_AAc_diagonal(K)
+    @test is_AcA_diagonal(K) && diag_AcA(K) ≈ 1
+
+    # ADMM on ½‖x - b‖² + λ‖Kx‖₁ with the splitting z = Kx; KᴴK = I makes the x-update a division.
+    z = K * b
+    u = zero(z)
+    x_ref = copy(b)
+    for _ in 1:5000
+        x_ref .= (b .+ K' * (z .- u)) ./ 2
+        Kx = K * x_ref
+        z .= sign.(Kx .+ u) .* max.(abs.(Kx .+ u) .- λ, 0)
+        u .+= Kx .- z
+    end
+    objective(x) = norm(x - b)^2 / 2 + λ * norm(K * x, 1)
+
+    x = Variable(Float64, 15, 15)
+    @minimize ls(x - b) + materialize(reg, x; threaded = false)
+    @test norm(~x - x_ref) / norm(x_ref) < 1.0e-2
+    @test objective(~x) ≤ objective(x_ref) * (1 + 1.0e-3)
+end
