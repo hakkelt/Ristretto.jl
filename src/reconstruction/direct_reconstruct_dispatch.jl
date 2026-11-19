@@ -17,7 +17,9 @@ function _resolve_scale(𝒜, x̂, acq_data, method, config, scale_override)
         log_message(config.verbosity, @sprintf("Using scaling factor: %g", scale))
     elseif config.scaling != NoScaling()
         @step "Computing scaling factor" config begin
-            scale = get_scale(config.scaling, acq_data, _scale_input(𝒜, x̂, acq_data, method, config)...)
+            x_s, E = _scale_input(𝒜, x̂, acq_data, method, config)
+            scale = get_scale(config.scaling, acq_data, x_s, E)
+            E === 𝒜 || _release_device_plans!(E, _storage_template(acq_data))
         end
         if scale == 0
             log_message(config.verbosity, "Warning: Computed scale is zero, defaulting to scale=1.0")
@@ -34,7 +36,7 @@ end
 # adjoint when a signal model sits between the variable and the image, else `x̂` and `𝒜` themselves.
 function _scale_input(𝒜, x̂, acq_data, method, config)
     method isa IterativeReconstruction && method.signal_model !== nothing || return x̂, 𝒜
-    E = get_encoding_operator(acq_data; threaded = config.threaded)
+    E = get_encoding_operator(acq_data; threaded = config.threaded, fft_planning = _fft_planning(method, acq_data, config))
     return E' * _measurement(acq_data.kspace_data), E
 end
 
@@ -44,9 +46,8 @@ end
 Integer position of the coil axis in `acq.kspace_data`, or `0` when there is none. Resolved from
 dimension names when the k-space is a `NamedDimsArray`, else assumed to immediately follow the
 sampled k-space dimensions (`3` for a fully sampled 2D grid, `4` for 3D, one fewer for each pair of
-axes a subsampling mask joins) -- unlike `_pf_coil_dim`, which hardcodes `3` and is only ever used by
-the 2D-only partial-Fourier methods. [`_direct_image_coil_dim`](@ref) translates it to a position
-among the image dimensions.
+axes a subsampling mask joins). [`_direct_image_coil_dim`](@ref) translates it to a position among
+the image dimensions.
 """
 function _direct_coil_dim(acq::CartesianAcquisitionInfo)
     if _has_dimnames(acq.kspace_data)
@@ -58,95 +59,212 @@ function _direct_coil_dim(acq::CartesianAcquisitionInfo)
 end
 
 """
+    _default_coil_combination(acq::AcquisitionInfo)
+
+What a direct method's default (`nothing`) coil combination resolves to. Without sensitivity maps
+the coil axis of a multi-coil acquisition is a batch dimension and the reconstruction is one image
+per channel, so `NoCoilCombination` is what actually happens and what the method should say it
+does. With maps, the default is the SNR-optimal `AdjointSensitivity`.
+"""
+function _default_coil_combination(acq::AcquisitionInfo)
+    return isnothing(acq.sensitivity_maps) && _direct_coil_dim(acq) != 0 ? NoCoilCombination() : AdjointSensitivity()
+end
+
+"""
     lower(method::DirectReconstruction, acq::AcquisitionInfo)
 
-Resolve the default (`nothing`) coil combination against the acquisition. Without sensitivity maps
-the coil axis is not part of the signal model at all: it is a batch dimension, and the
-reconstruction is one independent image per channel, so `NoCoilCombination` is what actually
-happens and what the method should say it does. With maps, the default is the SNR-optimal
-`AdjointSensitivity`.
+Resolve the default (`nothing`) coil combination against the acquisition; see
+[`_default_coil_combination`](@ref).
 """
-function lower(method::DirectReconstruction{Nothing}, acq::AcquisitionInfo)
-    combination = if isnothing(acq.sensitivity_maps) && _direct_coil_dim(acq) != 0
-        NoCoilCombination()
-    else
-        AdjointSensitivity()
+lower(::DirectReconstruction{Nothing}, acq::AcquisitionInfo) = DirectReconstruction(_default_coil_combination(acq))
+
+# The coil combination a direct method applies, or `nothing` for a method without one.
+_coil_combination(::ReconstructionMethod) = nothing
+_coil_combination(method::Union{DirectReconstruction, GRAPPA, SPIRiT, Homodyne, POCS, PhaseConstrained}) =
+    method.coil_combination
+
+"""
+    _coil_output(coil_combination, acq, xs, coil)
+
+The dimension names (`xs = get_image_dims(acq)`, `coil = :coil`) or sizes (`xs = get_image_size(acq)`,
+`coil` the channel count) of an image reconstructed from `acq` with `coil_combination`, which differ
+from the acquisition's image dimensions in two cases:
+
+- a maps-less acquisition whose coil axis is combined (by anything but `NoCoilCombination`) loses
+  that axis;
+- an acquisition with maps, whose image dimensions have no coil axis, gains one at
+  `_direct_image_coil_dim(acq)` when its channels are left uncombined (`NoCoilCombination`).
+"""
+function _coil_output(coil_combination, acq::AcquisitionInfo, xs, coil)
+    c = _direct_image_coil_dim(acq)
+    (c == 0 || isnothing(coil_combination)) && return xs
+    if isnothing(acq.sensitivity_maps) && !(coil_combination isa NoCoilCombination)
+        return (xs[1:(c - 1)]..., xs[(c + 1):end]...)
+    elseif !isnothing(acq.sensitivity_maps) && coil_combination isa NoCoilCombination
+        return (xs[1:(c - 1)]..., coil, xs[c:end]...)
     end
-    return DirectReconstruction(combination)
+    return xs
+end
+
+# Whether `method` removes the coil axis of a maps-less acquisition's image (see `_coil_output`).
+function _combines_coils(method::ReconstructionMethod, acq::AcquisitionInfo)
+    cc = _coil_combination(method)
+    return isnothing(acq.sensitivity_maps) && _direct_coil_dim(acq) != 0 && !(cc isa Union{Nothing, NoCoilCombination})
+end
+
+# Whether `method` adds a coil axis to the image of an acquisition with maps (see `_coil_output`).
+function _restores_coils(method::ReconstructionMethod, acq::AcquisitionInfo)
+    return !isnothing(acq.sensitivity_maps) && _direct_coil_dim(acq) != 0 && _coil_combination(method) isa NoCoilCombination
 end
 
 """
-    _direct_combines_coils(method::DirectReconstruction, acq::AcquisitionInfo)
+    _needs_all_coils(method, acq)
 
-Whether this (already lowered) `DirectReconstruction` reduces a coil axis that the acquisition
-still carries in its *image* dimensions -- that is, a maps-less acquisition combined by
-`RootSumSquares`. With sensitivity maps the coil axis is consumed by the encoding operator and is
-not an image dimension to begin with, and `NoCoilCombination` reduces nothing.
-
-It is the one case where the reconstructed image has fewer dimensions than `get_image_dims(acq)`
-says, which is why `variable_size`, `output_dims` and task splitting all have to ask.
+Whether task splitting must keep the coil axis of a maps-less acquisition whole. A method that
+combines the coils needs every channel at once; slicing the axis would reduce one channel at a time.
+GRAPPA and SPIRiT also need every channel when they leave the channels uncombined, because each
+channel's missing samples are predicted from all of them.
 """
-function _direct_combines_coils(method::DirectReconstruction, acq::AcquisitionInfo)
-    return isnothing(acq.sensitivity_maps) && _direct_coil_dim(acq) != 0 &&
-        !(method.coil_combination isa Union{Nothing, NoCoilCombination})
-end
-_direct_combines_coils(::ReconstructionMethod, ::AcquisitionInfo) = false
+_needs_all_coils(method::ReconstructionMethod, acq::AcquisitionInfo) = _combines_coils(method, acq)
+_needs_all_coils(::Union{GRAPPA, SPIRiT}, acq::AcquisitionInfo) = isnothing(acq.sensitivity_maps) && _direct_coil_dim(acq) != 0
 
 """
     _direct_image_coil_dim(acq::AcquisitionInfo)
 
-Position of the coil axis among the *image* dimensions of a maps-less acquisition. It differs from
-`_direct_coil_dim`, which is a k-space position, by the same offset task splitting uses to map
-image dimensions onto k-space dimensions: a subsampled or partitioned k-space has fewer Fourier
-dimensions than the image it encodes.
+Position of the coil axis among the *image* dimensions of a maps-less acquisition, which is also
+where a direct method's per-coil images carry it. It differs from `_direct_coil_dim`, which is a
+k-space position, by the same offset task splitting uses to map image dimensions onto k-space
+dimensions: a subsampled or partitioned k-space has fewer Fourier dimensions than the image it
+encodes.
 """
-function _direct_image_coil_dim(acq::AcquisitionInfo)
+function _direct_image_coil_dim(acq::CartesianAcquisitionInfo)
     c_dim = _direct_coil_dim(acq)
     c_dim == 0 && return 0
     return c_dim + length(get_fourier_image_dims(acq)) - length(get_fourier_kspace_dims(acq))
 end
+# The non-Cartesian `_direct_coil_dim` is already an image position.
+_direct_image_coil_dim(acq::NonCartesianAcquisitionInfo) = _direct_coil_dim(acq)
 
-function variable_size(method::DirectReconstruction, acq::AcquisitionInfo)
-    sz = get_image_size(acq)
-    _direct_combines_coils(method, acq) || return sz
-    c = _direct_image_coil_dim(acq)
-    return tuple(sz[1:(c - 1)]..., sz[(c + 1):end]...)
+# Number of channels, 1 for an acquisition without a coil axis.
+_coil_count(acq::AcquisitionInfo) = (c = _direct_coil_dim(acq); c == 0 ? 1 : size(acq.kspace_data, c))
+
+# Number of 2D frames behind the coil axis (all trailing k-space axes when there is none).
+function _direct_frames(acq::CartesianAcquisitionInfo)
+    c = _direct_coil_dim(acq)
+    start = c == 0 ? _get_sample_dims_count(acq) + 1 : c + 1
+    return prod(_ksp_trailing_size(acq.kspace_data, start); init = 1)
 end
 
-function output_dims(method::DirectReconstruction, acq::AcquisitionInfo)
-    dims = get_image_dims(acq)
-    _direct_combines_coils(method, acq) || return dims
-    c = _direct_image_coil_dim(acq)
-    return tuple(dims[1:(c - 1)]..., dims[(c + 1):end]...)
+# A full 2D k-space (`_get_full_kspace`) as `Nx × Ny × Nc × frames`, the layout GRAPPA and SPIRiT
+# work in. `_check_direct_2d` guarantees the coil axis, if any, is the third.
+function _direct_frames_view(full_ksp::AbstractArray, acq::CartesianAcquisitionInfo)
+    return reshape(full_ksp, size(full_ksp, 1), size(full_ksp, 2), _coil_count(acq), _direct_frames(acq))
 end
 
-variable_dims(method::DirectReconstruction, acq::AcquisitionInfo) = output_dims(method, acq)
+function variable_size(method::DirectMethod, acq::AcquisitionInfo)
+    return _coil_output(_coil_combination(method), acq, get_image_size(acq), _coil_count(acq))
+end
+output_dims(method::DirectMethod, acq::AcquisitionInfo) = _coil_output(_coil_combination(method), acq, get_image_dims(acq), :coil)
+variable_dims(method::DirectMethod, acq::AcquisitionInfo) = output_dims(method, acq)
 
-"""
-    check_applicable(method::DirectReconstruction, acq::AcquisitionInfo)
-
-An *explicit* `AdjointSensitivity` on an acquisition without sensitivity maps is an error: that
-combination is defined by the maps, and without them the coil axis is a batch dimension (see
-`lower`), so the channels are never seen together.
-
-`RootSumSquares` is not affected. It is defined without maps -- it is the maps-free reference
-every sensitivity-based reconstruction is compared against -- and `_direct_reconstruct_coil_combined`
-builds the per-coil images from a sensitivity-free encoding operator anyway, so naming it on a
-maps-less acquisition is a request the method can honour exactly.
-"""
-function check_applicable(method::DirectReconstruction, acq::AcquisitionInfo)
-    if isnothing(acq.sensitivity_maps) && _direct_coil_dim(acq) != 0 &&
-            method.coil_combination isa AdjointSensitivity
+# An explicit `AdjointSensitivity` on a multi-coil acquisition without sensitivity maps is an
+# error: that combination is defined by the maps.
+function _check_adjoint_needs_maps(method::ReconstructionMethod, acq::AcquisitionInfo)
+    if isnothing(acq.sensitivity_maps) && _direct_coil_dim(acq) != 0 && _coil_combination(method) isa AdjointSensitivity
         throw(
             ArgumentError(
-                "AdjointSensitivity coil combination needs sensitivity maps, and this acquisition carries none -- " *
-                    "its coil axis is a batch dimension, reconstructed one channel at a time. Drop the argument (or " *
-                    "pass NoCoilCombination()) to get the per-channel images, pass RootSumSquares() for the maps-free " *
+                "AdjointSensitivity coil combination needs sensitivity maps, and this acquisition carries none. " *
+                    "Pass NoCoilCombination() for the per-channel images, RootSumSquares() for the maps-free " *
                     "combination, or attach sensitivity maps (see estimate_sensitivities)."
             )
         )
     end
     return nothing
+end
+
+# GRAPPA, SPIRiT and the partial-Fourier methods work on 2D multi-coil k-space with the coil axis,
+# if any, right after the two spatial axes.
+_check_direct_2d(method::ReconstructionMethod, acq) = _check_direct_2d(string(nameof(typeof(method))), acq)
+function _check_direct_2d(name::AbstractString, acq::CartesianAcquisitionInfo)
+    acq.is3D && throw(
+        ArgumentError(
+            "$name reconstructs 2D k-space, but this acquisition is 3D (is3D = true). Use an " *
+                "IterativeReconstruction, or reconstruct each 2D slice as its own acquisition."
+        )
+    )
+    c = _direct_image_coil_dim(acq)
+    c in (0, 3) || throw(
+        ArgumentError(
+            "$name expects the coil axis right after the two k-space axes, but it is image dimension $c " *
+                "of $(get_image_dims(acq)). Permute the k-space so that :coil is its third axis."
+        )
+    )
+    return nothing
+end
+
+"""
+    _calibration_region(mask::AbstractMatrix{Bool}, calib_size) -> (rx, ry)
+
+The fully sampled rectangle GRAPPA and SPIRiT calibrate on: grown from the k-space center
+(`N ÷ 2 + 1` per axis) one row or column at a time while every sample of the new row or column is
+acquired, and never past the `calib_size` window centered there. Empty ranges when the center
+itself was not acquired.
+"""
+function _calibration_region(mask::AbstractMatrix{Bool}, calib_size)
+    Nx, Ny = size(mask)
+    wx, wy = _centered_window(Nx, calib_size[1]), _centered_window(Ny, calib_size[2])
+    cx, cy = Nx ÷ 2 + 1, Ny ÷ 2 + 1
+    (cx in wx && cy in wy && mask[cx, cy]) || return 1:0, 1:0
+    x0 = x1 = cx
+    y0 = y1 = cy
+    grown = true
+    while grown
+        grown = false
+        if y1 < last(wy) && all(@view mask[x0:x1, y1 + 1])
+            y1 += 1
+            grown = true
+        end
+        if y0 > first(wy) && all(@view mask[x0:x1, y0 - 1])
+            y0 -= 1
+            grown = true
+        end
+        if x1 < last(wx) && all(@view mask[x1 + 1, y0:y1])
+            x1 += 1
+            grown = true
+        end
+        if x0 > first(wx) && all(@view mask[x0 - 1, y0:y1])
+            x0 -= 1
+            grown = true
+        end
+    end
+    return x0:x1, y0:y1
+end
+
+# The `k` indices of `1:n` centered on `n ÷ 2 + 1` (one more below than above when `k` is even),
+# clipped to the grid.
+function _centered_window(n::Integer, k::Integer)
+    lo = n ÷ 2 + 1 - k ÷ 2
+    return max(1, lo):min(n, lo + k - 1)
+end
+
+function check_applicable(method::DirectReconstruction, acq::AcquisitionInfo)
+    _check_adjoint_needs_maps(method, acq)
+    return nothing
+end
+
+function check_applicable(method::Union{Homodyne, POCS, PhaseConstrained}, acq::CartesianAcquisitionInfo)
+    _check_direct_2d(method, acq)
+    _check_adjoint_needs_maps(method, acq)
+    return nothing
+end
+
+function check_applicable(method::Union{GRAPPA, SPIRiT, Homodyne, POCS, PhaseConstrained}, ::NonCartesianAcquisitionInfo)
+    throw(
+        ArgumentError(
+            "$(nameof(typeof(method))) is a Cartesian method: it works on a regular k-space grid. Use an " *
+                "IterativeReconstruction (or DirectReconstruction for gridding) on non-Cartesian data."
+        )
+    )
 end
 
 """
@@ -167,7 +285,9 @@ half of all allocations. At 8-16 threads the slices also queued on FFTW's global
 spent 30-70 % of the time in GC. Measured on the torso cine adjoint (EPYC 7763), reusing `𝒜'`
 took 47.6 → 27.4 ms at 1 thread and 55.0 → 11.6 ms at 16.
 """
-function _direct_reconstruct_coil_combined(acq_data::CartesianAcquisitionInfo, method::DirectReconstruction, 𝒜)
+function _direct_reconstruct_coil_combined(
+        acq_data::CartesianAcquisitionInfo, method::DirectReconstruction, 𝒜; threaded::Bool = true, fft_planning::Symbol = :estimate,
+    )
     smaps = acq_data.sensitivity_maps
     if method.coil_combination isa AdjointSensitivity
         # With maps, `𝒜` composes the sensitivity operator (`_compose_with_sensitivity`), so its
@@ -188,8 +308,10 @@ function _direct_reconstruct_coil_combined(acq_data::CartesianAcquisitionInfo, m
     # (`_compose_with_sensitivity`); rebuild the bare (sensitivity-free) encoding operator so
     # per-coil images stay correctly zero-filled/gridded even for a Cartesian-subsampled
     # acquisition, then dispatch the combination explicitly.
-    ℬ = isnothing(smaps) ? 𝒜 : get_encoding_operator(CartesianAcquisitionInfo(acq_data; sensitivity_maps = nothing))
+    ℬ = isnothing(smaps) ? 𝒜 :
+        get_encoding_operator(CartesianAcquisitionInfo(acq_data; sensitivity_maps = nothing); threaded, fft_planning)
     coil_imgs = unname(ℬ' * _measurement(acq_data.kspace_data))
+    ℬ === 𝒜 || _release_device_plans!(ℬ, _storage_template(acq_data))
 
     img_out, coil_reduced = if method.coil_combination isa RootSumSquares
         sqrt.(sum(abs2, coil_imgs; dims = c_dim)), true
@@ -220,7 +342,9 @@ function _direct_coil_dim(acq::NonCartesianAcquisitionInfo)
     return length(acq.image_size) + 1
 end
 
-function _direct_reconstruct_coil_combined(acq_data::NonCartesianAcquisitionInfo, method::DirectReconstruction, 𝒜)
+function _direct_reconstruct_coil_combined(
+        acq_data::NonCartesianAcquisitionInfo, method::DirectReconstruction, 𝒜; threaded::Bool = true, fft_planning::Symbol = :estimate,
+    )
     smaps = acq_data.sensitivity_maps
     c_dim = _direct_coil_dim(acq_data)
     if c_dim == 0 || (method.coil_combination isa AdjointSensitivity)
@@ -229,8 +353,10 @@ function _direct_reconstruct_coil_combined(acq_data::NonCartesianAcquisitionInfo
     end
     # As in the Cartesian case: `𝒜` composes the sensitivity operator in whenever maps are
     # present, so the per-coil gridded images need a freshly built, sensitivity-free operator.
-    ℬ = isnothing(smaps) ? 𝒜 : get_encoding_operator(AcquisitionInfo(acq_data; sensitivity_maps = nothing))
+    ℬ = isnothing(smaps) ? 𝒜 :
+        get_encoding_operator(AcquisitionInfo(acq_data; sensitivity_maps = nothing); threaded, fft_planning)
     coil_imgs = unname(ℬ' * _measurement(acq_data.kspace_data))
+    ℬ === 𝒜 || _release_device_plans!(ℬ, _storage_template(acq_data))
     img_out, coil_reduced = if method.coil_combination isa RootSumSquares
         sqrt.(sum(abs2, coil_imgs; dims = c_dim)), true
     elseif method.coil_combination isa NoCoilCombination
@@ -253,22 +379,26 @@ function _direct_reconstruct(𝒜, acq_data, x₀, method::ReconstructionMethod,
     is_default_iterative_adjoint = false
     if isnothing(x₀)
         @step (direct_recon_only ? "Reconstructing image" : "Getting initial estimate") config begin
+            threaded = config.threaded
+            fft_planning = _fft_planning(method, acq_data, config)
             if method isa DirectReconstruction
-                x₀ = _direct_reconstruct_coil_combined(acq_data, method, 𝒜)
+                x₀ = _direct_reconstruct_coil_combined(acq_data, method, 𝒜; threaded, fft_planning)
             elseif !(method isa DirectMethod)
                 x₀ = 𝒜' * _measurement(acq_data.kspace_data)
                 is_default_iterative_adjoint = true
             else
                 x₀ = _direct_reconstruct(
-                    acq_data, method; progress = progress_tick(config.verbosity)
+                    acq_data, method; progress = progress_tick(config.verbosity), threaded, fft_planning
                 )
             end
         end
     end
+    # A direct reconstruction is returned in the units of the data: there is no scaled problem,
+    # so there is no scale to undo, and `disable_inverse_scale_output` has nothing to skip.
+    direct_recon_only && return x₀, one(real(eltype(x₀))), _NO_PRIOR
     scale = _resolve_scale(𝒜, x₀, acq_data, method, config, scale_override)
-    # Only the case that actually produced a fresh default adjoint here is rescaled: not a
-    # caller-supplied x₀, and not a pure direct method's own reconstruction, which is already
-    # correctly scaled.
+    # Only the case that actually produced a fresh default adjoint here is rescaled, not a
+    # caller-supplied x₀.
     is_default_iterative_adjoint || return x₀, scale, _NO_PRIOR
     x̂, L, curvature = _scale_default_warm_start(𝒜, x₀, _adjoint_measurement(acq_data), method, config)
     return x̂, scale, _warm_start_prior(L, curvature)

@@ -30,11 +30,16 @@ using Ristretto
 DirectReconstruction(; coil_combination = AdjointSensitivity())
 ```
 
+The default, `coil_combination = nothing`, resolves against the acquisition: `AdjointSensitivity()`
+with sensitivity maps, `NoCoilCombination()` without. The partial-Fourier methods below share that
+default; GRAPPA and SPIRiT default to `RootSumSquares()`.
+
 #### Coil Combination
 
 - `AdjointSensitivity()`: Sensitivity-weighted multi-coil combination using sensitivity maps ($\sum_c S_c^* x_c$).
 - `RootSumSquares()`: Root sum of squares across receive coils ($\sqrt{\sum_c |x_c|^2}$).
-- `NoCoilCombination()`: Leaves separate coil images uncombined.
+- `NoCoilCombination()`: Leaves separate coil images uncombined. The result keeps a `:coil` axis,
+  also when sensitivity maps are present.
 
 ### Iterative Reconstruction
 
@@ -230,12 +235,15 @@ In addition to iterative SENSE models (`IterativeReconstruction`), `Ristretto` p
 GRAPPA
 SPIRiT
 SPIRiTConsistency
+Ristretto.spirit_kernel
 ```
 
 !!! note "What GRAPPA needs from the sampling pattern"
     GRAPPA fits one kernel per missing-line offset `t = 1 … R-1` and applies it everywhere, so it
     requires a *regular* phase-encoding pattern: a fixed stride $R$, fully sampled readout lines,
-    and a contiguous ACS block long enough for the kernel. `check_applicable(GRAPPA(), acq)` — which
+    and a contiguous ACS block around the k-space center long enough for the kernel. The kernel is
+    calibrated on the fully sampled part of the `calib_size` window, so the default window may be
+    larger than the ACS block. `check_applicable(GRAPPA(), acq)` — which
     `reconstruct` calls for you — rejects everything else, including the random and
     variable-density masks used for compressed sensing. There is no GRAPPA kernel for an irregular
     pattern; use `IterativeReconstruction` (CG-SENSE, optionally regularized) instead.

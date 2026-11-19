@@ -641,10 +641,13 @@ end
     n, nc = 32, 4
     lines = sort(unique([1:2:n; 13:20]))
     ksp = NamedDimsArray{(:kx, :ky, :coil)}(rand(ComplexF32, n, length(lines), nc))
-    method = GRAPPA(kernel_size = (4, 3), calib_size = (8, 8), coil_combination = RootSumSquares())
+    method = GRAPPA(kernel_size = (4, 3), calib_size = (32, 8), coil_combination = RootSumSquares())
     by_index = CartesianAcquisitionInfo(ksp; is3D = false, image_size = (n, n), subsampling = (:, lines))
     by_mask = CartesianAcquisitionInfo(ksp; is3D = false, image_size = (n, n), subsampling = (:, in(lines).(1:n)))
-    @test parent(reconstruct(by_index, method; verbosity = Silent())) ≈ parent(reconstruct(by_mask, method; verbosity = Silent()))
+    x_index = reconstruct(by_index, method; verbosity = Silent())
+    @test dimnames(x_index) == (:x, :y)
+    @test parent(x_index) ≈ parent(reconstruct(by_mask, method; verbosity = Silent()))
+    @test parent(x_index) ≈ parent(reconstruct(by_index, method; verbosity = Silent(), disable_task_splitting = true))
 end
 
 @testitem "Adapt: an acquisition moves to a device and back" tags = [:acquisition, :gpu] setup = [GpuEnvSetup, GpuHelpers] begin

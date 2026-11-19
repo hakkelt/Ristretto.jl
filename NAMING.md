@@ -181,6 +181,7 @@ subtype, or implement.
   the `dims` protocol of a spatial regularizer: `default_spatial_dims`, `resolve_spatial_dims`,
   `check_spatial_dims`;
 - the method interface hook a new method may override: `check_applicable`;
+- `spirit_kernel`, the calibration step of `SPIRiT` that a hand-built `SPIRiTConsistency` model needs;
 - the scaling interface: `get_scale`, the one function a custom `Scaling` implements;
 - the signal-model interface a custom `SignalModel` implements: `model_encoding_operator`,
   `apply_signal_model`, `variable_dims`, `variable_size`, `output_dims` (and `get_affected_dims`);

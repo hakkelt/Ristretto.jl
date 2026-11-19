@@ -138,9 +138,7 @@ none). See [`SignalModel`](@ref).
 output_dims(method::IterativeReconstruction, acq::AcquisitionInfo) = output_dims(method.signal_model, acq)
 output_dims(::Nothing, acq::AcquisitionInfo) = get_image_dims(acq)
 output_dims(::TemporalBasis, acq::AcquisitionInfo) = get_image_dims(acq)
-function output_dims(model::KSpaceToImage, acq::AcquisitionInfo)
-    return model.coil_combination isa NoCoilCombination ? get_image_dims(acq) : filter(!=(:coil), get_image_dims(acq))
-end
+output_dims(model::KSpaceToImage, acq::AcquisitionInfo) = _coil_output(model.coil_combination, acq, get_image_dims(acq), :coil)
 
 """
     model_encoding_operator(model, acq::AcquisitionInfo; threaded::Bool, fft_planning::Symbol)
@@ -182,7 +180,7 @@ function apply_signal_model(model::TemporalBasis, x̂, acq::AcquisitionInfo; thr
     return signal_model_operator(model, acq; threaded) * x̂
 end
 function apply_signal_model(model::KSpaceToImage, x̂, acq::AcquisitionInfo; threaded::Bool)
-    return _kspace_to_image(x̂, model.coil_combination, acq.sensitivity_maps, acq)
+    return _kspace_to_image(x̂, model.coil_combination, acq.sensitivity_maps, acq; threaded)
 end
 
 """

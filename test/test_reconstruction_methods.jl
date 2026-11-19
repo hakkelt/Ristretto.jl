@@ -206,7 +206,10 @@ end
         rec = reconstruct(acq, GRAPPA(calib_size = (40, 12)); verbosity = Silent())
         @test dimnames(rec) == (:x, :y)
         rel = norm(abs.(unname(rec)) .- abs.(img)) / norm(abs.(img))
-        @test rel < (R == 2 ? 0.05 : 0.2)
+        @test rel < (R == 2 ? 0.03 : 0.08)
+        # Noiseless data: the calibration penalty only adds bias here.
+        plain = reconstruct(acq, GRAPPA(calib_size = (40, 12), calib_λ = 0); verbosity = Silent())
+        @test norm(abs.(unname(plain)) .- abs.(img)) / norm(abs.(img)) < (R == 2 ? 0.02 : 0.04)
     end
 end
 
@@ -717,7 +720,7 @@ end
     using LinearAlgebra
     using Random
 
-    # `_calibrate_spirit_kernel` fits a *correlation*: the target sample at `n` in coil `tgt` is
+    # `spirit_kernel` fits a *correlation*: the target sample at `n` in coil `tgt` is
     #     Σ_{m, src} kernel[m, src, tgt] · k[n + m, src]
     # over the patch offsets `m` (`m = 0` at the kernel centre). `_spirit_gfft` has to reproduce
     # exactly that when its `Ĝ` is applied in the frequency domain, which needs (a) the kernel taps

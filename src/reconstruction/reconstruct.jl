@@ -64,6 +64,10 @@ function reconstruct(
     return _with_header(x, acq_data)
 end
 
+# Whether `method` reconstructs through the acquisition's encoding operator `𝒜`. The other direct
+# methods (GRAPPA, SPIRiT, the partial-Fourier methods) build the transforms they need themselves.
+_uses_encoding_operator(method::ReconstructionMethod) = !(method isa DirectMethod) || method isa DirectReconstruction
+
 # The image `reconstruct` returns: the solution with a copy of the acquisition's header.
 function _with_header(x, acq_data)
     nd = length(acq_data.image_size)
@@ -132,6 +136,7 @@ function _reconstruct_dispatch_plain(acq_data, method::ReconstructionMethod, x�
             pool = AbstractOperators.OperatorPool()
             execute(task_splitting_plan, acq_data, unscaled_config) do idx, local_acq, local_conf
                 local_x₀ = isnothing(x₀) ? nothing : get_x₀_slice(x₀, task_splitting_plan, idx)
+                _uses_encoding_operator(method) || return _reconstruct(local_acq, method, local_x₀, local_conf)
                 AbstractOperators.with_operator_pool(pool) do
                     𝒜 = build_encoding_operator(
                         local_acq, method;
@@ -164,7 +169,7 @@ function _reconstruct(
         scale_override = nothing, 𝒜 = nothing, prior = nothing, density_weights = _density_weights,
     )
     fft_planning = _fft_planning(method, acq_data, config)
-    built_here = isnothing(𝒜)
+    built_here = isnothing(𝒜) && _uses_encoding_operator(method)
     if built_here
         @step "Constructing encoding operator" config begin
             𝒜 = build_encoding_operator(
@@ -176,13 +181,7 @@ function _reconstruct(
     x̂, scale, direct_prior = _direct_reconstruct(𝒜, acq_data, x₀, method, config; scale_override)
     prior = something(prior, direct_prior)
 
-    if method isa DirectMethod
-        if scale != 1 && config.disable_inverse_scale_output
-            @step "Scaling image" config begin
-                x̂ ./= scale
-            end
-        end
-    elseif method isa IterativeReconstruction
+    if method isa IterativeReconstruction
         bound_regs = bind_dimensions(method.regularization, get_image_dims(acq_data))
         preconditioner = _chambolle_pock_preconditioner(method, acq_data; density_weights)
         build = (𝒜, y; x₀) -> _build_model(

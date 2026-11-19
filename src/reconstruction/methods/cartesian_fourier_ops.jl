@@ -22,50 +22,44 @@ _direct_fft(op, x::AbstractArray) = op * x       # image → k-space
 _direct_ifft(op, k::AbstractArray) = op' * k     # k-space → image
 
 """
-    _kspace_to_image(ksp, coil_combine, sens, acq::CartesianAcquisitionInfo)
+    _kspace_to_image(ksp, coil_combine, sens, acq::CartesianAcquisitionInfo; threaded = true, fft_planning = :estimate)
 
-Transform a completed multi-coil Cartesian k-space `ksp` (coils on dim 3) to an image, applying
-`coil_combine` (`AdjointSensitivity` with `sens`, `RootSumSquares`, or `NoCoilCombination`) and
-dropping the coil axis unless combination is skipped. Shared tail for the direct methods
-(GRAPPA, SPIRiT, ...).
+Transform a completed multi-coil Cartesian k-space `ksp` (laid out as the image grid followed by the
+k-space's trailing axes) to an image, applying `coil_combine` (`AdjointSensitivity` with `sens`,
+`RootSumSquares`, or `NoCoilCombination`) over the coil axis. Shared tail of GRAPPA, SPIRiT and the
+`KSpaceToImage` signal model; the result has the dimensions `output_dims` gives for the combination.
 """
 function _kspace_to_image(
         ksp::AbstractArray,
         coil_combine::CoilCombination,
         sens::Union{Nothing, AbstractArray},
-        acq::CartesianAcquisitionInfo,
+        acq::CartesianAcquisitionInfo;
+        threaded::Bool = true,
+        fft_planning::Symbol = :estimate,
     )
     # GRAPPA/SPIRiT fill a dense k-space grid and read the acquisition's layout back off `acq`;
     # neither step has a meaning when the frames hold different numbers of samples.
     _reject_partitioned(acq.kspace_data, "GRAPPA/SPIRiT k-space-to-image reconstruction")
     kplain = unname(ksp)
-    op = _cartesian_fourier_op(acq, kplain)
+    op = _cartesian_fourier_op(acq, kplain; threaded, fft_planning)
     # `op` is `BACKWARD`-normalized (forward = plain fft, adjoint = fully N-normalized ifft), so
     # `op' * kplain` already matches DirectReconstruction's `𝒜' * kspace_data` convention with no
     # further scaling needed.
     coil_imgs = op' * kplain
+    _release_device_plans!(op, kplain)
 
-    c_dim = 3
-    img_out = if coil_combine isa AdjointSensitivity
+    c = _direct_image_coil_dim(acq)
+    # A single-coil acquisition has no coil axis: there is nothing to combine.
+    c == 0 && return _pf_finalize(acq, coil_combine isa RootSumSquares ? abs.(coil_imgs) : coil_imgs, false, 0)
+    img_out, reduced = if coil_combine isa AdjointSensitivity
         @argcheck !isnothing(sens) "AdjointSensitivity coil combination requires sensitivity maps."
-        sum(coil_imgs .* conj.(unname(sens)); dims = c_dim)
+        sum(coil_imgs .* conj.(unname(sens)); dims = c), true
     elseif coil_combine isa RootSumSquares
-        sqrt.(sum(abs2, coil_imgs; dims = c_dim))
+        sqrt.(sum(abs2, coil_imgs; dims = c)), true
     elseif coil_combine isa NoCoilCombination
-        coil_imgs
+        coil_imgs, false
     else
         throw(ArgumentError("Unsupported coil combination: $(typeof(coil_combine))"))
     end
-
-    # A single-coil acquisition carries no coil axis at all (`DirectReconstruction` accepts that
-    # layout too), so there is nothing to drop and `dims = 3` would be out of range.
-    combined = !(coil_combine isa NoCoilCombination)
-    combined && ndims(coil_imgs) >= c_dim && (img_out = dropdims(img_out; dims = c_dim))
-
-    if _has_dimnames(acq.kspace_data)
-        out_d = combined ? filter(!=(:coil), get_image_dims(acq)) : get_image_dims(acq)
-        return NamedDimsArray{out_d}(img_out)
-    else
-        return img_out
-    end
+    return _pf_finalize(acq, img_out, reduced, c)
 end

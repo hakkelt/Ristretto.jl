@@ -188,6 +188,8 @@ Ristretto.Scaling
 Ristretto.get_scale
 ```
 `disable_inverse_scale_output = true` returns the image in the scaled units instead of the data's.
+A direct method (`DirectReconstruction`, GRAPPA, SPIRiT, the partial-Fourier methods) solves no
+scaled problem, so its image is always in the units of the data.
 
 ## Several Terms and Components
 

@@ -440,9 +440,7 @@ println("KSpaceToImage, no k-space prior  ", round(nrmse(x_ksp, img_pi), digits 
 
 ## Adding the SPIRiT self-consistency term is what makes the k-space variable pay off — this is the
 ## hand-built version of `SPIRiT(; iterative = true)`.
-kernel = Ristretto._calibrate_spirit_kernel(
-    acq_pi, SPIRiT(kernel_size = (5, 5), calib_size = (Nx, 24))
-)
+kernel = Ristretto.spirit_kernel(acq_pi; kernel_size = (5, 5), calib_size = (Nx, 24))
 x_ksp_spirit = reconstruct(
     acq_pi,
     IterativeReconstruction(
