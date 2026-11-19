@@ -43,7 +43,7 @@ function get_subsampled_fourier_operator(
         threaded::Bool = true,
         fft_planning::Symbol = :measure
     )
-    ksp, 𝒫 = _build_subsampling_context(subsampled_ksp, img_size, subsampling; threaded)
+    ksp, 𝒫 = _build_subsampling_context(subsampled_ksp, img_size, _normalize_subsampling(subsampling); threaded)
     is3D = length(img_size) == 3
     ℱ = ksp isa NamedDimsArray ?
         get_fourier_operator(ksp; shifted_kspace_dims, shifted_image_dims, threaded, fft_planning) :
@@ -114,7 +114,7 @@ info = CartesianAcquisitionInfo(ksp_sub; is3D=false, image_size=(64, 64), subsam
 ```
 """
 function get_subsampling_operator(subsampled_ksp, img_size, subsampling; threaded::Bool = true)
-    _, 𝒫 = _build_subsampling_context(subsampled_ksp, img_size, subsampling; threaded)
+    _, 𝒫 = _build_subsampling_context(subsampled_ksp, img_size, _normalize_subsampling(subsampling); threaded)
     return 𝒫
 end
 
@@ -126,22 +126,22 @@ end
 # -------- Type definitions for different subsampling patterns --------
 
 const _1D_subsampling_type = Union{
-    Colon, OrdinalRange{Int}, AbstractArray{Bool, 1}, AbstractVector{Int},
+    Colon, OrdinalRange{<:_SpecIndex}, AbstractArray{Bool, 1}, AbstractVector{<:_SpecIndex},
 }
 
 const _2D_subsampling_type = Union{
     Tuple{<:AbstractArray{Bool, 2}},
-    Tuple{<:AbstractVector{Int}},
+    Tuple{<:AbstractVector{<:_SpecIndex}},
     Tuple{<:AbstractVector{CartesianIndex{2}}},
     Tuple{<:_1D_subsampling_type, <:_1D_subsampling_type},
 }
 
 const _3D_subsampling_type = Union{
     Tuple{<:AbstractArray{Bool, 3}},
-    Tuple{<:AbstractVector{Int}},
+    Tuple{<:AbstractVector{<:_SpecIndex}},
     Tuple{<:AbstractVector{CartesianIndex{3}}},
     Tuple{<:_1D_subsampling_type, <:AbstractArray{Bool, 2}},
-    Tuple{<:_1D_subsampling_type, <:AbstractVector{Int}},
+    Tuple{<:_1D_subsampling_type, <:AbstractVector{<:_SpecIndex}},
     Tuple{<:_1D_subsampling_type, <:AbstractVector{CartesianIndex{2}}},
     Tuple{<:_1D_subsampling_type, <:_1D_subsampling_type, <:_1D_subsampling_type},
 }
@@ -264,13 +264,13 @@ function _device_batched_getindex(ksp, img_size, subsampling::Tuple)
 end
 
 _fourier_index(img_size, subsampling::Tuple) = _plane_index(img_size, subsampling)
-_fourier_index(img_size, subsampling::Tuple{AbstractVector{Int}}) = (CartesianIndices(img_size)[only(subsampling)],)
+_fourier_index(img_size, subsampling::Tuple{AbstractVector{<:_SpecIndex}}) = (CartesianIndices(img_size)[only(subsampling)],)
 
 # A 3D spec `(kx, v)` with `v` a linear index into the ky–kz plane, as the `CartesianIndex`es it
 # stands for. `GetIndex` checks its indices axis by axis, so an integer index running over two
 # axes is out of bounds for ky, and any trailing batch `:` would extend it besides.
 _plane_index(img_size, subsampling::Tuple) = subsampling
-function _plane_index(img_size::NTuple{3, Int}, subsampling::Tuple{_1D_subsampling_type, AbstractVector{Int}})
+function _plane_index(img_size::NTuple{3, Int}, subsampling::Tuple{_1D_subsampling_type, AbstractVector{<:_SpecIndex}})
     return (subsampling[1], CartesianIndices(img_size[2:3])[subsampling[2]])
 end
 
@@ -465,7 +465,7 @@ function _get_partitioned_subsampling_operator(ksp, img_size, subsampling)
 end
 
 _get_subsampled_dims_count(::AbstractArray{Bool}) = 1
-_get_subsampled_dims_count(::AbstractVector{Int}) = 1
+_get_subsampled_dims_count(::AbstractVector{<:_SpecIndex}) = 1
 _get_subsampled_dims_count(::AbstractVector{<:CartesianIndex}) = 1
 _get_subsampled_dims_count(::Colon) = 1
 _get_subsampled_dims_count(::OrdinalRange) = 1
@@ -480,7 +480,7 @@ function _get_subsampled_dims_count(subsampling::AbstractArray)
 end
 
 _get_img_size_from_subsampling(subsampling::AbstractArray{Bool}, ksp) = size(subsampling)
-_get_img_size_from_subsampling(::AbstractVector{<:Integer}, ksp) = nothing
+_get_img_size_from_subsampling(::AbstractVector{<:_SpecIndex}, ksp) = nothing
 _get_img_size_from_subsampling(::AbstractVector{CartesianIndex{N}}, ksp) where {N} = nothing
 
 function _get_img_size_from_subsampling(subsampling::Tuple, ksp)

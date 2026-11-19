@@ -462,7 +462,7 @@ function get_transformed_size(image, acq_info::CartesianAcquisitionInfo)
 
         first_index = first(CartesianIndices(acq_info.subsampling))
         sample_img = @view image[fill(:, spatial_dims)..., Tuple(first_index)..., fill(1, ndims(image) - spatial_dims - spreading_dims)...]
-        sample_subsampling = acq_info.subsampling[first_index]
+        sample_subsampling = _normalize_subsampling(acq_info.subsampling[first_index])
         Base.checkbounds(sample_img, sample_subsampling...)
         return size(@view(sample_img[sample_subsampling...]))
     else

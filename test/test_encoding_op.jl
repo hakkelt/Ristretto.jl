@@ -1015,3 +1015,55 @@ end
         [trues(8, 8), (:, trues(8))]
     )
 end
+
+@testitem "subsampling specs: bare masks and integer index types" tags = [:encoding, :simulation] begin
+    using Test
+    using Ristretto
+    using Ristretto: get_encoding_operator, get_subsampling_operator, get_subsampled_fourier_operator, CartesianAcquisitionInfo
+    using NamedDims
+    using Random
+
+    # The `get_subsampling_operator` docstring example: a bare Bool mask at the explicit entry points.
+    Random.seed!(3)
+    ksp_full = rand(ComplexF32, 64, 64, 8)
+    mask = rand(Bool, 64, 64)
+    ksp_sub = ksp_full[mask, :]
+    𝒫 = get_subsampling_operator(ksp_sub, (64, 64), mask)
+    @test 𝒫 * ksp_full ≈ ksp_sub
+    ksp_nd = NamedDimsArray{(:kxy, :coil)}(ksp_sub)
+    𝒫_nd = get_subsampling_operator(ksp_nd, (64, 64), mask)
+    @test unname(𝒫_nd * NamedDimsArray{(:kx, :ky, :coil)}(ksp_full)) ≈ ksp_sub
+    info = CartesianAcquisitionInfo(ksp_sub; is3D = false, image_size = (64, 64), subsampling = mask)
+    @test get_subsampling_operator(info) * ksp_full ≈ ksp_sub
+    @test size(get_subsampled_fourier_operator(ksp_sub, (64, 64), mask), 1) == size(ksp_sub)
+
+    # Index vectors and ranges of any integer type select the same samples as `Int` ones.
+    full = randn(ComplexF32, 32, 32)
+    for idx in (Int32.(1:3:30), UInt8.(1:3:30), Int32(1):Int32(3):Int32(30))
+        𝒫_idx = get_subsampling_operator(randn(ComplexF32, 32, 10), (32, 32), (:, idx))
+        @test 𝒫_idx * full ≈ full[:, 1:3:30]
+        acq = CartesianAcquisitionInfo(full[:, 1:3:30]; is3D = false, image_size = (32, 32), subsampling = (:, idx))
+        @test reconstruct(acq; verbosity = Silent()) ≈ reconstruct(
+            CartesianAcquisitionInfo(full[:, 1:3:30]; is3D = false, image_size = (32, 32), subsampling = (:, 1:3:30));
+            verbosity = Silent()
+        )
+    end
+
+    # One bare mask per frame simulates as the same masks wrapped in tuples.
+    masks = [
+        begin
+            m = falses(32, 32); m[:, randperm(32)[1:10]] .= true; m
+        end for _ in 1:3
+    ]
+    phantom = randn(ComplexF32, 32, 32, 3)
+    bare = CartesianAcquisitionInfo(nothing; is3D = false, image_size = (32, 32), subsampling = masks)
+    wrapped = CartesianAcquisitionInfo(nothing; is3D = false, image_size = (32, 32), subsampling = [(m,) for m in masks])
+    sim_bare = simulate_acquisition(phantom, bare; inverse_crime_check = false)
+    sim_wrapped = simulate_acquisition(phantom, wrapped; inverse_crime_check = false)
+    @test size(sim_bare.kspace_data) == (320, 3)
+    @test sim_bare.kspace_data ≈ sim_wrapped.kspace_data
+    for t in 1:3
+        frame = CartesianAcquisitionInfo(sim_bare.kspace_data[:, t]; is3D = false, image_size = (32, 32), subsampling = masks[t])
+        @test sim_bare.kspace_data[:, t] ≈ get_encoding_operator(frame) * phantom[:, :, t]
+    end
+end

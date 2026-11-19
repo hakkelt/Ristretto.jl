@@ -110,11 +110,15 @@ struct CartesianAcquisitionInfo{K, I, S, Sub, SD, ID} <: AcquisitionInfo
     end
 end
 
+# Integer types an index vector or range of a subsampling spec may hold. `Bool` is excluded: a
+# `Bool` vector is a mask, not a list of indices.
+const _SpecIndex = Union{Signed, Unsigned}
+
 _normalize_subsampling(subs::Tuple) = subs
 _normalize_subsampling(subs::Colon) = (subs,)
-_normalize_subsampling(subs::OrdinalRange{Int}) = (subs,)
+_normalize_subsampling(subs::OrdinalRange{<:_SpecIndex}) = (subs,)
 _normalize_subsampling(subs::AbstractArray{Bool}) = (subs,)
-_normalize_subsampling(subs::AbstractVector{<:Integer}) = (subs,)
+_normalize_subsampling(subs::AbstractVector{<:_SpecIndex}) = (subs,)
 _normalize_subsampling(subs::AbstractVector{<:CartesianIndex}) = (subs,)
 _normalize_subsampling(subs) = subs
 
