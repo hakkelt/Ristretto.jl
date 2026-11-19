@@ -222,8 +222,8 @@ function _grappa_frame!(out, raw, method::GRAPPA, acquired, R, rx, ry, progress)
         # block that is the lattice line below; lines at the edges, where part of the
         # neighborhood falls off the grid, stay zero.
         t = findfirst(1:(R - 1)) do t
-            src = (ky - t) .+ rows
-            all(r -> 1 <= r <= Ny && acquired[r], src)
+            neighborhood = (ky - t) .+ rows
+            all(r -> 1 <= r <= Ny && acquired[r], neighborhood)
         end
         isnothing(t) && continue
         src = (ky - t) .+ rows
