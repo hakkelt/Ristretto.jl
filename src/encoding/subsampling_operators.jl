@@ -331,15 +331,8 @@ function _get_subsampling_operator(ksp, img_size, subsampling::AbstractArray; th
     nonspatial_dims = size(ksp)[(fourier_dims + 1):end]
     @argcheck length(nonspatial_dims) >= spreading_dims "k-space must have enough dimensions to match the subsampling array"
 
-    spreading_start = nothing
-    for start in 1:(length(nonspatial_dims) - spreading_dims + 1)
-        stop = start + spreading_dims - 1
-        if nonspatial_dims[start:stop] == size(subsampling)
-            spreading_start = start
-            break
-        end
-    end
-    @argcheck !isnothing(spreading_start) "could not align subsampling array dimensions with the nonspatial k-space dimensions"
+    spreading_start = _spec_array_alignment(nonspatial_dims, size(subsampling))
+    @argcheck !isnothing(spreading_start) "could not align the subsampling array (size $(size(subsampling))) with the non-Fourier k-space dimensions $(nonspatial_dims)"
 
     prefix_batch_dims = spreading_start - 1
     suffix_batch_dims = length(nonspatial_dims) - (spreading_start + spreading_dims - 1)
@@ -390,18 +383,29 @@ function _get_subsampling_operator(ksp, img_size, subsampling::AbstractArray; th
         )
     end
 
-    spreading_dim_count = ndims(subsampling)
-    n_in = ndims(first_op, 2)::Int + spreading_dim_count
-    n_out = ndims(first_op, 1)::Int + spreading_dim_count
-    domain_mask = ntuple(
-        i -> i <= ndims(first_op, 2)::Int ? :_ : :s,
-        n_in,
+    # The spec axes sit between the prefix and suffix batch axes, which `first_op` covers.
+    batch_mask(n_inner) = (
+        ntuple(_ -> :_, n_inner - suffix_batch_dims)...,
+        ntuple(_ -> :s, spreading_dims)...,
+        ntuple(_ -> :_, suffix_batch_dims)...,
     )
-    codomain_mask = ntuple(
-        i -> i <= ndims(first_op, 1)::Int ? :_ : :s,
-        n_out,
-    )
+    domain_mask = batch_mask(ndims(first_op, 2)::Int)
+    codomain_mask = batch_mask(ndims(first_op, 1)::Int)
     return BatchOp(operators, domain_mask => codomain_mask; threaded)
+end
+
+"""
+    _spec_array_alignment(nonfourier_size, spec_size)
+
+The first of the non-Fourier k-space axes (sizes `nonfourier_size`) that an array of per-element
+subsampling specs of size `spec_size` spans, or `nothing` when no run of axes has that size. When
+several runs match, the rightmost wins: the specs belong to batch elements (slices, frames), which
+follow the coil axis, so with as many coils as frames the specs bind to the frames. Every place that
+pairs specs with k-space axes uses this rule, so the operator, task splitting and simulation agree.
+"""
+function _spec_array_alignment(nonfourier_size, spec_size)
+    n = length(spec_size)
+    return findlast(s -> Tuple(nonfourier_size[s:(s + n - 1)]) == Tuple(spec_size), 1:(length(nonfourier_size) - n + 1))
 end
 
 # How many samples one spec selects out of the full Fourier grid. Only the Fourier dimensions

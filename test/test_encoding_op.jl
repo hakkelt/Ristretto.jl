@@ -859,8 +859,8 @@ end
     using Random
 
     # A cine with its own ky mask per frame and maps shared by every frame. With threads the
-    # default build batches one coil-fused operator per frame; it must agree with a second build
-    # planned with `fft_planning = :estimate`.
+    # default build batches one coil-fused operator per frame; it must agree with the generic
+    # chain, which a serial build (`threaded = false`) always takes.
     Random.seed!(0)
     n, nc, nt, ns = 32, 4, 5, 12
     subs = [
@@ -874,7 +874,7 @@ end
     ksp = randn(ComplexF32, n, ns, nc, nt)
     acq = CartesianAcquisitionInfo(ksp; is3D = false, image_size = (n, n), subsampling = subs, sensitivity_maps = smaps)
     A = get_encoding_operator(acq)
-    chain = get_encoding_operator(acq; fft_planning = :estimate)
+    chain = get_encoding_operator(acq; threaded = false, fft_planning = :estimate)
     Threads.nthreads() > 1 && @test occursin("SpreadingBatchOp", string(nameof(typeof(A))))
     x = randn(ComplexF32, size(A, 2))
     y = randn(ComplexF32, size(A, 1))
@@ -892,14 +892,44 @@ end
     @test unname(A_named * NamedDimsArray{(:x, :y, :time)}(x)) ≈ chain * x
 
     # As many coils as frames: the per-frame masks belong to the frame axis, not the coil axis
-    # of the same length.
+    # of the same length, on both the coil-fused and the generic build.
     smaps_nt = randn(ComplexF32, n, n, nt)
     ksp_nt = randn(ComplexF32, n, ns, nt, nt)
     acq_nt = CartesianAcquisitionInfo(ksp_nt; is3D = false, image_size = (n, n), subsampling = subs, sensitivity_maps = smaps_nt)
-    A_nt = get_encoding_operator(acq_nt)
-    chain_nt = get_encoding_operator(acq_nt; fft_planning = :estimate)
-    @test A_nt * x ≈ chain_nt * x
-    @test A_nt' * randn(ComplexF32, size(A_nt, 1)) isa AbstractArray
+    per_frame = map(1:nt) do t
+        frame = CartesianAcquisitionInfo(ksp_nt[:, :, :, t]; is3D = false, image_size = (n, n), subsampling = subs[t], sensitivity_maps = smaps_nt)
+        get_encoding_operator(frame; threaded = false, fft_planning = :estimate)
+    end
+    y_nt = randn(ComplexF32, n, ns, nt, nt)
+    expected_forward = stack(t -> per_frame[t] * x[:, :, t], 1:nt)
+    expected_adjoint = stack(t -> per_frame[t]' * y_nt[:, :, :, t], 1:nt)
+    for threaded in (true, false)
+        A_nt = get_encoding_operator(acq_nt; threaded, fft_planning = :estimate)
+        @test A_nt * x ≈ expected_forward
+        @test A_nt' * y_nt ≈ expected_adjoint
+    end
+
+    # One mask per slice with frames after the slice axis: the specs span a middle k-space axis.
+    nz, nf = 5, 3
+    subs_z = [
+        (
+            :, begin
+                m = falses(n); m[randperm(n)[1:ns]] .= true; m
+            end,
+        ) for _ in 1:nz
+    ]
+    ksp_z = randn(ComplexF32, n, ns, nc, nz, nf)
+    acq_z = CartesianAcquisitionInfo(ksp_z; is3D = false, image_size = (n, n), subsampling = subs_z, sensitivity_maps = smaps)
+    x_z = randn(ComplexF32, n, n, nz, nf)
+    expected_z = similar(ksp_z)
+    for z in 1:nz, t in 1:nf
+        frame = CartesianAcquisitionInfo(ksp_z[:, :, :, z, t]; is3D = false, image_size = (n, n), subsampling = subs_z[z], sensitivity_maps = smaps)
+        expected_z[:, :, :, z, t] = get_encoding_operator(frame; threaded = false, fft_planning = :estimate) * x_z[:, :, z, t]
+    end
+    for threaded in (true, false)
+        A_z = get_encoding_operator(acq_z; threaded, fft_planning = :estimate)
+        @test A_z * x_z ≈ expected_z
+    end
 end
 
 @testitem "device encoding operator batches maps and masks over frames" tags = [:encoding, :operators, :gpu] setup = [GpuEnvSetup, GpuHelpers] begin
