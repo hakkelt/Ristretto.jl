@@ -310,8 +310,8 @@ end
 
     @testset "ACS band" begin
         _, mask = create_sampling_pattern(RegularLatticeSampling(4; center_fraction = 0.1), (128, 128))
-        acs = 58:70   # the fully sampled centre `get_fully_sampled_region` picks for cf = 0.1
-        @test all(mask[acs])
+        acs = 59:71   # 13 lines, 6 on each side of the DC line 65
+        @test findall(mask[56:74]) .+ 55 == sort(union(57:4:73, acs))
         # Every lattice line is still acquired, so the net acceleration is below the nominal one.
         @test all(mask[1:4:128])
         @test 1 < length(mask) / sum(mask) < 4
@@ -379,6 +379,7 @@ end
     @testset "argument validation" begin
         @test_throws ArgumentError PartialFourierSampling(1.5)
         @test_throws ArgumentError PartialFourierSampling(0.0)
+        @test_throws "must be in (0.5, 1]" PartialFourierSampling(0.5)
     end
 end
 
@@ -445,6 +446,32 @@ end
         @test to_displayable_mask((rows, keep), (8, 8)) == rows .& reshape(keep, 1, :)
         @test to_displayable_mask((:, [2, 5], :), (4, 6, 3)) == [j in (2, 5) for i in 1:4, j in 1:6, k in 1:3]
         @test_throws ArgumentError to_displayable_mask((:, [1, 2]), (4, 4, 4))
+
+        # `(:, ky–kz mask)` on 3D dims: every readout sample of the selected phase encodes.
+        kykz = rand(Bool, 6, 3)
+        @test to_displayable_mask((:, kykz), (4, 6, 3)) == [kykz[j, k] for i in 1:4, j in 1:6, k in 1:3]
+        @test_throws "needs a mask of size (3, 6)" to_displayable_mask((:, kykz), (4, 3, 6))
+    end
+
+    @testset "centre band and density peak sit on the DC index" begin
+        # DC is at d ÷ 2 + 1 in centred k-space, for even and odd d.
+        using Ristretto: get_fully_sampled_region, construct_weights
+        for d in (32, 33, 128)
+            band = only(get_fully_sampled_region((d,), 9 / d))
+            @test length(band) == 9
+            @test first(band) == d ÷ 2 + 1 - 4 && last(band) == d ÷ 2 + 1 + 4
+            even_band = only(get_fully_sampled_region((d,), 8 / d))
+            @test even_band == (d ÷ 2 + 1 - 4):(d ÷ 2 + 1 + 3)
+        end
+        for distribution in (GaussianDistribution(), PolynomialDistribution(2))
+            W = construct_weights(VariableDensitySampling(distribution, 4; center_fraction = 0), (32, 33))
+            @test Tuple(argmax(W)) == (17, 17)
+        end
+    end
+
+    @testset "PoissonDiskSampling and number_of_trials errors" begin
+        @test_throws "got dims (32, 32), subsample_freq_encoding = false" create_sampling_pattern(PoissonDiskSampling(4), (32, 32))
+        @test_throws "number_of_trials must be at least 1" create_sampling_pattern(UniformRandomSampling(4), (32, 32); number_of_trials = 0)
     end
 
     @testset "Anisotropic dims and large center fractions" begin

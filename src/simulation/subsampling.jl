@@ -135,7 +135,7 @@ See also [`create_sampling_pattern`](@ref), [`Homodyne`](@ref), [`POCS`](@ref).
 struct PartialFourierSampling <: Subsampling
     partial_fourier::Float64
     function PartialFourierSampling(fraction::Real)
-        @argcheck 0 < fraction <= 1 "Partial Fourier fraction must be in (0, 1]"
+        @argcheck 0.5 < fraction <= 1 "Partial Fourier fraction must be in (0.5, 1] for the acquired band to cover the k-space centre, got $fraction"
         return new(fraction)
     end
 end
@@ -210,8 +210,9 @@ function create_sampling_pattern(
         number_of_trials::Integer = 5, rng::AbstractRNG = Random.default_rng(),
     ) where {N}
     @argcheck N == 2 || N == 3 "Only 2D and 3D sampling patterns are supported"
+    @argcheck number_of_trials >= 1 "number_of_trials must be at least 1, got $number_of_trials"
     if subsampling isa PoissonDiskSampling
-        @argcheck (N == 2 && subsample_freq_encoding) || (N == 3 && !subsample_freq_encoding) "Only 2D Poisson disk sampling patterns are supported"
+        @argcheck (N == 2 && subsample_freq_encoding) || (N == 3 && !subsample_freq_encoding) "PoissonDiskSampling draws a 2D pattern: pass 2D dims with subsample_freq_encoding = true, or 3D dims with subsample_freq_encoding = false (got dims $dims, subsample_freq_encoding = $subsample_freq_encoding)"
         number_of_trials = 1
     elseif subsampling isa Union{RegularLatticeSampling, PartialFourierSampling}
         # Deterministic: every trial would return the same pattern.
@@ -326,7 +327,9 @@ function to_displayable_mask(pattern, dims::NTuple{N, Int}) where {N}
         return _phase_encode_mask(last(pattern), dims[1])
     elseif pattern isa Tuple && length(pattern) == 2 && first(pattern) isa Colon && pattern[2] isa AbstractArray{Bool}
         # `(:, mask)` with a ky–kz mask: every readout sample of the phase encodes it selects.
-        return pattern[2]
+        phase_mask = last(pattern)
+        size(phase_mask) == dims[2:end] || throw(ArgumentError("the `(:, mask)` pattern needs a mask of size $(dims[2:end]) for dims $dims, got $(size(phase_mask))"))
+        return repeat(reshape(phase_mask, 1, size(phase_mask)...), dims[1])
     elseif pattern isa Tuple && length(pattern) == 1 && first(pattern) isa AbstractArray{Bool}
         return first(pattern)
     elseif pattern isa AbstractArray{Bool}
@@ -364,7 +367,7 @@ end
 
 construct_weights(::UniformRandomSampling, dims) = ones(Float64, dims)
 function construct_weights(subsampling::VariableDensitySampling{GaussianDistribution}, dims)
-    centers = [d / 2 for d in dims]
+    centers = _dc_index.(dims)
     W = ones(Float64, dims)
     for I in CartesianIndices(dims)
         dist2 = sum(((Tuple(I) .- centers) ./ (0.5 .* dims)) .^ 2)
@@ -378,7 +381,7 @@ function construct_weights(subsampling::VariableDensitySampling{GaussianDistribu
 end
 
 function construct_weights(subsampling::VariableDensitySampling{PolynomialDistribution}, dims)
-    centers = [d / 2 for d in dims]
+    centers = _dc_index.(dims)
     W = ones(Float64, dims)
     center_region = get_fully_sampled_region(dims, subsampling.center_fraction)
     if isnothing(center_region)
@@ -401,15 +404,22 @@ function construct_weights(subsampling::VariableDensitySampling{PolynomialDistri
     return W
 end
 
+# The index of the k-space centre (DC) along an axis of length `d` in centred (fftshifted) order.
+_dc_index(d::Integer) = d ÷ 2 + 1
+
+# The fully sampled centre band: about `center_fraction` of the samples, as one run of lines per
+# axis around the DC index (`n ÷ 2` lines below it, the rest above), clipped to the axis.
 function get_fully_sampled_region(dims, center_fraction)
     if center_fraction == 0
         return nothing
     end
     width = (prod(dims) * center_fraction)^(1 / length(dims))
-    centers = [d / 2 for d in dims]
-    starts = [max(round(Int, s), 1) for s in centers .- width ./ 2]
-    ends = [min(round(Int, e), d) for (e, d) in zip(centers .+ width ./ 2, dims)]
-    return tuple([s:e for (s, e) in zip(starts, ends)]...)
+    return ntuple(length(dims)) do i
+        d = dims[i]
+        n = clamp(round(Int, width), 1, d)
+        start = clamp(_dc_index(d) - n ÷ 2, 1, d - n + 1)
+        start:(start + n - 1)
+    end
 end
 
 function get_sidelobe_to_peak_ratio(mask)

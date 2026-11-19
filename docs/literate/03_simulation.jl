@@ -223,7 +223,7 @@ println("phase encodes: ", length(subsampling_pf[2]), " of ", ny)
 ## directly; recovering either number from a boolean mask would mean scanning it (or plotting
 ## it, as below) instead of just reading the expression.
 acs_half = 10
-subsampling_grappa = (:, sort(union(1:4:ny, (ny ÷ 2 - acs_half):(ny ÷ 2 + acs_half))))
+subsampling_grappa = (:, sort(union(1:4:ny, (ny ÷ 2 + 1 - acs_half):(ny ÷ 2 + 1 + acs_half))))
 acq_grappa_like = AcquisitionInfo(
     nothing; is3D = false, image_size = (256, 256), subsampling = subsampling_grappa
 )
