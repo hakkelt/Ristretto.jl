@@ -27,6 +27,7 @@ struct TemporalTotalVariation{T, D} <: Regularization
     λ::T
     time_dim::D
     function TemporalTotalVariation(λ::T; time_dim::D = nothing) where {T, D}
+        _check_λ(λ, "TemporalTotalVariation")
         _check_dim_spec(time_dim, "time_dim")
         return new{T, D}(λ, time_dim)
     end

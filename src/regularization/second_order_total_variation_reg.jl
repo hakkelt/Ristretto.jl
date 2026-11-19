@@ -31,6 +31,7 @@ struct SecondOrderTotalVariation{T, D} <: Regularization
     λ::T
     dims::D
     function SecondOrderTotalVariation(λ; dims = nothing)
+        _check_λ(λ, "SecondOrderTotalVariation"; scalar = true)
         check_spatial_dims(dims, "SecondOrderTotalVariation")
         return new{typeof(λ), typeof(dims)}(λ, dims)
     end
@@ -82,7 +83,7 @@ get_affected_dims(reg::SecondOrderTotalVariation, image_dims) = image_dims[1:_sp
 
 # λ‖∇²x‖_{2,1} is homogeneous of degree 1, so λ scales linearly (see scale_regularization docstring).
 scale_regularization(reg::SecondOrderTotalVariation, factor::Real) =
-    SecondOrderTotalVariation(reg.λ .* factor; dims = reg.dims)
+    SecondOrderTotalVariation(reg.λ * factor; dims = reg.dims)
 
 bind_dimensions(reg::SecondOrderTotalVariation, image_dims) = _with_dims(reg, _spatial_ndims(reg, image_dims))
 default_spatial_dims(reg::SecondOrderTotalVariation, n::Int) = reg.dims === nothing ? _with_dims(reg, n) : reg

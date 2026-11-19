@@ -113,3 +113,11 @@ using TestItems
         @test reg.complex_handling == :magnitude
     end
 end
+
+@testitem "DenoiserProx validates complex_handling" tags = [:regularization] begin
+    @test_throws "complex_handling must be :split, :magnitude or :native, got :phase" Ristretto.DenoiserProx(
+        (x, σ) -> x, 1.0, :phase, (4, 4), 1
+    )
+    @test_throws "strength must be non-negative" Ristretto.DenoiserProx((x, σ) -> x, -1.0, :split, (4, 4), 1)
+    @test Ristretto.DenoiserProx((x, σ) -> x, 1.0, :split, (4, 4), 1).complex_handling === :split
+end

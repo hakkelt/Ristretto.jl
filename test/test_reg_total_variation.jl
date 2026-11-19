@@ -402,3 +402,9 @@ end
         @test Ristretto.get_task_splitting_plan(acq2, with_dims(3), config) === nothing
     end
 end
+
+@testitem "TotalVariation term shows the isotropic norm" tags = [:regularization] begin
+    using Ristretto.StructuredOptimization
+    term = Ristretto.materialize(TotalVariation(0.5; dims = 2), Variable(randn(4, 4)); threaded = false)
+    @test occursin("‖∇", term.repr)
+end

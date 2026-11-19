@@ -15,6 +15,19 @@ struct DenoiserProx{D, R <: Real, N}
     complex_handling::Symbol
     spatial_size::NTuple{N, Int}
     num_batch::Int
+    function DenoiserProx(
+            denoiser::D, strength::R, complex_handling::Symbol, spatial_size::NTuple{N, Integer}, num_batch::Integer
+        ) where {D, R <: Real, N}
+        _check_pnp_args(strength, complex_handling)
+        return new{D, R, N}(denoiser, strength, complex_handling, spatial_size, num_batch)
+    end
+end
+
+function _check_pnp_args(strength, complex_handling)
+    @argcheck strength isa Real "strength must be a scalar"
+    @argcheck strength >= 0 "strength must be non-negative"
+    @argcheck complex_handling in (:split, :magnitude, :native) "complex_handling must be :split, :magnitude or :native, got :$complex_handling"
+    return nothing
 end
 
 # The prior behind a denoiser is generally unknown, so nothing may be claimed about it. In particular it is
@@ -93,8 +106,11 @@ reconstruction.
   of iterations is what makes it work.
 - No denoiser is bundled with this package. Anything callable works, e.g.
   `PlugAndPlay((img, σ) -> bm3d(img, σ); strength=0.05)` with BM3D.jl, or a wrapper around a neural network.
-  A soft-thresholding "denoiser" reproduces [`L1Image`](@ref) exactly under the default `:magnitude` handling
-  and is a useful sanity check.
+  A soft-thresholding "denoiser" that thresholds at `σ²` has the proximal operator of
+  `L1Image(strength^2)` under the default `:magnitude` handling, which makes it a useful sanity check.
+  A data scaling multiplies `strength` (a noise level) by the scaling factor, so the threshold
+  `strength²` by its square, but the λ of `L1Image` by the factor itself; compare whole
+  reconstructions with `scaling = NoScaling()`.
 
 # Example
 ```julia
@@ -111,9 +127,7 @@ struct PlugAndPlay{D, T, S} <: Regularization
     function PlugAndPlay(
             denoiser::D; strength::T = 1, complex_handling::Symbol = :magnitude, dims::S = nothing
         ) where {D, T, S}
-        @argcheck strength isa Real "strength must be a scalar"
-        @argcheck strength >= 0 "strength must be non-negative"
-        @argcheck complex_handling in (:split, :magnitude, :native) "complex_handling must be :split, :magnitude or :native, got :$complex_handling"
+        _check_pnp_args(strength, complex_handling)
         check_spatial_dims(dims, "PlugAndPlay")
         return new{D, T, S}(denoiser, strength, complex_handling, dims)
     end

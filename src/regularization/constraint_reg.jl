@@ -94,17 +94,18 @@ function materialize(reg::NonNegative, x::Variable{T}; threaded::Bool) where {T}
     return StructuredOptimization.Term(1, f, op * x, "$(get_name(x)) ≥ 0")
 end
 
+_check_bound_size(::Real, x, which) = nothing
+function _check_bound_size(bound::AbstractArray, x, which)
+    return @argcheck size(bound) == size(x) "BoxConstraint: an array $which bound must have the size of the image, $(size(x)), got $(size(bound))"
+end
+
 function materialize(reg::BoxConstraint, x::Variable{T}; threaded::Bool) where {T}
     _check_complex_handling(reg, T)
-    if reg.lower isa AbstractArray
-        @argcheck size(reg.lower) == size(~x) "Incompatible sizes"
-    end
-    if reg.upper isa AbstractArray
-        @argcheck size(reg.upper) == size(~x) "Incompatible sizes"
-    end
+    _check_bound_size(reg.lower, ~x, "lower")
+    _check_bound_size(reg.upper, ~x, "upper")
     R = real(T)
-    lower = reg.lower isa AbstractArray ? R.(reg.lower) : R(reg.lower)
-    upper = reg.upper isa AbstractArray ? R.(reg.upper) : R(reg.upper)
+    lower = reg.lower isa AbstractArray ? _storage_like(x, R.(reg.lower)) : R(reg.lower)
+    upper = reg.upper isa AbstractArray ? _storage_like(x, R.(reg.upper)) : R(reg.upper)
     op = get_operator(reg, ~x; threaded)
     repr = if reg.lower isa AbstractArray || reg.upper isa AbstractArray
         "lower ≤ $(get_name(x)) ≤ upper"

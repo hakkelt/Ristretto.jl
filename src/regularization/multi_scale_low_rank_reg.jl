@@ -50,6 +50,7 @@ struct MultiScaleLowRank{T, B, D, C, W, RNG} <: Regularization
             shift::Symbol = :none, rng::RNG = Random.default_rng()
         ) where {T, B, D, C, W, RNG}
         @argcheck λ isa Real || λ isa AbstractVector{<:Real} "MultiScaleLowRank requires λ to be a scalar or a vector of reals, one per scale"
+        _check_λ(λ, "MultiScaleLowRank")
         @argcheck !isempty(block_sizes) "block_sizes must contain at least one scale"
         if λ isa AbstractVector
             @argcheck length(λ) == length(block_sizes) "one λ is required per scale when λ is a vector, got $(length(λ)) for $(length(block_sizes)) scales"
@@ -60,6 +61,8 @@ struct MultiScaleLowRank{T, B, D, C, W, RNG} <: Regularization
         end
         if weights !== nothing
             @argcheck length(weights) == length(block_sizes) "one weight is required per scale"
+            @argcheck all(>=(0), weights) "MultiScaleLowRank: weights must be non-negative, got $(repr(weights))"
+            @argcheck sum(weights) ≈ 1 "MultiScaleLowRank: weights must sum to 1, got $(sum(weights))"
         end
         @argcheck shift in (:none, :fixed, :random) "shift must be :none, :fixed or :random, got :$shift"
         _check_dim_spec(time_dim, "time_dim")
@@ -122,7 +125,7 @@ function materialize(reg::MultiScaleLowRank, x::Variable{T}; threaded::Bool) whe
         BlockNuclearNorm(
             λ_j, _llr_block_size(block_size, spatial_size, coil_dim),
             spatial_size, size(x_val, time_dim), num_batch;
-            threaded, shift = reg.shift, rng = reg.rng
+            threaded, shift = reg.shift, rng = copy(reg.rng)
         ) for (λ_j, block_size) in zip(λs, reg.block_sizes)
     )
     f = ProximalAverage(scales, _mslr_weights(reg, real(T)))

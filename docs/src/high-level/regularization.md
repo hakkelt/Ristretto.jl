@@ -542,8 +542,9 @@ img = reconstruct(
 **Practical tip:** No denoiser ships with this package; anything callable as `denoiser(image, σ)` works. The
 implicit prior has no value function, so the reported objective is `NaN` and objective-based convergence
 checks are meaningless — use `ISTA`, `FISTA` or `ADMM` with a fixed iteration budget, and never the
-line-search algorithms. To check the wiring end to end, a soft-thresholding "denoiser" reproduces
-[`L1Image`](@ref) exactly.
+line-search algorithms. To check the wiring end to end, a soft-thresholding "denoiser" that thresholds at `σ²`
+has the proximal operator of [`L1Image`](@ref) with `λ = strength²`. A data scaling multiplies `strength` and `λ` by the
+same factor, which squares in `strength²`, so compare whole reconstructions with `scaling = NoScaling()`.
 
 ### Joint Sparsity
 
@@ -669,7 +670,7 @@ blurry → decrease it; move in factors of 2–3.
 | `L0Image`, `L0Wavelet`, `count` form | — | — | no λ; the coefficient budget from the expected sparsity |
 | `JointSparsity` | `1e-2` | `1e-2` … `1.5e-2` | measured only on tutorial 5's three-echo phantom |
 | `ReferencePrior` | `5e-3` | `2e-3` … `1.5e-2` | next to `L1Wavelet(3e-3)`, with a prior that differs from the image in one region |
-| `PlugAndPlay` | — | — | depends on the denoiser; `strength` is in image intensity units. A soft-threshold denoiser at `strength = sqrt(λ)` is `L1Image(λ)` (tutorial 5) |
+| `PlugAndPlay` | — | — | depends on the denoiser; `strength` is in image intensity units. A soft-threshold denoiser at `strength = sqrt(λ)` has the prox of `L1Image(λ)` (tutorial 5) |
 | `NonNegative`, `BoxConstraint` | — | — | no parameter |
 
 ## Choosing a Regularizer

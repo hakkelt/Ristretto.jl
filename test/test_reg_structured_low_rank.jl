@@ -577,3 +577,32 @@ end
     e_g = nrmse(solve(StructuredLowRank(0.01; window = (5, 5), structure = :g)), img)
     @test e_g < 0.9 * e_zf
 end
+
+@testitem "StructuredLowRank edge cases" tags = [:regularization] setup = [RegTestSetup] begin
+    using Ristretto.StructuredOptimization
+    using NamedDims: NamedDimsArray
+    using Ristretto.ProximalCore: prox!
+    # The rank indicator of an all-zero slab is 0 (rank 0), not 0/0.
+    for structure in (:c, :s)
+        reg = StructuredLowRank(; max_rank = 2, window = (3, 3), structure)
+        @test calculate(reg, zeros(ComplexF64, 8, 8, 2); threaded = false) == 0
+    end
+    # In-place prox (y === x) with a weight that vanishes on some samples.
+    w = ones(ComplexF64, 8, 8)
+    w[1, :] .= 0
+    reg = StructuredLowRank(0.2; window = (3, 3), weights = w)
+    x = randn(ComplexF64, 8, 8, 2)
+    f = Ristretto.materialize(reg, Variable(copy(x)); threaded = false).f
+    y = similar(x)
+    prox!(y, f, x, 0.7)
+    x_inplace = copy(x)
+    prox!(x_inplace, f, x_inplace, 0.7)
+    @test x_inplace ≈ y
+    # A named k-space variable must carry the coil axis right after the window's dimensions.
+    reg2 = StructuredLowRank(0.2; window = (3, 3))
+    @test Ristretto.bind_dimensions(reg2, (:kx, :ky, :coil, :time)) isa StructuredLowRank
+    @test Ristretto.bind_dimensions(reg2, (:kx, :ky)) isa StructuredLowRank
+    @test_throws "StructuredLowRank with a 2-dimensional window expects the coil axis :coil at position 3 of the k-space, got (:kx, :ky, :kz, :coil)" Ristretto.bind_dimensions(
+        reg2, (:kx, :ky, :kz, :coil)
+    )
+end

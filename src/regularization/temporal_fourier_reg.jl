@@ -16,6 +16,7 @@ struct L1TemporalFourier{T, D} <: Regularization
     λ::T
     time_dim::D
     function L1TemporalFourier(λ::T; time_dim::D = nothing) where {T, D}
+        _check_λ(λ, "L1TemporalFourier")
         _check_dim_spec(time_dim, "time_dim")
         return new{T, D}(λ, time_dim)
     end

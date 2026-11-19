@@ -317,7 +317,7 @@ function (f::LoraksLowRankProx{RANK})(x) where {RANK}
             # `HankelLowRankProx`: the lifted matrix is normally infeasible after a Cadzow
             # step, which is what makes the constraint form a heuristic.
             length(σ) <= f.max_rank && continue
-            σ[f.max_rank + 1] / σ[1] <= R(_HANKEL_RANK_RTOL) || return R(Inf)
+            (iszero(σ[1]) || σ[f.max_rank + 1] / σ[1] <= R(_HANKEL_RANK_RTOL)) || return R(Inf)
         else
             value += sum(σ)
         end

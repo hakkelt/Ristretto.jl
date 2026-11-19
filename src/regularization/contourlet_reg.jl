@@ -29,6 +29,7 @@ struct L1Contourlet{T <: Real, P} <: Regularization
     λ::T
     params::P
     function L1Contourlet(λ::Real; params = ContourletParams(J = 3, L_array = parabolic_levels(3)))
+        _check_λ(λ, "L1Contourlet"; scalar = true)
         return new{typeof(λ), typeof(params)}(λ, params)
     end
 end
@@ -50,7 +51,7 @@ end
 
 # L1 norm is homogeneous of degree 1, so λ scales linearly (see scale_regularization docstring).
 scale_regularization(reg::L1Contourlet, factor::Real) =
-    L1Contourlet(reg.λ .* factor; params = reg.params)
+    L1Contourlet(reg.λ * factor; params = reg.params)
 
 function materialize(reg::L1Contourlet, x::Variable{T}; threaded::Bool) where {T}
     𝒩 = get_operator(reg, ~x; threaded)

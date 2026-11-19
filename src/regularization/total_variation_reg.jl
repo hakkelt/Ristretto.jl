@@ -14,6 +14,7 @@ struct TotalVariation{T, D} <: Regularization
     λ::T
     dims::D
     function TotalVariation(λ; dims = nothing)
+        _check_λ(λ, "TotalVariation"; scalar = true)
         check_spatial_dims(dims, "TotalVariation")
         return new{typeof(λ), typeof(dims)}(λ, dims)
     end
@@ -49,7 +50,7 @@ end
 get_affected_dims(reg::TotalVariation, image_dims) = image_dims[1:_spatial_ndims(reg, image_dims)]
 
 # λ‖Δx‖_{2,1} is homogeneous of degree 1, so λ scales linearly (see scale_regularization docstring).
-scale_regularization(reg::TotalVariation, factor::Real) = TotalVariation(reg.λ .* factor; dims = reg.dims)
+scale_regularization(reg::TotalVariation, factor::Real) = TotalVariation(reg.λ * factor; dims = reg.dims)
 
 bind_dimensions(reg::TotalVariation, image_dims) = _with_dims(reg, _spatial_ndims(reg, image_dims))
 default_spatial_dims(reg::TotalVariation, n::Int) = reg.dims === nothing ? _with_dims(reg, n) : reg
@@ -77,6 +78,7 @@ struct AnisotropicTotalVariation{T, D} <: Regularization
     λ::T
     dims::D
     function AnisotropicTotalVariation(λ; dims = nothing)
+        _check_λ(λ, "AnisotropicTotalVariation"; scalar = true)
         check_spatial_dims(dims, "AnisotropicTotalVariation")
         return new{typeof(λ), typeof(dims)}(λ, dims)
     end
@@ -95,7 +97,7 @@ get_affected_dims(reg::AnisotropicTotalVariation, image_dims) = image_dims[1:_sp
 
 # λ‖Δx‖₁ is homogeneous of degree 1, so λ scales linearly (see scale_regularization docstring).
 scale_regularization(reg::AnisotropicTotalVariation, factor::Real) =
-    AnisotropicTotalVariation(reg.λ .* factor; dims = reg.dims)
+    AnisotropicTotalVariation(reg.λ * factor; dims = reg.dims)
 
 bind_dimensions(reg::AnisotropicTotalVariation, image_dims) = _with_dims(reg, _spatial_ndims(reg, image_dims))
 default_spatial_dims(reg::AnisotropicTotalVariation, n::Int) = reg.dims === nothing ? _with_dims(reg, n) : reg
@@ -116,17 +118,11 @@ function materialize(reg::AnisotropicTotalVariation, x::Variable{T}; threaded::B
 end
 
 function materialize(reg::TotalVariation, x::Variable{T}; threaded::Bool) where {T}
-    N = _spatial_ndims(reg, dims_of(~x))
     Δ = get_operator(reg, ~x; threaded)
     # New shape: (length(~x), 2) for 2D or (length(~x), 3) for 3D -- the shape the ℓ₂,₁ mixed norm needs.
     Δ = _collapse_direction_axes(Δ, ~x, size(Δ, 1)[end])
     λ = real(T)(reg.λ)
-    λ_repr = @sprintf "%g" λ
-    x_repr = get_name(x)
-    repr = if N == 2
-        "$λ_repr ⋅ (‖Δˣ$(x_repr)‖₂ + ‖Δʸ$(x_repr)‖₂)"
-    else
-        "$λ_repr ⋅ (‖Δˣ$(x_repr)‖₂ + ‖Δʸ$(x_repr)‖₂ + ‖Δᶻ$(x_repr)‖₂)"
-    end
+    # The ℓ₂ norm is taken over the gradient vector at each voxel, then summed over the voxels.
+    repr = @sprintf "%g ⋅ ‖∇%s‖₂,₁" λ get_name(x)
     return StructuredOptimization.Term(1, NormL21(λ, 2; threaded), Δ * x, repr)
 end

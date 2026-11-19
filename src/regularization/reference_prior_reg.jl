@@ -26,6 +26,10 @@ of in the image itself.
 struct ReferencePrior{T, A <: AbstractArray} <: Regularization
     λ::T
     reference::A
+    function ReferencePrior(λ, reference::AbstractArray)
+        _check_λ(λ, "ReferencePrior")
+        return new{typeof(λ), typeof(reference)}(λ, reference)
+    end
 end
 
 get_operator(::ReferencePrior, x::AbstractArray; threaded::Bool = true) = identity_operator(x)

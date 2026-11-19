@@ -508,3 +508,42 @@ end
         @test reg_vec.block_sizes == (4, 8)
     end
 end
+
+@testitem "Low-rank terms leave the user's rng untouched" tags = [:regularization] setup = [RegTestSetup] begin
+    using Random
+    using Ristretto.StructuredOptimization
+    using Ristretto.ProximalCore: prox!
+    x = randn(8, 8, 4)
+    for reg in (
+            LocallyLowRank(0.3; block_size = 4, time_dim = 3, shift = :random, rng = Xoshiro(5)),
+            MultiScaleLowRank(0.3; block_sizes = (2, 4), time_dim = 3, shift = :random, rng = Xoshiro(5)),
+        )
+        before = copy(reg.rng)
+        f = Ristretto.materialize(reg, Variable(copy(x)); threaded = false).f
+        prox!(similar(x), f, x, 1.0)
+        @test reg.rng == before
+    end
+end
+
+@testitem "MultiScaleLowRank weights are checked on construction" tags = [:regularization] begin
+    @test_throws "weights must be non-negative" MultiScaleLowRank(0.1; block_sizes = (2, 4), weights = (1.5, -0.5))
+    @test_throws "weights must sum to 1" MultiScaleLowRank(0.1; block_sizes = (2, 4), weights = (0.5, 0.6))
+    @test MultiScaleLowRank(0.1; block_sizes = (2, 4), weights = (0.25, 0.75)).weights == (0.25, 0.75)
+end
+
+@testitem "LowRank takes a scalar λ" tags = [:regularization] setup = [RegTestSetup] begin
+    @test_throws "LowRank requires a scalar λ" LowRank(fill(0.1, 3))
+    @test Ristretto.scale_regularization(LowRank(0.2), 2.0).λ ≈ 0.4
+end
+
+@testitem "JointSparsity errors name group_dim" tags = [:regularization] begin
+    @test_throws "JointSparsity: group_dim must be given as an index for an unnamed image" Ristretto.get_operator(
+        JointSparsity(0.1; group_dim = :echo), randn(4, 4, 3); threaded = false
+    )
+    @test_throws "JointSparsity: group_dim :echo is not a dimension of the image (:x, :y, :time)" Ristretto.get_affected_dims(
+        JointSparsity(0.1; group_dim = :echo), (:x, :y, :time)
+    )
+    @test_throws "JointSparsity: group_dim = 4 is out of bounds for an image with 3 dimensions" Ristretto.get_affected_dims(
+        JointSparsity(0.1; group_dim = 4), 1:3
+    )
+end

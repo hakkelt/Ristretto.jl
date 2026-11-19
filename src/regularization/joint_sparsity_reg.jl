@@ -26,14 +26,24 @@ struct JointSparsity{T, D} <: Regularization
     λ::T
     group_dim::D
     function JointSparsity(λ::T; group_dim::D) where {T, D}
-        @argcheck λ isa Real "JointSparsity requires a scalar λ"
+        _check_λ(λ, "JointSparsity"; scalar = true)
         _check_dim_spec(group_dim, "group_dim"; allow_nothing = false)
         return new{T, D}(λ, group_dim)
     end
 end
 
-# The group dimension is found the same way as a temporal dimension: by index or by name.
-_group_dim(reg::JointSparsity, dims) = get_time_dim(reg.group_dim, dims)
+# Index of the group dimension in an image with the dimensions `dims` (names, or `1:ndims`).
+function _group_dim(reg::JointSparsity, dims)
+    g = reg.group_dim
+    if g isa Symbol
+        @argcheck first(dims) isa Symbol "JointSparsity: group_dim must be given as an index for an unnamed image, got :$g"
+        i = findfirst(==(g), dims)
+        @argcheck i !== nothing "JointSparsity: group_dim :$g is not a dimension of the image $(Tuple(dims))"
+        return i
+    end
+    @argcheck 1 <= g <= length(dims) "JointSparsity: group_dim = $g is out of bounds for an image with $(length(dims)) dimensions"
+    return Int(g)
+end
 
 """
 	_joint_sparsity_shape(x, group_dim)

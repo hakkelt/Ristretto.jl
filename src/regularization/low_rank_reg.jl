@@ -15,7 +15,7 @@ Exactly one of `λ` and `max_rank` is given:
   data, so scaling leaves it unchanged.
 
 # Arguments
-- `λ`: regularization weight.
+- `λ`: regularization weight, a non-negative scalar.
 - `max_rank`: largest rank allowed, a positive integer.
 - `time_dim`: the temporal dimension, an `Integer` index or a `Symbol` name. By default the
   dimension named `:time` of a named image.
@@ -26,6 +26,7 @@ struct LowRank{T, D} <: Regularization
     time_dim::D
     function LowRank(λ = nothing; max_rank::Union{Nothing, Integer} = nothing, time_dim = nothing)
         @argcheck (λ === nothing) != (max_rank === nothing) "LowRank requires exactly one of `λ` (penalty) or `max_rank` (constraint), got λ=$(repr(λ)), max_rank=$(repr(max_rank))"
+        λ === nothing || _check_λ(λ, "LowRank"; scalar = true)
         max_rank === nothing || @argcheck max_rank > 0 "max_rank must be positive"
         _check_dim_spec(time_dim, "time_dim")
         return new{typeof(λ), typeof(time_dim)}(λ, max_rank === nothing ? nothing : Int(max_rank), time_dim)
@@ -61,14 +62,9 @@ function get_operator(reg::LowRank, x::AbstractArray; threaded::Bool = true)
 end
 
 function materialize(reg::LowRank, x::Variable{T}; threaded::Bool) where {T}
-    R = real(T)
-    λ = R.(reg.λ)
+    λ = real(T)(reg.λ)
     op = get_operator(reg, ~x; threaded)
-    repr = if reg.λ isa AbstractArray
-        "λ ⋅ ‖Γ .* (ℛ * $(get_name(x)))‖_*"
-    else
-        @sprintf "%g ⋅ ‖ℛ * %s‖_*" λ get_name(x)
-    end
+    repr = @sprintf "%g ⋅ ‖ℛ * %s‖_*" λ get_name(x)
     return StructuredOptimization.Term(1, _per_casorati(NuclearNorm(λ), op), op * x, repr)
 end
 
@@ -102,7 +98,7 @@ function get_affected_dims(reg::LowRank, image_dims)
 end
 
 # Nuclear norm is homogeneous of degree 1, so λ scales linearly (see scale_regularization docstring).
-scale_regularization(reg::LowRank, factor::Real) = LowRank(reg.λ .* factor; time_dim = reg.time_dim)
+scale_regularization(reg::LowRank, factor::Real) = LowRank(reg.λ * factor; time_dim = reg.time_dim)
 # Rank constraints are scale-invariant (rank(factor * X) == rank(X)); no correction needed.
 scale_regularization(reg::_RankConstraint, factor::Real) = reg
 

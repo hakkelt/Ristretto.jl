@@ -22,6 +22,10 @@ is the name most readers will reach for first. The two names are the same type.
 """
 struct L2Image{T} <: Regularization
     λ::T
+    function L2Image(λ)
+        _check_λ(λ, "L2Image")
+        return new{typeof(λ)}(λ)
+    end
 end
 
 const Tikhonov = L2Image
@@ -59,6 +63,10 @@ or `‖Γ .* x‖₁` if `λ` is an array `Γ` of the same size as `x`.
 """
 struct L1Image{T} <: Regularization
     λ::T
+    function L1Image(λ)
+        _check_λ(λ, "L1Image")
+        return new{typeof(λ)}(λ)
+    end
 end
 
 get_operator(::L1Image, x::AbstractArray; threaded::Bool = true) = identity_operator(x)

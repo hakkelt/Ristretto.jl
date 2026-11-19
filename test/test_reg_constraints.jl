@@ -127,3 +127,26 @@ end
     @test maximum(abs.(imag.(tv_plus_nn))) < maximum(abs.(imag.(tv_only)))
     @test nrmse(tv_plus_nn) < nrmse(tv_only)
 end
+
+@testitem "BoxConstraint array bounds" tags = [:regularization, :gpu] setup = [GpuEnvSetup, GpuHelpers] begin
+    using Ristretto.StructuredOptimization
+    using Ristretto.ProximalCore: prox!
+    lower = fill(-0.5, 4, 4)
+    upper = fill(0.5, 4, 4)
+    reg = BoxConstraint(lower, upper)
+    @test_throws "BoxConstraint: an array lower bound must have the size of the image, (3, 4), got (4, 4)" Ristretto.materialize(
+        reg, Variable(randn(3, 4)); threaded = false
+    )
+    @test_throws "BoxConstraint: an array upper bound must have the size of the image, (3, 4), got (4, 4)" Ristretto.materialize(
+        BoxConstraint(-0.5, upper), Variable(randn(3, 4)); threaded = false
+    )
+    function project(x)
+        f = Ristretto.materialize(reg, Variable(x); threaded = false).f
+        y = similar(x)
+        prox!(y, f, x, 1.0)
+        return y
+    end
+    x = randn(4, 4)
+    @test project(x) ≈ clamp.(x, -0.5, 0.5)
+    test_on_devices(project, x; backends = all_backends())
+end

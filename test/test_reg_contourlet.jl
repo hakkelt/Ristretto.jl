@@ -69,3 +69,8 @@ using TestItems
         @test result ≈ manual_result
     end
 end
+
+@testitem "StackedNSCTOp has a concrete coefficient buffer" tags = [:regularization] begin
+    op = Ristretto.get_operator(L1Contourlet(0.1), randn(16, 16); threaded = false)
+    @test isconcretetype(fieldtype(typeof(op), :template_y))
+end

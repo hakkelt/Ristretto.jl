@@ -27,12 +27,12 @@ even when the caller works in `ComplexF32`. `mul!` stages `x`/`y` through intern
 Not thread-safe: `mul!` reuses this wrapper's own staging buffers (and `op`'s own scratch
 buffers) sequentially.
 """
-struct StackedNSCTOp{T, Op, Td} <: LinearOperator
+struct StackedNSCTOp{T, Op, Td, P <: ArrayPartition} <: LinearOperator
     op::Op
     n_bands::Int
     dim_in::NTuple{2, Int}
     template_x::Matrix{Td}
-    template_y::ArrayPartition
+    template_y::P
 end
 
 function StackedNSCTOp(T::Type, op::Op) where {Op}
@@ -41,7 +41,7 @@ function StackedNSCTOp(T::Type, op::Op) where {Op}
     dim_in = op.dim_in
     template_x = Matrix{Td}(undef, dim_in)
     template_y = ArrayPartition(ntuple(_ -> Matrix{Td}(undef, dim_in), n_bands)...)
-    return StackedNSCTOp{T, Op, Td}(op, n_bands, dim_in, template_x, template_y)
+    return StackedNSCTOp{T, Op, Td, typeof(template_y)}(op, n_bands, dim_in, template_x, template_y)
 end
 
 size(L::StackedNSCTOp) = ((L.dim_in..., L.n_bands), L.dim_in)

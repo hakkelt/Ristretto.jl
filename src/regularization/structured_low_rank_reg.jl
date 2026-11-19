@@ -63,7 +63,8 @@ function (f::HankelLowRankProx{RANK})(x) where {RANK}
             # normally infeasible and this correctly reports Inf. That is what makes the
             # constraint form a heuristic — see the warning in `StructuredLowRank`.
             length(σ) <= f.max_rank && continue
-            σ[f.max_rank + 1] / σ[1] <= R(_HANKEL_RANK_RTOL) || return R(Inf)
+            # An all-zero slab has rank 0.
+            (iszero(σ[1]) || σ[f.max_rank + 1] / σ[1] <= R(_HANKEL_RANK_RTOL)) || return R(Inf)
         else
             value += sum(σ)
         end
@@ -97,13 +98,11 @@ end
 _hlrp_lift(::Nothing, xb) = copy(xb)
 _hlrp_lift(w, xb) = w .* xb
 
-# `keep` marks the samples the weighted term does not constrain (`w == 0`), where the prox is the
-# identity rather than zero.
-_hlrp_restore!(yb, xb, ::Nothing) = yb
-function _hlrp_restore!(yb, xb, keep)
-    @. yb += keep * xb
-    return yb
-end
+# The de-Hankelized slab `buffer .* invmult`. `keep` marks the samples the weighted term does not
+# constrain (`w == 0`), where the prox is the identity rather than zero. `yb` may be `xb` itself
+# (an in-place prox), so `xb` is read in the same broadcast that writes `yb`.
+_hlrp_store!(yb, buffer, invmult, xb, ::Nothing) = (@. yb = buffer * invmult)
+_hlrp_store!(yb, buffer, invmult, xb, keep) = (@. yb = buffer * invmult + keep * xb)
 
 function _hlrp_prox_slab!(yr, xr, f::HankelLowRankProx, b::Int, threshold, ::Val{RANK}) where {RANK}
     xb = selectdim(xr, ndims(xr), b)
@@ -112,10 +111,9 @@ function _hlrp_prox_slab!(yr, xr, f::HankelLowRankProx, b::Int, threshold, ::Val
     nucval = _svd_shrink!(M, threshold, f.max_rank, Val(RANK))
     yb = selectdim(yr, ndims(yr), b)
     # `buffer` is scratch of the slab's shape in both cases -- but it is overwritten here, which
-    # is why the restore below reads `xb` (the input slab), not `buffer`.
+    # is why the store below reads `xb` (the input slab), not `buffer`.
     mul!(buffer, f.H', M)
-    @. yb = buffer * f.invmult
-    _hlrp_restore!(yb, xb, f.keep)
+    _hlrp_store!(yb, buffer, f.invmult, xb, f.keep)
     return nucval
 end
 
@@ -298,6 +296,15 @@ function scale_regularization(reg::StructuredLowRank, factor::Real)
     )
 end
 
+# A named k-space must carry its coil axis right after the encoding dimensions the window spans;
+# the lift takes dimension `N + 1` as the channels whatever its name.
+function bind_dimensions(reg::StructuredLowRank{T, N}, image_dims) where {T, N}
+    if first(image_dims) isa Symbol && length(image_dims) > N
+        @argcheck image_dims[N + 1] === :coil "StructuredLowRank with a $N-dimensional window expects the coil axis :coil at position $(N + 1) of the k-space, got $(Tuple(image_dims))"
+    end
+    return reg
+end
+
 function _slr_geometry(reg::StructuredLowRank{T0, N}, x_val; min_dims::Int = N + 1) where {T0, N}
     @argcheck ndims(x_val) >= min_dims "StructuredLowRank(; structure = :$(reg.structure)) needs at least $min_dims dims (k-space grid$(min_dims > N ? " + channels" : "")), got $(ndims(x_val))"
     gridsize = NTuple{N, Int}(size(x_val)[1:N])
@@ -367,7 +374,7 @@ function _slr_weighted_factors(w, invmult, ::Type{T}) where {T}
     tol = R(eps(R)) * maximum(w2)
     live = w2 .> tol
     factor = @. ifelse(live, conj(w) * invmult / ifelse(live, w2, one(R)), zero(T))
-    # Real, not complex: it multiplies a complex slab in `_hlrp_restore!` either way, and a
+    # Real, not complex: it multiplies a complex slab in `_hlrp_store!` either way, and a
     # separable `w` keeps its singleton axes here, so the mask stays as small as the weight.
     keep = R.(.!live)
     return factor, keep

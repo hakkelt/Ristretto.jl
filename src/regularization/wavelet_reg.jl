@@ -30,6 +30,7 @@ struct L1Wavelet{T, W, D} <: Regularization
     levels::Int
     dims::D
     function L1Wavelet(λ; wavelet = WT.db2, levels = 2, dims = nothing)
+        _check_λ(λ, "L1Wavelet")
         check_spatial_dims(dims, "L1Wavelet")
         return new{typeof(λ), typeof(wavelet), typeof(dims)}(λ, wavelet, levels, dims)
     end

@@ -34,6 +34,7 @@ function BlockNuclearNorm(
         num_frames::Int, num_batch::Int;
         threaded::Bool = true, shift::Symbol = :none, rng::RNG = Random.default_rng()
     ) where {R <: Real, N, RNG}
+    @argcheck λ >= 0 "BlockNuclearNorm: λ must be non-negative, got $λ"
     @argcheck shift in (:none, :fixed, :random) "shift must be :none, :fixed or :random, got :$shift"
     if shift !== :none
         @argcheck all(spatial_size .% block_size .== 0) (
@@ -269,7 +270,7 @@ struct LocallyLowRank{T, B, D, C, RNG} <: Regularization
             λ::T; block_size::B, time_dim::D = nothing, coil_dim::C = :coil,
             shift::Symbol = :none, rng::RNG = Random.default_rng()
         ) where {T, B, D, C, RNG}
-        @argcheck λ isa Real "LocallyLowRank requires a scalar λ"
+        _check_λ(λ, "LocallyLowRank"; scalar = true)
         @argcheck block_size isa Integer || block_size isa Tuple{Vararg{Integer}} "block_size must be an Integer or a tuple of Integers"
         @argcheck all(block_size .> 0) "block_size must be positive"
         @argcheck shift in (:none, :fixed, :random) "shift must be :none, :fixed or :random, got :$shift"
@@ -344,9 +345,11 @@ function materialize(reg::LocallyLowRank, x::Variable{T}; threaded::Bool) where 
     spatial_size = NTuple{time_dim - 1, Int}(size(x_val)[1:(time_dim - 1)])
     block_size = _llr_block_size(reg.block_size, spatial_size, _resolve_coil_dim(reg.coil_dim, dims))
     num_batch = prod(size(x_val)[(time_dim + 1):end]; init = 1)
+    # The term draws its grid origins from a copy of `rng`: the slices of a split reconstruction
+    # materialize their terms concurrently, and an RNG is not safe to share between threads.
     f = BlockNuclearNorm(
         real(T)(reg.λ), block_size, spatial_size, size(x_val, time_dim), num_batch;
-        threaded, shift = reg.shift, rng = reg.rng
+        threaded, shift = reg.shift, rng = copy(reg.rng)
     )
     op = get_operator(reg, x_val; threaded)
     repr = @sprintf "%g ⋅ ∑_b ‖𝓧_b(%s)‖_*" real(T)(reg.λ) get_name(x)

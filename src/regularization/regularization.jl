@@ -227,6 +227,15 @@ _elementwise_affected_dims(reg::Regularization, image_dims) = reg.λ isa Abstrac
 # returned as it is.
 _storage_like(x::Variable, w) = _to_storage_of(~x, w)
 
+# Validate a regularization weight in a constructor: a real number, or (unless `scalar`) an array
+# of reals, with no negative entry. `name` names the regularization in the message.
+function _check_λ(λ, name; scalar::Bool = false)
+    scalar && @argcheck λ isa Real "$name requires a scalar λ, got $(typeof(λ))"
+    @argcheck λ isa Real || λ isa AbstractArray{<:Real} "$name: λ must be a real number or an array of reals, got $(typeof(λ))"
+    @argcheck all(>=(0), λ) "$name: λ must be non-negative, got $(λ isa Real ? λ : "an array with a negative entry")"
+    return nothing
+end
+
 function _check_λ_size(reg::Regularization, expected::Tuple, what)
     reg.λ isa AbstractArray || return nothing
     @argcheck size(reg.λ) == expected "$(nameof(typeof(reg))): an array λ must have the size of $what, $expected, got $(size(reg.λ))"
@@ -278,7 +287,13 @@ function resolve_spatial_dims(dims, image_dims, name)
     elseif dims isa Integer
         Int(dims)
     else
-        leading = Tuple(image_dims)[1:min(length(dims), length(image_dims))]
+        k = min(length(dims), length(image_dims))
+        leading = if all(d -> d isa Symbol, dims)
+            @argcheck first(image_dims) isa Symbol "$name: `dims` names dimensions $(repr(dims)), but the image is not named; pass `dims = $(length(dims))` or dimension indices"
+            Tuple(image_dims)[1:k]
+        else
+            ntuple(identity, k)
+        end
         @argcheck dims == leading "$name: `dims` must list the leading dimensions of the image in order, got $(repr(dims)) for an image with dimensions $(Tuple(image_dims))"
         length(dims)
     end

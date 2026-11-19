@@ -45,3 +45,53 @@ using TestItems
         acq, IterativeReconstruction(SpatialL1NoDefault(1.0e-3, nothing); maxit = 3); verbosity = Silent()
     )
 end
+
+@testitem "Spatial dims tuples on named and unnamed images" tags = [:regularization] begin
+    using NamedDims: NamedDimsArray
+    using Ristretto: get_operator
+    resolve = Ristretto.resolve_spatial_dims
+    named = (:x, :y, :time)
+    @test resolve((1, 2), named, "T") == 2
+    @test resolve((1, 2, 3), (:x, :y, :z, :coil), "T") == 3
+    @test resolve((:x, :y), named, "T") == 2
+    @test resolve((1, 2), 1:3, "T") == 2
+    @test_throws "names dimensions (:x, :y), but the image is not named" resolve((:x, :y), 1:3, "T")
+    @test_throws "must list the leading dimensions" resolve((2, 1), named, "T")
+    @test_throws "must list the leading dimensions" resolve((:y, :x), named, "T")
+    @test_throws "must list the leading dimensions" resolve((2, 3), 1:3, "T")
+
+    x = NamedDimsArray{named}(randn(ComplexF64, 8, 8, 3))
+    @test size(get_operator(TotalVariation(0.1; dims = (1, 2)), x; threaded = false), 2) == (8, 8, 3)
+    @test size(get_operator(L1Wavelet(0.1; dims = (1, 2)), x; threaded = false), 2) == (8, 8, 3)
+    @test_throws ArgumentError get_operator(TotalVariation(0.1; dims = (:x, :y)), parent(x); threaded = false)
+end
+
+@testitem "Regularization weights must be non-negative" tags = [:regularization] begin
+    using Ristretto.StructuredOptimization
+    msg = "λ must be non-negative"
+    @test_throws msg TotalVariation(-0.1)
+    @test_throws msg AnisotropicTotalVariation(-0.1)
+    @test_throws msg SecondOrderTotalVariation(-0.1)
+    @test_throws msg L1Image(-0.1)
+    @test_throws msg L1Image([0.1 -0.1])
+    @test_throws msg L2Image(-0.1)
+    @test_throws msg L1Wavelet(-0.1)
+    @test_throws msg L1TemporalFourier(-0.1)
+    @test_throws msg TemporalTotalVariation(-0.1)
+    @test_throws msg ReferencePrior(-0.1, zeros(2, 2))
+    @test_throws msg JointSparsity(-0.1; group_dim = 3)
+    @test_throws msg LowRank(-0.1)
+    @test_throws msg LocallyLowRank(-0.1; block_size = 4)
+    @test_throws msg MultiScaleLowRank(-0.1; block_sizes = (2, 4))
+    @test_throws msg MultiScaleLowRank([0.1, -0.1]; block_sizes = (2, 4))
+    @test_throws msg L1Contourlet(-0.1)
+    @test_throws msg Ristretto.BlockNuclearNorm(-0.1, (2, 2), (4, 4), 3, 1)
+    # λ = 0 switches a term off and stays allowed
+    @test TotalVariation(0).λ == 0
+    @test L1Image(zeros(2, 2)).λ == zeros(2, 2)
+    # documented scalar-only parameters
+    @test_throws "requires a scalar λ" TotalVariation([0.1, 0.2])
+    @test_throws "requires a scalar λ" AnisotropicTotalVariation([0.1, 0.2])
+    @test_throws "requires a scalar λ" SecondOrderTotalVariation([0.1, 0.2])
+    @test_throws "requires a scalar λ" LowRank([0.1, 0.2])
+end
