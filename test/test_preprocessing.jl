@@ -401,7 +401,7 @@ end
         NamedDimsArray{(:kx, :ky, :coil)}(ksp_measured); is3D = false, image_size = (Nx, Ny),
     )
 
-    # Previously threw an ArgCheck size-mismatch when re-attaching maps sized (Nx, measured, Nc).
+    # The maps are sized to the image, not to the measured extent of the k-space.
     acq_out = estimate_sensitivities(acq_measured; method = ESPIRiT(calib_size = 24, kernel_size = 6))
     @test size(acq_out.sensitivity_maps) == (Nx, Ny, Nc)
 
@@ -547,4 +547,172 @@ end
     # An acquisition without maps is returned as it is, not rejected.
     plain = AcquisitionInfo(ksp[:, :, 1]; image_size = (nx, ny))
     @test normalize_sensitivity_maps(plain) === plain
+end
+
+@testitem "Preprocessing an acquisition uses its own coil axes" tags = [:preprocessing, :acquisition] begin
+    using Test
+    using Ristretto
+    using Ristretto: CartesianAcquisitionInfo, NonCartesianAcquisitionInfo
+    using LinearAlgebra
+    using NamedDims
+    using Random: Xoshiro
+
+    # Unnamed 2D multi-slice data, (kx, ky, coil, z): the coil axis is dimension 3 of both the
+    # k-space and the maps, not the trailing-dims guess of 4 for a four-dimensional array.
+    Nx, Ny, Nc, Nz = 16, 16, 6, 3
+    ksp = randn(Xoshiro(2), ComplexF32, Nx, Ny, Nc, Nz)
+    maps = randn(Xoshiro(3), ComplexF32, Nx, Ny, Nc, Nz)
+    named = CartesianAcquisitionInfo(
+        NamedDimsArray{(:kx, :ky, :coil, :z)}(ksp); is3D = false,
+        sensitivity_maps = NamedDimsArray{(:x, :y, :coil, :z)}(maps),
+    )
+    plain = CartesianAcquisitionInfo(ksp; is3D = false, sensitivity_maps = maps)
+    A = randn(Xoshiro(4), ComplexF32, Nc, Nc)
+    Ψ = A * A' + I
+
+    same(f) = unname(f(named)) ≈ f(plain)
+    @test same(a -> prewhiten(a, Ψ).kspace_data)
+    @test same(a -> prewhiten(a, Ψ).sensitivity_maps)
+    @test same(a -> normalize_sensitivity_maps(a).sensitivity_maps)
+    for method in (SVDCompression(), GeometricCompression())
+        @test same(a -> coil_compression_matrix(a, 3; method))
+        @test same(a -> compress_coils(a, 3; method).kspace_data)
+        @test same(a -> compress_coils(a, 3; method).sensitivity_maps)
+        @test size(compress_coils(plain, 3; method).kspace_data) == (Nx, Ny, 3, Nz)
+    end
+
+    # A 3D k-space subsampled over ky-kz is compacted to (kx, sample, coil): its coil axis is 3,
+    # while the maps keep theirs on 4.
+    mask = rand(Xoshiro(5), Bool, 8, 8)
+    mask[4:5, 4:5] .= true
+    ksp3 = randn(Xoshiro(6), ComplexF32, 8, count(mask), Nc)
+    maps3 = randn(Xoshiro(7), ComplexF32, 8, 8, 8, Nc)
+    sub = CartesianAcquisitionInfo(ksp3; is3D = true, subsampling = (:, mask), sensitivity_maps = maps3)
+    white = prewhiten(sub, Ψ)
+    L = cholesky(Hermitian(Ψ)).L
+    @test white.kspace_data ≈ permutedims(reshape(L \ reshape(permutedims(ksp3, (3, 1, 2)), Nc, :), Nc, 8, :), (2, 3, 1))
+    @test size(compress_coils(sub, 2).sensitivity_maps) == (8, 8, 8, 2)
+
+    # Non-Cartesian k-space, (sample, spoke, coil): the coil axis follows the sample axes.
+    traj = rand(Xoshiro(8), Float32, 2, 16, 8) .- 0.5f0
+    nc = NonCartesianAcquisitionInfo(randn(Xoshiro(9), ComplexF32, 16, 8, Nc); trajectory = traj, image_size = (16, 16))
+    @test size(compress_coils(nc, 2).kspace_data) == (16, 8, 2)
+
+    # Single-channel data has no coil axis to act on.
+    @test_throws "have no coil axis" prewhiten(CartesianAcquisitionInfo(ksp[:, :, 1, 1]; is3D = false), ones(ComplexF32, 1, 1))
+end
+
+@testitem "Geometric coil compression follows shifted_image_dims and is Cartesian only" tags = [:preprocessing, :acquisition, :reconstruction] setup = [SyntheticCoils] begin
+    using Test
+    using Ristretto
+    using Ristretto: CartesianAcquisitionInfo, NonCartesianAcquisitionInfo
+    using NamedDims
+    using FFTW: fft, fftshift, ifftshift
+    using LinearAlgebra: norm
+
+    # Scanner data reconstructs onto the centered image grid, so its maps are centered along x while
+    # the per-readout matrices are indexed by the uncentered hybrid position. Compressing both
+    # consistently must reconstruct what the uncompressed data does.
+    Nx, Ny, Nc = 48, 48, 8
+    truth = zeros(ComplexF32, Nx, Ny)
+    truth[14:22, 20:32] .= 1
+    truth[18, 26] = 3
+    maps = synthetic_sensitivities(ComplexF32, Nx, Ny, Nc)
+    coil_images = maps .* truth
+    ksp = NamedDimsArray{(:kx, :ky, :coil)}(ComplexF32.(fftshift(fft(ifftshift(coil_images, (1, 2)), (1, 2)), (1, 2))))
+    acq = CartesianAcquisitionInfo(
+        ksp; is3D = false, shifted_image_dims = (:x, :y),
+        sensitivity_maps = NamedDimsArray{(:x, :y, :coil)}(maps),
+    )
+    relerr(a, b) = norm(unname(a) - unname(b)) / norm(unname(b))
+    reference = reconstruct(acq; verbosity = Silent())
+    @test relerr(reference, truth) < 1.0e-4
+    for method in (SVDCompression(), GeometricCompression())
+        @test relerr(reconstruct(compress_coils(acq, 4; method); verbosity = Silent()), reference) < 0.01
+    end
+    # Integer and Symbol forms of shifted_image_dims name the same axes.
+    acq_int = CartesianAcquisitionInfo(acq; shifted_image_dims = (1, 2))
+    @test compress_coils(acq_int, 4; method = GeometricCompression()).sensitivity_maps ==
+        compress_coils(acq, 4; method = GeometricCompression()).sensitivity_maps
+
+    # Non-Cartesian data has no Cartesian readout to compress along.
+    traj = NamedDimsArray{(:coord, :sample, :spoke)}(rand(Float32, 2, 16, 8) .- 0.5f0)
+    nksp = NamedDimsArray{(:sample, :spoke, :coil)}(randn(ComplexF32, 16, 8, Nc))
+    nc = NonCartesianAcquisitionInfo(nksp; trajectory = traj, image_size = (16, 16))
+    @test_throws "use SVDCompression" compress_coils(nc, 4; method = GeometricCompression())
+    @test_throws "use SVDCompression" coil_compression_matrix(nksp, 4; method = GeometricCompression())
+    C_geom = coil_compression_matrix(acq, 4; method = GeometricCompression())
+    @test_throws "non-Cartesian" compress_coils(nksp, C_geom[:, :, 1:16])
+    @test_throws "use SVDCompression" compress_coils(nc, C_geom[:, :, 1:16])
+    @test_throws "contain neither :x nor :kx" compress_coils(NamedDimsArray{(:a, :b, :coil)}(randn(ComplexF32, Nx, 4, Nc)), C_geom)
+end
+
+@testitem "ESPIRiT eigenvalues are on a [0, 1] scale and mask the background" tags = [:preprocessing, :acquisition] begin
+    using Test
+    using Ristretto
+    using Ristretto: CartesianAcquisitionInfo
+    using NamedDims
+    using FFTW: fft, fftshift, ifftshift
+    using Random: Xoshiro
+    using Statistics: mean
+
+    # A square object in a noisy acquisition: with the default threshold the maps vanish away from
+    # the object and nowhere inside it, at any image size and data scale.
+    function espirit_support(N; scale = 1, method = ESPIRiT())
+        img = zeros(ComplexF32, N, N)
+        a = N ÷ 4
+        img[(a + 1):(N - a), (a + 1):(N - a)] .= 1
+        k = fftshift(fft(ifftshift(img .* ComplexF32.(coil_sensitivities((N, N), 4)), (1, 2)), (1, 2)), (1, 2))
+        k .+= 0.01f0 * maximum(abs, k) .* randn(Xoshiro(1), ComplexF32, size(k))
+        acq = CartesianAcquisitionInfo(NamedDimsArray{(:kx, :ky, :coil)}(scale .* k); is3D = false, shifted_image_dims = (:x, :y))
+        maps = unname(estimate_sensitivities(acq; method).sensitivity_maps)
+        zeroed = dropdims(sum(abs2, maps; dims = 3); dims = 3) .== 0
+        far = trues(N, N)
+        far[(a - 1):(N - a + 2), (a - 1):(N - a + 2)] .= false
+        return (; maps, inside = count(zeroed[abs.(img) .> 0]), far = mean(zeroed[far]))
+    end
+    for N in (32, 64)
+        s = espirit_support(N)
+        @test s.inside == 0
+        @test s.far > 0.75
+    end
+    @test espirit_support(32; scale = 1000).maps ≈ espirit_support(32).maps
+    @test espirit_support(32; method = ESPIRiT(eigenvalue_threshold = 0)).far == 0
+end
+
+@testitem "Sensitivity estimation: calibration window checks" tags = [:preprocessing, :acquisition] begin
+    using Test
+    using Ristretto
+    using Ristretto: _calibration_ranges
+
+    # The window is centered on n ÷ 2 + 1, keeps every line of an odd size, and is clamped to the axis.
+    @test _calibration_ranges((32, 31), 5) == (15:19, 14:18)
+    @test _calibration_ranges((32, 31), 24) == (5:28, 4:27)
+    @test _calibration_ranges((16, 12), (40, 7)) == (1:16, 4:10)
+    @test_throws "one entry per spatial dimension" _calibration_ranges((16, 12), (8, 8, 8))
+
+    ksp = randn(ComplexF32, 16, 16, 4)
+    @test size(estimate_sensitivities(ksp; method = SelfCalibrating(calib_size = (40, 40)))) == (16, 16, 4)
+    @test size(estimate_sensitivities(ksp; method = ESPIRiT(calib_size = (40, 9), kernel_size = 6))) == (16, 16, 4)
+    @test_throws "ESPIRiT kernel_size (6, 6) does not fit in the calibration region (16, 5)" estimate_sensitivities(
+        ksp; method = ESPIRiT(calib_size = (24, 5), kernel_size = 6)
+    )
+end
+
+@testitem "Noise covariance: coil axis defaults and errors" tags = [:preprocessing, :acquisition] begin
+    using Test
+    using Ristretto
+    using LinearAlgebra
+    using Random: Xoshiro
+
+    Nc = 4
+    A = randn(Xoshiro(1), ComplexF64, Nc, Nc)
+    L = cholesky(Hermitian(A * A' + I)).L
+    noise = permutedims(L * randn(Xoshiro(2), ComplexF64, Nc, 20_000))   # (samples, coils)
+    @test estimate_noise_covariance(noise) ≈ estimate_noise_covariance(noise; coil_dim = 2)
+    @test isapprox(estimate_noise_covariance(noise), L * L'; rtol = 0.1)
+
+    @test_throws "coil_dim = 3 is not a dimension of the 2-dimensional data" estimate_noise_covariance(noise; coil_dim = 3)
+    @test_throws "coil_dim = :coil is not a dimension" estimate_noise_covariance(noise; coil_dim = :coil)
+    @test_throws "defaults to dimension 3, which the 1-dimensional data does not have" prewhiten(randn(ComplexF64, 8), ones(1, 1))
 end

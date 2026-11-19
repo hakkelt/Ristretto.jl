@@ -184,6 +184,15 @@ end
     bent[:, 1:8, :] .*= 1.2
     acq = NonCartesianAcquisitionInfo(data(nominal); trajectory = bent, image_size = (32, 32))
     @test_throws ArgumentError estimate_gradient_delays(acq; method = RING())
+
+    # Center-out spokes start at k = 0: neither estimator has a profile on both sides to compare.
+    N = 64
+    center_out = spokes(golden(40), N; offset = N ÷ 2)
+    @test all(iszero, center_out[:, 1, :])
+    acq = NonCartesianAcquisitionInfo(data(center_out); trajectory = center_out, image_size = (32, 32))
+    @test_throws "at least region = 5.0 samples on both sides" estimate_gradient_delays(acq; method = RING())
+    @test_throws "at least max_delay = 8.0 samples on both sides" estimate_gradient_delays(acq; method = OpposingSpokes())
+    @test_throws "spoke 1 has k = 0 at sample 1.0 of 64" correct_gradient_delays(acq)
 end
 
 @testitem "Gradient delays: RING starts and per-spoke phase" tags = [:preprocessing, :acquisition] setup = [DelaySim] begin

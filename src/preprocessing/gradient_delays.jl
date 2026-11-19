@@ -39,7 +39,8 @@ opposed spokes — use [`RING`](@ref) for it.
 Keyword arguments:
 - `fov`: width of the object window the profiles are low-pass filtered with, as a fraction of
   the image field of view (the projection is cropped to it before the shift is measured);
-- `max_delay`: largest delay searched, in readout samples;
+- `max_delay`: largest delay searched, in readout samples; every spoke must have at least this
+  many samples on both sides of its nominal k = 0 (center-out spokes are rejected);
 - `tolerance`: largest deviation from exactly opposed directions accepted for a pair, in degrees.
 
 The shift is found by sub-sample cross-correlation of the complex profiles, summed over coils
@@ -89,7 +90,9 @@ Keyword arguments:
 - `fov`: object window (fraction of the image field of view) the profiles are low-pass
   filtered with before interpolation;
 - `region`: half-width of the searched window around the nominal k-space centre, in readout
-  samples; it must contain the intersection points (a few samples for typical delays);
+  samples; it must contain the intersection points (a few samples for typical delays), and every
+  spoke must have at least this many samples on both sides of its nominal k = 0 (center-out
+  spokes are rejected);
 - `upsampling`: interpolation factor of the search grid (resolution `1/upsampling` samples);
 - `pairs`: number of partner spokes per spoke;
 - `init`: start of the joint refinement, `:auto`, `:intersections`, `:opposing` or `:grid`
@@ -147,7 +150,8 @@ Estimates the gradient delay tensor from the k-space data of a radial acquisitio
 `(dx = Sxx, dy = Syy, dxy = Sxy)` in trajectory units: a spoke with direction ``\\mathbf n`` was
 actually sampled ``S\\mathbf n`` away from its nominal position.
 
-The spokes must be straight with uniformly spaced samples; only the first two trajectory
+The spokes must be straight with uniformly spaced samples and pass through k = 0 (not center-out);
+only the first two trajectory
 coordinates (the in-plane ones) are used. Coils and any other k-space dimension are combined.
 
 A k-space on a device (GPU) is not copied to the host: the readouts are projected onto the
@@ -192,7 +196,7 @@ function _spoke_angles(traj::AbstractArray)
 end
 
 """
-    _spoke_profiles(traj, ksp, fov, image_width) -> (angles, dr, xs, P)
+    _spoke_profiles(traj, ksp, fov, image_width, margin, margin_name) -> (angles, dr, xs, P)
 
 Shared preprocessing of both estimators. Every spoke is described by its angle and, for each
 coil, by its projection `P[:, spoke, channel]` (the centred DFT of the readout, frequencies `xs`),
@@ -203,8 +207,15 @@ cropped to the object window and phase-referenced so that
 is the spoke's k-space value at the *nominal* position `u` samples from k = 0 along the spoke.
 Sample spacing `dr` is in trajectory units. Referencing every spoke to its own nominal k = 0
 removes any convention about which sample holds k = 0 (even or odd readouts, shifted grids).
+
+Every spoke must pass through k = 0 with at least `margin` samples (the estimator's search range,
+named `margin_name` in the error) on either side of it; a center-out spoke, which starts at k = 0,
+has no profile on one side to compare, and is rejected.
 """
-function _spoke_profiles(traj::AbstractArray, ksp::AbstractArray, fov::Real, image_width::Integer)
+function _spoke_profiles(
+        traj::AbstractArray, ksp::AbstractArray, fov::Real, image_width::Integer,
+        margin::Real, margin_name::AbstractString,
+    )
     N = size(traj, 2)
     Nspokes = size(traj, 3)
     @argcheck N >= 8 "gradient delay estimation needs at least 8 samples per spoke (got $N)"
@@ -215,6 +226,10 @@ function _spoke_profiles(traj::AbstractArray, ksp::AbstractArray, fov::Real, ima
     # Nominal position of sample m0 along its spoke, in samples: zero when k = 0 is sample m0.
     m0 = N ÷ 2 + 1
     c = [(traj[1, m0, s] * cos(angles[s]) + traj[2, m0, s] * sin(angles[s])) / dr for s in 1:Nspokes]
+    for s in 1:Nspokes
+        k0 = m0 - c[s]  # fractional sample index of the nominal k = 0
+        @argcheck min(k0 - 1, N - k0) >= margin "gradient delay estimation needs spokes that pass through k = 0 with at least $margin_name = $margin samples on both sides of it; spoke $s has k = 0 at sample $(round(k0; digits = 2)) of $N (center-out spokes are not supported)"
+    end
     # Projection frequencies kept: positions x / (N dr) pixels inside ±fov · image_width / 2,
     # symmetric so that x and -x are both present (the opposed-spoke match needs both).
     K = min(floor(Int, fov * image_width * N * dr / 2), (N - 1) ÷ 2)
@@ -254,7 +269,7 @@ function _project_readouts_device(data::AbstractArray, xs, m0)
 end
 
 function _estimate_delays_core(traj::AbstractArray, ksp::AbstractArray, method::OpposingSpokes, image_width::Integer)
-    angles, dr, xs, P = _spoke_profiles(traj, ksp, method.fov, image_width)
+    angles, dr, xs, P = _spoke_profiles(traj, ksp, method.fov, image_width, method.max_delay, "max_delay")
     S = _opposing_tensor(angles, xs, P, size(traj, 2), method)
     return (dx = S[1] * dr, dy = S[2] * dr, dxy = S[3] * dr)
 end
@@ -355,7 +370,7 @@ function _maximise_1d(f, grid, fgrid, step; iters = 40)
 end
 
 function _estimate_delays_core(traj::AbstractArray, ksp::AbstractArray, method::RING, image_width::Integer)
-    angles, dr, xs, P = _spoke_profiles(traj, ksp, method.fov, image_width)
+    angles, dr, xs, P = _spoke_profiles(traj, ksp, method.fov, image_width, method.region, "region")
     init = method.init
     if init === :auto
         init = _full_circle(angles, deg2rad(OpposingSpokes().tolerance)) ? :opposing : :grid

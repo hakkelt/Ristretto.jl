@@ -291,14 +291,17 @@ side_by_side(
 # - **`AdaptiveCombine(; kernel_size)`** (Walsh 2000) — no calibration region at all. Around every
 #   pixel it forms the `kernel_size × kernel_size` local channel correlation matrix and takes its
 #   dominant eigenvector as the local sensitivity vector, which is the SNR-optimal combination at
-#   that pixel. *Use it when there is no ACS block*, or when the pattern is irregular; the maps
-#   are smooth, but the per-pixel eigenvector is only determined up to a phase, so the phase of
-#   the combined image is not the object's.
+#   that pixel. It transforms the whole k-space as given, so *it needs fully sampled k-space*, as
+#   here: on undersampled data the coil images are aliased and so are the maps. The maps are
+#   smooth, but the per-pixel eigenvector is only determined up to a phase, so the phase of the
+#   combined image is not the object's.
 # - **`ESPIRiT(; calib_size, kernel_size, eigenvalue_threshold, subspace_threshold)`**
 #   (Uecker 2014) — the autocalibrating one. It builds a calibration matrix from the same central
 #   block, keeps the subspace whose singular values pass `subspace_threshold`, and takes, per
-#   pixel, the eigenvectors of the operator built from that subspace. Every pixel whose leading
-#   eigenvalue falls below `eigenvalue_threshold` is declared *outside* the object and its map is
+#   pixel, the eigenvectors of the operator built from that subspace. Those eigenvalues lie in
+#   [0, 1], close to 1 inside the object, whatever the data scale or image size. Every pixel whose
+#   leading eigenvalue falls below `eigenvalue_threshold` (default 0.8) is declared *outside* the
+#   object and its map is
 #   set to zero — a built-in support mask no other estimator here produces, which is what a
 #   SENSE-type reconstruction wants and why it is the usual default for real data. It costs the
 #   most of the three, and it is the only one with two thresholds to think about.

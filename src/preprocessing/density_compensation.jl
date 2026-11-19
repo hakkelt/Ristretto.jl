@@ -249,12 +249,31 @@ function _polygon_area_2d(poly::Vector{Tuple{Float64, Float64}})
     return abs(area) / 2.0
 end
 
+# Coincident samples (the k = 0 sample of every radial spoke, say) share one Voronoi cell: its
+# area is computed once, over the distinct positions only, and split evenly between them. A
+# coincident pair has no bisector, so clipping one by the other would leave each the whole cell.
 function _compute_voronoi_2d(pts::AbstractMatrix{T}; bounds = (-0.5, 0.5, -0.5, 0.5)) where {T <: Real}
-    M = size(pts, 2)
-    areas = zeros(T, M)
-    xmin, xmax, ymin, ymax = Float64.(bounds)
+    # `+ 0.0` turns -0.0 into 0.0, which `isequal` (and so the grouping) tells apart.
+    positions = [(Float64(pts[1, i]) + 0.0, Float64(pts[2, i]) + 0.0) for i in axes(pts, 2)]
+    group = Dict{Tuple{Float64, Float64}, Int}()
+    owner = [get!(group, p, length(group) + 1) for p in positions]
+    distinct = Vector{Tuple{Float64, Float64}}(undef, length(group))
+    for (p, g) in group
+        distinct[g] = p
+    end
+    multiplicity = zeros(Int, length(distinct))
+    for g in owner
+        multiplicity[g] += 1
+    end
+    cell = _voronoi_cell_areas(distinct, bounds)
+    return T[cell[g] / multiplicity[g] for g in owner]
+end
 
-    coords = [(Float64(pts[1, i]), Float64(pts[2, i])) for i in 1:M]
+# Areas of the Voronoi cells of distinct points, clipped to `bounds`.
+function _voronoi_cell_areas(coords::Vector{Tuple{Float64, Float64}}, bounds)
+    M = length(coords)
+    areas = zeros(M)
+    xmin, xmax, ymin, ymax = Float64.(bounds)
 
     Threads.@threads for i in 1:M
         p_i = coords[i]
@@ -273,7 +292,7 @@ function _compute_voronoi_2d(pts::AbstractMatrix{T}; bounds = (-0.5, 0.5, -0.5, 
             c = (p_j[1]^2 + p_j[2]^2 - (p_i[1]^2 + p_i[2]^2)) / 2.0
             poly = _clip_polygon_2d(poly, n, c)
         end
-        areas[i] = T(_polygon_area_2d(poly))
+        areas[i] = _polygon_area_2d(poly)
     end
     return areas
 end

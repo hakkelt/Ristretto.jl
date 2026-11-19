@@ -23,6 +23,10 @@ end
 
 Adaptive coil sensitivity estimation and combination via local correlation matrix eigenanalysis (Walsh et al. 2000).
 Needs no separate calibration region and produces smooth, SNR-optimal sensitivity maps.
+
+The coil images are the inverse Fourier transform of the whole k-space as given, so the k-space
+must be fully sampled (or the image already alias-free): on undersampled k-space the coil images
+are aliased, and the maps reproduce that aliasing instead of the coil sensitivities.
 """
 struct AdaptiveCombine{T} <: SensitivityEstimation
     kernel_size::T
@@ -32,9 +36,18 @@ struct AdaptiveCombine{T} <: SensitivityEstimation
 end
 
 """
-    ESPIRiT(; calib_size = 24, kernel_size = 6, eigenvalue_threshold = 0.02, subspace_threshold = 0.05)
+    ESPIRiT(; calib_size = 24, kernel_size = 6, eigenvalue_threshold = 0.8, subspace_threshold = 0.05)
 
 Eigenvalue-based sensitivity estimation (Uecker et al. 2014) from the central calibration subspace.
+
+The calibration matrix of the central `calib_size` region is built from `kernel_size` patches,
+and the singular vectors whose singular values are at least `subspace_threshold` times the
+largest span the signal subspace. At every pixel the map is the leading eigenvector of the
+operator that projects onto that subspace, whose eigenvalues lie in `[0, 1]`: close to 1 where
+the coil images are consistent with the calibration data (inside the object), lower outside it.
+Pixels whose leading eigenvalue is below `eigenvalue_threshold` get zero maps, which masks the
+background; `eigenvalue_threshold = 0` keeps every pixel. The eigenvalues do not depend on the
+scale of the data or on the image size. The default 0.8 is the crop value of BART's `ecalib`.
 """
 struct ESPIRiT{T1, T2, T3, T4} <: SensitivityEstimation
     calib_size::T1
@@ -44,7 +57,7 @@ struct ESPIRiT{T1, T2, T3, T4} <: SensitivityEstimation
     function ESPIRiT(;
             calib_size = 24,
             kernel_size = 6,
-            eigenvalue_threshold = 0.02,
+            eigenvalue_threshold = 0.8,
             subspace_threshold = 0.05,
         )
         return new{typeof(calib_size), typeof(kernel_size), typeof(eigenvalue_threshold), typeof(subspace_threshold)}(
@@ -361,6 +374,19 @@ end
 
 # Core algorithm implementations
 
+# The central calibration window along each spatial axis: `calib_size` (an integer, or one entry
+# per axis) samples centered on the k-space center `n ÷ 2 + 1`, clamped to the axis length.
+function _calibration_ranges(spatial_dims::Tuple, calib_size)
+    @argcheck !(calib_size isa Tuple) || length(calib_size) == length(spatial_dims) "calib_size $calib_size must have one entry per spatial dimension ($(length(spatial_dims)))"
+    return ntuple(length(spatial_dims)) do d
+        n = spatial_dims[d]
+        K_d = min(n, calib_size isa Tuple ? calib_size[d] : calib_size)
+        @argcheck K_d >= 1 "calib_size must be positive, got $calib_size"
+        start = n ÷ 2 + 1 - K_d ÷ 2
+        start:(start + K_d - 1)
+    end
+end
+
 function _estimate_sensitivities_core(
         kspace::AbstractArray{T, N},
         method::SelfCalibrating,
@@ -378,11 +404,7 @@ function _estimate_sensitivities_core(
 
     # Windowed calibration region
     cal_ksp = zeros(complex(T), size(ksp_trailing))
-    ranges = ntuple(length(spatial_dims)) do d
-        K_d = cal_size isa Tuple ? cal_size[d] : min(spatial_dims[d], cal_size)
-        c_d = spatial_dims[d] ÷ 2 + 1
-        (c_d - K_d ÷ 2):(c_d + K_d ÷ 2 - 1)
-    end
+    ranges = _calibration_ranges(spatial_dims, cal_size)
 
     W = ones(real(T), map(length, ranges))
     for d in 1:length(spatial_dims)
@@ -471,15 +493,13 @@ function _estimate_sensitivities_core(
     cal_size = method.calib_size
     K = method.kernel_size
 
-    ranges = ntuple(length(spatial_dims)) do d
-        K_d = cal_size isa Tuple ? cal_size[d] : min(spatial_dims[d], cal_size)
-        c_d = spatial_dims[d] ÷ 2 + 1
-        (c_d - K_d ÷ 2):(c_d + K_d ÷ 2 - 1)
-    end
+    ranges = _calibration_ranges(spatial_dims, cal_size)
     calib = ksp_trailing[ranges..., :]
 
     cal_dims = map(length, ranges)
+    @argcheck !(K isa Tuple) || length(K) == length(spatial_dims) "kernel_size $K must have one entry per spatial dimension ($(length(spatial_dims)))"
     kernel_dims = ntuple(i -> K isa Tuple ? K[i] : K, length(spatial_dims))
+    @argcheck all(cal_dims .>= kernel_dims) "ESPIRiT kernel_size $kernel_dims does not fit in the calibration region $cal_dims (calib_size = $cal_size, clamped to the k-space size $spatial_dims)"
     num_patches_per_dim = ntuple(i -> cal_dims[i] - kernel_dims[i] + 1, length(spatial_dims))
     num_patches = prod(num_patches_per_dim)
     patch_dim = prod(kernel_dims) * Nc
@@ -511,14 +531,17 @@ function _estimate_sensitivities_core(
             padded[init_ranges...] = flipped[init_ranges..., c]
             shift_amounts = ntuple(i -> -(kernel_dims[i] ÷ 2), length(spatial_dims))
             padded = circshift(padded, shift_amounts)
-            V_img[fill(:, length(spatial_dims))..., c, v_idx] .= (ℱ * padded) .* sqrt(prod(spatial_dims))
+            V_img[fill(:, length(spatial_dims))..., c, v_idx] .= ℱ * padded
         end
     end
 
+    # `ℱ` is the unnormalized DFT, so `V_r V_rᴴ` is the image-space projection operator times the
+    # kernel volume; dividing by it puts the eigenvalues on [0, 1].
+    kernel_volume = prod(kernel_dims)
     sens_trailing = zeros(complex(T), size(ksp_trailing))
     for idx in CartesianIndices(spatial_dims)
         V_r = reshape(V_img[idx, :, :], Nc, num_vecs)
-        W = V_r * V_r'
+        W = (V_r * V_r') ./ kernel_volume
         F_eig = eigen(Hermitian(W))
         val = F_eig.values[end]
         vec_max = F_eig.vectors[:, end]

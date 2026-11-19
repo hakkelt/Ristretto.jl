@@ -6,22 +6,54 @@ Abstract type representing receiver coil compression algorithms.
 abstract type CoilCompression end
 
 """
-    _resolve_coil_dim(data, coil_dim) -> Int
+    _resolve_coil_dim(data, coil_dim; fallback) -> Int
 
 Resolve the coil axis of `data`: an explicit `coil_dim` (a `Symbol` name or integer index), else
-the `:coil` dimension of a `NamedDimsArray`, else the trailing-dims convention (4 if `ndims ≥ 4`,
-otherwise 3). Throws if the result is out of range.
+the `:coil` dimension of a `NamedDimsArray`, else `fallback` (by default the trailing-dims
+convention: 4 if `ndims ≥ 4`, otherwise 3). Throws if the result is not a dimension of `data`.
 """
 function _resolve_coil_dim(data::AbstractArray, coil_dim; fallback::Int = ndims(data) >= 4 ? 4 : 3)
-    c_idx = if !isnothing(coil_dim)
-        coil_dim isa Symbol ? findfirst(==(coil_dim), dimnames(data)) : coil_dim
+    if !isnothing(coil_dim)
+        c_idx = coil_dim isa Symbol ? findfirst(==(coil_dim), dimnames(data)) : coil_dim
+        @argcheck !isnothing(c_idx) && 1 <= c_idx <= ndims(data) "Invalid coil dimension: coil_dim = $(repr(coil_dim)) is not a dimension of the $(ndims(data))-dimensional data$(data isa NamedDimsArray ? " $(dimnames(data))" : "")"
+        return Int(c_idx)
     elseif data isa NamedDimsArray && :coil ∈ dimnames(data)
-        findfirst(==(:coil), dimnames(data))
-    else
-        fallback
+        return findfirst(==(:coil), dimnames(data))
     end
-    @argcheck !isnothing(c_idx) && 1 <= c_idx <= ndims(data) "Invalid coil dimension"
-    return c_idx
+    @argcheck 1 <= fallback <= ndims(data) "Invalid coil dimension: the coil axis defaults to dimension $fallback, which the $(ndims(data))-dimensional data does not have; pass `coil_dim`"
+    return fallback
+end
+
+"""
+    _kspace_coil_dim(acq::AcquisitionInfo), _maps_coil_dim(acq::AcquisitionInfo)
+
+The coil axis of an acquisition's k-space and of its sensitivity maps, as `_resolve_coil_dim`
+accepts it: `:coil` for named data, else the position the acquisition's layout gives it. In
+k-space the coil axis follows the sample axes, which a Cartesian subsampling mask can join (a 3D
+k-space subsampled over ky-kz has its coils on dimension 3); in the maps it follows the spatial
+image axes.
+"""
+function _kspace_coil_dim(acq::AcquisitionInfo)
+    ksp = acq.kspace_data
+    @argcheck !isnothing(ksp) "this acquisition carries no k-space data"
+    position = _get_sample_dims_count(acq) + 1
+    trailing = acq isa NonCartesianAcquisitionInfo ? _frame_dims(acq) : 0
+    return _layout_coil_dim(ksp, position, ndims(ksp) >= position + trailing, "k-space")
+end
+
+function _maps_coil_dim(acq::AcquisitionInfo)
+    maps = acq.sensitivity_maps
+    position = length(acq.image_size) + 1
+    return _layout_coil_dim(maps, position, ndims(maps) >= position, "sensitivity maps")
+end
+
+function _layout_coil_dim(data::AbstractArray, position::Int, has_axis::Bool, what::AbstractString)
+    if data isa NamedDimsArray
+        @argcheck :coil ∈ dimnames(data) "the acquisition's $what $(dimnames(data)) have no :coil dimension"
+        return :coil
+    end
+    @argcheck has_axis "the acquisition's $what (size $(size(data))) have no coil axis: it would be dimension $position"
+    return position
 end
 
 """
@@ -119,16 +151,26 @@ the same coil array (a calibration scan and the scan it calibrates, say).
 For `SVDCompression` the matrix has size `(n_virtual, n_coils)`; for `GeometricCompression`, which
 has one matrix per position along the readout, `(n_virtual, n_coils, n_readout)`.
 
-`coil_dim` names or indexes the coil axis; by default it is the `:coil` dimension of named data,
-else dimension 4 of data with four or more dimensions and dimension 3 otherwise.
+For an acquisition the coil axis is the `:coil` dimension of named k-space, else the one that
+follows the sample axes. For an array, `coil_dim` names or indexes it; by default it is the
+`:coil` dimension of named data, else dimension 4 of data with four or more dimensions and
+dimension 3 otherwise.
+
+`GeometricCompression` is defined for Cartesian k-space only, whose first axis is a fully sampled
+readout; a non-Cartesian acquisition, or named data with a `:sample` axis, throws.
 """
 function coil_compression_matrix(
         acq::AcquisitionInfo, n_virtual::Integer;
-        method::CoilCompression = SVDCompression(), coil_dim = nothing,
+        method::CoilCompression = SVDCompression(),
     )
     _reject_partitioned(acq.kspace_data, "coil compression")
-    return coil_compression_matrix(acq.kspace_data, n_virtual; method, coil_dim)
+    _reject_noncartesian_gcc(acq, method)
+    return coil_compression_matrix(acq.kspace_data, n_virtual; method, coil_dim = _kspace_coil_dim(acq))
 end
+
+_reject_noncartesian_gcc(acq::AcquisitionInfo, method) =
+    acq isa NonCartesianAcquisitionInfo && method isa GeometricCompression &&
+    throw(ArgumentError("GeometricCompression compresses along a fully sampled Cartesian readout, which a non-Cartesian acquisition does not have; use SVDCompression"))
 
 function coil_compression_matrix(
         data::AbstractArray, n_virtual::Integer;
@@ -146,7 +188,9 @@ function _coil_compression_matrix(::SVDCompression, data::AbstractArray, n_virtu
     return Matrix(_dominant_coil_vectors(flat_data, n_virtual)') # (n_virtual, Nc)
 end
 
-function _coil_compression_matrix(::GeometricCompression, data::AbstractArray, n_virtual::Int, c_idx::Int)
+function _coil_compression_matrix(method::GeometricCompression, data::AbstractArray, n_virtual::Int, c_idx::Int)
+    data isa NamedDimsArray && :sample ∈ dimnames(data) &&
+        throw(ArgumentError("GeometricCompression compresses along a fully sampled Cartesian readout; data with a :sample axis $(dimnames(data)) are non-Cartesian, use SVDCompression"))
     # The per-readout spectra are formed on the host.
     raw = _adapt_any(Array, unname(data))
     Nc = size(raw, c_idx)
@@ -178,9 +222,9 @@ _coil_compression_matrix(method::CoilCompression, data, n_virtual, c_idx) =
     throw(ArgumentError("Unknown coil compression method: $(typeof(method))"))
 
 """
-    compress_coils(acq::AcquisitionInfo, n_virtual::Integer; method = SVDCompression(), coil_dim = nothing)
+    compress_coils(acq::AcquisitionInfo, n_virtual::Integer; method = SVDCompression())
     compress_coils(data::AbstractArray, n_virtual::Integer; method = SVDCompression(), coil_dim = nothing)
-    compress_coils(acq::AcquisitionInfo, C::AbstractArray; coil_dim = nothing)
+    compress_coils(acq::AcquisitionInfo, C::AbstractArray)
     compress_coils(data::AbstractArray, C::AbstractArray; coil_dim = nothing, image_space = nothing)
 
 Compress multi-coil k-space data to fewer virtual channels and return the compressed acquisition
@@ -191,14 +235,21 @@ With a channel count `n_virtual` the compression matrix is computed from the dat
 [`coil_compression_matrix`](@ref), that matrix is applied: `(n_virtual, n_coils)` for one matrix for
 the whole data set, `(n_virtual, n_coils, n_readout)` for one per readout position.
 
-`coil_dim` names or indexes the coil axis; by default it is the `:coil` dimension of named data,
-else dimension 4 of data with four or more dimensions and dimension 3 otherwise.
+For an acquisition the coil axes of the k-space and of the maps are taken from their `:coil`
+dimension, else from the acquisition's layout: in k-space the coil axis follows the sample axes, in
+the maps it follows the spatial image axes. For an array, `coil_dim` names or indexes the coil
+axis; by default it is the `:coil` dimension of named data, else dimension 4 of data with four or
+more dimensions and dimension 3 otherwise.
 
 A per-readout matrix is applied along the readout of k-space after an inverse Fourier transform
 along it, and directly to image-space data such as sensitivity maps. `image_space` (`true` or
 `false`) says which `data` is; by default it is read from the dimension names (image space when
-`:x` is present or `:kx` absent), and an unnamed array with a per-readout matrix throws. The
-acquisition methods and `compress_coils(data, n_virtual)` set it themselves.
+`:x` is present, k-space when `:kx` is present), and other names, or an unnamed array, with a
+per-readout matrix throw. The acquisition methods and `compress_coils(data, n_virtual)` set it
+themselves. The acquisition method also accounts for an `:x` axis listed in
+`shifted_image_dims`: such maps are centered, while the per-readout matrices are indexed by the
+uncentered position along the readout. Per-readout compression is defined for Cartesian data
+only; a non-Cartesian acquisition throws.
 
 # Example
 ```julia
@@ -210,9 +261,9 @@ acq = compress_coils(acq, C)                      # ... apply to another scan
 """
 function compress_coils(
         acq::AcquisitionInfo, n_virtual::Integer;
-        method::CoilCompression = SVDCompression(), coil_dim = nothing,
+        method::CoilCompression = SVDCompression(),
     )
-    return compress_coils(acq, coil_compression_matrix(acq, n_virtual; method, coil_dim); coil_dim)
+    return compress_coils(acq, coil_compression_matrix(acq, n_virtual; method))
 end
 
 # The matrix is computed from k-space, so the data it is applied to here is k-space.
@@ -224,13 +275,28 @@ function compress_coils(
     return compress_coils(data, C; coil_dim, image_space = false)
 end
 
-function compress_coils(acq::AcquisitionInfo, C::AbstractArray; coil_dim = nothing)
+function compress_coils(acq::AcquisitionInfo, C::AbstractArray)
     _reject_partitioned(acq.kspace_data, "coil compression")
-    compressed_ksp = compress_coils(acq.kspace_data, C; coil_dim, image_space = false)
-    compressed_sens = isnothing(acq.sensitivity_maps) ? nothing :
-        compress_coils(acq.sensitivity_maps, C; coil_dim, image_space = true)
+    per_readout = ndims(C) == 3
+    per_readout && _reject_noncartesian_gcc(acq, GeometricCompression())
+    compressed_ksp = compress_coils(acq.kspace_data, C; coil_dim = _kspace_coil_dim(acq), image_space = false)
+    compressed_sens = if isnothing(acq.sensitivity_maps)
+        nothing
+    else
+        # Entry `i` of a per-readout matrix belongs to readout position `i` of the uncentered
+        # hybrid space, so maps centered along x take the matrices in fftshifted order.
+        C_maps = per_readout && _x_is_shifted(acq) ? fftshift(_to_host(C), 3) : C
+        compress_coils(acq.sensitivity_maps, C_maps; coil_dim = _maps_coil_dim(acq), image_space = true)
+    end
     return AcquisitionInfo(acq; kspace_data = compressed_ksp, sensitivity_maps = compressed_sens)
 end
+
+function _x_is_shifted(acq::CartesianAcquisitionInfo)
+    isempty(acq.shifted_image_dims) && return false
+    shifted = _normalize_shifted_dims(acq.shifted_image_dims, acq.is3D, acq.kspace_data, "shifted_image_dims", (:x, :y, :z))
+    return 1 in shifted
+end
+_x_is_shifted(::AcquisitionInfo) = false
 
 function compress_coils(data::AbstractArray, C::AbstractMatrix; coil_dim = nothing, image_space = nothing)
     c_idx = _resolve_coil_dim(data, coil_dim)
@@ -278,9 +344,16 @@ end
 
 # Whether `data` is in image space (sensitivity maps) or k-space. Per-readout matrices act along the
 # readout in the hybrid (x, ky, kz) space, so k-space is first transformed along its first axis and
-# image-space data is not. Named data says which it is; plain arrays must be told.
+# image-space data is not. Named data says which it is through `:x` or `:kx`; plain arrays must be
+# told.
 function _is_image_space(data, image_space)
     image_space isa Bool && return image_space
-    data isa NamedDimsArray && return :x ∈ dimnames(data) || :kx ∉ dimnames(data)
+    if data isa NamedDimsArray
+        names = dimnames(data)
+        :x ∈ names && return true
+        :kx ∈ names && return false
+        :sample ∈ names && throw(ArgumentError("a per-readout compression matrix acts along a fully sampled Cartesian readout (:kx); data with a :sample axis $names are non-Cartesian, compress them with a single (n_virtual, n_coils) matrix"))
+        throw(ArgumentError("a per-readout compression matrix acts on k-space and on image-space data differently, and the dimension names $names contain neither :x nor :kx; pass `image_space = true` (sensitivity maps) or `image_space = false` (k-space)"))
+    end
     throw(ArgumentError("a per-readout compression matrix acts on k-space and on image-space data differently, and an unnamed array does not say which it is; pass `image_space = true` (sensitivity maps) or `image_space = false` (k-space)"))
 end

@@ -37,6 +37,7 @@ Coil compression transforms multi-coil array data with $N_c$ channels into a sma
 `SVDCompression` (Buehrer et al. 2007, Huang et al. 2008) applies one compression matrix to the
 whole data set; `GeometricCompression` (Zhang et al. 2013) computes one per position along the
 fully sampled readout and aligns them, which keeps more signal for the same number of virtual coils.
+It needs a Cartesian readout and throws on non-Cartesian data, which `SVDCompression` handles.
 
 `compress_coils(acq, n)` returns the compressed acquisition, like every other preprocessing step, so
 the steps chain. `coil_compression_matrix(acq, n)` returns the matrix alone, and
@@ -102,8 +103,8 @@ instead. `examples/mridata/` demonstrates both.
 
 ### Methods:
 - `SelfCalibrating(; calib_size = 24)`: Smooth low-resolution calibration from central k-space auto-calibration signal (ACS) lines, normalized by root-sum-of-squares (McKenzie et al. 2002). Fastest method for Cartesian data with an ACS region.
-- `AdaptiveCombine(; kernel_size = 5)`: Local array correlation matrix eigenanalysis (Walsh et al. 2000). Needs no dedicated calibration scan and provides SNR-optimal coil combination.
-- `ESPIRiT(; calib_size = 24, kernel_size = 6)`: Calibration matrix null-space / subspace eigenanalysis (Uecker et al. 2014) yielding sensitivity maps with compact spatial support.
+- `AdaptiveCombine(; kernel_size = 5)`: Local array correlation matrix eigenanalysis (Walsh et al. 2000). Needs no calibration region and provides SNR-optimal coil combination, but it transforms the whole k-space as given, so the k-space must be fully sampled: on undersampled data the coil images are aliased, and so are the maps.
+- `ESPIRiT(; calib_size = 24, kernel_size = 6, eigenvalue_threshold = 0.8)`: Calibration matrix null-space / subspace eigenanalysis (Uecker et al. 2014) yielding sensitivity maps with compact spatial support. The per-pixel eigenvalues lie in $[0, 1]$, independent of the data scale and image size: close to 1 inside the object, lower in the background. Pixels below `eigenvalue_threshold` (0.8, the crop value of BART's `ecalib`) get zero maps; `eigenvalue_threshold = 0` keeps every pixel.
 
 ### FFT-shift convention
 
@@ -183,7 +184,8 @@ returned as `(dx = Sxx, dy = Syy, dxy = Sxy)` in trajectory units.
 `correct_gradient_delays` moves every spoke by the full displacement $S\mathbf n$, including the
 part across the spoke that an anisotropic delay causes (as `bart traj -q … -O` does; without `-O`,
 BART applies only the part along the spoke). The spokes must be straight with uniformly spaced
-samples.
+samples, and must pass through $k = 0$ with at least `region` (`RING`) or `max_delay`
+(`OpposingSpokes`) samples on both sides of it, so center-out spokes are rejected.
 
 ```@docs
 GradientDelay

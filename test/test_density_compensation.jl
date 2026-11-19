@@ -105,6 +105,16 @@ end
     @test eltype(acq_vor.dcf) === Float32
     @test all(acq_vor.dcf .> 0)
 
+    # The k = 0 sample of every spoke sits at the same point (as +0.0 and -0.0). Those samples share
+    # one Voronoi cell and split it, so the cells still tile the bounds exactly and the shared
+    # sample weighs less than its neighbors along the spoke.
+    raw = Ristretto.compute_dcf(traj, (32, 32), VoronoiDCF(; edge_correction = false))
+    k0 = nsamp ÷ 2 + 1
+    @test all(iszero, traj[:, k0, :])
+    @test sum(Float64, raw) ≈ 1 rtol = 1.0e-5
+    @test all(raw[k0, :] .≈ raw[k0, 1])
+    @test all(raw[k0, :] .< raw[k0 + 1, :])
+
     # 3D trajectory with VoronoiDCF throws ArgCheck error
     traj_3d = zeros(Float32, 3, nsamp, nspokes)
     acq_3d = NonCartesianAcquisitionInfo(
@@ -163,7 +173,7 @@ end
     corr_pm = abs(dot(vec(rec_pm), vec(img_true))) / (norm(rec_pm) * norm(img_true))
     corr_vor = abs(dot(vec(rec_vor), vec(img_true))) / (norm(rec_vor) * norm(img_true))
     @test corr_pm > 0.85
-    @test corr_vor > 0.5
+    @test corr_vor > 0.85
 
     # On a device, PipeMenonDCF iterates on the device's NFFT and VoronoiDCF is computed on the
     # host; either way the weights land in the k-space's storage, and the gridding and the

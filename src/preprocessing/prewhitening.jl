@@ -6,10 +6,13 @@ k-space or calibration acquisition.
 
 # Arguments
 - `noise_data`: Multi-coil noise acquisition array.
-- `coil_dim`: (optional) Dimension index or name corresponding to receiver coils (defaults to `:coil` or dim 3 for 2D/dim 4 for 3D).
+- `coil_dim`: (optional) Dimension index or name of the receiver coils. By default it is the
+  `:coil` dimension of named data, else the last dimension of a 2-dimensional `(samples, coils)`
+  array, dimension 4 of an array with four or more dimensions and dimension 3 otherwise.
 """
 function estimate_noise_covariance(noise_data::AbstractArray; coil_dim = nothing)
-    c_idx = _resolve_coil_dim(noise_data, coil_dim)
+    n = ndims(noise_data)
+    c_idx = _resolve_coil_dim(noise_data, coil_dim; fallback = n == 2 ? 2 : (n >= 4 ? 4 : 3))
 
     Nc = size(noise_data, c_idx)
     # Permute coil dimension to first dimension and flatten remaining dimensions
@@ -24,16 +27,22 @@ function estimate_noise_covariance(noise_data::AbstractArray; coil_dim = nothing
 end
 
 """
-    prewhiten(acq::AcquisitionInfo, Ψ::AbstractMatrix; coil_dim = nothing)
+    prewhiten(acq::AcquisitionInfo, Ψ::AbstractMatrix)
     prewhiten(data::AbstractArray, Ψ::AbstractMatrix; coil_dim = nothing)
 
 Prewhitens multi-coil k-space data (and sensitivity maps if present) using the noise covariance matrix ``\\Psi``.
 Applies ``L^{-1}`` where ``\\Psi = L L^*`` is the Cholesky factorization of the noise covariance.
+
+For an acquisition the coil axes of the k-space and of the maps are their `:coil` dimensions, else
+the axis that follows the sample axes of the k-space and the spatial axes of the maps. For an array,
+`coil_dim` names or indexes the coil axis; by default it is the `:coil` dimension of named data,
+else dimension 4 of data with four or more dimensions and dimension 3 otherwise.
 """
-function prewhiten(acq::AcquisitionInfo, Ψ::AbstractMatrix; coil_dim = nothing)
+function prewhiten(acq::AcquisitionInfo, Ψ::AbstractMatrix)
     _reject_partitioned(acq.kspace_data, "prewhitening")
-    whitened_ksp = prewhiten(acq.kspace_data, Ψ; coil_dim)
-    whitened_sens = isnothing(acq.sensitivity_maps) ? nothing : prewhiten(acq.sensitivity_maps, Ψ; coil_dim)
+    whitened_ksp = prewhiten(acq.kspace_data, Ψ; coil_dim = _kspace_coil_dim(acq))
+    whitened_sens = isnothing(acq.sensitivity_maps) ? nothing :
+        prewhiten(acq.sensitivity_maps, Ψ; coil_dim = _maps_coil_dim(acq))
     return AcquisitionInfo(acq; kspace_data = whitened_ksp, sensitivity_maps = whitened_sens)
 end
 

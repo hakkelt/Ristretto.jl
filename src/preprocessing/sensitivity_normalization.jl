@@ -1,5 +1,5 @@
 """
-	normalize_sensitivity_maps(acq::AcquisitionInfo; threshold = 1.0e-4, coil_dim = nothing)
+	normalize_sensitivity_maps(acq::AcquisitionInfo; threshold = 1.0e-4)
 	normalize_sensitivity_maps(maps::AbstractArray; threshold = 1.0e-4, coil_dim = nothing)
 
 Rescale sensitivity maps so that `Σ_c |S_c(r)|² = 1` at every voxel that carries signal, returning
@@ -13,9 +13,10 @@ being divided: outside the object the sum is noise, and dividing by it would amp
 into the maps. The threshold is relative because the overall scale of a sensitivity map set is
 arbitrary, so no absolute value could be meaningful.
 
-The coil axis is taken from `coil_dim`, else from the `:coil` dimension of a `NamedDimsArray`,
-else from the trailing-dims convention (see [`compress_coils`](@ref)). When `acq` has no
-sensitivity maps, `acq` is returned unchanged.
+The coil axis of an acquisition's maps is their `:coil` dimension, else the axis that follows the
+spatial image axes. For an array it is taken from `coil_dim`, else from the `:coil` dimension of
+a `NamedDimsArray`, else from the trailing-dims convention (see [`compress_coils`](@ref)). When
+`acq` has no sensitivity maps, `acq` is returned unchanged.
 
 # Why normalize
 
@@ -44,10 +45,9 @@ normalized = normalize_sensitivity_maps(info)
 function normalize_sensitivity_maps(
         acq::AcquisitionInfo;
         threshold::Real = 1.0e-4,
-        coil_dim = nothing,
     )
     isnothing(acq.sensitivity_maps) && return acq
-    normalized = normalize_sensitivity_maps(acq.sensitivity_maps; threshold, coil_dim)
+    normalized = normalize_sensitivity_maps(acq.sensitivity_maps; threshold, coil_dim = _maps_coil_dim(acq))
     return AcquisitionInfo(acq; sensitivity_maps = normalized)
 end
 
