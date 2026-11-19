@@ -198,6 +198,14 @@ branch = "fix/reshape-diag-aac"
 parent = "fix/compose-getindex-multivar"
 pr = "hakkelt/AbstractOperators.jl#10"
 
+# `Compose` reports a diagonal AAᴴ or AᴴA only when the product of its factors has one, and
+# `ZeroPad`'s diagonal AAᴴ starts from its codomain. Code inherited from upstream that no branch
+# owns; stacked on `unified-threading`, which is frozen.
+[[AbstractOperators.stack]]
+branch = "fix/compose-aac-diagonal"
+parent = "unified-threading"
+pr = ""
+
 [[AbstractOperators.stack]]
 branch = "s2-alternate-sign-hoisted-kernel"
 parent = "unified-threading"
