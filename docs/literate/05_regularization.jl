@@ -642,16 +642,15 @@ jim(
 #
 # No denoiser ships with Ristretto — BM3D or a trained network are the usual choices. To show the
 # wiring (and to check it), a soft-thresholding "denoiser" reproduces the proximal operator of
-# `L1Image` exactly; the two reconstructions then agree to a couple of percent, the remaining
-# difference coming from the adaptive step size (the plug-and-play term has no objective value to
-# backtrack on). Because the implicit prior has no value function, the reported objective is
+# `L1Image` exactly, so the two `ISTA` reconstructions below agree to rounding error. Because the
+# implicit prior has no value function, the reported objective is
 # `NaN` and objective-based convergence checks are meaningless — this is the one place in the
 # tutorial where the algorithm has to be pinned explicitly: `ISTA` or `ADMM` with a
 # fixed iteration budget, never a line-search algorithm.
 #
-# `complex_handling` decides what the denoiser sees: `:split` (default) denoises the real and
-# imaginary parts separately, `:magnitude` denoises the magnitude and keeps the phase — the
-# latter is what matches complex soft thresholding.
+# `complex_handling`, which has no default, decides what the denoiser sees: `:magnitude` denoises
+# the magnitude and keeps the phase, which is what matches complex soft thresholding; `:split`
+# denoises the real and imaginary parts separately; `:native` hands the complex image over as it is.
 
 ## The denoiser is called as `denoiser(image, σ)` with `σ = strength * sqrt(γ)`, and the prox of
 ## `L1Image(λ)` corresponds to thresholding at `σ²` — hence `strength = sqrt(λ)` below.
@@ -660,7 +659,7 @@ soft(image, σ) = sign.(image) .* max.(abs.(image) .- σ^2, 0)
 λ_pnp = 5.0f-3
 x_pnp = show_recon(
     IterativeReconstruction(
-        PlugAndPlay(soft; strength = sqrt(λ_pnp), complex_handling = :magnitude);
+        PlugAndPlay(soft; complex_handling = :magnitude, strength = sqrt(λ_pnp));
         algorithm = ISTA(), maxit = 60
     ),
     "PlugAndPlay(soft threshold)"
@@ -668,7 +667,7 @@ x_pnp = show_recon(
 x_l1_ista = reconstruct(
     data, IterativeReconstruction(L1Image(λ_pnp); algorithm = ISTA(), maxit = 60)
 )
-println("‖PnP − L1Image‖/‖L1Image‖ = ", round(norm(x_pnp - x_l1_ista) / norm(x_l1_ista), digits = 6))
+println("‖PnP − L1Image‖/‖L1Image‖ = ", round(norm(x_pnp - x_l1_ista) / norm(x_l1_ista), sigdigits = 2))
 
 # (With this Ristretto version, the accelerated proximal-gradient path rejects the term at
 # problem-parsing time — both `POGM` and `FISTA` require a convex proximable term — while `ISTA`

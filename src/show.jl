@@ -31,6 +31,7 @@ _required_keywords(::JointSparsity) = (:group_dim,)
 _required_keywords(::LocallyLowRank) = (:block_size,)
 _required_keywords(::MultiScaleLowRank) = (:block_sizes,)
 _required_keywords(::StructuredLowRank) = (:max_rank, :window)
+_required_keywords(::PlugAndPlay) = (:complex_handling,)
 
 _constructor_of(x) = Base.typename(typeof(x)).wrapper
 

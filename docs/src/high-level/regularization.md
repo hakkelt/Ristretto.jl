@@ -532,8 +532,8 @@ using BM3D
 img = reconstruct(
     acq,
     IterativeReconstruction(
-        PlugAndPlay((image, σ) -> bm3d(image, σ); strength = 0.05);
-        algorithm = FISTA(),
+        PlugAndPlay((image, σ) -> bm3d(image, σ); complex_handling = :magnitude, strength = 0.05);
+        algorithm = ISTA(),
         maxit = 100,
     ),
 )
@@ -541,10 +541,11 @@ img = reconstruct(
 
 **Practical tip:** No denoiser ships with this package; anything callable as `denoiser(image, σ)` works. The
 implicit prior has no value function, so the reported objective is `NaN` and objective-based convergence
-checks are meaningless — use `ISTA`, `FISTA` or `ADMM` with a fixed iteration budget, and never the
-line-search algorithms. To check the wiring end to end, a soft-thresholding "denoiser" that thresholds at `σ²`
-has the proximal operator of [`L1Image`](@ref) with `λ = strength²`. A data scaling multiplies `strength` and `λ` by the
-same factor, which squares in `strength²`, so compare whole reconstructions with `scaling = NoScaling()`.
+checks are meaningless — use `ISTA` or `ADMM` with a fixed iteration budget. `FISTA` and `POGM` reject the term,
+since a generic denoiser is not provably the prox of a convex function, and the line-search algorithms need objective
+values. To check the wiring end to end, a soft-thresholding "denoiser" that thresholds at `σ²` has the proximal
+operator of [`L1Image`](@ref) with `λ = strength²` under `complex_handling = :magnitude`, and an `ISTA` reconstruction
+with it matches the `L1Image` one to rounding error.
 
 ### Joint Sparsity
 

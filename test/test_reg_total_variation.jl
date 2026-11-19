@@ -274,9 +274,9 @@ end
 
 @testitem "TotalVariation output_dimnames match the real codomain layout" tags = [:regularization] setup = [RegTestSetup] begin
 
-    # Regression: the names put :direction directly after the spatial axes, but the BatchOp codomain
-    # mask is (:_, :b..., :_), so the direction axis is actually last. NamedDims does not check names
-    # against sizes, so a dynamic image was silently mislabelled.
+    # The BatchOp codomain mask is (:_, :b..., :_), so the direction axis comes last, after the batch
+    # axes. NamedDims does not check names against sizes, so a wrong order would mislabel a dynamic
+    # image silently.
     x2 = NamedDimsArray{(:x, :y, :t)}(rand(ComplexF32, 8, 8, 4))
     out2 = Ristretto.get_operator(TotalVariation(0.1; dims = 2), x2; threaded = false) * x2
     @test size(out2) == (8, 8, 4, 2)

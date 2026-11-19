@@ -54,9 +54,8 @@ using TestItems
         @test term !== nothing
     end
 
-    # With dimensions after `time_dim` the penalty is one nuclear norm per batch index. It used to
-    # hand the whole `(space, time, batch...)` array to `NuclearNorm`, which has no method for it
-    # ("no `preallocate` method for NuclearNorm with an input of type Array{ComplexF64, 3}").
+    # With dimensions after `time_dim` the penalty is one nuclear norm per batch index, so
+    # `NuclearNorm` is only ever handed a Casorati matrix, never the whole `(space, time, batch...)` array.
     @testset "batch dims: one Casorati matrix per batch index" for threaded in [false, true]
         x = randn(ComplexF64, 6, 5, 4, 3, 2)
         casorati(k...) = reshape(x[:, :, :, k...], 30, 4)
@@ -64,8 +63,8 @@ using TestItems
         @test Ristretto.calculate(LowRank(0.1; time_dim = 3), x; threaded) ≈ expected
         f = Ristretto.materialize(LowRank(0.1; time_dim = 3), Variable(copy(x)); threaded).f
         X = Ristretto.get_operator(LowRank(0.1; time_dim = 3), x; threaded) * x
-        # Both the allocating prox and the preallocated one a solver uses (it used to fail on the
-        # buffers `NuclearNorm` sized for a slice view).
+        # Both the allocating prox and the preallocated one a solver uses, whose buffers
+        # `NuclearNorm` sizes for one slice.
         for g in (f, preallocate(f, X))
             Y = similar(X)
             @test prox!(Y, g, X, 1.0) ≈ 0.1 * sum(sum(max.(svdvals(casorati(k...)) .- 0.1, 0)) for k in Iterators.product(1:3, 1:2))
@@ -141,9 +140,8 @@ end
     end
 
     @testset "reconstruct end-to-end" begin
-        # `IndBallRank.is_proximable` used to be hardcoded `false` even though `prox!` was fully
-        # implemented, so this term could never be parsed by any solver ("Sorry, I cannot parse
-        # this problem for any of the provided solvers").
+        # The rank constraint parses only as a proximable term (`IndBallRank` has an exact prox);
+        # otherwise no solver accepts the problem.
         using NamedDims
         x = NamedDimsArray{(:x, :y, :time)}(rand(ComplexF32, 16, 16, 6))
         acq = AcquisitionInfo(is3D = false, image_size = (16, 16), subsampling = (:, trues(16)))

@@ -70,7 +70,7 @@ function _denoise(f::DenoiserProx, slice::AbstractArray{<:Complex}, σ)
 end
 
 """
-	PlugAndPlay(denoiser; strength = 1, complex_handling = :magnitude, dims = nothing)
+	PlugAndPlay(denoiser; complex_handling, strength = 1, dims = nothing)
 
 Create a plug-and-play regularization term: the proximal operator of the regularizer is replaced by an
 off-the-shelf image `denoiser`, so that any denoiser can act as an implicit image prior in an iterative
@@ -82,9 +82,10 @@ reconstruction.
 - `strength`: (optional) Scales the noise level handed to the denoiser: the prox at step size `γ` calls the
   denoiser with `σ = strength * sqrt(γ)`. This is the tuning knob that plays the role of `λ` in an explicit
   penalty; larger values denoise more aggressively.
-- `complex_handling`: (optional) How to apply a real-valued denoiser to a complex image. `:magnitude`
-  (default) denoises the magnitude and keeps the phase, `:split` denoises the real and imaginary parts
-  separately, and `:native` passes the complex array to the denoiser unchanged.
+- `complex_handling`: How to apply the denoiser to a complex image; there is no default, since the right
+  choice depends on what the denoiser was trained on. `:magnitude` denoises the magnitude and keeps the
+  phase, `:split` denoises the real and imaginary parts separately, and `:native` passes the complex
+  array to the denoiser unchanged. A real image is passed unchanged whatever the choice.
 - `dims`: (optional) the leading dimensions forming one image for the denoiser, as for
   [`L1Wavelet`](@ref): by default the spatial dimensions the acquisition encodes, so a 2D denoiser
   for a 2D acquisition and a 3D one for a 3D acquisition. Every dimension after them is looped over.
@@ -105,18 +106,20 @@ reconstruction.
   the iteration can in principle stall or oscillate; in practice a moderate `strength` and a bounded number
   of iterations is what makes it work.
 - No denoiser is bundled with this package. Anything callable works, e.g.
-  `PlugAndPlay((img, σ) -> bm3d(img, σ); strength=0.05)` with BM3D.jl, or a wrapper around a neural network.
-  A soft-thresholding "denoiser" that thresholds at `σ²` has the proximal operator of
-  `L1Image(strength^2)` under the default `:magnitude` handling, which makes it a useful sanity check.
-  A data scaling multiplies `strength` (a noise level) by the scaling factor, so the threshold
-  `strength²` by its square, but the λ of `L1Image` by the factor itself; compare whole
-  reconstructions with `scaling = NoScaling()`.
+  `PlugAndPlay((img, σ) -> bm3d(img, σ); complex_handling = :magnitude, strength = 0.05)` with BM3D.jl,
+  or a wrapper around a neural network.
+- A soft-thresholding "denoiser" that thresholds at `σ²` has the proximal operator of
+  `L1Image(strength^2)` under `:magnitude` handling, which makes it a useful sanity check: an `ISTA`
+  reconstruction with it matches one with `L1Image(strength^2)` to rounding error, whatever the data
+  `scaling`. The two differ when task splitting rescales the terms of one slice: `strength`, a noise
+  level, is multiplied by the factor, so the threshold `strength²` by its square, while the `λ` of
+  `L1Image` is multiplied by the factor itself.
 
 # Example
 ```julia
 julia> soft_threshold(img, σ) = sign.(img) .* max.(abs.(img) .- σ^2, 0);
 
-julia> reg = PlugAndPlay(soft_threshold; strength=sqrt(0.1));
+julia> reg = PlugAndPlay(soft_threshold; complex_handling = :magnitude, strength = sqrt(0.1));
 ```
 """
 struct PlugAndPlay{D, T, S} <: Regularization
@@ -125,7 +128,7 @@ struct PlugAndPlay{D, T, S} <: Regularization
     complex_handling::Symbol
     dims::S
     function PlugAndPlay(
-            denoiser::D; strength::T = 1, complex_handling::Symbol = :magnitude, dims::S = nothing
+            denoiser::D; complex_handling::Symbol, strength::T = 1, dims::S = nothing
         ) where {D, T, S}
         _check_pnp_args(strength, complex_handling)
         check_spatial_dims(dims, "PlugAndPlay")

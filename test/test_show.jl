@@ -30,7 +30,8 @@ using TestItems
         NonNegative(; complex_handling = :real) => "NonNegative(; complex_handling = :real)",
         BoxConstraint(0.0, 1.0) => "BoxConstraint(0.0, 1.0)",
         ReferencePrior(0.1, zeros(4, 4)) => "ReferencePrior(0.1, 4×4 Matrix{Float64})",
-        PlugAndPlay(identity; strength = 0.3) => "PlugAndPlay(identity; strength = 0.3)",
+        PlugAndPlay(identity; complex_handling = :split, strength = 0.3) =>
+            "PlugAndPlay(identity; strength = 0.3, complex_handling = :split)",
         Component(:lowrank, LowRank(0.1), L1Image(0.01)) => "Component(:lowrank, LowRank(0.1), L1Image(0.01))",
         DirectReconstruction() => "DirectReconstruction()",
         DirectReconstruction(RootSumSquares()) => "DirectReconstruction(RootSumSquares())",
