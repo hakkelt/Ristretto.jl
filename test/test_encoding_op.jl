@@ -1066,4 +1066,21 @@ end
         frame = CartesianAcquisitionInfo(sim_bare.kspace_data[:, t]; is3D = false, image_size = (32, 32), subsampling = masks[t])
         @test sim_bare.kspace_data[:, t] ≈ get_encoding_operator(frame) * phantom[:, :, t]
     end
+
+    # 3D: a kx–ky mask and a selector over kz.
+    nx, ny, nz, nc = 16, 12, 8, 3
+    mask_xy = rand(Bool, nx, ny)
+    kz = 1:2:nz
+    full_3d = randn(ComplexF32, nx, ny, nz, nc)
+    sub_3d = full_3d[mask_xy, kz, :]
+    @test get_subsampling_operator(sub_3d, (nx, ny, nz), (mask_xy, kz)) * full_3d ≈ sub_3d
+    named_sub = NamedDimsArray{(:kxy, :kz, :coil)}(sub_3d)
+    @test unname(get_subsampling_operator(named_sub, (nx, ny, nz), (mask_xy, kz)) * NamedDimsArray{(:kx, :ky, :kz, :coil)}(full_3d)) ≈ sub_3d
+    smaps_3d = randn(ComplexF32, nx, ny, nz, nc)
+    acq_3d = CartesianAcquisitionInfo(sub_3d; is3D = true, image_size = (nx, ny, nz), subsampling = (mask_xy, kz), sensitivity_maps = smaps_3d)
+    dense = CartesianAcquisitionInfo(full_3d; is3D = true, sensitivity_maps = smaps_3d)
+    x_3d = randn(ComplexF32, nx, ny, nz)
+    @test get_encoding_operator(acq_3d) * x_3d ≈ (get_encoding_operator(dense) * x_3d)[mask_xy, kz, :]
+    @test to_displayable_mask((mask_xy, kz), (nx, ny, nz)) == [mask_xy[i, j] && isodd(k) for i in 1:nx, j in 1:ny, k in 1:nz]
+    @test_throws "needs a mask of size (12, 16)" to_displayable_mask((mask_xy, kz), (ny, nx, nz))
 end

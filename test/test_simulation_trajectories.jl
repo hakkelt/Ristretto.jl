@@ -243,6 +243,14 @@ end
         @test length(unique(raw[3, 1, 1, :])) == 6
         @test all(==(raw[3, 1, 1, 3]), raw[3, :, :, 3])
     end
+
+    @testset "kz grid has k = 0 at the centre index for odd and even counts" begin
+        for n in (1, 5, 6)
+            kz = unname(stack_of_stars_trajectory(8, 4, n))[3, 1, 1, :]
+            @test kz ≈ ((0:(n - 1)) .- n ÷ 2) ./ n
+            @test kz[n ÷ 2 + 1] == 0
+        end
+    end
 end
 
 @testitem "kooshball_trajectory" tags = [:simulation, :nfft] begin
@@ -261,6 +269,11 @@ end
         outer = raw[:, end, :]
         dirs = outer ./ mapslices(norm, outer; dims = 1)
         @test norm(sum(dirs; dims = 2)) / size(dirs, 2) < 0.15
+    end
+
+    @testset "no spoke direction repeats" begin
+        raw = unname(kooshball_trajectory(Float64, 4, 20_000))
+        @test length(unique(eachcol(round.(raw[:, end, :]; digits = 12)))) == 20_000
     end
 
     @testset "half spokes" begin
@@ -550,4 +563,14 @@ end
     @test_throws "dims must be (nx, ny) or (nx, ny, nz)" coil_sensitivities((12,), 4)
     @test_throws "ncoils must be positive" coil_sensitivities((12, 10), 0)
     @test_throws "element type must be complex" coil_sensitivities(Float32, (12, 10), 4)
+end
+
+@testitem "add_noise keeps the storage of the data" tags = [:simulation, :gpu] setup = [GpuEnvSetup, GpuHelpers] begin
+    using Ristretto
+    using Random
+
+    k = randn(ComplexF32, 16, 8)
+    test_on_devices(k; backends = all_backends()) do x
+        add_noise(x; noise_std = 0.1, rng = Xoshiro(1))
+    end
 end

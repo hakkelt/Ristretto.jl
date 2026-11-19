@@ -140,7 +140,8 @@ function stack_of_stars_trajectory(::Type{T}, nsamples::Integer, nspokes::Intege
     @argcheck npartitions > 0 "npartitions must be positive"
     radial = radial_trajectory(T, nsamples, nspokes; kwargs...)
     raw_radial = NamedDims.unname(radial)
-    kz = npartitions == 1 ? T[0] : T.(range(-0.5, 0.5; length = npartitions + 1)[1:npartitions])
+    # Cartesian kz grid in centred order, k = 0 at index npartitions ÷ 2 + 1 for odd and even counts.
+    kz = T.(((0:(npartitions - 1)) .- npartitions ÷ 2) ./ npartitions)
     traj = Array{T}(undef, 3, nsamples, nspokes, npartitions)
     for p in 1:npartitions
         traj[1:2, :, :, p] .= raw_radial
@@ -157,7 +158,8 @@ Full 3D radial ("kooshball") trajectory: `nspokes` spokes through the k-space ce
 sampled at `nsamples` points spanning `(-extent, extent)`, with spoke directions distributed
 quasi-uniformly over the sphere using the multidimensional golden-means ordering of
 Chan et al., "Temporal stability of adaptive 3D radial MRI using multidimensional golden means",
-Magn. Reson. Med. 61(2):354-363, 2009 (golden means Φ₁ ≈ 0.4656, Φ₂ ≈ 0.6823): spoke `n` has
+Magn. Reson. Med. 61(2):354-363, 2009 (golden means Φ₂ = 1/λ ≈ 0.6823 and Φ₁ = Φ₂² ≈ 0.4656, with
+λ the real root of x³ = x² + 1): spoke `n` has
 `cos θ = 1 - 2 mod(nΦ₂, 1)` and azimuth `2π mod(nΦ₁, 1)`, so any run of consecutive spokes covers
 the sphere near-uniformly. [`phyllotaxis_trajectory`](@ref) orders the spokes on a spiral instead.
 
@@ -173,7 +175,9 @@ function kooshball_trajectory(::Type{T}, nsamples::Integer, nspokes::Integer; ex
     @argcheck nsamples > 0 "nsamples must be positive"
     @argcheck nspokes > 0 "nspokes must be positive"
     @argcheck 0 < extent <= 0.5 "extent must be in (0, 0.5]"
-    Φ1, Φ2 = 0.4656, 0.6823
+    # Irrational, so no direction repeats; rounded constants would make the sequence periodic.
+    Φ2 = 0.6823278038280193
+    Φ1 = Φ2^2
     directions = [_unit_vector(acos(clamp(1 - 2 * mod(n * Φ2, 1.0), -1.0, 1.0)), 2π * mod(n * Φ1, 1.0)) for n in 0:(nspokes - 1)]
     return _radial_3d(T, nsamples, directions, extent, center_out)
 end

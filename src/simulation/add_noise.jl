@@ -51,8 +51,10 @@ function add_noise(
     σ = _resolve_noise_std(kspace_data, snr_db, noise_std, snr, signal_box)
     raw = kspace_data isa NamedDimsArray ? NamedDims.unname(kspace_data) : kspace_data
     T = eltype(raw)
+    # Drawn on the host with `rng`, so a seed gives the same noise on every storage, then moved
+    # to the storage of the data.
     noise = (randn(rng, real(T), size(raw)) .+ im .* randn(rng, real(T), size(raw))) .* (real(T)(σ / sqrt(2)))
-    noisy = raw .+ noise
+    noisy = raw .+ _to_storage_of(raw, noise)
     return kspace_data isa NamedDimsArray ? NamedDimsArray{dimnames(kspace_data)}(noisy) : noisy
 end
 

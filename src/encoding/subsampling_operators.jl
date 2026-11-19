@@ -141,6 +141,7 @@ const _3D_subsampling_type = Union{
     Tuple{<:AbstractVector{<:_SpecIndex}},
     Tuple{<:AbstractVector{CartesianIndex{3}}},
     Tuple{<:_1D_subsampling_type, <:AbstractArray{Bool, 2}},
+    Tuple{<:AbstractArray{Bool, 2}, <:_1D_subsampling_type},
     Tuple{<:_1D_subsampling_type, <:AbstractVector{<:_SpecIndex}},
     Tuple{<:_1D_subsampling_type, <:AbstractVector{CartesianIndex{2}}},
     Tuple{<:_1D_subsampling_type, <:_1D_subsampling_type, <:_1D_subsampling_type},

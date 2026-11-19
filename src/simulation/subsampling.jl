@@ -330,6 +330,12 @@ function to_displayable_mask(pattern, dims::NTuple{N, Int}) where {N}
         phase_mask = last(pattern)
         size(phase_mask) == dims[2:end] || throw(ArgumentError("the `(:, mask)` pattern needs a mask of size $(dims[2:end]) for dims $dims, got $(size(phase_mask))"))
         return repeat(reshape(phase_mask, 1, size(phase_mask)...), dims[1])
+    elseif pattern isa Tuple && length(pattern) == 2 && first(pattern) isa AbstractMatrix{Bool} && pattern[2] isa Union{Colon, AbstractVector}
+        # `(kx–ky mask, kz selector)`: the mask on every selected partition.
+        N == 3 || throw(ArgumentError("the `(mask, selector)` pattern form describes a 3D acquisition, got dims $dims"))
+        xy_mask = first(pattern)
+        size(xy_mask) == dims[1:2] || throw(ArgumentError("the `(mask, selector)` pattern needs a mask of size $(dims[1:2]) for dims $dims, got $(size(xy_mask))"))
+        return xy_mask .& reshape(_axis_keep(last(pattern), dims[3]), 1, 1, dims[3])
     elseif pattern isa Tuple && length(pattern) == 1 && first(pattern) isa AbstractArray{Bool}
         return first(pattern)
     elseif pattern isa AbstractArray{Bool}
