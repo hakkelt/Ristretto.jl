@@ -124,6 +124,11 @@ end
         @test_throws ArgumentError LowRank(; max_rank = -1)
     end
 
+    @testset "a zero matrix satisfies the constraint" begin
+        @test calculate(LowRank(; max_rank = 1, time_dim = 3), zeros(4, 4, 3)) == 0
+        @test calculate(LowRank(; max_rank = 1, time_dim = 3), zeros(ComplexF32, 4, 4, 3)) == 0
+    end
+
     @testset "get_operator" for threaded in [false, true]
         x = randn(Float64, 8, 8, 10)
         reg = LowRank(; max_rank = 3, time_dim = 3)

@@ -408,3 +408,26 @@ end
     term = Ristretto.materialize(TotalVariation(0.5; dims = 2), Variable(randn(4, 4)); threaded = false)
     @test occursin("‖∇", term.repr)
 end
+
+@testitem "TotalVariation stays finite where the sensitivity maps are zero" tags = [:regularization, :reconstruction] begin
+    # Zero sensitivity outside a disk leaves the background unobserved: TV drives its
+    # gradients to exact zeros and subnormals, whose `γλ / norm` must be `Inf` (shrinkage
+    # factor 0), not NaN. 192² is large enough for the threaded `NormL21` prox when the
+    # worker has more than one thread.
+    using GeometricMedicalPhantoms
+    using Random
+    n, nc = 192, 4
+    img = create_shepp_logan_phantom(n, n, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
+    smaps = coil_sensitivities((n, n), nc)
+    c = (n + 1) / 2
+    for j in 1:n, i in 1:n
+        hypot(i - c, j - c) > 0.35 * n && (smaps[i, j, :] .= 0)
+    end
+    pdf = VariableDensitySampling(PolynomialDistribution(3), 3.0; center_fraction = 0.1)
+    acq = AcquisitionInfo(; is3D = false, sensitivity_maps = smaps, subsampling = create_sampling_pattern(pdf, (n, n); rng = Xoshiro(0)))
+    data = simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
+    for reg in (TotalVariation(6.0f-3), TotalGeneralizedVariation(6.0f-3))
+        rec = reconstruct(data, IterativeReconstruction(reg; maxit = 6); verbosity = Silent())
+        @test all(isfinite, rec)
+    end
+end
