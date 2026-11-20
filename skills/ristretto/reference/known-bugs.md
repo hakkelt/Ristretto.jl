@@ -24,11 +24,6 @@ uses `ifftshift`, so DC sits at `cld(N, 2) + 1` (9 of 15), while the MRD loader 
 `N ÷ 2 + 1`, as `fftshift` and BART do. Odd encoded axes from scanner data get a one-sample offset (a
 linear image phase). Even N is fine.
 
-**TV and TGV give NaN on tutorial 09.** On the M4Raw slice of `docs/literate/09_real_data_cartesian.jl`,
-`TotalVariation`, `L1Wavelet` + `TotalVariation` (ADMM) and `TotalGeneralizedVariation` (ADMM) return
-all-NaN images while `L2Image` and `L1Wavelet` are finite (seen 2026-11-20; the docs build fails on it).
-Not investigated.
-
 ## Dependencies (fix on the fork, then re-vendor)
 
 **ADMM warm start resets the auxiliary variables to zero.** `prepare_initial_duals`
