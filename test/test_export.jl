@@ -38,6 +38,10 @@ end
     @test g.affine[1:3, 1:3] == I(3)
     @test g.affine * [4, 3, 0, 1] ≈ [0, 0, 0, 1]
 
+    # A 3D image with a bare header gets 1 mm voxels along all three axes.
+    g = @test_logs (:warn,) _export_geometry(ReconImage(NamedDimsArray{(:x, :y, :z)}(rand(4, 5, 6)), Header(); spatial_ndims = 3))
+    @test g.spacing == (1.0, 1.0, 1.0) && g.thickness == 1.0 && size(g.vol) == (4, 5, 6)
+
     @test_throws ArgumentError _export_geometry(ReconImage(rand(4); spatial_ndims = 1))
     @test _json(Dict("a" => Any[1, 2.5], "b\"" => nothing, "c" => "x\ny")) == "{\"a\": [1, 2.5], \"b\\\"\": null, \"c\": \"x\\u000ay\"}"
 end

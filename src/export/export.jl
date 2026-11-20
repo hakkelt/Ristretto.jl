@@ -40,7 +40,7 @@ function _export_spacing(h::Header, nd)
     sp = h.spacing
     if isnothing(sp)
         @warn "the header has no spacing or fov; exporting with 1 mm voxels" maxlog = 1
-        sp = (1.0, 1.0)
+        sp = ntuple(_ -> 1.0, nd)
     end
     length(sp) == 3 && return sp
     @argcheck nd == 2 "the header's spacing has 2 entries but the image has 3 axes"
