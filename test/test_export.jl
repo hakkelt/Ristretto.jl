@@ -32,15 +32,17 @@ end
     @test g.spacing == (2.0, 2.0, 4.0) && g.orientation == h.orientation
     @test g.affine * [4, 5, 2, 1] ≈ [voxel_lps(5, 6, 3); 1]
 
-    # A 2D image without a slice axis gets one of length one; a bare header still exports.
-    g = @test_logs (:warn,) _export_geometry(ReconImage(NamedDimsArray{(:x, :y, :echo)}(rand(8, 6, 2)), Header(); spatial_ndims = 2))
+    # A 2D image without a slice axis gets one of length one; a header with only a spacing exports.
+    g = _export_geometry(ReconImage(NamedDimsArray{(:x, :y, :echo)}(rand(8, 6, 2)), Header(; spacing = (1, 1)); spatial_ndims = 2))
     @test size(g.vol) == (8, 6, 1, 2) && g.extra_names == [:echo]
     @test g.affine[1:3, 1:3] == I(3)
     @test g.affine * [4, 3, 0, 1] ≈ [0, 0, 0, 1]
 
-    # A 3D image with a bare header gets 1 mm voxels along all three axes.
-    g = @test_logs (:warn,) _export_geometry(ReconImage(NamedDimsArray{(:x, :y, :z)}(rand(4, 5, 6)), Header(); spatial_ndims = 3))
-    @test g.spacing == (1.0, 1.0, 1.0) && g.thickness == 1.0 && size(g.vol) == (4, 5, 6)
+    # Without spacing or fov the voxel size is unknown, and nothing is exported.
+    for nd in (2, 3)
+        bare = ReconImage(NamedDimsArray{(:x, :y, :z)}(rand(4, 5, 6)), Header(); spatial_ndims = nd)
+        @test_throws "neither spacing nor fov" _export_geometry(bare)
+    end
 
     @test_throws ArgumentError _export_geometry(ReconImage(rand(4); spatial_ndims = 1))
     @test _json(Dict("a" => Any[1, 2.5], "b\"" => nothing, "c" => "x\ny")) == "{\"a\": [1, 2.5], \"b\\\"\": null, \"c\": \"x\\u000ay\"}"

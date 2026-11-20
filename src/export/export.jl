@@ -11,8 +11,8 @@
 # - `orientation` (columns: the LPS directions of x, y, z), `spacing` (mm, along x, y, z) and
 #   `affine`, the 4×4 map from 0-based voxel indices to LPS coordinates in mm;
 # - `thickness`: the extent of a voxel along z, the slice thickness of a 2D image.
-# What the header lacks is filled in so that a file can still be written: identity orientation,
-# 1 mm voxels, a slice spacing equal to the slice thickness, and the image centre at the origin.
+# The header must give the voxel size (spacing or fov). What else it lacks is filled in: identity
+# orientation, a slice spacing equal to the slice thickness, and the image centre at the origin.
 function _export_geometry(img::ReconImage)
     data = unname(parent(img))
     data isa Array || (data = Array(data))
@@ -38,10 +38,13 @@ end
 
 function _export_spacing(h::Header, nd)
     sp = h.spacing
-    if isnothing(sp)
-        @warn "the header has no spacing or fov; exporting with 1 mm voxels" maxlog = 1
-        sp = ntuple(_ -> 1.0, nd)
-    end
+    isnothing(sp) && throw(
+        ArgumentError(
+            "the image's header has neither spacing nor fov, so the voxel size of the file would be " *
+                "made up; set one on the acquisition (`AcquisitionInfo(...; header = (; fov = ...))`) " *
+                "or on the image (`ReconImage(data, (; spacing = ...))`)"
+        )
+    )
     length(sp) == 3 && return sp
     @argcheck nd == 2 "the header's spacing has 2 entries but the image has 3 axes"
     return (sp[1], sp[2], something(h.slice_thickness, 1.0))

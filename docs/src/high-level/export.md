@@ -55,9 +55,10 @@ The header stores positions in the patient coordinate system LPS, as MRD and DIC
 [Metadata header](@ref)). DICOM and MRD files receive it unchanged; the NIfTI affine maps voxel
 indices to RAS, negating the first two coordinates.
 
-What the header lacks is filled in so that a file can always be written: an identity
-orientation, 1 mm voxels (with a warning), a slice spacing equal to the slice thickness, and the
-image centre at the scanner origin. An acquisition [read from MRD](acquisition_info.md#Building-from-raw-ISMRMRD-data-(MRIBase.RawAcquisitionData))
+The header must give the voxel size, as `spacing` or `fov`: an image whose header has neither
+is not exported (`ArgumentError`), since the file would carry a made-up geometry. What else the
+header lacks is filled in: an identity orientation, a slice spacing equal to the slice
+thickness, and the image centre at the scanner origin. An acquisition [read from MRD](acquisition_info.md#Building-from-raw-ISMRMRD-data-(MRIBase.RawAcquisitionData))
 has all of it.
 
 ## What goes where
