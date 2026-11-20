@@ -472,24 +472,18 @@ fork = "https://github.com/hakkelt/ProximalOperators.jl.git"
 upstream = "https://github.com/JuliaFirstOrder/ProximalOperators.jl.git"
 base = "upstream/master"
 prefix = "deps/ProximalOperators"
+# Ristretto does not use OSQP, so neither its weak dependency nor the extension that goes with it is
+# vendored: the patch deletes `ext/ProximalOperatorsOSQPExt.jl` and the `IndPolyhedral` path that
+# needs it.
 prune = [
     "test", "docs", "benchmark", "demos", "ext/ProximalOperatorsOSQPExt.jl",
     "ext/RecursiveArrayToolsExt.jl", ".github", ".claude", "logo",
     "AGENTS.md", "CLAUDE.md", "Manifest.toml", "codecov.yml",
 ]
 
-# Under review upstream. Ristretto does not use OSQP, so neither its weak dependency nor the extension
-# that goes with it is vendored -- the patch deletes `ext/ProximalOperatorsOSQPExt.jl` and the
-# `IndPolyhedral` path that needs it. The branch is in the stack because everything below is
-# based on it.
-[[ProximalOperators.stack]]
-branch = "osqp-weakdep"
-parent = ""
-pr = "JuliaFirstOrder/ProximalOperators.jl#165"
-
 [[ProximalOperators.stack]]
 branch = "preallocate"
-parent = "osqp-weakdep"
+parent = ""
 pr = "hakkelt/ProximalOperators.jl#19"
 
 [[ProximalOperators.stack]]
@@ -566,8 +560,8 @@ branch = "docs/fork-pages"
 parent = "preallocate"
 pr = "hakkelt/ProximalOperators.jl#21"
 
-# `recursive-array-tools-ext` (#164) and `precomposed-sliced-separable-sum` (#157) have merged
-# upstream and are intentionally absent: that code now arrives through `base`.
+# `recursive-array-tools-ext` (#164), `precomposed-sliced-separable-sum` (#157) and `osqp-weakdep`
+# (#165) have merged upstream and are intentionally absent: that code now arrives through `base`.
 
 [ProximalAlgorithms]
 fork = "https://github.com/hakkelt/ProximalAlgorithms.jl.git"
