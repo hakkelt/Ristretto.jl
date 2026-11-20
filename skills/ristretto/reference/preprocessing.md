@@ -1,0 +1,94 @@
+# Preprocessing
+
+Documentation: `docs/src/high-level/preprocessing.md`. Source: `src/preprocessing/*.jl`. On a GPU every
+estimator below except prewhitening and map normalization runs on a host copy and moves its result back.
+
+A typical order is: prewhiten, compress coils, then (non-Cartesian only) correct gradient delays and
+compute a DCF, and finally estimate sensitivities.
+
+## Noise prewhitening
+
+```julia
+Ψ   = estimate_noise_covariance(noise; coil_dim = nothing)   # Nc × Nc; coil dim :coil, else 3 (2D) / 4 (3D)
+acq = prewhiten(acq, Ψ; coil_dim = nothing)                  # also whitens attached maps; applies L⁻¹ with Ψ = LLᴴ
+```
+
+`prewhiten(data::AbstractArray, Ψ; coil_dim)` works on a bare array too.
+
+## Coil compression
+
+```julia
+acq_cc = compress_coils(acq, n_virtual; method = SVDCompression(), coil_dim = nothing)    # the acquisition only
+C      = coil_compression_matrix(acq, n_virtual; method = SVDCompression(), coil_dim = nothing)
+acq_cc = compress_coils(acq, C; coil_dim = nothing)                                       # apply a given matrix
+ksp_cc = compress_coils(ksp, C; coil_dim = nothing, image_space = false)                  # bare array
+```
+
+- `SVDCompression()` gives a `(n_virtual, Nc)` matrix. `GeometricCompression()` computes one SVD per readout
+  position, aligned along x, and gives a `(n_virtual, Nc, Nx)` matrix.
+- Attached maps are compressed with the same matrix.
+- `coil_compression_matrix` and `compress_coils` also accept bare arrays. A per-readout (3-D) matrix acts
+  differently on k-space and on image-space data, so for an unnamed array pass `image_space = false`
+  (k-space) or `image_space = true` (sensitivity maps); without it the call throws an `ArgumentError`.
+  Applying a matrix to several acquisitions (a calibration scan and the main scan, say) is the usual reason
+  to compute it separately.
+
+## Sensitivity maps
+
+```julia
+acq  = estimate_sensitivities(acq; method = SelfCalibrating(; calib_size = 24))        # Cartesian
+acq  = estimate_sensitivities(acq; method = ESPIRiT(; calib_size = 24, kernel_size = 6,
+           eigenvalue_threshold = 0.02, subspace_threshold = 0.05))
+acq  = estimate_sensitivities(acq_nc; method = AdaptiveCombine(; kernel_size = 5),
+           average_dims = (:time,), threaded = true)    # non-Cartesian
+maps = estimate_sensitivities(kspace; method, is3D = false, coil_dim = nothing, image_size = nothing)
+acq  = normalize_sensitivity_maps(acq; threshold = 1e-4, coil_dim = nothing)
+```
+
+- It returns a new acquisition with maps of size `acq.image_size` (the k-space is zero-padded if it covers
+  less).
+- Every batch axis (`:z`, `:time`, …) gets its own set of maps, except the axes named in `average_dims`
+  (non-Cartesian only), which are averaged on the samples before calibration. `average_dims = ()` gives maps
+  per frame.
+- Non-Cartesian estimation grids with a density-compensated adjoint (`dcf` defaults to `acq.dcf`, or to
+  `:auto`, which lets NFFTOperators estimate one, when the acquisition has none); `dcf = nothing` is
+  rejected.
+- Maps are centered, like the default images, also from the bare-array method; an acquisition with
+  `shifted_image_dims` gets them `ifftshift`ed along those axes automatically.
+
+## Density compensation (non-Cartesian only)
+
+```julia
+acq = density_compensation(acq; method = PipeMenonDCF(; maxit = 20, edge_correction = true, edge_samples = 3))
+acq = density_compensation(acq; method = VoronoiDCF(; bounds = nothing, edge_correction = true, edge_samples = 3))  # 2D only
+w   = correct_dcf_edges(dcf; edge_samples = 3, fit_samples = 8)
+```
+
+- A per-frame trajectory gets weights per frame. A Cartesian acquisition throws.
+- A DCF makes the encoding adjoint a gridding operator rather than the true adjoint. That is fine for a
+  direct reconstruction and for sensitivity estimation; for CG and for operator-norm-based solves consider
+  `AcquisitionInfo(acq; dcf = nothing)`.
+- `PipeMenonDCF` is recomputed on every call (about 2 s for 256 × 465 samples), so keep the result.
+
+## Gradient delays (radial)
+
+```julia
+S   = estimate_gradient_delays(acq; method = RING())      # (dx = Sxx, dy = Syy, dxy = Sxy), trajectory units
+acq = correct_gradient_delays(acq; method = RING())       # moves each node from k to k + S n
+```
+
+- The model is `k_actual = k_nominal + S n`, with `n` the unit spoke direction (Peters 2003, Moussavi 2014,
+  Rosenzweig 2019). `correct_gradient_delays` always applies the **full** `S n`, including its sideways
+  part, as `bart traj -q … -O` does.
+- `RING(; fov = 1.2, region = 5.0, upsampling = 100, pairs = 1, init = :auto, phase = false)` intersects
+  near-orthogonal spokes and refines all delays jointly by Gauss–Newton. `init = :auto` starts from
+  `OpposingSpokes` on full-circle data and from a coarse grid otherwise (the explicit choices are
+  `:intersections`, `:opposing` and `:grid`). `phase = true` also fits the per-spoke B0 eddy-current phase;
+  it is off by default and helps single-coil data. RING works for any spoke ordering, including 180°
+  linear.
+- `OpposingSpokes(; fov = 1.2, max_delay = 8.0, tolerance = 5.0)` (Block and Uecker) needs full-circle
+  coverage (golden angle over 360°) and neglects the sideways shift of anisotropic delays, which biases
+  off-center objects.
+- Spokes must be straight with uniform sample spacing. Only the first two coordinates are used, coils and
+  other axes are pooled, and a per-frame trajectory is pooled over its frames.
+- After correction, clamp the nodes into [-0.5, 0.5) (and zero those samples) before building operators.
