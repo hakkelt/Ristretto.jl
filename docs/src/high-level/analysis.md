@@ -42,7 +42,7 @@ res = pseudo_replica(acq_data, method; replicas = 64, scaling = NoScaling())
 mean_img = res.mean
 std_img = res.std
 snr_map = res.snr
-g_factor_map = res.g_factor   # `nothing` for a non-Cartesian acquisition
+g_factor_map = res.g_factor   # `nothing` for a non-Cartesian acquisition without `reference`
 ```
 
 > [!IMPORTANT]

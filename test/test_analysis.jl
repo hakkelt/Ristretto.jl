@@ -133,6 +133,28 @@ end
     res3 = pseudo_replica(acq3; replicas = 100, rng = Random.Xoshiro(2))
     @test sum(res3.g_factor) / length(res3.g_factor) ≈ 0.25 rtol = 0.05
 
+    # With a fully sampled reference the g-factor needs no assumption on the maps: an adjoint coil
+    # combination of R-fold data has g = 1/R, whatever the maps' scale. The analytic reference
+    # assumes Σ|S|² = 1 and is off by the factor 2 of these maps.
+    nc = 3
+    smaps = NamedDimsArray{(:x, :y, :coil)}(fill(ComplexF32(2 / sqrt(nc)), nx, ny, nc))
+    full_c = AcquisitionInfo(NamedDimsArray{(:kx, :ky, :coil)}(zeros(ComplexF32, nx, ny, nc)); is3D = false, sensitivity_maps = smaps)
+    sub_c = AcquisitionInfo(NamedDimsArray{(:kx, :ky, :coil)}(zeros(ComplexF32, nx, count(m1), nc)); is3D = false, subsampling = (:, m1), sensitivity_maps = smaps)
+    g_ref = pseudo_replica(sub_c; replicas = 200, rng = Random.Xoshiro(4), reference = full_c).g_factor
+    @test sum(g_ref) / length(g_ref) ≈ 0.5 rtol = 0.05
+    g_analytic = pseudo_replica(sub_c; replicas = 200, rng = Random.Xoshiro(4)).g_factor
+    @test sum(g_analytic) / length(g_analytic) ≈ 1.0 rtol = 0.05
+    @test_throws "image_size" pseudo_replica(sub_c; replicas = 2, reference = AcquisitionInfo(zeros(ComplexF32, 8, 8, nc); is3D = false))
+    @test_throws "fully sampled" pseudo_replica(sub_c; replicas = 2, reference = sub_c)
+
+    # Non-Cartesian with a reference: half the spokes of the adjoint give g = 1/2.
+    angles = range(0, π; length = 33)[1:32]
+    radial(θs) = NamedDimsArray{(:coord, :sample, :spoke)}(Float32[k * (c == 1 ? cos(θ) : sin(θ)) for c in 1:2, k in range(-0.5, 0.48; length = 24), θ in θs])
+    nc_acq(θs) = AcquisitionInfo(NamedDimsArray{(:sample, :spoke)}(zeros(ComplexF32, 24, length(θs))); trajectory = radial(θs), image_size = (12, 12))
+    g_nc = pseudo_replica(nc_acq(angles[1:2:end]); replicas = 200, rng = Random.Xoshiro(5), reference = nc_acq(angles)).g_factor
+    @test size(g_nc) == (12, 12)
+    @test sum(g_nc) / length(g_nc) ≈ 0.5 rtol = 0.05
+
     # The noise is drawn on the host: a seeded rng gives the same replicas on a device.
     full = AcquisitionInfo(NamedDimsArray{(:kx, :ky)}(ones(ComplexF32, 8, 8)); is3D = false)
     test_on_devices(a -> pseudo_replica(a; replicas = 3, rng = Random.Xoshiro(3)).std, full; rtol = 1.0e-3)
