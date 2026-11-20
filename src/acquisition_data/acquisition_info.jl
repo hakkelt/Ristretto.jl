@@ -29,7 +29,8 @@ Smart constructor that dispatches to either `CartesianAcquisitionInfo` or
 - If `trajectory` is provided, constructs `NonCartesianAcquisitionInfo`
 
 For non-Cartesian acquisitions, `dcf` may be provided as an optional density
-compensation array and `subsampling` is not allowed. Leaving `dcf` at `nothing` keeps
+compensation array; `subsampling`, `shifted_kspace_dims` and `shifted_image_dims` are not allowed,
+and `is3D`, when given, must agree with the number of trajectory coordinates. Leaving `dcf` at `nothing` keeps
 the encoding operator's adjoint the true adjoint; see [`NonCartesianAcquisitionInfo`](@ref).
 `frame_dims` is the number of trailing trajectory axes that are per-frame axes, for a layout that
 does not say so by itself (also there).
@@ -38,7 +39,8 @@ does not say so by itself (also there).
 [`Header`](@ref), stored as given and not copied, or keywords for one as a `NamedTuple` or another
 dictionary. An empty header is created when none is given. Read it with [`header`](@ref) and
 attach tags with [`settag!`](@ref). Copies made with `AcquisitionInfo(acq; ...)` and by
-preprocessing share the header unless a new one is passed.
+preprocessing share the header unless a new one is passed. A copy with a different `image_size`
+gets a header of its own, with the spacing rescaled so that the field of view stays the same.
 
 `kspace_data` is normally an `AbstractArray` (plain or `NamedDimsArray`). For a Cartesian
 acquisition whose frames select *different numbers of samples* it is a [`PartitionedKSpace`](@ref)
@@ -76,6 +78,7 @@ function AcquisitionInfo(
         )
     end
     @argcheck isnothing(subsampling) "subsampling cannot be used with trajectory-based acquisitions"
+    @argcheck isnothing(is3D) || is3D == (size(trajectory, 1) == 3) "is3D = $is3D contradicts the trajectory, which has $(size(trajectory, 1)) coordinates per sample"
     return NonCartesianAcquisitionInfo(
         kspace_data;
         trajectory,

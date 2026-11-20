@@ -152,9 +152,12 @@ const _3D_subsampling_type = Union{
 function _check_ksp_dimnames(ksp_dimnames, subs::Nothing, is3D, img_size)
     @argcheck :kx ∈ ksp_dimnames && :ky ∈ ksp_dimnames "k-space must have :kx and :ky dimensions"
     @argcheck ksp_dimnames[1] == :kx && ksp_dimnames[2] == :ky "first dims must be :kx, :ky"
-    return if is3D
+    if is3D
         @argcheck :kz ∈ ksp_dimnames && ksp_dimnames[3] == :kz "third dim must be :kz for 3D"
+    else
+        @argcheck :kz ∉ ksp_dimnames "2D k-space must not have a :kz dimension; pass is3D = true for 3D data"
     end
+    return nothing
 end
 
 function _check_ksp_dimnames(ksp_dimnames, subs::_2D_subsampling_type, is3D, img_size::Tuple{Int, Int})
@@ -178,6 +181,7 @@ function _check_ksp_dimnames(ksp_dimnames, subs::_2D_subsampling_type, is3D, img
     end
     @argcheck length(img_size) == 2 "image_size must be length 2 for 2D subsampling"
     @argcheck !is3D "is3D must be false for 2D subsampling"
+    @argcheck :kz ∉ ksp_dimnames "2D k-space must not have a :kz dimension; pass is3D = true for 3D data"
     return nothing
 end
 

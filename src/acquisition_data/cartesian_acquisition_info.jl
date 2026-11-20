@@ -31,6 +31,7 @@ struct CartesianAcquisitionInfo{K, I, S, Sub, SD, ID} <: AcquisitionInfo
     header::Header
 
     function CartesianAcquisitionInfo(ksp, is3D, img_size, smaps, subs, sK, sI, hdr = nothing)
+        img_size = _to_image_size(img_size)
         if !isnothing(subs)
             if !isnothing(ksp)
                 guessed = _get_img_size_from_subsampling(subs, ksp)
@@ -62,6 +63,11 @@ struct CartesianAcquisitionInfo{K, I, S, Sub, SD, ID} <: AcquisitionInfo
             end
         end
         @argcheck !isnothing(img_size) "image_size must be provided or inferable from subsampling or sensitivity maps"
+        @argcheck length(img_size) == (is3D ? 3 : 2) "image_size $img_size has $(length(img_size)) entries but is3D = $is3D needs $(is3D ? 3 : 2)"
+        if !isnothing(ksp) && isnothing(subs)
+            nd = length(img_size)
+            @argcheck ndims(ksp) >= nd && size(ksp)[1:nd] == img_size "image_size $img_size does not match the k-space size $(size(ksp)); k-space holding only some of the samples needs `subsampling`"
+        end
 
         if _has_dimnames(ksp)
             _check_ksp_dimnames(dimnames(ksp), subs, is3D, img_size)
@@ -109,6 +115,12 @@ struct CartesianAcquisitionInfo{K, I, S, Sub, SD, ID} <: AcquisitionInfo
         )
     end
 end
+
+# `image_size` as given to a constructor, as an `NTuple` of `Int`.
+_to_image_size(::Nothing) = nothing
+_to_image_size(s::Tuple{Vararg{Integer}}) = map(Int, s)
+_to_image_size(s::AbstractVector{<:Integer}) = Tuple(map(Int, s))
+_to_image_size(s) = throw(ArgumentError("image_size must be a tuple of integers, got $(repr(s))"))
 
 # Integer types an index vector or range of a subsampling spec may hold. `Bool` is excluded: a
 # `Bool` vector is a mask, not a list of indices.

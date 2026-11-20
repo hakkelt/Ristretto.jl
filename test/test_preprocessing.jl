@@ -394,11 +394,13 @@ end
     acq_sim = simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
 
     # Only the central `measured` phase-encode lines are kept, mirroring a real acquisition where
-    # `kspace_data` stores just the measured extent rather than a zero-filled `image_size` grid.
+    # `kspace_data` stores just the measured extent rather than a zero-filled `image_size` grid;
+    # the subsampling range says where that extent sits.
     lo = (Ny - measured) ÷ 2 + 1
     ksp_measured = unname(acq_sim.kspace_data)[:, lo:(lo + measured - 1), :]
     acq_measured = CartesianAcquisitionInfo(
         NamedDimsArray{(:kx, :ky, :coil)}(ksp_measured); is3D = false, image_size = (Nx, Ny),
+        subsampling = (:, lo:(lo + measured - 1)),
     )
 
     # The maps are sized to the image, not to the measured extent of the k-space.

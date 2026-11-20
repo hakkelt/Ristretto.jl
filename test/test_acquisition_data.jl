@@ -117,7 +117,7 @@ end
         @test c2.subsampling === orig.subsampling
 
         # Override image_size
-        plain = CartesianAcquisitionInfo(ksp; is3D = false, image_size = (16, 16))
+        plain = CartesianAcquisitionInfo(nothing; is3D = false, image_size = (16, 16))
         c3 = AcquisitionInfo(plain; image_size = (32, 32))
         @test c3.image_size == (32, 32)
         @test c3.kspace_data === plain.kspace_data
@@ -147,8 +147,6 @@ end
             dcf = dcf,
             sensitivity_maps = smaps,
             image_size = (16, 16),
-            shifted_kspace_dims = (1,),
-            shifted_image_dims = (2,),
         )
         @test !orig.is3D
 
@@ -162,8 +160,6 @@ end
         @test c1.sensitivity_maps === orig.sensitivity_maps
         @test c1.image_size === orig.image_size
         @test c1.is3D === orig.is3D
-        @test c1.shifted_kspace_dims === orig.shifted_kspace_dims
-        @test c1.shifted_image_dims === orig.shifted_image_dims
 
         # Override trajectory (2D to 3D)
         traj3d = randn(Float32, 3, 128)
@@ -730,4 +726,34 @@ end
         @test a == b
     end
     @test size(to_displayable_mask(create_sampling_pattern(UniformRandomSampling(2), (16, 16)), (Int32(16), 16))) == (16, 16)
+end
+
+@testitem "AcquisitionInfo: image_size, is3D and shifts are checked against the data" tags = [:acquisition] begin
+    using Test
+    using Ristretto
+    using NamedDims
+
+    # image_size is stored as a tuple of Int whatever integers or container it was given as.
+    @test AcquisitionInfo(zeros(ComplexF32, 16, 12); is3D = false, image_size = Int32.((16, 12))).image_size === (16, 12)
+    @test AcquisitionInfo(zeros(ComplexF32, 16, 12); is3D = false, image_size = [16, 12]).image_size === (16, 12)
+    @test_throws "image_size must be a tuple of integers" AcquisitionInfo(nothing; is3D = false, image_size = (16.0, 12.0))
+    traj = rand(Float32, 2, 32, 8) .- 0.5f0
+    @test AcquisitionInfo(zeros(ComplexF32, 32, 8); trajectory = traj, image_size = Int32[16, 16]).image_size === (16, 16)
+    @test size(Ristretto.get_encoding_operator(zeros(ComplexF32, 16, 12); is3D = false, image_size = Int32.((16, 12))), 2) == (16, 12)
+
+    # Unsubsampled k-space must have the image size.
+    @test_throws "does not match the k-space size" AcquisitionInfo(zeros(ComplexF32, 16, 16); is3D = false, image_size = (32, 32))
+    @test_throws "does not match the k-space size" AcquisitionInfo(zeros(ComplexF32, 16, 16, 4); is3D = true, image_size = (16, 16, 8))
+    # is3D and the image_size length must agree.
+    @test_throws "is3D = true" AcquisitionInfo(nothing; is3D = true, image_size = (32, 32))
+    @test_throws "is3D = false" AcquisitionInfo(nothing; is3D = false, image_size = (8, 8, 8))
+    # A :kz axis makes no sense in 2D data.
+    @test_throws ":kz" AcquisitionInfo(NamedDimsArray{(:kx, :ky, :kz)}(zeros(ComplexF32, 8, 8, 4)); is3D = false)
+    @test_throws ":kz" AcquisitionInfo(NamedDimsArray{(:kx, :ky, :kz)}(zeros(ComplexF32, 8, 4, 4)); is3D = false, subsampling = (:, 1:2:8), image_size = (8, 8))
+
+    # A trajectory decides is3D, and its coordinates, not shift keywords, place the k-space centre.
+    @test_throws "contradicts the trajectory" AcquisitionInfo(zeros(ComplexF32, 32, 8); trajectory = traj, image_size = (16, 16), is3D = true)
+    @test !AcquisitionInfo(zeros(ComplexF32, 32, 8); trajectory = traj, image_size = (16, 16), is3D = false).is3D
+    @test_throws "Cartesian acquisitions only" AcquisitionInfo(zeros(ComplexF32, 32, 8); trajectory = traj, image_size = (16, 16), shifted_image_dims = (1,))
+    @test_throws "Cartesian acquisitions only" AcquisitionInfo(zeros(ComplexF32, 32, 8); trajectory = traj, image_size = (16, 16), shifted_kspace_dims = :sample)
 end

@@ -75,6 +75,31 @@ end
     @test isnothing(header(acq3).fov)
 end
 
+@testitem "Header of a copy on another grid: own header, same field of view" tags = [:acquisition, :simulation] begin
+    using Test
+    using Ristretto
+    using Ristretto: header
+
+    acq = AcquisitionInfo(nothing; is3D = false, image_size = (16, 12), header = (; fov = (160, 120)))
+    fine = AcquisitionInfo(acq; image_size = (32, 24))
+    @test header(fine) !== header(acq)
+    @test header(fine).spacing == (5.0, 5.0) && header(fine).fov == (160.0, 120.0)
+    @test header(acq).spacing == (10.0, 10.0)
+    # The same size, also as a vector, keeps the shared header.
+    @test header(AcquisitionInfo(acq; image_size = [16, 12])) === header(acq)
+
+    # Without a fov the spacing is rescaled all the same; a 2D slice spacing and the voxel size follow.
+    bare = AcquisitionInfo(nothing; is3D = false, image_size = (16, 16), header = (; spacing = (2, 2, 5), voxel_size = (2, 2)))
+    h = header(AcquisitionInfo(bare; image_size = (8, 32)))
+    @test h.spacing == (4.0, 1.0, 5.0) && h.voxel_size == (4.0, 1.0)
+
+    # Simulating on a finer grid leaves the acquisition's geometry alone and warns about nothing.
+    img = zeros(ComplexF32, 32, 24)
+    img[9:24, 7:18] .= 1
+    sim = @test_logs simulate_acquisition(img, acq; inverse_crime_check = false)
+    @test header(sim).spacing == (10.0, 10.0) && sim.image_size == (16, 12)
+end
+
 @testitem "Tags" tags = [:acquisition] begin
     using Test
     using Ristretto

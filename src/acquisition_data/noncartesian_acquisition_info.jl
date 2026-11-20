@@ -5,13 +5,13 @@
             dcf=nothing,
             sensitivity_maps=nothing,
             image_size,
-            shifted_kspace_dims::Tuple=(),
-            shifted_image_dims::Tuple=(),
             header=nothing,
             frame_dims=nothing,
     )
 
-Container for non-Cartesian MRI acquisition settings.
+Container for non-Cartesian MRI acquisition settings. The trajectory coordinates place the
+k-space centre, so the Cartesian `shifted_kspace_dims` and `shifted_image_dims` keywords are
+rejected here.
 
 `header` is the metadata: a [`Header`](@ref), stored as given, or keywords for one as a
 `NamedTuple` or another dictionary. An empty header is created when none is given.
@@ -69,6 +69,8 @@ struct NonCartesianAcquisitionInfo{K, T, D, S, I, SD, ID} <: AcquisitionInfo
         end
 
         @argcheck !isnothing(img_size) "image_size must be provided"
+        img_size = _to_image_size(img_size)
+        @argcheck sK == () && sI == () "shifted_kspace_dims and shifted_image_dims apply to Cartesian acquisitions only; the trajectory coordinates place the k-space centre of a non-Cartesian acquisition"
         @argcheck length(img_size) == (is3D ? 3 : 2) "image_size length must match trajectory dimensionality"
 
         if !isnothing(ksp)

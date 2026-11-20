@@ -115,7 +115,9 @@ Ristretto.is_partitioned
 K-space is assumed to have DC at the centre (`N ÷ 2 + 1`) and the image origin at index 1.
 `shifted_kspace_dims` names the axes whose k-space is stored pre-shifted (DC at index 1), and
 `shifted_image_dims` the axes whose image is centred in the field of view, as on a scanner; both
-take indices or, for named arrays, dimension names:
+take indices or, for named arrays, dimension names. They apply to Cartesian acquisitions only: a
+non-Cartesian trajectory places the k-space centre by its coordinates, and its constructor rejects
+them.
 
 ```@example acqinfo
 AcquisitionInfo(ksp; is3D = false, shifted_kspace_dims = (1, 2))

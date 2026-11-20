@@ -13,7 +13,7 @@ function _copy_with_overrides(config::CartesianAcquisitionInfo; kwargs...)
     subsampling = get(kw, :subsampling, config.subsampling)
     shifted_kspace_dims = get(kw, :shifted_kspace_dims, config.shifted_kspace_dims)
     shifted_image_dims = get(kw, :shifted_image_dims, config.shifted_image_dims)
-    header = get(kw, :header, config.header)
+    header = _copied_header(config, kw, image_size)
     return CartesianAcquisitionInfo(
         kspace_data;
         is3D,
@@ -41,7 +41,7 @@ function _copy_with_overrides(config::NonCartesianAcquisitionInfo; kwargs...)
     image_size = get(kw, :image_size, config.image_size)
     shifted_kspace_dims = get(kw, :shifted_kspace_dims, config.shifted_kspace_dims)
     shifted_image_dims = get(kw, :shifted_image_dims, config.shifted_image_dims)
-    header = get(kw, :header, config.header)
+    header = _copied_header(config, kw, image_size)
     # The frame-axis count is kept rather than read again from the new arrays, where it could come
     # out differently (a task's k-space without the axis the split removed).
     frame_dims = get(kw, :frame_dims, config.frame_dims)
@@ -56,6 +56,21 @@ function _copy_with_overrides(config::NonCartesianAcquisitionInfo; kwargs...)
         header,
         frame_dims,
     )
+end
+
+# The header of a copy: the one passed, else the original's, shared, while the image size stays.
+# A copy on another grid gets its own header whose spacing and voxel size are rescaled so the
+# field of view stays the same (a 2D image's slice spacing, a third entry, is kept).
+function _copied_header(config::AcquisitionInfo, kw, image_size)
+    haskey(kw, :header) && return kw[:header]
+    old, new = config.image_size, _to_image_size(image_size)
+    (isnothing(old) || isnothing(new) || new == old) && return config.header
+    h = copy(config.header)
+    length(new) == length(old) || return h
+    rescale(v) = isnothing(v) ? v : ntuple(i -> i <= length(old) ? v[i] * old[i] / new[i] : v[i], length(v))
+    h.spacing = rescale(h.spacing)
+    h.voxel_size = rescale(h.voxel_size)
+    return h
 end
 
 CartesianAcquisitionInfo(config::CartesianAcquisitionInfo; kwargs...) =
