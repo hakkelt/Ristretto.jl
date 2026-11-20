@@ -102,8 +102,38 @@ end
     ksp = randn(ComplexF64, Nsamples, Nspokes, Nc) .* 0.01
     acq = NonCartesianAcquisitionInfo(ksp; trajectory = traj, image_size = (24, 24))
 
-    # Must not throw on `acq.subsampling` (a field NonCartesianAcquisitionInfo lacks)
+    # No fully sampled reference exists, so there is no g-factor; the noise maps are per coil
+    # (no coil combination without sensitivity maps).
     out = pseudo_replica(acq; replicas = 4, noise_std = 1.0, scaling = NoScaling())
-    @test size(out.g_factor)[1:2] == (24, 24)   # per-coil output (no coil combination without sens maps)
-    @test all(isfinite, out.g_factor)
+    @test isnothing(out.g_factor)
+    @test size(out.std) == (24, 24, Nc)
+    @test all(isfinite, out.std) && all(>(0), out.std)
+end
+
+@testitem "Pseudo-replica: acceleration from sample counts, SNR" tags = [:reconstruction, :acquisition, :gpu] setup = [GpuEnvSetup, GpuHelpers] begin
+    using Test
+    using Ristretto
+    using NamedDims
+    using Random
+
+    # A zero-filled adjoint of R-fold subsampled data has noise σ₀/√R per voxel, so g = 1/R.
+    nx, ny, nt = 16, 16, 2
+    m1 = falses(ny); m1[1:2:end] .= true
+    m2 = circshift(m1, 1)
+    ksp = NamedDimsArray{(:kx, :ky, :time)}(zeros(ComplexF32, nx, count(m1), nt))
+    acq = AcquisitionInfo(ksp; is3D = false, subsampling = [(:, m1), (:, m2)])
+    res = pseudo_replica(acq; replicas = 200, rng = Random.Xoshiro(1))
+    @test size(res.g_factor) == (nx, ny, nt)
+    @test sum(res.g_factor) / length(res.g_factor) ≈ 0.5 rtol = 0.05
+    @test res.snr ≈ abs.(res.mean) ./ res.std
+
+    # 3D, one selector per axis: R = 4.
+    k3 = NamedDimsArray{(:kx, :ky, :kz)}(zeros(ComplexF32, 8, 4, 4))
+    acq3 = AcquisitionInfo(k3; is3D = true, subsampling = (:, 1:2:8, 1:2:8), image_size = (8, 8, 8))
+    res3 = pseudo_replica(acq3; replicas = 100, rng = Random.Xoshiro(2))
+    @test sum(res3.g_factor) / length(res3.g_factor) ≈ 0.25 rtol = 0.05
+
+    # The noise is drawn on the host: a seeded rng gives the same replicas on a device.
+    full = AcquisitionInfo(NamedDimsArray{(:kx, :ky)}(ones(ComplexF32, 8, 8)); is3D = false)
+    test_on_devices(a -> pseudo_replica(a; replicas = 3, rng = Random.Xoshiro(3)).std, full; rtol = 1.0e-3)
 end

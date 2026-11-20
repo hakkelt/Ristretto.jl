@@ -572,8 +572,8 @@ jim(
 #    resulting magnitude images.
 #
 # The standard-deviation map is the noise the reconstruction actually delivers, non-linearity and
-# all. `pseudo_replica` also divides it by the corresponding fully-sampled map (with the
-# $\sqrt{R}$ factor removed) to give a `g_factor` field.
+# all. `pseudo_replica` also divides it by the noise of a fully sampled single-coil
+# reconstruction times $\sqrt{R}$ to give a `g_factor` field.
 #
 # ### How to read the map
 #
