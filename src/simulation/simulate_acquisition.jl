@@ -243,9 +243,9 @@ end
 # grid outside that band are what the reconstruction cannot represent.
 #
 # Cartesian k-space is centred, its zero frequency at `cld(n, 2) + 1` (the position `ifftshift`
-# moves it to), except along the axes listed in `shifted_kspace_dims`, which are in FFT order;
-# the image origin is voxel 1 except along the axes listed in `shifted_image_dims`. The
-# non-Cartesian operator always places it at the centre voxel.
+# moves it to), except along the axes listed in `shifted_kspace_dims`, which are in FFT order.
+# For both acquisition types the image origin is the center voxel, except along the axes listed in
+# `shifted_image_dims`, where it is voxel 1.
 
 # The image-domain origin of the Fourier operator along an axis of `n` voxels.
 _phase_origin(n::Integer, centred::Bool) = centred ? n ÷ 2 + 1 : 1
@@ -384,7 +384,7 @@ function _simulate_on_finer_grid(phantom, acq_info::CartesianAcquisitionInfo, gr
     fine = CartesianAcquisitionInfo(acq_info; image_size = grid, subsampling = nothing, kspace_data = nothing)
     K = _simulate_on_grid(phantom, fine)
     centred_k = ntuple(d -> !(d in acq_info.shifted_kspace_dims), nspatial)
-    centred_img = ntuple(d -> d in acq_info.shifted_image_dims, nspatial)
+    centred_img = ntuple(d -> !(d in acq_info.shifted_image_dims), nspatial)
     Kc = _restrict_kspace(unname(K), 1:nspatial, recon, centred_k, centred_img)
     K isa NamedDimsArray && (Kc = NamedDimsArray{dimnames(K)}(Kc))
     isnothing(acq_info.subsampling) && return Kc
@@ -415,7 +415,8 @@ function _simulate_on_finer_grid(phantom, acq_info::NonCartesianAcquisitionInfo,
     # origin, per sample: `(M / N) exp(2πi k δ)` along each axis, with `k = traj · M` in cycles
     # per FOV.
     T = real(eltype(K))
-    δ = ntuple(d -> T(_origin_offset(recon[d], grid[d], true)), nspatial)
+    fft_order = _image_shift_axes(acq_info)
+    δ = ntuple(d -> T(_origin_offset(recon[d], grid[d], !(d in fft_order))), nspatial)
     amplitude = T(prod(recon ./ grid))
     host_traj = Array(unname(traj))
     w = map(CartesianIndices(size(host_traj)[2:end])) do I

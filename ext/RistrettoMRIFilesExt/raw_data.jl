@@ -66,14 +66,9 @@ code afterwards. Ignoring these offsets — placing sample/line `i` at raw posit
 exactly the bug this constructor exists to avoid: it silently shifts the reconstructed image by
 `center - N ÷ 2` samples along the affected axis.
 
-The *image* domain needs the matching convention. Ristretto's default is the plain-DFT one — image
-origin at index 1, so a reconstruction comes out in "FFT order" — which round-trips consistently
-for k-space that Ristretto itself simulated, but is not how a scanner stores data: an ISMRMRD
-acquisition images an object centred in the FOV. This constructor therefore sets
-`shifted_image_dims` to every spatial axis (`(:x, :y)`, or `(:x, :y, :z)` when `is3D`), so
-`reconstruct` returns the object centred in the frame and no image-domain `fftshift` is needed
-either. Without it every reconstruction from real data comes out shifted by half the FOV along
-both in-plane axes.
+The image domain follows Ristretto's default convention, which is also the scanner's: the object
+is centered in the FOV, so `reconstruct` returns it centered in the frame, and no image-domain
+`fftshift` is needed either.
 """
 function Ristretto.AcquisitionInfo(raw::RawAcquisitionData; sensitivity_maps = nothing)
     trajectory_name = lowercase(String(get(raw.params, "trajectory", "cartesian")))
@@ -281,9 +276,6 @@ function _cartesian_acquisition_info(raw::RawAcquisitionData; sensitivity_maps =
         header = _raw_header(raw, profiles, image_size),
         sensitivity_maps,
         subsampling,
-        # Scanner data images an object centred in the FOV, unlike Ristretto's plain-DFT default of the
-        # image origin at index 1 — see "FFT-shift convention" in the docstring above.
-        shifted_image_dims = is3D ? (:x, :y, :z) : (:x, :y),
     )
 end
 

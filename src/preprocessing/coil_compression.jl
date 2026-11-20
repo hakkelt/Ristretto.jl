@@ -246,9 +246,9 @@ along it, and directly to image-space data such as sensitivity maps. `image_spac
 `false`) says which `data` is; by default it is read from the dimension names (image space when
 `:x` is present, k-space when `:kx` is present), and other names, or an unnamed array, with a
 per-readout matrix throw. The acquisition methods and `compress_coils(data, n_virtual)` set it
-themselves. The acquisition method also accounts for an `:x` axis listed in
-`shifted_image_dims`: such maps are centered, while the per-readout matrices are indexed by the
-uncentered position along the readout. Per-readout compression is defined for Cartesian data
+themselves. Image-space data is taken to be centered along the readout, as Ristretto's sensitivity
+maps are; the acquisition method also handles maps stored in FFT order along `:x` (`:x` listed in
+`shifted_image_dims`). Per-readout compression is defined for Cartesian data
 only; a non-Cartesian acquisition throws.
 
 # Example
@@ -283,20 +283,19 @@ function compress_coils(acq::AcquisitionInfo, C::AbstractArray)
     compressed_sens = if isnothing(acq.sensitivity_maps)
         nothing
     else
-        # Entry `i` of a per-readout matrix belongs to readout position `i` of the uncentered
-        # hybrid space, so maps centered along x take the matrices in fftshifted order.
-        C_maps = per_readout && _x_is_shifted(acq) ? fftshift(_to_host(C), 3) : C
+        # Maps stored in FFT order along x (`:x` in `shifted_image_dims`) need the matrices in
+        # their own order, which the `fftshift` of the image-space method undoes.
+        C_maps = per_readout && _x_in_fft_order(acq) ? ifftshift(_to_host(C), 3) : C
         compress_coils(acq.sensitivity_maps, C_maps; coil_dim = _maps_coil_dim(acq), image_space = true)
     end
     return AcquisitionInfo(acq; kspace_data = compressed_ksp, sensitivity_maps = compressed_sens)
 end
 
-function _x_is_shifted(acq::CartesianAcquisitionInfo)
+function _x_in_fft_order(acq::CartesianAcquisitionInfo)
     isempty(acq.shifted_image_dims) && return false
     shifted = _normalize_shifted_dims(acq.shifted_image_dims, acq.is3D, acq.kspace_data, "shifted_image_dims", (:x, :y, :z))
     return 1 in shifted
 end
-_x_is_shifted(::AcquisitionInfo) = false
 
 function compress_coils(data::AbstractArray, C::AbstractMatrix; coil_dim = nothing, image_space = nothing)
     c_idx = _resolve_coil_dim(data, coil_dim)
@@ -336,7 +335,9 @@ function compress_coils(data::AbstractArray, C::AbstractArray; coil_dim = nothin
     is_image_space = _is_image_space(data, image_space)
 
     hybrid = is_image_space ? raw : ifft(ifftshift(raw, 1), 1)
-    comp_hybrid = _apply_slicewise_compression(hybrid, C, c_idx)
+    # Entry `i` of the matrices belongs to readout position `i` of the hybrid space, which is in FFT
+    # order; image-space data is centered along x, so it takes them `fftshift`ed.
+    comp_hybrid = _apply_slicewise_compression(hybrid, is_image_space ? fftshift(C, 3) : C, c_idx)
     comp_data = is_image_space ? comp_hybrid : fftshift(fft(comp_hybrid, 1), 1)
 
     return _rewrap_like(data, comp_data)

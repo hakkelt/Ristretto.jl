@@ -10,8 +10,10 @@
     )
 
 Container for non-Cartesian MRI acquisition settings. The trajectory coordinates place the
-k-space centre, so the Cartesian `shifted_kspace_dims` and `shifted_image_dims` keywords are
-rejected here.
+k-space center, so the Cartesian `shifted_kspace_dims` keyword is rejected here. The image is
+centered in the field of view (its origin at voxel `N ÷ 2 + 1`), as for Cartesian data, except along
+the spatial axes listed in `shifted_image_dims` (`:x`, `:y`, `:z` or `1:3`), which are stored in
+FFT order with the origin at voxel 1.
 
 `header` is the metadata: a [`Header`](@ref), stored as given, or keywords for one as a
 `NamedTuple` or another dictionary. An empty header is created when none is given.
@@ -70,7 +72,9 @@ struct NonCartesianAcquisitionInfo{K, T, D, S, I, SD, ID} <: AcquisitionInfo
 
         @argcheck !isnothing(img_size) "image_size must be provided"
         img_size = _to_image_size(img_size)
-        @argcheck sK == () && sI == () "shifted_kspace_dims and shifted_image_dims apply to Cartesian acquisitions only; the trajectory coordinates place the k-space centre of a non-Cartesian acquisition"
+        @argcheck sK == () "shifted_kspace_dims applies to Cartesian acquisitions only; the trajectory coordinates place the k-space center of a non-Cartesian acquisition"
+        sI isa Union{Integer, Symbol} && (sI = (sI,))
+        _resolve_image_axes(sI, is3D)
         @argcheck length(img_size) == (is3D ? 3 : 2) "image_size length must match trajectory dimensionality"
 
         if !isnothing(ksp)
@@ -216,6 +220,9 @@ function _get_acq_info_meta(info::NonCartesianAcquisitionInfo)
     end
     push!(meta, "encoding=" * (info.is3D ? "3D" : "2D"))
     push!(meta, "image_size=$(join(info.image_size, "×"))")
+    if !isempty(info.shifted_image_dims)
+        push!(meta, "shifted_image_dims=($(join(info.shifted_image_dims, ",")))")
+    end
     if !isnothing(info.sensitivity_maps)
         push!(meta, "sensitivity_maps=$(eltype(info.sensitivity_maps))<$(join(size(info.sensitivity_maps), "×"))>")
     end

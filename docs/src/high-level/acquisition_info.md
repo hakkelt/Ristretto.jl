@@ -112,16 +112,18 @@ Ristretto.is_partitioned
 
 ### FFT Shift Conventions
 
-K-space is assumed to have DC at the centre (`N ÷ 2 + 1`) and the image origin at index 1.
-`shifted_kspace_dims` names the axes whose k-space is stored pre-shifted (DC at index 1), and
-`shifted_image_dims` the axes whose image is centred in the field of view, as on a scanner; both
-take indices or, for named arrays, dimension names. They apply to Cartesian acquisitions only: a
-non-Cartesian trajectory places the k-space centre by its coordinates, and its constructor rejects
-them.
+K-space is assumed to have DC at the center of each axis, and the image to be centered in the field
+of view, its origin at voxel `N ÷ 2 + 1` of an axis of `N` voxels, as a scanner stores it. A point
+source at that voxel has flat k-space phase. `shifted_kspace_dims` names the axes whose k-space is
+stored pre-shifted (DC at index 1), and `shifted_image_dims` the axes whose image is stored in FFT
+order (origin at voxel 1, half a FOV away); both take indices or, for named arrays, dimension
+names. `shifted_image_dims` applies to non-Cartesian acquisitions too, as a circular shift of the
+image; `shifted_kspace_dims` is Cartesian only, since a non-Cartesian trajectory places the k-space
+center by its coordinates.
 
 ```@example acqinfo
 AcquisitionInfo(ksp; is3D = false, shifted_kspace_dims = (1, 2))
-AcquisitionInfo(ksp_named; shifted_image_dims = (:x, :y))
+AcquisitionInfo(ksp_named; shifted_image_dims = (:x, :y))  # image in FFT order
 ```
 
 ### Building from raw ISMRMRD data (`MRIBase.RawAcquisitionData`)
@@ -164,15 +166,10 @@ is needed. Naively placing sample/line `i` at raw position `i + 1` (ignoring `ce
 the bug this avoids: it silently shifts the reconstructed image by `center - N ÷ 2` samples along
 the affected axis.
 
-The *image* domain needs the matching half of the convention, and the constructor sets that too:
-`shifted_image_dims` is `(:x, :y)`, or `(:x, :y, :z)` when `is3D`. Ristretto's own default is the
-plain-DFT one — image origin at index 1 — which round-trips consistently for k-space that Ristretto
-itself simulated, but is not how a scanner stores data: an ISMRMRD acquisition images an object
-**centred in the FOV**. Without `shifted_image_dims` every reconstruction from raw data comes out
-rolled by half the FOV along each spatial axis. With it, no manual `fftshift` is needed anywhere,
-and `estimate_sensitivities(acq)` returns maps on the same (centred) image grid — see
-[Coil Sensitivity Estimation](@ref). Maps estimated by hand from a bare k-space array are in Ristretto's
-*default* convention and must be `fftshift`ed before being attached to such an acquisition.
+In the image domain an ISMRMRD acquisition images an object **centered in the FOV**, which is
+Ristretto's default convention, so the constructor leaves `shifted_image_dims` empty. No manual
+`fftshift` is needed anywhere, and `estimate_sensitivities(acq)` returns maps on the same
+(centered) image grid; see [Coil Sensitivity Estimation](@ref).
 
 #### Non-Cartesian raw data
 

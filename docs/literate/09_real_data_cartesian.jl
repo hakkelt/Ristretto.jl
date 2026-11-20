@@ -75,13 +75,12 @@ println("field strength: ", raw.params["systemFieldStrength_T"], " T")
 #   whose k = 0 line sits at `enc_lim_kspace_encoding_step_1.center`, and its readout has k = 0 at
 #   `head.center_sample` — neither is necessarily the middle of the array. The constructor places
 #   each sample at `raw_index - center + N ÷ 2`, so DC really does land at `N ÷ 2 + 1`.
-# * **Image centring.** Ristretto's own default is the plain-DFT one, image origin at index 1 — fine for
-#   k-space Ristretto itself simulated, wrong for a scanner, which images an object centred in the FOV.
-#   The constructor therefore sets `shifted_image_dims` on every spatial axis.
+# * **Image centering.** A scanner images an object centered in the FOV, which is Ristretto's
+#   default convention too, so `shifted_image_dims` stays empty.
 #
 # Together those mean **no `fftshift` anywhere in this tutorial**. Get either wrong and the
-# reconstruction comes out shifted — by half the FOV for the second one, which is the classic
-# "my brain is in the four corners" bug.
+# reconstruction comes out shifted — by half the FOV for an image-domain mismatch, which is the
+# classic "my brain is in the four corners" bug.
 
 acq_all = AcquisitionInfo(raw)
 

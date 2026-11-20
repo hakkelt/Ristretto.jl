@@ -313,7 +313,7 @@ plot(
 # the estimator. It uses `acq.dcf` when the acquisition carries one (as `acq_pipe` does now) and
 # `:auto` otherwise, so the maps do not inherit the blur the unweighted adjoint of §3 has.
 #
-# The maps come back on the same centred image grid the non-Cartesian reconstruction uses, so
+# The maps come back on the same centered image grid the non-Cartesian reconstruction uses, so
 # they can be attached and used without any `fftshift` of your own. A series with a `:time` axis
 # is averaged over that axis before calibrating (`average_dims`); see `10_real_data_dynamic` §10,
 # which does this on a real spiral scan.

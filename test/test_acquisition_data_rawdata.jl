@@ -114,7 +114,7 @@ end
         @test size(info.kspace_data) == (4, 4, 1)
         @test isnothing(info.subsampling)
         @test info.image_size == (4, 4)
-        @test info.shifted_image_dims == (:x, :y)
+        @test info.shifted_image_dims == ()
     end
 
     @testset "an unrecorded center_sample falls back to a symmetric readout" begin
@@ -142,7 +142,7 @@ end
         @test info_edge.subsampling[1] == 5:8
     end
 
-    @testset "3D sets shifted_image_dims on all three spatial axes" begin
+    @testset "3D keeps the default centered image" begin
         profiles = Profile[
             make_profile(ComplexF32[i + c * 1im for i in 1:4, c in 1:1]; step1, step2, center_sample = 2)
                 for step1 in 0:3, step2 in 0:2
@@ -150,7 +150,7 @@ end
         raw = make_raw(
             vec(profiles); encoded_size = (4, 4, 3), lim1 = Limit(0, 3, 2), lim2 = Limit(0, 2, 1)
         )
-        @test AcquisitionInfo(raw).shifted_image_dims == (:x, :y, :z)
+        @test AcquisitionInfo(raw).shifted_image_dims == ()
     end
 
     @testset "irregular undersampled ky -> boolean mask" begin
@@ -259,23 +259,22 @@ end
     @test isnothing(h0.orientation) && isnothing(h0.offset) && isnothing(h0.fov)
 end
 
-@testitem "AcquisitionInfo(::MRIBase.RawAcquisitionData) — object stays centred in the FOV" tags = [:extension, :acquisition, :reconstruction] setup = [RawAcqHelpers] begin
+@testitem "AcquisitionInfo(::MRIBase.RawAcquisitionData) — object stays centered in the FOV" tags = [:extension, :acquisition, :reconstruction] setup = [RawAcqHelpers] begin
     using Ristretto
     using MRIBase: Profile, Limit
     using NamedDims: unname
     using FFTW: fft, fftshift, ifftshift
 
-    # A scanner images an object centred in the FOV and stores k-space with DC at the centre.
-    # Ristretto's plain-DFT default puts the image origin at index 1, so without `shifted_image_dims`
-    # the reconstruction of such data comes out rolled by half the FOV along every spatial axis
-    # (the whole object lands in the four corners). The constructor must set it for us.
+    # A scanner images an object centered in the FOV and stores k-space with DC at the center,
+    # which is Ristretto's default convention: the reconstruction must put the object where it was,
+    # not rolled by half the FOV along every spatial axis (the whole object in the four corners).
     n = 16
     img = zeros(ComplexF32, n, n)
     img[6:9, 7:10] .= 1              # an off-centre blob, so a half-FOV roll is unambiguous
     img[7, 8] = 3
-    # The scanner's DFT runs over CENTRED coordinates on both sides: k and x both range over
+    # The scanner's DFT runs over CENTERED coordinates on both sides: k and x both range over
     # -n÷2 : n÷2-1. That is `fftshift ∘ fft ∘ ifftshift`, not a bare `fft` — a bare `fft` would
-    # treat array index 1 as the spatial origin, which is Ristretto's own (unshifted) default.
+    # treat array index 1 as the spatial origin.
     ksp_true = fftshift(fft(ifftshift(img)))    # DC at index n ÷ 2 + 1 = 9, as ISMRMRD stores it
 
     profiles = Profile[
@@ -285,7 +284,7 @@ end
     raw = make_raw(profiles; encoded_size = (n, n, 1), lim1 = Limit(0, n - 1, n ÷ 2))
 
     info = AcquisitionInfo(raw)
-    @test info.shifted_image_dims == (:x, :y)
+    @test info.shifted_image_dims == ()
 
     rec = abs.(unname(reconstruct(info; verbosity = Silent()))[:, :, 1])
     @test Tuple(argmax(rec)) == (7, 8)                       # not (15, 16), the half-FOV-rolled peak
@@ -399,7 +398,7 @@ end
         @test dimnames(info.kspace_data) == (:kx, :ky, :coil, :z)
         @test size(info.kspace_data) == (256, 256, 4, 18)
         @test isnothing(info.subsampling) # M4Raw stores every encoded ky line (some are all-zero)
-        @test info.shifted_image_dims == (:x, :y)
+        @test info.shifted_image_dims == ()
 
         # Must reproduce the notebook's hand-rolled single-slice assembly exactly (no extra
         # `fftshift` needed — see the constructor's docstring on the FFT-shift convention).

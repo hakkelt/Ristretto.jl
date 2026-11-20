@@ -29,8 +29,10 @@ arguments.
 - `ksp`: Cartesian k-space data array (`NamedDimsArray` or `AbstractArray`)
 - `is3D::Bool`: keyword, whether the Cartesian data is 3D. Required for a plain array; inferred from
   `:kz` for a `NamedDimsArray`
-- `shifted_kspace_dims`: K-space dimensions where the DC is already at the first index
-- `shifted_image_dims`: Image dimensions requiring fftshift / sign alternation
+- `shifted_kspace_dims`: K-space dimensions stored in FFT order, the DC at the first index; along the
+  others the DC is at the center
+- `shifted_image_dims`: Image dimensions stored in FFT order, the origin at voxel 1; along the
+  others the image is centered in the field of view, its origin at voxel `N ÷ 2 + 1`
 - `threaded::Bool`: Whether to use multi-threading for FFT/NFFT construction
 - `fft_planning::Symbol = :measure`: how FFTW plans the transforms: `:measure` times candidate
   algorithms for a faster plan, `:estimate` plans instantly from a heuristic
@@ -134,9 +136,10 @@ function get_fourier_operator(
         shifted_image_dims, is3D, ksp, "shifted_image_dims", (:x, :y, :z)
     )
     kspace_dims_to_shift = tuple([d for d in ksp_dims if d ∉ shifted_kspace_dims]...)
-    if !isempty(kspace_dims_to_shift) || !isempty(shifted_image_dims)
+    image_dims_to_shift = tuple([d for d in ksp_dims if d ∉ shifted_image_dims]...)
+    if !isempty(kspace_dims_to_shift) || !isempty(image_dims_to_shift)
         ℱ = ifftshift_op(
-            ℱ; domain_shifts = shifted_image_dims, codomain_shifts = kspace_dims_to_shift
+            ℱ; domain_shifts = image_dims_to_shift, codomain_shifts = kspace_dims_to_shift
         )
     end
     return ℱ
@@ -151,13 +154,39 @@ function get_fourier_operator(
         fft_planning::Symbol = :measure,
     )
     @argcheck !isnothing(info.kspace_data) "The provided NonCartesianAcquisitionInfo does not contain k-space data, which is required to build the NFFT operator."
-    return get_fourier_operator(
+    𝒩 = get_fourier_operator(
         info.kspace_data,
         info.image_size,
         info.trajectory;
         dcf = info.dcf, frame_dims = _frame_dims(info),
         threaded, m, sigma, precompute, fft_planning,
     )
+    return _image_in_fft_order(𝒩, _image_shift_axes(info))
+end
+
+# The NFFT places the image origin at voxel `N ÷ 2 + 1`. Along `axes` the image is stored in FFT
+# order instead (origin at voxel 1), which the operator takes back to centered order with an
+# `fftshift` of its input. A circular shift, not a k-space phase ramp: FFT order stores the voxels
+# past the origin's antipode at negative positions, which a ramp would place past the FOV.
+function _image_in_fft_order(𝒩, axes::Tuple)
+    isempty(axes) && return 𝒩
+    𝒩 isa NamedDimsOp || return fftshift_op(𝒩; domain_shifts = axes)
+    return _named_like(𝒩, fftshift_op(parent(𝒩); domain_shifts = axes))
+end
+
+_named_like(::NamedDimsOp{D, C}, op) where {D, C} = NamedDimsOp{D, C}(op)
+
+# The spatial axes, by position, that a non-Cartesian acquisition stores in FFT order.
+_image_shift_axes(info::NonCartesianAcquisitionInfo) = _resolve_image_axes(info.shifted_image_dims, info.is3D)
+
+function _resolve_image_axes(dims, is3D::Bool)
+    dims = dims isa Union{Integer, Symbol} ? (dims,) : dims
+    names = is3D ? (:x, :y, :z) : (:x, :y)
+    return map(Tuple(dims)) do d
+        i = d isa Integer ? (d in eachindex(names) ? Int(d) : nothing) : findfirst(==(d), names)
+        isnothing(i) && throw(ArgumentError("shifted_image_dims names $(repr(d)), which is not a spatial image axis; the axes are $(names) or 1:$(length(names))"))
+        i
+    end
 end
 
 function get_fourier_operator(

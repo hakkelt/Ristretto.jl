@@ -13,7 +13,7 @@
         frames = size(img)[3:end]
         full = zeros(ComplexF64, Nx, Ny, Nc, frames...)
         for f in CartesianIndices(frames), c in 1:Nc
-            full[:, :, c, f] = fftshift(fft(img[:, :, f] .* sens[:, :, c]))
+            full[:, :, c, f] = fftshift(fft(ifftshift(img[:, :, f] .* sens[:, :, c])))
         end
         return full
     end

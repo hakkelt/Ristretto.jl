@@ -754,6 +754,9 @@ end
     # A trajectory decides is3D, and its coordinates, not shift keywords, place the k-space centre.
     @test_throws "contradicts the trajectory" AcquisitionInfo(zeros(ComplexF32, 32, 8); trajectory = traj, image_size = (16, 16), is3D = true)
     @test !AcquisitionInfo(zeros(ComplexF32, 32, 8); trajectory = traj, image_size = (16, 16), is3D = false).is3D
-    @test_throws "Cartesian acquisitions only" AcquisitionInfo(zeros(ComplexF32, 32, 8); trajectory = traj, image_size = (16, 16), shifted_image_dims = (1,))
     @test_throws "Cartesian acquisitions only" AcquisitionInfo(zeros(ComplexF32, 32, 8); trajectory = traj, image_size = (16, 16), shifted_kspace_dims = :sample)
+    # An image shift is meaningful for non-Cartesian data too, along the spatial axes only.
+    @test AcquisitionInfo(zeros(ComplexF32, 32, 8); trajectory = traj, image_size = (16, 16), shifted_image_dims = 1).shifted_image_dims == (1,)
+    @test_throws "not a spatial image axis" AcquisitionInfo(zeros(ComplexF32, 32, 8); trajectory = traj, image_size = (16, 16), shifted_image_dims = :z)
+    @test_throws "not a spatial image axis" AcquisitionInfo(zeros(ComplexF32, 32, 8); trajectory = traj, image_size = (16, 16), shifted_image_dims = (3,))
 end

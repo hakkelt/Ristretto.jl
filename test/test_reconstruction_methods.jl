@@ -16,7 +16,7 @@
     img_true = NamedDimsArray{(:x, :y)}(ComplexF32.(mag .* cis.(phase_true)))
 
     # Full k-space
-    ksp_full = fftshift(fft(unname(img_true)))
+    ksp_full = fftshift(fft(ifftshift(unname(img_true))))
 
     # Partial Fourier subsampling: lines 10 to 32 acquired (23 lines out of 32)
     mask_y = falses(Ny)
@@ -75,7 +75,7 @@ end
     # Full k-space
     ksp_full = zeros(ComplexF32, Nx, Ny, Nc)
     for c in 1:Nc
-        ksp_full[:, :, c] = fftshift(fft(img .* sens_true[:, :, c]))
+        ksp_full[:, :, c] = fftshift(fft(ifftshift(img .* sens_true[:, :, c])))
     end
 
     # R = 2 undersampling with central 12-line ACS region
@@ -150,7 +150,7 @@ end
 
     full = zeros(ComplexF64, Nx, Ny, Nc)
     for c in 1:Nc
-        full[:, :, c] = fftshift(fft(img .* sens[:, :, c]))
+        full[:, :, c] = fftshift(fft(ifftshift(img .* sens[:, :, c])))
     end
 
     pf = 26
@@ -189,7 +189,7 @@ end
 
     full = zeros(ComplexF64, Nx, Ny, Nc)
     for c in 1:Nc
-        full[:, :, c] = fftshift(fft(img .* sens[:, :, c]))
+        full[:, :, c] = fftshift(fft(ifftshift(img .* sens[:, :, c])))
     end
 
     for R in (2, 3)
@@ -233,7 +233,7 @@ end
     end
     full = zeros(ComplexF64, Nx, Ny, Nc, Nt)
     for c in 1:Nc, t in 1:Nt
-        full[:, :, c, t] = fftshift(fft(imgs[:, :, t] .* sens[:, :, c]))
+        full[:, :, c, t] = fftshift(fft(ifftshift(imgs[:, :, t] .* sens[:, :, c])))
     end
     mask_y = falses(Ny)
     mask_y[1:22] .= true                       # partial Fourier band
@@ -303,7 +303,7 @@ end
     end
     ksp_full = zeros(ComplexF64, Nx, Ny, Nc)
     for c in 1:Nc
-        ksp_full[:, :, c] = fftshift(fft(img .* sens[:, :, c]))
+        ksp_full[:, :, c] = fftshift(fft(ifftshift(img .* sens[:, :, c])))
     end
     acq_full = CartesianAcquisitionInfo(
         NamedDimsArray{(:kx, :ky, :coil)}(ksp_full);
@@ -331,7 +331,7 @@ end
 
     ksp_full = zeros(ComplexF32, Nx, Ny, Nc)
     for c in 1:Nc
-        ksp_full[:, :, c] = fftshift(fft(img .* sens_true[:, :, c]))
+        ksp_full[:, :, c] = fftshift(fft(ifftshift(img .* sens_true[:, :, c])))
     end
 
     R_acc = 2
@@ -371,9 +371,9 @@ end
     img_true = NamedDimsArray{(:x, :y)}(ComplexF32.(mag))
 
     # Standard DC-centered k-space
-    ksp_centered = fftshift(fft(unname(img_true))) ./ sqrt(Nx * Ny)
+    ksp_centered = fftshift(fft(ifftshift(unname(img_true)))) ./ sqrt(Nx * Ny)
     # Pre-shifted (corner-centered) k-space
-    ksp_unshifted = fft(unname(img_true)) ./ sqrt(Nx * Ny)
+    ksp_unshifted = fft(ifftshift(unname(img_true))) ./ sqrt(Nx * Ny)
 
     acq_default = CartesianAcquisitionInfo(
         NamedDimsArray{(:kx, :ky)}(ksp_centered);
@@ -532,8 +532,7 @@ end
 
     # Same three combinations with *named* dimensions. `get_image_dims` describes the combined
     # image, so with sensitivity maps present it has no `:coil` axis; `NoCoilCombination` returns
-    # an array that does, and used to be labelled with the two-name tuple (a `NamedDimsArray`
-    # constructor error).
+    # an array that does, which must carry the `:coil` name too.
     sens_named = NamedDimsArray{(:x, :y, :coil)}(unname(sens))
     acq_named = AcquisitionInfo(is3D = false, image_size = (Nx, Ny), sensitivity_maps = sens_named)
     data_named = simulate_acquisition(NamedDimsArray{(:x, :y)}(img_true), acq_named; inverse_crime_check = false, keep_sensitivity_maps = true)
@@ -571,7 +570,7 @@ end
     # Partial-Fourier acquisition (single coil), for the methods that need one.
     mask_y = falses(Ny)
     mask_y[10:Ny] .= true
-    ksp_full = fftshift(fft(img))
+    ksp_full = fftshift(fft(ifftshift(img)))
     acq_pf = CartesianAcquisitionInfo(
         ksp_full[:, mask_y];
         is3D = false, image_size = (Nx, Ny), subsampling = (:, mask_y),
@@ -650,7 +649,7 @@ end
     end
 
     @testset "direct methods honour maxit/reltol" begin
-        # `POCS.reltol` used to be a dead field: a loose tolerance must now stop the loop early.
+        # A loose `POCS.reltol` stops the loop early.
         loose = reconstruct(acq_pf, POCS(; maxit = 200, reltol = 1.0e-1); verbosity = Silent())
         tight = reconstruct(acq_pf, POCS(; maxit = 200, reltol = 0.0); verbosity = Silent())
         @test size(loose) == size(tight)
@@ -776,7 +775,7 @@ end
     sens = synthetic_sensitivities(ComplexF64, Nx, Ny, Nc; phase_scale = 0.6)
     full = zeros(ComplexF64, Nx, Ny, Nc)
     for c in 1:Nc
-        full[:, :, c] = fftshift(fft(img .* sens[:, :, c]))
+        full[:, :, c] = fftshift(fft(ifftshift(img .* sens[:, :, c])))
     end
     # A noisy ACS is what makes the unregularized least-squares fit misbehave.
     full .+= (0.02 * norm(full) / sqrt(length(full))) .* randn(ComplexF64, size(full))
@@ -818,7 +817,7 @@ end
     sens = synthetic_sensitivities(ComplexF64, Nx, Ny, Nc)
     full = zeros(ComplexF64, Nx, Ny, Nc)
     for c in 1:Nc
-        full[:, :, c] = fftshift(fft(img .* sens[:, :, c]))
+        full[:, :, c] = fftshift(fft(ifftshift(img .* sens[:, :, c])))
     end
     sens_named = NamedDimsArray{(:x, :y, :coil)}(sens)
 

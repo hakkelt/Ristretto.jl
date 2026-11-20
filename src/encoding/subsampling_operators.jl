@@ -15,9 +15,10 @@ Create a combined Fourier transform and subsampling operator.
 # Arguments when using explicit parameters
 - `subsampled_ksp`: Subsampled k-space data array
 - `img_size`: Size of the full image (2 or 3 element tuple)
-- `subsampling`: Subsampling pattern used to generate `subsampled_ksp`
+- `subsampling`: Subsampling pattern that selects the samples of `subsampled_ksp`
 - `shifted_kspace_dims::Tuple=()`: Dimensions in k‑space where the DC is at the first index (useful for pre‑shifted data)
-- `shifted_image_dims::Tuple=()`: Image dimensions requiring fft shift (equivalent to an kspace-domain sign-alternation)
+- `shifted_image_dims::Tuple=()`: Image dimensions stored in FFT order, the origin at voxel 1; the
+  others are centered in the field of view
 - `threaded::Bool=true`: Whether to use multi-threading
 - `fft_planning::Symbol = :measure`: how FFTW plans the transforms, `:measure` or `:estimate` (faster to plan, slower to run)
 

@@ -352,13 +352,11 @@ end
 
 # ---------------------------------------------------------------- maps and coil combination
 
-# ESPIRiT through the acquisition method, so the maps come back in the centred image convention of
-# an acquisition with `shifted_image_dims`. The raw-array method returns the plain-DFT convention,
-# which multiplied into a centred image rolls the maps by half the field of view.
+# ESPIRiT through the acquisition method; the maps come back centered, like the images.
 function _espirit_2d(k::AbstractArray{<:Complex, 3}; calib = 24, kernel = 6)
     nx, ny, _ = size(k)
     acq = CartesianAcquisitionInfo(
-        NamedDimsArray{(:kx, :ky, :coil)}(ComplexF32.(k)); is3D = false, shifted_image_dims = (:x, :y),
+        NamedDimsArray{(:kx, :ky, :coil)}(ComplexF32.(k)); is3D = false,
     )
     method = Ristretto.ESPIRiT(; calib_size = min(calib, nx, ny), kernel_size = kernel)
     return Array(unname(Ristretto.estimate_sensitivities(acq; method).sensitivity_maps))
@@ -366,7 +364,7 @@ end
 
 function _espirit_3d(k::AbstractArray{<:Complex, 4}; calib = 24, kernel = 6)
     acq = CartesianAcquisitionInfo(
-        NamedDimsArray{(:kx, :ky, :kz, :coil)}(ComplexF32.(k)); is3D = true, shifted_image_dims = (:x, :y, :z),
+        NamedDimsArray{(:kx, :ky, :kz, :coil)}(ComplexF32.(k)); is3D = true,
     )
     method = Ristretto.ESPIRiT(; calib_size = min(calib, size(k)[1:3]...), kernel_size = kernel)
     return Array(unname(Ristretto.estimate_sensitivities(acq; method).sensitivity_maps))

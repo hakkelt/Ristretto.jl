@@ -109,15 +109,13 @@ instead. `examples/mridata/` demonstrates both.
 ### FFT-shift convention
 
 Sensitivity maps live in the image domain, so they must sit on the same image grid as the
-reconstruction that multiplies them. Every estimator inverts centered k-space into Ristretto's *default*
-convention (image origin at index 1), so the raw-array method
-`estimate_sensitivities(kspace; ...)` returns maps in that convention. The `AcquisitionInfo`
-method `estimate_sensitivities(acq; ...)` additionally `fftshift`s the maps onto whatever axes the
-acquisition declares in `shifted_image_dims` — which raw scanner data always declares, see
-[FFT-shift derivation](@ref). Prefer passing the `AcquisitionInfo`: maps estimated by hand from a
-bare k-space array and attached to a shifted acquisition are rolled by half the FOV relative to
-every image they multiply, which does not merely displace the reconstruction — it makes it wrong
-everywhere.
+reconstruction that multiplies them. Both methods return maps centered in the field of view, like
+the images Ristretto reconstructs by default, so maps from the raw-array method
+`estimate_sensitivities(kspace; ...)` can be attached to an acquisition as they are. The
+`AcquisitionInfo` method `estimate_sensitivities(acq; ...)` also `ifftshift`s the maps along the
+axes the acquisition stores in FFT order (`shifted_image_dims`, see [FFT Shift Conventions](@ref)).
+Prefer passing the `AcquisitionInfo`: maps rolled by half the FOV relative to the images they
+multiply do not merely displace the reconstruction, they make it wrong everywhere.
 
 ## Sensitivity Map Normalization
 

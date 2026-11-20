@@ -125,9 +125,10 @@ side_by_side(
 # ## 4. FFT-shift conventions
 #
 # Ristretto assumes DC sits at the centre of the array ([k-space parts](https://mriquestions.com/parts-of-k-space.html)
-# on mriquestions.com is the physical picture). Data that comes off a scanner unshifted (DC at
-# index 1), or that needs an image-space shift, is *declared* rather than pre-processed: the shift
-# is folded into the Fourier operator.
+# on mriquestions.com is the physical picture), and that the image is centered in the field of
+# view, its origin at voxel `N ÷ 2 + 1`, as a scanner stores both. Data stored differently (DC at
+# index 1, or an image in FFT order with its origin at voxel 1) is *declared* rather than
+# pre-processed: the shift is folded into the Fourier operator.
 #
 # The reason it is a declaration rather than a preprocessing step is that only one of the two
 # shifts can be applied as preprocessing in general:
@@ -136,10 +137,10 @@ side_by_side(
 #   circularly shifting the array, which presupposes a **full Cartesian grid**. A subsampled
 #   acquisition stored as the acquired samples only has no grid to rotate, and a non-Cartesian
 #   acquisition has no grid at all.
-# - `shifted_image_dims` is a half-FOV shift of the *image*, which on the data side is a
+# - `shifted_image_dims` is a half-FOV shift of the *image*, which on Cartesian data is a
 #   sign alternation — elementwise, per sample, and therefore applicable to any Cartesian
-#   acquisition, sampled or not, once each sample's k-index is known. (Its non-Cartesian
-#   generalization is a per-sample linear phase ramp.)
+#   acquisition, sampled or not, once each sample's k-index is known. For non-Cartesian data it
+#   is a circular shift of the image ahead of the NFFT.
 #
 # Folding both into the operator makes the two uniform, which is why `AcquisitionInfo` takes them
 # as descriptions of what the data means instead of rewriting the data.

@@ -66,10 +66,9 @@ Random.seed!(0);
 #   acquired, and its k = 0 sits at `head.center_sample`, not at the middle of the block. The
 #   constructor places each sample at `raw_index - center + N ÷ 2` and reports the gap as a
 #   `subsampling` range rather than silently sliding the image along `x`.
-# * **The image-domain convention.** A scanner images an object centred in the FOV, whereas Ristretto's
-#   default is the plain-DFT one (image origin at index 1). The constructor sets
-#   `shifted_image_dims` on both spatial axes, so **no `fftshift` appears anywhere in this
-#   tutorial** — without it every frame would come out rolled by half the FOV.
+# * **The image-domain convention.** A scanner images an object centered in the FOV, which is
+#   Ristretto's default convention too, so **no `fftshift` appears anywhere in this tutorial**
+#   except the one round trip below.
 
 if MRITestData.get_download_path() === nothing
     MRITestData.set_download_path!(:cache)
@@ -102,8 +101,8 @@ println("cardiac phases:    ", size(acq_enc.kspace_data, :time))
 # first halves the size of every reconstruction below.
 #
 # The round trip is worth reading closely, because it is the one place in these two tutorials
-# where the FFT-shift convention has to be written out by hand. `reconstruct` hands back centred
-# images (`shifted_image_dims`), so going back to centred k-space is `fftshift ∘ fft ∘ ifftshift`
+# where the FFT-shift convention has to be written out by hand. `reconstruct` hands back centered
+# images, so going back to centered k-space is `fftshift ∘ fft ∘ ifftshift`
 # along both spatial axes — *not* a bare `fft`, which would treat array index 1 as the origin.
 
 coil_enc = reconstruct(acq_enc)    # no maps => one image per coil
@@ -112,10 +111,7 @@ x_lo = (size(coil_enc, :x) - nx_recon) ÷ 2 + 1
 coil_cropped = unname(coil_enc)[x_lo:(x_lo + nx_recon - 1), :, :, :]
 
 ksp_cine = ComplexF32.(fftshift(fft(ifftshift(coil_cropped, (1, 2)), (1, 2)), (1, 2)))
-acq_cine = AcquisitionInfo(
-    NamedDimsArray{(:kx, :ky, :coil, :time)}(ksp_cine);
-    is3D = false, shifted_image_dims = (:x, :y),
-)
+acq_cine = AcquisitionInfo(NamedDimsArray{(:kx, :ky, :coil, :time)}(ksp_cine); is3D = false)
 println("encoded  ", size(acq_enc.kspace_data), " -> cine ", size(acq_cine.kspace_data))
 
 ## The crop is a projection, so re-reconstructing must return exactly what we cropped.
@@ -138,11 +134,9 @@ println("after coil compression: ", size(ksp_cine))
 # dimension, so every frame would get its own maps — but that is twenty calibrations to carry
 # through the rest of the tutorial, each from one frame's worth of signal.)
 #
-# Take the frame out with the copy constructor rather than by slicing the bare array. Sensitivity
-# maps live in the image domain, so they inherit whatever FFT-shift convention they were
-# estimated under; calibrating from a raw `NamedDimsArray` would silently use Ristretto's *default*
-# convention and hand back maps rolled by half the FOV relative to this acquisition. Going
-# through the `AcquisitionInfo` carries `shifted_image_dims` along and cannot get that wrong.
+# Take the frame out with the copy constructor rather than by slicing the bare array: the copy
+# keeps everything else the acquisition says about the data, including its FFT-shift convention,
+# which the maps must share with the images they multiply.
 
 acq_frame1 = AcquisitionInfo(acq_cine; kspace_data = acq_cine.kspace_data[time = 1])
 smaps = estimate_sensitivities(
@@ -245,8 +239,7 @@ println(
 )
 
 ## Both acquisitions are built with the copy constructor, `AcquisitionInfo(info; field = value)`,
-## so `image_size`, `is3D` and — the one that bites — `shifted_image_dims` are inherited rather
-## than retyped.
+## so `image_size`, `is3D` and the sensitivity maps' grid are inherited rather than retyped.
 acq_fixed = AcquisitionInfo(
     acq_cine;
     kspace_data = acq_cine.kspace_data[ky = mask_fixed],

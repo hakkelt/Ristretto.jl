@@ -28,8 +28,13 @@ Smart constructor that dispatches to either `CartesianAcquisitionInfo` or
 - If `trajectory` is `nothing`, constructs `CartesianAcquisitionInfo`
 - If `trajectory` is provided, constructs `NonCartesianAcquisitionInfo`
 
+The image is centered in the field of view, its origin at voxel `N ÷ 2 + 1` along each spatial axis
+of `N` voxels, and Cartesian k-space has its DC at the center of each axis. `shifted_image_dims`
+lists the spatial axes whose image is stored in FFT order instead (origin at voxel 1), and
+`shifted_kspace_dims` the k-space axes whose DC is at index 1.
+
 For non-Cartesian acquisitions, `dcf` may be provided as an optional density
-compensation array; `subsampling`, `shifted_kspace_dims` and `shifted_image_dims` are not allowed,
+compensation array; `subsampling` and `shifted_kspace_dims` are not allowed,
 and `is3D`, when given, must agree with the number of trajectory coordinates. Leaving `dcf` at `nothing` keeps
 the encoding operator's adjoint the true adjoint; see [`NonCartesianAcquisitionInfo`](@ref).
 `frame_dims` is the number of trailing trajectory axes that are per-frame axes, for a layout that

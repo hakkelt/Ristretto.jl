@@ -12,6 +12,11 @@
 
 Configuration container for Cartesian MRI acquisition and encoding settings.
 
+The image is centered in the field of view (origin at voxel `N ÷ 2 + 1` of `N`) and the k-space DC
+sits at the center, along each spatial axis. `shifted_image_dims` lists the image axes stored in
+FFT order instead (origin at voxel 1), `shifted_kspace_dims` the k-space axes whose DC is at
+index 1.
+
 `header` is the metadata: a [`Header`](@ref), stored as given, or keywords for one as a
 `NamedTuple` or another dictionary. An empty header is created when none is given.
 

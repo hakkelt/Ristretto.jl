@@ -339,7 +339,7 @@ end
     )
 
     maps = estimate_sensitivities(
-        AcquisitionInfo(ksp; is3D = false, shifted_image_dims = (:x, :y));
+        AcquisitionInfo(ksp; is3D = false);
         method = ESPIRiT(calib_size = 16, kernel_size = 6),
     ).sensitivity_maps
     first_coil = unname(maps)[:, :, 1]
@@ -424,11 +424,9 @@ end
     using FFTW: fft, fftshift, ifftshift
     using LinearAlgebra: norm
 
-    # Scanner data reconstructs in the CENTERED image convention (`shifted_image_dims`), while
-    # every estimator inverts k-space into Ristretto's plain-DFT default. Maps handed back for such an
-    # acquisition must therefore be shifted onto the same grid — otherwise they are rolled by half
-    # the FOV relative to the images they multiply, and the reconstruction is not merely displaced
-    # but wrong everywhere.
+    # The maps must lie on the grid of the images they multiply: centered by default, in FFT order
+    # along the axes listed in `shifted_image_dims`. Maps rolled by half the FOV relative to the
+    # images make the reconstruction wrong everywhere, not merely displaced.
     Nx, Ny, Nc = 48, 48, 4
     truth = zeros(ComplexF32, Nx, Ny)
     truth[14:22, 20:32] .= 1                     # off-centre, so a half-FOV roll is unambiguous
@@ -441,24 +439,26 @@ end
         ComplexF32.(fftshift(fft(ifftshift(coil_images, (1, 2)), (1, 2)), (1, 2)))
     )
 
-    acq_plain = CartesianAcquisitionInfo(ksp; is3D = false)
-    acq_shifted = CartesianAcquisitionInfo(ksp; is3D = false, shifted_image_dims = (:x, :y))
+    acq_centered = CartesianAcquisitionInfo(ksp; is3D = false)
+    acq_fft_order = CartesianAcquisitionInfo(ksp; is3D = false, shifted_image_dims = (:x, :y))
 
     for method in (SelfCalibrating(calib_size = 24), ESPIRiT(calib_size = 24, kernel_size = 6))
-        plain = unname(estimate_sensitivities(acq_plain; method).sensitivity_maps)
-        shifted = unname(estimate_sensitivities(acq_shifted; method).sensitivity_maps)
+        centered = unname(estimate_sensitivities(acq_centered; method).sensitivity_maps)
+        fft_order = unname(estimate_sensitivities(acq_fft_order; method).sensitivity_maps)
         # Same k-space, same estimator: the only difference is which image grid the maps live on.
-        @test shifted ≈ fftshift(plain, (1, 2))
-        @test !(shifted ≈ plain)                 # the shift is not a no-op at this size
+        @test fft_order ≈ ifftshift(centered, (1, 2))
+        @test !(fft_order ≈ centered)            # the shift is not a no-op at this size
+        # The raw-array method returns centered maps.
+        @test unname(estimate_sensitivities(ksp; method, is3D = false)) ≈ centered
 
         # And the maps must actually explain the coil images they were estimated from.
-        ρ = dropdims(sum(conj.(shifted) .* coil_images; dims = 3); dims = 3)
-        residual = norm(shifted .* reshape(ρ, Nx, Ny, 1) - coil_images) / norm(coil_images)
+        ρ = dropdims(sum(conj.(centered) .* coil_images; dims = 3); dims = 3)
+        residual = norm(centered .* reshape(ρ, Nx, Ny, 1) - coil_images) / norm(coil_images)
         @test residual < 0.15
     end
 
     # End to end: the object must come back where it was put.
-    acq = estimate_sensitivities(acq_shifted; method = SelfCalibrating(calib_size = 24))
+    acq = estimate_sensitivities(acq_centered; method = SelfCalibrating(calib_size = 24))
     x = abs.(unname(reconstruct(acq; verbosity = Silent())))
     @test Tuple(argmax(x)) == (18, 26)
     α = sum(x .* abs.(truth)) / sum(abs2, x)
@@ -612,9 +612,9 @@ end
     using FFTW: fft, fftshift, ifftshift
     using LinearAlgebra: norm
 
-    # Scanner data reconstructs onto the centered image grid, so its maps are centered along x while
-    # the per-readout matrices are indexed by the uncentered hybrid position. Compressing both
-    # consistently must reconstruct what the uncompressed data does.
+    # The maps are centered along x while the per-readout matrices are indexed by the uncentered
+    # hybrid position. Compressing both consistently must reconstruct what the uncompressed data
+    # does, with the image centered or stored in FFT order.
     Nx, Ny, Nc = 48, 48, 8
     truth = zeros(ComplexF32, Nx, Ny)
     truth[14:22, 20:32] .= 1
@@ -623,19 +623,24 @@ end
     coil_images = maps .* truth
     ksp = NamedDimsArray{(:kx, :ky, :coil)}(ComplexF32.(fftshift(fft(ifftshift(coil_images, (1, 2)), (1, 2)), (1, 2))))
     acq = CartesianAcquisitionInfo(
-        ksp; is3D = false, shifted_image_dims = (:x, :y),
-        sensitivity_maps = NamedDimsArray{(:x, :y, :coil)}(maps),
+        ksp; is3D = false, sensitivity_maps = NamedDimsArray{(:x, :y, :coil)}(maps),
+    )
+    acq_fft_order = CartesianAcquisitionInfo(
+        acq; shifted_image_dims = (:x, :y),
+        sensitivity_maps = NamedDimsArray{(:x, :y, :coil)}(ifftshift(maps, (1, 2))),
     )
     relerr(a, b) = norm(unname(a) - unname(b)) / norm(unname(b))
     reference = reconstruct(acq; verbosity = Silent())
     @test relerr(reference, truth) < 1.0e-4
+    @test relerr(reconstruct(acq_fft_order; verbosity = Silent()), ifftshift(truth)) < 1.0e-4
     for method in (SVDCompression(), GeometricCompression())
         @test relerr(reconstruct(compress_coils(acq, 4; method); verbosity = Silent()), reference) < 0.01
+        @test relerr(reconstruct(compress_coils(acq_fft_order, 4; method); verbosity = Silent()), ifftshift(unname(reference))) < 0.01
     end
     # Integer and Symbol forms of shifted_image_dims name the same axes.
-    acq_int = CartesianAcquisitionInfo(acq; shifted_image_dims = (1, 2))
+    acq_int = CartesianAcquisitionInfo(acq_fft_order; shifted_image_dims = (1, 2))
     @test compress_coils(acq_int, 4; method = GeometricCompression()).sensitivity_maps ==
-        compress_coils(acq, 4; method = GeometricCompression()).sensitivity_maps
+        compress_coils(acq_fft_order, 4; method = GeometricCompression()).sensitivity_maps
 
     # Non-Cartesian data has no Cartesian readout to compress along.
     traj = NamedDimsArray{(:coord, :sample, :spoke)}(rand(Float32, 2, 16, 8) .- 0.5f0)
@@ -666,7 +671,7 @@ end
         img[(a + 1):(N - a), (a + 1):(N - a)] .= 1
         k = fftshift(fft(ifftshift(img .* ComplexF32.(coil_sensitivities((N, N), 4)), (1, 2)), (1, 2)), (1, 2))
         k .+= 0.01f0 * maximum(abs, k) .* randn(Xoshiro(1), ComplexF32, size(k))
-        acq = CartesianAcquisitionInfo(NamedDimsArray{(:kx, :ky, :coil)}(scale .* k); is3D = false, shifted_image_dims = (:x, :y))
+        acq = CartesianAcquisitionInfo(NamedDimsArray{(:kx, :ky, :coil)}(scale .* k); is3D = false)
         maps = unname(estimate_sensitivities(acq; method).sensitivity_maps)
         zeroed = dropdims(sum(abs2, maps; dims = 3); dims = 3) .== 0
         far = trues(N, N)
