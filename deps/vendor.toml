@@ -231,6 +231,15 @@ branch = "fix/nfftop-dcf-contract"
 parent = "unified-threading"
 pr = "hakkelt/AbstractOperators.jl#21"
 
+# NestedThreading 0.2's names (`with_threads_disabled`, `with_threads_enabled`,
+# `with_thread_limit`) and compat for the code `unified-threading` owns. That branch is frozen and
+# stays on 0.1 for its upstream PR, so every branch that uses NestedThreading itself is stacked
+# on this one instead.
+[[AbstractOperators.stack]]
+branch = "chore/nested-threading-0.2"
+parent = "unified-threading"
+pr = ""
+
 # `unified-threading` owns the FFTW size policy, and its PR is open against the real upstream, so
 # the policy's own bugfix cannot be another commit there -- hence a branch of its own, stacked on
 # it, which is what rule 1 above means by "code that no existing branch owns" in practice.
@@ -241,28 +250,27 @@ pr = "hakkelt/AbstractOperators.jl#25"
 
 # MIN_BATCH_WORK_FOR_PARALLEL was never measured (its own docstring called it "provisional");
 # swept and raised to its real crossover. unified-threading owns threading_policy.jl and is
-# frozen (open against the real upstream), so this is a branch of its own stacked on it, same
-# reasoning as the FFTW gate fix above.
+# frozen (open against the real upstream), so this is a branch of its own, stacked on
+# `chore/nested-threading-0.2` above it, same reasoning as the FFTW gate fix above.
 [[AbstractOperators.stack]]
 branch = "fix/batch-op-threading-threshold"
-parent = "unified-threading"
+parent = "chore/nested-threading-0.2"
 pr = "hakkelt/AbstractOperators.jl#26"
 
 # `BroadCast`'s kernels and its threading threshold, both owned by `unified-threading`, which is
-# frozen; a branch of its own stacked on it, same reasoning as the two above. Needs the
-# `quiesce_foreign_pools` entry point that NestedThreading's `perf/quiesce-foreign-pools` adds,
-# so the vendored copy only loads against a NestedThreading checkout that carries it.
+# frozen; a branch of its own stacked on `chore/nested-threading-0.2`, same reasoning as the two
+# above. Uses NestedThreading's `quiesce_foreign_pools`.
 [[AbstractOperators.stack]]
 branch = "perf/threads-native-kernels"
-parent = "unified-threading"
+parent = "chore/nested-threading-0.2"
 pr = "hakkelt/AbstractOperators.jl#27"
 
 # A large `MatrixOp`/`LMatrixOp` `gemm` grants itself BLAS's threads past a caller's soft
-# default. Needs NestedThreading's `perf/thread-grants` (0.1.2). Stacked on `unified-threading`,
-# which owns `threading_policy.jl` and is frozen.
+# default, through NestedThreading's grants. Stacked on `chore/nested-threading-0.2`, above
+# `unified-threading`, which owns `threading_policy.jl` and is frozen.
 [[AbstractOperators.stack]]
 branch = "perf/blas-flop-grant"
-parent = "unified-threading"
+parent = "chore/nested-threading-0.2"
 pr = "hakkelt/AbstractOperators.jl#45"
 
 # The DFT's normalization pass threads with its plan (FastBroadcast), instead of staying a
@@ -526,8 +534,8 @@ branch = "feat/ind-real-box"
 parent = "threaded-kernels"
 pr = "hakkelt/ProximalOperators.jl#15"
 
-# Dense factorizations grant themselves BLAS's threads past a caller's soft default. Needs
-# NestedThreading's `perf/thread-grants` (0.1.2).
+# Dense factorizations grant themselves BLAS's threads past a caller's soft default, through
+# NestedThreading's grants.
 [[ProximalOperators.stack]]
 branch = "perf/factorization-thread-grant"
 parent = "threaded-kernels"
@@ -606,7 +614,7 @@ parent = "master"
 pr = "hakkelt/ProximalAlgorithms.jl#4"
 
 # A large CG step's vector updates grant themselves BLAS's threads past a caller's soft
-# default. Adds the NestedThreading dependency (0.1.2, `perf/thread-grants`).
+# default, through NestedThreading's grants, which this branch adds as a dependency.
 [[ProximalAlgorithms.stack]]
 branch = "perf/cg-blas-grant"
 parent = "master"
