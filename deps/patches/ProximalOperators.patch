@@ -1,5 +1,5 @@
 diff --git a/deps/ProximalOperators/Project.toml b/deps/ProximalOperators/Project.toml
-index 62dc2d5..ff382db 100644
+index 87d6bdd..cf3710f 100644
 --- a/deps/ProximalOperators/Project.toml
 +++ b/deps/ProximalOperators/Project.toml
 @@ -19,14 +19,12 @@ TSVD = "9449cd9e-2762-5aa3-a617-5413e99d722e"
@@ -20,7 +20,7 @@ index 62dc2d5..ff382db 100644
 @@ -37,7 +35,6 @@ KernelAbstractions = "0.9"
  LinearAlgebra = "1.4"
  LoopVectorization = "0.12"
- NestedThreading = "0.1.2"
+ NestedThreading = "0.2"
 -OSQP = "0.3 - 0.8"
  Polyester = "0.7"
  ProximalCore = "0.2.0"
