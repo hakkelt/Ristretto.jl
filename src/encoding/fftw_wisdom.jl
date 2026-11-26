@@ -114,7 +114,9 @@ end
 
 Write the process's FFTW wisdom to [`fftw_wisdom_path`](@ref), after merging in whatever another
 process saved there meanwhile. The file is replaced by a rename, so a concurrent reader never sees
-it half written, and a file that cannot be read is overwritten rather than kept. A no-op unless a
+it half written, and a file that cannot be read is overwritten rather than kept. The merge and the
+rename run under a lock file shared with other processes ([`_with_wisdom_file_lock`](@ref)); when
+another process holds it too long, the save is skipped and the next one tries again. A no-op unless a
 plan that measures has been made since the last save, and whenever the cache is off or its
 directory is not writable.
 """
@@ -123,30 +125,79 @@ function _save_fftw_wisdom()
     path = fftw_wisdom_path()
     isnothing(path) && return nothing
     lock(_WISDOM_LOCK) do
+        try
+            mkpath(dirname(path))
+        catch err
+            @debug "FFTW wisdom not saved" path exception = err
+            return
+        end
         # Cleared before the export, so a plan measured meanwhile marks the next save as needed.
         _WISDOM_DIRTY[] = false
-        if isfile(path)
-            try
-                FFTW.import_wisdom(path)
-            catch err
-                @debug "FFTW wisdom file unreadable, overwriting it" path exception = err
-            end
-        else
-            try
-                mkpath(dirname(path))
-            catch err
-                @debug "FFTW wisdom not saved" path exception = err
-                return
-            end
-        end
-        tmp = string(path, ".", getpid(), ".tmp")
-        try
-            FFTW.export_wisdom(tmp)
-            mv(tmp, path; force = true)
+        saved = try
+            _with_wisdom_file_lock(() -> _merge_and_write_wisdom(path), path)
         catch err
-            rm(tmp; force = true)
             @debug "FFTW wisdom not saved" path exception = err
+            true
         end
+        # Another process held the file for the whole wait: try again at the next save.
+        saved || (_WISDOM_DIRTY[] = true)
+    end
+    return nothing
+end
+
+# How long a save waits for another process to finish writing the wisdom file, in seconds.
+# The locked section takes milliseconds, and every `reconstruct` that made a measured plan saves,
+# so a lock left by a dead process must cost little: a skipped save only means planning again.
+const _WISDOM_LOCK_WAIT = Ref(1.0)
+
+_wisdom_lock_path(path) = path * ".lock"
+
+"""
+    _with_wisdom_file_lock(f, path) -> Bool
+
+Run `f()` holding the lock file next to the wisdom file `path` and return `true`, or return
+`false` without running it when another process holds the lock for longer than
+`_WISDOM_LOCK_WAIT[]` seconds. Two processes that merge and rewrite the file at once would each
+write only the entries they had read, so the merge runs under this lock. The lock is polled rather
+than waited on: on a network file system a waiter is not notified when a process on another node
+releases it. A lock left behind by a process that died is taken over after 10 s, or after about
+50 s when that process ran on another node, whose pids cannot be checked.
+"""
+function _with_wisdom_file_lock(f, path)
+    lock_path = _wisdom_lock_path(path)
+    deadline = time() + _WISDOM_LOCK_WAIT[]
+    while true
+        file_lock = trymkpidlock(lock_path; stale_age = 10)
+        if !(file_lock isa Bool)
+            try
+                f()
+            finally
+                close(file_lock)
+            end
+            return true
+        end
+        time() >= deadline && return false
+        sleep(0.1)
+    end
+    return
+end
+
+# Merges the wisdom already saved at `path` into the process's and writes the union back.
+function _merge_and_write_wisdom(path)
+    if isfile(path)
+        try
+            FFTW.import_wisdom(path)
+        catch err
+            @debug "FFTW wisdom file unreadable, overwriting it" path exception = err
+        end
+    end
+    tmp = string(path, ".", getpid(), ".tmp")
+    try
+        FFTW.export_wisdom(tmp)
+        mv(tmp, path; force = true)
+    catch err
+        rm(tmp; force = true)
+        @debug "FFTW wisdom not saved" path exception = err
     end
     return nothing
 end

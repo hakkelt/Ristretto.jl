@@ -127,3 +127,33 @@ end
         @test !_WISDOM_DIRTY[]
     end
 end
+
+@testitem "FFTW wisdom cache: a save waits for another process's lock" tags = [:encoding] begin
+    using Ristretto: fftw_wisdom_path, get_fourier_operator, _save_fftw_wisdom, _WISDOM_DIRTY,
+        _wisdom_lock_path, _WISDOM_LOCK_WAIT
+    using FileWatching.Pidfile: mkpidlock
+
+    dir = mktempdir()
+    withenv("RISTRETTO_FFTW_WISDOM" => dir) do
+        path = fftw_wisdom_path()
+        get_fourier_operator(zeros(ComplexF32, 40, 34, 2); is3D = false, fft_planning = :measure, threaded = false)
+        wait_before = _WISDOM_LOCK_WAIT[]
+        _WISDOM_LOCK_WAIT[] = 0.5
+        try
+            # Another holder of the lock: the save gives up after the wait and stays pending.
+            held = mkpidlock(_wisdom_lock_path(path); stale_age = 60)
+            elapsed = @elapsed _save_fftw_wisdom()
+            @test !isfile(path)
+            @test _WISDOM_DIRTY[]
+            @test elapsed < 5
+            close(held)
+            _save_fftw_wisdom()
+            @test isfile(path) && filesize(path) > 0
+            @test !_WISDOM_DIRTY[]
+            # The lock file goes away with the lock.
+            @test readdir(dir) == [basename(path)]
+        finally
+            _WISDOM_LOCK_WAIT[] = wait_before
+        end
+    end
+end

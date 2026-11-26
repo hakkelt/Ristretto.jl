@@ -37,6 +37,7 @@ using RecursiveArrayTools: ArrayPartition
 using FFTW: FFTW, fft, ifft, fftshift, ifftshift
 using FastBroadcast: @..
 import Scratch
+using FileWatching.Pidfile: trymkpidlock
 import PrecompileTools
 using ArgCheck: @argcheck
 import Adapt
