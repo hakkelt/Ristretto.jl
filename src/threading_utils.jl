@@ -5,21 +5,19 @@ Run `expr` with every registered thread pool opened up when `threaded` is true, 
 of them pinned to one thread when it is false.
 
 The permitted branch raises every counted pool (BLAS included) to `NestedThreading.capacity()` —
-that is `with_full_threads`' documented behaviour, and is the reason
-`AbstractOperators._with_blas_threading` refuses to open a full-throttle scope of its own. Before
-NestedThreading 0.1.1, `exclude` could not narrow a counted pool at all (only the guarded
-`:polyester` pool), so the iterative solve had to narrow BLAS from inside its own scope instead —
-see [`with_serial_blas`](@ref), which now does exactly that via `with_thread_default(f, 1; only =
-(:blas, :mkl))`: NestedThreading 0.1.1's allowlist, and 0.1.2's soft default.
+that is `with_threads_enabled`' documented behaviour, and is the reason
+`AbstractOperators._with_blas_threading` refuses to open a full-throttle scope of its own. The
+iterative solve narrows BLAS inside this scope instead, with a soft default: see
+[`with_serial_blas`](@ref).
 """
 macro conditionally_enable_threading(threaded, expr)
     return quote
         if $(esc(threaded))
-            with_full_threads() do
+            with_threads_enabled() do
                 $(esc(expr))
             end
         else
-            with_restricted_threads() do
+            with_threads_disabled() do
                 $(esc(expr))
             end
         end
@@ -122,7 +120,7 @@ stack does that for three kinds of call, each behind a size gate checked before 
 | a CG step's `dot` / `axpy!`            | `ProximalAlgorithms.CG_BLAS_THREAD_BYTES`        | 8 MiB MKL, never OpenBLAS |
 
 Each is a `Ref`; set it to `typemax(Int)` to keep that kind of call serial. When a grant closes on
-OpenBLAS, NestedThreading shuts the pool's workers down (`NestedThreading.park_openblas`), since
+OpenBLAS, NestedThreading shuts the pool's workers down (the `:blas` pool's `park` hook), since
 otherwise they spin for `OPENBLAS_THREAD_TIMEOUT` on the cores the next FFT or `@threads` region
 needs.
 
@@ -252,4 +250,4 @@ _nfft_full_threads() = max(2, NestedThreading.capacity())
 _get_nfft_threads() = NFFT._use_threads[] ? _nfft_full_threads() : 1
 _set_nfft_threads(n::Integer) = (NFFT._use_threads[] = n >= _nfft_full_threads())
 _register_nfft_threads!() =
-    NestedThreading.register_counted_pool!(_get_nfft_threads, _set_nfft_threads; name = :ristretto_nfft)
+    NestedThreading.register_pool!(:ristretto_nfft; get = _get_nfft_threads, set = _set_nfft_threads)

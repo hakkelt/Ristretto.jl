@@ -359,14 +359,14 @@ or go back to the old high-accuracy default with `m = 5, sigma = 2.0`.
   A grant never goes past a hard limit, so inside a slice loop that already occupies every
   thread nothing changes. Set a knob to `typemax(Int)` to keep that kind of call serial. On
   OpenBLAS, closing a grant also shuts the BLAS worker threads down
-  (`NestedThreading.park_openblas`), which would otherwise spin for about 0.1 s on the cores the
+  (the `park` hook NestedThreading registers for the `:blas` pool), which would otherwise spin for about 0.1 s on the cores the
   next FFT needs; this costs about 1 ms per grant, which is what the gates are sized against.
   A CG step is too short for either: granting OpenBLAS at every step of a 128³ solve made it
   1.5x slower, which is why CG never grants OpenBLAS by default.
-- Restricting BLAS is not the same as restricting the process: `with_restricted_threads` also
+- Restricting BLAS is not the same as restricting the process: `with_threads_disabled` also
   narrows FFTW and NFFT and switches Polyester off, so `BLAS.get_num_threads() == 1` is never
   evidence that entering the scope would be a no-op.
-- `with_full_threads` raises thread counts to capacity, overriding a lower count you set
+- `with_threads_enabled` raises thread counts to capacity, overriding a lower count you set
   deliberately. Don't wrap one around hand-tuned settings.
 - `--gcthreads` does not help the residual `-t 8` cost (GC growing from ~10 ms to ~35-46 ms per
   solve on an allocation-heavy serial solve): measured at `--gcthreads=1`, no change. The lever

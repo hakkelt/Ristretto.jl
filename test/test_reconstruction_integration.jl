@@ -644,7 +644,7 @@ end
     using Ristretto
     using FFTW, LinearAlgebra
 
-    # `with_restricted_threads` narrows every counted pool *and* switches off the Polyester
+    # `with_threads_disabled` narrows every counted pool *and* switches off the Polyester
     # guard, so a serial BLAS says nothing about whether entering it would be a no-op. The solve
     # path must enter the scope also when `BLAS.get_num_threads() == 1`; skipping it leaves FFTW,
     # NFFT and Polyester at full width for the whole solve -- exactly the oversubscription the
@@ -655,7 +655,7 @@ end
             BLAS.set_num_threads(1)
             FFTW.set_num_threads(Ristretto.capacity())
             @test FFTW.get_num_threads() > 1
-            inside = Ristretto.with_restricted_threads() do
+            inside = Ristretto.with_threads_disabled() do
                 (FFTW.get_num_threads(), BLAS.get_num_threads())
             end
             @test inside == (1, 1)
@@ -771,7 +771,7 @@ end
             @test BLAS.get_num_threads() == blas
         end
         # ...but never past a hard limit, such as a saturated slice loop opens.
-        NestedThreading.with_thread_budget(1) do
+        NestedThreading.with_thread_limit(1) do
             NestedThreading.with_thread_grant(typemax(Int); only = (:blas,)) do
                 @test BLAS.get_num_threads() == 1
             end

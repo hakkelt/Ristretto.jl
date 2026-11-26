@@ -31,7 +31,7 @@ using .StructuredOptimization
 using .NFFTOperators: NFFTOp
 
 import NestedThreading
-using NestedThreading: @budgeted_threads, capacity, with_full_threads, with_restricted_threads, with_thread_default
+using NestedThreading: @budgeted_threads, capacity, with_threads_disabled, with_threads_enabled, with_thread_default
 using .WaveletOperators: WaveletOp, WT, wavelet
 using .ContourletOperators: NSCTOp, ContourletParams, parabolic_levels
 using .FFTWOperators: FFTWOperators, DFT, fftshift_op, ifftshift_op
