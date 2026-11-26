@@ -11,7 +11,9 @@ Performs MRI reconstruction from k-space data using the specified reconstruction
 - `method::ReconstructionMethod = DirectReconstruction()`: The reconstruction method (e.g. `DirectReconstruction()`, `IterativeReconstruction(...)`).
 
 # Keyword arguments
-- `x₀::Union{Nothing,AbstractArray,Tuple,NamedTuple}=nothing`: Optional initial guess for the image (default is 𝒜' * y).
+- `x₀::Union{Nothing,AbstractArray,Tuple,NamedTuple}=nothing`: Optional initial guess for the image (default is 𝒜' * y),
+  of the size of the variable ([`variable_size`](@ref)). Only an iterative reconstruction takes one;
+  a direct method throws an `ArgumentError` when it is given.
 - `config::ReconstructionConfig`: an existing [`ReconstructionConfig`](@ref) to extend; the keywords below override its fields.
 - `scaling::Scaling = QuantileScaling()`: scaling applied to operators/data (see [`ReconstructionConfig`](@ref) for the others)
 - `verbosity::Verbosity = Silent()`: output mode — [`Silent`](@ref), [`ProgressBar`](@ref) or [`Verbose`](@ref)
@@ -104,6 +106,16 @@ function _reconstruct_dispatch(acq_data, method::IterativeReconstruction, x₀, 
 end
 
 function _reconstruct_dispatch_plain(acq_data, method::ReconstructionMethod, x₀, config)
+    if !isnothing(x₀)
+        method isa DirectMethod && throw(
+            ArgumentError(
+                "x₀ is only used by an iterative reconstruction; $(nameof(typeof(method))) computes " *
+                    "its image directly from the k-space. Drop x₀, or use `IterativeReconstruction`."
+            )
+        )
+        expected_size = variable_size(method, acq_data)
+        @argcheck size(x₀) == expected_size "Size of x₀ ($(size(x₀))) must match the variable size ($expected_size)"
+    end
     task_splitting_plan = get_task_splitting_plan(acq_data, method, config)
     x = if isnothing(task_splitting_plan)
         # Unsplit: this is where the one progress bar per `reconstruct` call is opened.
@@ -121,9 +133,6 @@ function _reconstruct_dispatch_plain(acq_data, method::ReconstructionMethod, x�
             first(reconstruction_result)
         end
     else
-        if !isnothing(x₀)
-            @argcheck size(x₀) == task_splitting_plan.variable_size "Size of x₀ ($(size(x₀))) must match the variable size ($(task_splitting_plan.variable_size))"
-        end
         result = if method isa DirectMethod
             # Direct reconstruction needs no scaling; keep slices identical to the
             # unsplit result instead of normalizing each slice separately. A *new*

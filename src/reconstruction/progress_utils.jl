@@ -11,12 +11,18 @@ macro step(step_name, config, expr)
                     log_message(verbosity, "Starting ", lowercasefirst(step_name), "...")
                 end
             end
-            stats = fetch(task)
+            stats = try
+                fetch(task)
+            catch err
+                # The step's own error, not the task wrapper around it.
+                err isa TaskFailedException ? throw(err.task.exception) : rethrow()
+            finally
+                close(timer)
+            end
             if is_stepname_printed[]
                 log_message(verbosity, "Finished ", lowercasefirst(step_name), " in ", format_stats(stats))
             else
                 is_stepname_printed[] = true
-                close(timer)
                 log_message(verbosity, uppercasefirst(step_name), ": ", format_stats(stats))
             end
         else

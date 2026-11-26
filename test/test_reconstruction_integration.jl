@@ -1052,3 +1052,40 @@ end
         @test isnothing(get_task_splitting_plan(acq, ttv, config))
     end
 end
+
+@testitem "Run input validation: config keywords, x₀ and step errors" tags = [:reconstruction] begin
+    using Test
+    using Ristretto
+
+    # The copy constructor checks its keywords like the keyword constructor does.
+    conf = ReconstructionConfig(; threaded = false)
+    @test_throws "Unknown keyword argument: treaded" ReconstructionConfig(conf; treaded = true)
+    @test_throws "belongs to the reconstruction method" ReconstructionConfig(conf; maxit = 5)
+    @test ReconstructionConfig(conf; disable_task_splitting = true).disable_task_splitting === true
+
+    # Under `Verbose()` a step runs in a task of its own; its error surfaces as itself.
+    quiet = (; verbosity = Verbose(; printfunc = (args...) -> nothing))
+    @test_throws ArgumentError Ristretto.@step "Failing step" quiet throw(ArgumentError("boom"))
+
+    nx, ny, nc = 16, 16, 2
+    smaps = coil_sensitivities((nx, ny), nc)
+    acq = simulate_acquisition(
+        rand(ComplexF32, nx, ny), AcquisitionInfo(is3D = false, sensitivity_maps = smaps);
+        inverse_crime_check = false, keep_sensitivity_maps = true,
+    )
+    method = IterativeReconstruction(L2Image(0.01); maxit = 2)
+
+    # A direct method has nothing to start from an initial guess.
+    @test_throws "x₀ is only used by an iterative reconstruction" reconstruct(
+        acq, DirectReconstruction(); x₀ = zeros(ComplexF32, nx, ny)
+    )
+    # An unsplit problem checks the size of x₀ as a split one does.
+    @test_throws "Size of x₀ ((16, 17)) must match the variable size ((16, 16))" reconstruct(
+        acq, method; x₀ = zeros(ComplexF32, nx, ny + 1)
+    )
+    @test size(reconstruct(acq, method; x₀ = zeros(ComplexF32, nx, ny))) == (nx, ny)
+
+    # All-zero data has no scale to read; the fallback is reported as a warning.
+    zero_acq = AcquisitionInfo(zeros(ComplexF32, nx, ny, nc); is3D = false, sensitivity_maps = smaps)
+    @test_logs (:warn, r"scale is zero") match_mode = :any reconstruct(zero_acq, method)
+end

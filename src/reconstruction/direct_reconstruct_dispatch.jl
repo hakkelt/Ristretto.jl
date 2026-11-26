@@ -22,7 +22,7 @@ function _resolve_scale(𝒜, x̂, acq_data, method, config, scale_override)
             E === 𝒜 || _release_device_plans!(E, _storage_template(acq_data))
         end
         if scale == 0
-            log_message(config.verbosity, "Warning: Computed scale is zero, defaulting to scale=1.0")
+            @warn "The computed scale is zero (the direct reconstruction is all zeros); using scale = 1 instead."
             scale = 1
         end
         log_message(config.verbosity, @sprintf("Using scaling factor: %g", scale))
@@ -369,13 +369,8 @@ end
 
 function _direct_reconstruct(𝒜, acq_data, x₀, method::ReconstructionMethod, config; scale_override = nothing)
     direct_recon_only = method isa DirectMethod
-    if !isnothing(x₀) && direct_recon_only
-        log_message(
-            config.verbosity,
-            "Warning: Initial guess x₀ is ignored when no regularization is specified.",
-        )
-        x₀ = nothing
-    end
+    # `_reconstruct_dispatch_plain` refuses an x₀ for a direct method.
+    @assert isnothing(x₀) || !direct_recon_only
     is_default_iterative_adjoint = false
     if isnothing(x₀)
         @step (direct_recon_only ? "Reconstructing image" : "Getting initial estimate") config begin

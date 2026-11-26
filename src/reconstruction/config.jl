@@ -99,6 +99,7 @@ struct ReconstructionConfig
 end
 
 function ReconstructionConfig(config::ReconstructionConfig; kwargs...)
+    check_kwargs(kwargs)
     new_kwargs = Dict{Symbol, Any}()
     for fn in fieldnames(ReconstructionConfig)
         if haskey(kwargs, fn)
@@ -170,7 +171,6 @@ function construct_config(kwargs)
         config_to_extend = kwargs[:config]
         @argcheck config_to_extend isa ReconstructionConfig "The provided config must be of type ReconstructionConfig"
         kwargs_without_config = filter(kv -> kv[1] != :config, kwargs)
-        check_kwargs(kwargs_without_config)
         return ReconstructionConfig(config_to_extend; kwargs_without_config...)
     else
         check_kwargs(kwargs)

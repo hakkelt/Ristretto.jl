@@ -26,7 +26,8 @@ reconstruct(acq, m; config = conf, verbosity = Verbose())                    # k
   (`DEVICE_DISABLES_TASK_SPLITTING`), and not for a non-Cartesian direct or unregularized solve.
 - `fft_planning`: `:auto`, `:measure` (0.1–0.3 s per 2D plan, kept in the on-disk wisdom) or `:estimate`.
   `plan_fft_wisdom(acq; rigor = :patient, threaded = true)` plans ahead of time.
-- `x₀` must live where the k-space lives, and a split run needs `x₀` of the full variable size.
+- `x₀` must live where the k-space lives and have the full variable size (`Ristretto.variable_size(method, acq)`),
+  split or not. Only an iterative method takes one; a direct method throws `ArgumentError`.
 
 Scaling (`src/scaling.jl`): `QuantileScaling(p = 0.99)` (the default), `NoScaling()`, `BartScaling()`,
 `MaxScaling()`, `StdScaling()`, `NoiseLevelScaling()`, `MeasurementBasedScaling()`,

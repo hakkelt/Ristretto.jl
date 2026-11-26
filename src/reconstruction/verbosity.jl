@@ -126,8 +126,7 @@ methods that have no countable loop.
 report_step(::Verbosity, step_name) = nothing
 function report_step(v::ActiveProgress, step_name)
     v.determinate && return nothing
-    v.meter.desc = uppercasefirst(String(step_name)) * "... "
-    ProgressMeter.next!(v.meter)
+    ProgressMeter.next!(v.meter; desc = uppercasefirst(String(step_name)) * "... ")
     return nothing
 end
 

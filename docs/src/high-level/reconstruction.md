@@ -201,7 +201,8 @@ combination gets. Additive models (a low-rank background plus a sparse foregroun
 ## Initial Guess
 
 `x₀` starts the solver from a given image, in the data's units: a direct reconstruction, or the
-result of a neighbouring λ in a parameter sweep.
+result of a neighbouring λ in a parameter sweep. It must have the size of the variable, and only an
+iterative reconstruction accepts one: a direct method throws an `ArgumentError`.
 
 ```@example recon
 x_l1 = reconstruct(acq, IterativeReconstruction(L1Wavelet(5e-3)))
