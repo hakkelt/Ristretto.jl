@@ -1,26 +1,3 @@
-diff --git a/deps/AbstractOperators/ContourletOperators/src/ContourletOperators.jl b/deps/AbstractOperators/ContourletOperators/src/ContourletOperators.jl
-index e813b54..b71db92 100644
---- a/deps/AbstractOperators/ContourletOperators/src/ContourletOperators.jl
-+++ b/deps/AbstractOperators/ContourletOperators/src/ContourletOperators.jl
-@@ -2,15 +2,15 @@ module ContourletOperators
- 
- export ContourletOp, NSCTOp, ContourletParams, parabolic_levels
- 
--using AbstractOperators
-+using ..AbstractOperators
- using Contourlets
- using RecursiveArrayTools: ArrayPartition
- import LinearAlgebra: mul!
- import Base: size
--import AbstractOperators:
-+import ..AbstractOperators:
-     domain_type, codomain_type, domain_array_type, codomain_array_type,
-     fun_name, is_thread_safe, _normalize_array_type
--import OperatorCore: is_invertible
-+import ..OperatorCore: is_invertible
- 
- # ── Shared coefficient <-> ArrayPartition flattening (in-place, allocation-free) ──
- 
 diff --git a/deps/AbstractOperators/DSPOperators/src/DSPOperators.jl b/deps/AbstractOperators/DSPOperators/src/DSPOperators.jl
 index bc824fd..be6628f 100644
 --- a/deps/AbstractOperators/DSPOperators/src/DSPOperators.jl
