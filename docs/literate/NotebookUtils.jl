@@ -218,7 +218,7 @@ end
 
 const DEV_PATHED_DEPS = (
     "AbstractOperators", "FFTWOperators", "NFFTOperators", "WaveletOperators", "DSPOperators",
-    "ContourletOperators", "StructuredOptimization", "ProximalOperators", "ProximalAlgorithms",
+    "StructuredOptimization", "ProximalOperators", "ProximalAlgorithms",
     "OperatorCore", "NestedThreading",
 )
 

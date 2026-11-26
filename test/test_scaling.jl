@@ -107,7 +107,7 @@ end
 
     for name in (
             :get_scale, :get_subsampled_fourier_operator, :model_encoding_operator,
-            :StackedNSCTOp, :BlockNuclearNorm, :DenoiserProx,
+            :BlockNuclearNorm, :DenoiserProx,
         )
         @test Base.ispublic(Ristretto, name)
         @test Docs.hasdoc(Ristretto, name)

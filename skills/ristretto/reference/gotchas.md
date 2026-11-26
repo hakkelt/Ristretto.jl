@@ -31,7 +31,7 @@
 - `materialize*`, `get_operator`, `get_encoding_operator`, `calculate`, `get_affected_dims` and the rest of
   the extension surface are `public` but not exported: qualify them with `Ristretto.` or import them.
   `Variable(T, dims...)` splats the dimensions. No dependency is reexported as a whole; only
-  `NamedDimsArray`, `dimnames`, `unname`, `WT`, `wavelet`, `ContourletParams` and `parabolic_levels` are.
+  `NamedDimsArray`, `dimnames`, `unname`, `WT` and `wavelet` are.
 - `RING(; init = :bad)` throws an `ArgumentError` at construction, not when the estimate runs.
 - MRD export is `save(ISMRMRDFile(path), img)`; a `.nii.gz` file needs `File{format"NIfTI"}`.
 - The NFFT operating point (`m`, `sigma`, `precompute`) is only reachable through

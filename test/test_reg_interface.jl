@@ -84,7 +84,6 @@ end
     @test_throws msg LocallyLowRank(-0.1; block_size = 4)
     @test_throws msg MultiScaleLowRank(-0.1; block_sizes = (2, 4))
     @test_throws msg MultiScaleLowRank([0.1, -0.1]; block_sizes = (2, 4))
-    @test_throws msg L1Contourlet(-0.1)
     @test_throws msg Ristretto.BlockNuclearNorm(-0.1, (2, 2), (4, 4), 3, 1)
     # λ = 0 switches a term off and stays allowed
     @test TotalVariation(0).λ == 0

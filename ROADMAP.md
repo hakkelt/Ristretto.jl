@@ -326,9 +326,10 @@ the same result as `shifted_image_dims`; the simulation's origin bookkeeping
 1. Finish the surfacelet transform in Contourlets.jl (`src/transforms/surfacelet3d.jl`, with its
    GPU extension).
 2. Implement shearlets there as well.
-3. Integrate both as sparsifying transforms, the way contourlets are: an operator in the
-   AbstractOperators fork (`ContourletOperators`) and a regularizer in `src/regularization/`
-   with tests and a section in `docs/src/high-level/regularization.md`.
+3. Integrate them, together with the contourlets, as sparsifying transforms through the
+   AbstractMultiscaleTransforms interface: a generic operator in the AbstractOperators fork and a
+   regularizer in `src/regularization/` with tests and a section in
+   `docs/src/high-level/regularization.md`.
 
 ## Performance (fork branches)
 

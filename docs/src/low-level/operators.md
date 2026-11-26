@@ -112,18 +112,6 @@ The pattern takes any of these forms:
 
 `get_subsampled_fourier_operator` builds the product `𝒫 * ℱ` in one call.
 
-## Contourlet Operators
-
-`L1Contourlet` is built on the nonsubsampled contourlet transform from `ContourletOperators.jl`.
-`StackedNSCTOp` is the wrapper this package adds so that the NSCT bands, which the bare operator
-returns as a ragged tuple, come back as one array a `NormL1` term can be applied to.
-
-```@docs
-ContourletOperators.NSCTOp
-ContourletOperators.ContourletOp
-Ristretto.StackedNSCTOp
-```
-
 ## See Also
 
 - [AcquisitionInfo](../high-level/acquisition_info.md) - High-level configuration

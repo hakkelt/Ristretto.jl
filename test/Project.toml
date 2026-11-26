@@ -1,6 +1,5 @@
 [deps]
 Aqua = "4c88cf16-eb10-579e-8560-4a9242c79595"
-Contourlets = "4d443f37-8914-48d3-9d0d-9e555eaf7273"
 DICOM = "a26e6606-dd52-5f6a-a97f-4f611373d757"
 Dates = "ade2ca70-3891-5945-98fb-dc099432e06a"
 ExplicitImports = "7d51a73a-1435-4ff3-83d9-f097790105c7"
@@ -30,7 +29,6 @@ Wavelets = "29a6e085-ba6d-5f35-a997-948ac2efa89a"
 
 [compat]
 Aqua = "0.8"
-Contourlets = "0.1"
 DICOM = "0.11"
 Dates = "1"
 ExplicitImports = "1.15"

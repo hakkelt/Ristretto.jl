@@ -6,7 +6,6 @@ using SHA: SHA
 using Ristretto
 using Ristretto.ProximalAlgorithms
 using Ristretto.ProximalOperators
-using Ristretto.ContourletOperators
 
 # The extension surface is `public` but not exported (see NAMING.md §6), so bring the names
 # documented here into scope for the `@docs` and `@ref` blocks that reference them unqualified.
@@ -20,7 +19,7 @@ using Ristretto: Regularization, ReconstructionMethod, IterativeMethod,
     build_encoding_operator, signal_model_operator, NamedDimsOp, DEFAULT_ALGORITHMS,
     get_scale, get_subsampled_fourier_operator, model_encoding_operator,
     SignalModel, apply_signal_model, variable_dims, variable_size, output_dims,
-    StackedNSCTOp, BlockNuclearNorm, DenoiserProx
+    BlockNuclearNorm, DenoiserProx
 
 # Tutorials: each Literate script in docs/literate/ becomes an executed page under
 # src/tutorials/ and a notebook (not executed) to download next to it. RISTRETTO_DOCS_TUTORIALS
@@ -215,7 +214,7 @@ end
 const TUTORIAL_PAGES = build_tutorials()
 
 makedocs(;
-    modules = [Ristretto, ProximalAlgorithms, ProximalOperators, ContourletOperators],
+    modules = [Ristretto, ProximalAlgorithms, ProximalOperators],
     authors = "Tamás Hakkel <hakkelt@gmail.com>",
     sitename = "Ristretto.jl",
     format = Documenter.HTML(

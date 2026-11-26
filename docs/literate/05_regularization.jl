@@ -11,7 +11,7 @@
 # **Contents**
 # 1. The common test problem
 # 2. Image-domain terms — `L2Image`, `L1Image`
-# 3. Transform sparsity — `L1Wavelet`, `L1Contourlet`
+# 3. Transform sparsity — `L1Wavelet`
 # 4. Total variation — `TotalVariation`, anisotropic, second order, TGV, Huber
 # 5. Non-convex sparsity — `L0Image`, `L0Wavelet`
 # 6. Plug-and-play priors
@@ -244,46 +244,6 @@ jim(x3d_wav[:, :, 9:4:29]; title = "L1Wavelet, four slices", nrow = 1, size = (1
 # >
 # > The same applies to every other `2D`/`3D` pair in this tutorial (`TotalVariation`,
 # > `AnisotropicTotalVariation`, and the rest).
-
-# ### `L1Contourlet`
-#
-# **Problem:** $\min_x \tfrac12\|\mathcal{A}x - y\|_2^2 + \lambda\|\mathcal{C}x\|_1$
-#
-# **Description:** The nonsubsampled contourlet transform is directional: elongated, oriented
-# structures — vessels, fibres, sharp curved boundaries — need far fewer coefficients than in a
-# wavelet basis, so at the same λ they survive better. The costs are real: the transform is
-# redundant (a stack of directional subbands rather than a basis), so it is several times more
-# expensive per iteration and uses more memory. The bands shown below are what the penalty acts
-# on — coarse approximation first, then increasingly fine directional detail.
-
-# **References:**
-#
-# - A. L. da Cunha, J. Zhou, and M. N. Do, "The nonsubsampled contourlet transform: Theory, design,
-#   and applications," *IEEE Transactions on Image Processing*, vol. 15, no. 10, pp. 3089–3101,
-#   2006, doi: [10.1109/TIP.2006.877507](https://doi.org/10.1109/TIP.2006.877507).
-#
-# **Availability in other toolboxes:**
-#
-# - BART — none.
-# - SigPy — none.
-# - MRIReco.jl — none.
-#
-# No direct equivalent anywhere else: the transform itself would have to be supplied.
-
-reg_c = L1Contourlet(2.0f-3)
-𝒞 = get_operator(reg_c, x_true)
-bands = 𝒞 * x_noisy
-println("contourlet stack: ", size(bands))
-
-x_cont = show_recon(IterativeReconstruction(reg_c; maxit = 30), "L1Contourlet λ=2e-3")
-nbands = size(bands, 3)
-band_idx = unique(round.(Int, range(1, nbands; length = min(4, nbands))))
-rows_c, cols_c = grid_layout(length(band_idx) + 1)
-jim(
-    (jim(bands[:, :, b]; title = "band $b/$nbands") for b in band_idx)...,
-    jim(x_cont; title = "L1Contourlet reconstruction");
-    layout = (rows_c, cols_c), size = (330 * cols_c, 330 * rows_c)
-)
 
 # ## 4. Total variation
 #

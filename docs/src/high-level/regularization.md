@@ -90,21 +90,6 @@ Which ones is the `dims` keyword:
 A 3D term across the slices of a multi-slice acquisition couples the slices, so they are no longer
 reconstructed as separate tasks (see [Task Splitting](task_splitting.md)).
 
-### Contourlet Domain Regularization
-
-#### Contourlet (NSCT) Sparsity
-
-Promotes sparsity in the Nonsubsampled Contourlet Transform (NSCT) domain -- unlike wavelets,
-contourlets capture directional/curve-like structure (edges, vessels) with fewer coefficients:
-
-```@docs
-L1Contourlet
-```
-
-**When to use:**
-- Images dominated by directional edges or elongated structures (vasculature, fibrous tissue)
-- As an alternative to [`L1Wavelet`](@ref) when wavelet's isotropic basis under-represents oriented features
-
 ### Total Variation
 
 #### Isotropic Total Variation
@@ -654,7 +639,6 @@ blurry → decrease it; move in factors of 2–3.
 | `L2Image` | `1e-1` | `1e-2` … `3e-1` | on the phantom anything below `3e-2` is equally good; on the brain slice and OCMR the optimum is `8e-2` … `2e-1` |
 | `L1Image` | `3e-3` | `1e-3` … `1e-2` | only for images sparse in themselves; on the brain slice it hardly changes the error |
 | `L1Wavelet` | `5e-3` | `2e-3` … `3e-2` | |
-| `L1Contourlet` | `1e-3` | `1.5e-4` … `7e-3` | the phantom's optimum is 15× below the brain's |
 | `TotalVariation`, `AnisotropicTotalVariation` | `7e-3` | `1.5e-3` … `1.5e-2` | |
 | `SecondOrderTotalVariation` | `5e-3` | `1e-3` … `1.5e-2` | |
 | `TotalGeneralizedVariation` | `5e-3` | `1e-3` … `1.5e-2` | `ratio` left at `2.0` |

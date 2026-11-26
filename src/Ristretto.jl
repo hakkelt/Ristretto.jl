@@ -14,7 +14,6 @@ using NamedDims: NamedDims, NamedDimsArray, dim
 # dependency (see [deps]/[compat] in Project.toml).
 include("../deps/OperatorCore/src/OperatorCore.jl")
 include("../deps/AbstractOperators/src/AbstractOperators.jl")
-include("../deps/AbstractOperators/ContourletOperators/src/ContourletOperators.jl")
 include("../deps/AbstractOperators/DSPOperators/src/DSPOperators.jl")
 include("../deps/AbstractOperators/FFTWOperators/src/FFTWOperators.jl")
 include("../deps/NFFT/src/NFFT.jl")
@@ -33,7 +32,6 @@ using .NFFTOperators: NFFTOp
 import NestedThreading
 using NestedThreading: @budgeted_threads, capacity, with_threads_disabled, with_threads_enabled, with_thread_default
 using .WaveletOperators: WaveletOp, WT, wavelet
-using .ContourletOperators: NSCTOp, ContourletParams, parabolic_levels
 using .FFTWOperators: FFTWOperators, DFT, fftshift_op, ifftshift_op
 using RecursiveArrayTools: ArrayPartition
 using FFTW: FFTW, fft, ifft, fftshift, ifftshift
@@ -65,7 +63,7 @@ const LBFGS = ProximalAlgorithms.LimitedMemoryBFGS
 # See NAMING.md for the rules governing this split.
 
 # Regularization terms
-export L2Image, L1Image, L1Wavelet, L1Contourlet, TotalVariation, L1TemporalFourier, LowRank
+export L2Image, L1Image, L1Wavelet, TotalVariation, L1TemporalFourier, LowRank
 export AnisotropicTotalVariation
 export TemporalTotalVariation, JointSparsity, LocallyLowRank, ReferencePrior, NonNegative, BoxConstraint
 export SecondOrderTotalVariation, MultiScaleLowRank, StructuredLowRank
@@ -122,7 +120,6 @@ export LinearOrdering, GoldenAngle, TinyGoldenAngle, Archimedean, VariableDensit
 # Never reexport a whole dependency (NAMING.md rule 6.4).
 export NamedDimsArray, dimnames, unname   # build the input array
 export WT, wavelet                        # L1Wavelet(λ; wavelet = WT.db4)
-export ContourletParams, parabolic_levels # L1Contourlet
 
 # Extension surface: dispatch on these, subtype them, or implement them for a new component.
 # Documented and stable, but not exported.
@@ -144,7 +141,7 @@ public spirit_kernel
 public fftw_wisdom_path
 public get_encoding_operator, get_fourier_operator, get_sensitivity_map_operator, get_subsampling_operator
 public get_subsampled_fourier_operator, model_encoding_operator
-public StackedNSCTOp, BlockNuclearNorm, DenoiserProx
+public BlockNuclearNorm, DenoiserProx
 public build_encoding_operator, signal_model_operator, NamedDimsOp, DFT, DEFAULT_ALGORITHMS
 public DEVICE_DISABLES_TASK_SPLITTING
 
@@ -169,8 +166,6 @@ include("utils.jl")
 include("threading_utils.jl")
 
 include("encoding/named_dims_op.jl")
-include("encoding/host_staging.jl")
-include("encoding/contourlet_stack_op.jl")
 include("encoding/fftw_wisdom.jl")
 include("encoding/fourier_operators.jl")
 include("encoding/sensitivity_map_operators.jl")
@@ -180,7 +175,6 @@ include("encoding/encoding_operators.jl")
 include("regularization/regularization.jl")
 include("regularization/image_domain_reg.jl")
 include("regularization/wavelet_reg.jl")
-include("regularization/contourlet_reg.jl")
 include("regularization/total_variation_reg.jl")
 include("regularization/temporal_fourier_reg.jl")
 include("regularization/temporal_total_variation_reg.jl")

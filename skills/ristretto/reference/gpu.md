@@ -1,7 +1,7 @@
 # GPU
 
 Documentation: `docs/src/high-level/gpu.md`. Extensions: `ext/RistrettoGPUExt.jl` (any GPUArrays backend)
-and `ext/RistrettoCUDAExt.jl`. Source: `src/acquisition_data/adapt.jl`, `src/encoding/host_staging.jl`.
+and `ext/RistrettoCUDAExt.jl`. Source: `src/acquisition_data/adapt.jl`.
 
 ```julia
 using Ristretto, Adapt, CUDA
@@ -23,7 +23,6 @@ types. Use `ComplexF32`.
 | `LowRank` (penalty and `max_rank` form) | device SVD (`NuclearNorm` checks `runs_natively(svd!, X)`, `deps/ProximalOperators/src/functions/nuclearNorm.jl:43`) |
 | `LocallyLowRank`, `MultiScaleLowRank` | block gathering on the device; CUSOLVER's batched Jacobi solver when a block has at most 32 voxels or at most 32 frames, otherwise a Gram matrix on the device whose eigendecomposition runs **on the host** |
 | `StructuredLowRank` | device |
-| `L1Contourlet` | transform on the host (`StackedNSCTOp`, not thread-safe), the rest on the device |
 | GRAPPA, SPIRiT, sensitivity estimation, coil compression, DCF, gradient delays | host copy, result moved back |
 | prewhitening, map normalization, direct and partial-Fourier methods | device |
 | simulation | host only; `adapt` the result |
@@ -45,8 +44,6 @@ on the device.
 - An array λ (`L1Image(Γ)`, `L2Image`, `L1Wavelet`, `TemporalTotalVariation`, `L1TemporalFourier`) and
   `ReferencePrior`'s reference may be host arrays: `materialize` moves them to the variable's device.
   Versions before 2026-11-17 fail on CUDA there; keep λ scalar on those.
-- `BatchOp` applies a non-thread-safe operator (the contourlet) frame by frame, which is slow for long
-  series.
 - An unconfirmed report has a Chambolle–Pock solve "through Ristretto defaults" applying the NFFT pair on
   the host (0.8 s / 1.4 s per application), while a device `NFFTOp` built by hand ran in 13 / 39 ms.
   Check `typeof` of the operator's storage before trusting a GPU timing.

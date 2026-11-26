@@ -51,11 +51,6 @@ fixed. Unverified on a device. Workaround: put the weights into a diagonal opera
 
 ## Limitations and unconfirmed reports
 
-**Contourlet is applied frame by frame.** `L1Contourlet` wraps `StackedNSCTOp` in a `BatchOp`
-(`src/regularization/contourlet_reg.jl:44`), and `is_thread_safe(::StackedNSCTOp) = false`
-(`src/encoding/contourlet_stack_op.jl:50`); on a GPU the transform runs on the host. About 6 minutes per
-trial for 864 frames. Batching the 2D FFTs would fix it.
-
 **Threaded NFFT/FFTW segfault.** Intermittent segfaults in threaded FFTW plans inside FFTW.jl's task
 callback (`spawn_apply`), with a threefold slowdown as well. Seen with hand-built
 `NFFTOp`s under user code's own frame threading, not through `reconstruct`. Workaround:

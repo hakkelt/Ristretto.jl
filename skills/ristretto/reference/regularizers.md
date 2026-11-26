@@ -16,7 +16,6 @@ Not every term takes λ as its first positional argument.
 | ℓ₀ | `L0Image(; threshold \| count)` | Exactly one of the two. |
 | wavelet ℓ₁ | `L1Wavelet(λ; wavelet = WT.db2, levels = 2, dims = nothing)` | λ may be an array of the size of the wavelet coefficients. |
 | wavelet ℓ₀ | `L0Wavelet(; threshold \| count, wavelet = WT.db2, levels = 2, dims = nothing)` | |
-| contourlet | `L1Contourlet(λ; params = ContourletParams(J = 3, L_array = parabolic_levels(3)))` | Applied to each 2D slice through a `BatchOp`. |
 | TV | `TotalVariation(λ; dims = nothing)` | Isotropic; scalar λ. |
 | anisotropic TV | `AnisotropicTotalVariation(λ; dims = nothing)` | |
 | second-order TV | `SecondOrderTotalVariation(λ; dims = nothing)` | |
@@ -33,7 +32,7 @@ Not every term takes λ as its first positional argument.
 | plug-and-play | `PlugAndPlay(denoiser; complex_handling, strength = 1, dims = nothing)` (`complex_handling` ∈ `:magnitude`/`:split`/`:native`, required) | Called as `denoiser(img, σ)` once per slice of the `dims` spatial dimensions (the `dims` protocol below); no denoiser is bundled. |
 
 `time_dim = nothing` finds the dimension named `:time`, which only works for named data; for a plain
-array pass an integer. `WT`, `wavelet`, `ContourletParams` and `parabolic_levels` are reexported, so
+array pass an integer. `WT` and `wavelet` are reexported, so
 `L1Wavelet(λ; wavelet = WT.db4)` works after `using Ristretto` alone. Every option type prints as the
 constructor call that rebuilds it, e.g. `repr(L1Wavelet(0.01; dims = 3))`.
 
@@ -78,7 +77,7 @@ task splitting; see `known-bugs.md`. On a GPU, an array λ is a known problem (`
 The problem solved is `½‖𝒜x − y‖² + Σ R(x)`, with 𝒜 at its natural norm. The data are first divided by
 the default `QuantileScaling()` factor (the 99th percentile of the zero-filled image), so bright tissue
 is about 1 and λ is roughly independent of the data's units. Start values from the table: `L2Image`
-1e-1, `L1Image` 3e-3, `L1Wavelet` 5e-3, `L1Contourlet` 1e-3, `TotalVariation` and
+1e-1, `L1Image` 3e-3, `L1Wavelet` 5e-3, `TotalVariation` and
 `AnisotropicTotalVariation` 7e-3, `SecondOrderTotalVariation`, `TotalGeneralizedVariation` and
 `EdgePreservingRoughness` 5e-3, `L1TemporalFourier` 1e-3, `TemporalTotalVariation` 4e-3, `LowRank` 2e-1,
 `LocallyLowRank` 2e-2 (block 8), `MultiScaleLowRank` 2e-2 (blocks `(4, 8, 16)`), `StructuredLowRank`

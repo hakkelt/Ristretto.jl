@@ -32,7 +32,7 @@ name is `L1TemporalFourier` (matching BART's "l1-Fourier") and why the identity-
 
 The rule is satisfied when the *penalty* is legible, by whatever means:
 
-- by an explicit norm prefix — `L1Image`, `L2Image`, `L1Wavelet`, `L1Contourlet`,
+- by an explicit norm prefix — `L1Image`, `L2Image`, `L1Wavelet`,
   `L1TemporalFourier`, `L0Image`, `L0Wavelet`;
 - by a penalty name that is itself standard — `TotalVariation`, `TotalGeneralizedVariation`,
   `JointSparsity`, `LowRank`, `LocallyLowRank`, `MultiScaleLowRank`, `StructuredLowRank`,
@@ -96,9 +96,7 @@ single type (`TV` cannot stand for both `TotalVariation` and `TemporalTotalVaria
 2D acquisition, 3 for a 3D one); `2`, `3` or a tuple of the image's leading dimension names selects
 them explicitly.
 
-**Rule 3.2** — A term that takes `dims` supports both the 2D and the 3D case. `L1Contourlet` applies
-a 2D transform only and takes no `dims`. `PlugAndPlay` takes `dims` for the dimensions its denoiser
-sees together.
+**Rule 3.2** — A term that takes `dims` supports both the 2D and the 3D case. `PlugAndPlay` takes `dims` for the dimensions its denoiser sees together.
 
 **Rule 3.3** — A dimension selected at runtime (a time axis, a coil axis) is a field, never a type
 suffix: `time_dim`, `coil_dim`, `group_dim`. `TemporalTotalVariation` needs no suffix because the temporal axis is
@@ -190,7 +188,7 @@ subtype, or implement.
   `get_subsampling_operator`, `get_subsampled_fourier_operator`, `build_encoding_operator`,
   `signal_model_operator`, `model_encoding_operator`, `NamedDimsOp`, `DFT`, `DEFAULT_ALGORITHMS`;
 - the operator and proximal functions this package defines and documents there for use in a
-  hand-built model: `StackedNSCTOp`, `BlockNuclearNorm`, `DenoiserProx`.
+  hand-built model: `BlockNuclearNorm`, `DenoiserProx`.
 
 Every `public` name carries a docstring and appears in the API reference. `public` is a promise of
 stability, so do not mark something public merely because it happens to be useful internally.
@@ -210,7 +208,6 @@ only the individual names a non-expert must type:
 ```julia
 export NamedDimsArray, dimnames, unname   # build the input array
 export WT, wavelet                        # L1Wavelet(λ; wavelet = WT.db4)
-export ContourletParams, parabolic_levels # L1Contourlet
 ```
 
 **Rule 6.5 — Avoid names that collide on `using`.** A short generic noun in the exported set is a
