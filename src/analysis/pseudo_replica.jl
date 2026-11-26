@@ -69,7 +69,7 @@ function pseudo_replica(
 
     mean_img, std_img = _replica_mean_std(images)
     snr_img = abs.(mean_img) ./ std_img
-    g_factor = if isnothing(ref_images)
+    g_factor = if isnothing(reference) || isnothing(ref_images)
         _pseudo_replica_g_factor(acq, std_img, noise_std)
     else
         _, ref_std = _replica_mean_std(ref_images)
