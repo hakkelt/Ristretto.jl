@@ -248,8 +248,12 @@ plot(
 
 ## One set of maps, estimated on the measured data, carried into the whitened frame by the very
 ## same transform `prewhiten` applies to the k-space — so the two reconstructions differ in
-## nothing but whether the data term knows about Ψ.
-maps_raw = estimate_sensitivities(acq_coils; method = ESPIRiT(calib_size = 24, kernel_size = 6)).sensitivity_maps
+## nothing but whether the data term knows about Ψ. `eigenvalue_threshold = 0` keeps the maps
+## nonzero outside the head: the default support mask would zero the corner boxes the SNR
+## estimate takes its noise from, and the ratio would be infinite.
+maps_raw = estimate_sensitivities(
+    acq_coils; method = ESPIRiT(calib_size = 24, kernel_size = 6, eigenvalue_threshold = 0)
+).sensitivity_maps
 maps_matched = prewhiten(maps_raw, Ψ)
 
 x_raw = reconstruct(AcquisitionInfo(acq_coils; sensitivity_maps = maps_raw))
@@ -349,6 +353,9 @@ for (label, maps) in (("estimated", maps_espirit), ("normalized", acq_norm.sensi
     )
 end
 
+# ESPIRiT's maps already come out with this scaling, so the two lines agree here; the call matters
+# for maps estimated or measured elsewhere.
+
 # Two things follow. The image comes back on the conventional intensity scale, so a regularization
 # strength carries over from one dataset to the next instead of competing with the map scale. And
 # the encoding operator becomes a contraction, $\|\mathcal{A}\| \le 1$, with equality when the
@@ -437,15 +444,16 @@ jim(abs.(unname(x_zf)); title = "zero-filled, undersampled", size = (480, 420))
 
 #-
 ## λ is larger here than on the phantom of tutorial 5: this is 0.3 T data with four channels, so
-## the SNR is low and the noise, not the aliasing, is what limits the result. The values below are
-## the minima of a λ sweep on this exact acquisition (the sweep for `L1Wavelet` is the cell after
-## the panels, and it prints its own minimum rather than leaving you to read it off the plot).
+## the SNR is low and the noise, not the aliasing, is what limits the result. The regularized
+## values below are the minima of a λ sweep on this exact acquisition (the sweep for `L1Wavelet`
+## is the cell after the panels, and it prints its own minimum rather than leaving you to read it
+## off the plot). The `L2Image` λ is kept small on purpose, so that solve is plain CG-SENSE.
 methods = (
     "L2Image (CG-SENSE)" => IterativeReconstruction(L2Image(1.0f-2); maxit = 30),
-    "L1Wavelet" => IterativeReconstruction(L1Wavelet(6.0f-3); maxit = 60),
-    "TotalVariation" => IterativeReconstruction(TotalVariation(6.0f-3); maxit = 60),
-    "wavelet + TV" => IterativeReconstruction(L1Wavelet(5.0f-3), TotalVariation(3.0f-3); algorithm = ADMM(), maxit = 60),
-    "TGV" => IterativeReconstruction(TotalGeneralizedVariation(6.0f-3); algorithm = ADMM(), maxit = 60),
+    "L1Wavelet" => IterativeReconstruction(L1Wavelet(2.0f-2); maxit = 60),
+    "TotalVariation" => IterativeReconstruction(TotalVariation(1.0f-2); maxit = 60),
+    "wavelet + TV" => IterativeReconstruction(L1Wavelet(5.0f-3), TotalVariation(1.0f-2); algorithm = ADMM(), maxit = 60),
+    "TGV" => IterativeReconstruction(TotalGeneralizedVariation(1.0f-2); algorithm = ADMM(), maxit = 60),
 )
 
 recons = map(methods) do (label, method)
@@ -460,8 +468,9 @@ end;
 # into the answer — section 7 measures the g-factor for exactly this setup.
 #
 # Every prior beats the zero-filled adjoint, but the finite-difference ones (TV, TGV) beat it by
-# about half again as much as the wavelet does (0.036 of error removed against 0.025), and adding
-# a wavelet term to TV buys nothing over TV alone. That ordering is what this anatomy and this noise level ask for: at 0.3 T with a 2.5×
+# about twice as much as the wavelet does (0.032 of error removed against 0.015), and adding a
+# wavelet term to TV buys nothing over TV alone: on a sweep of both weights, the combination does
+# best at the smallest wavelet weight tried. That ordering is what this anatomy and this noise level ask for: at 0.3 T with a 2.5×
 # effective acceleration the error is dominated by noise rather than by aliasing, the
 # zero-filled adjoint is already a fair denoiser because the sensitivity-weighted combination
 # averages the four channels, and what is left for a prior to remove is noise on a brain that is
@@ -622,7 +631,7 @@ jim(
 
 # The same machinery works on a regularized reconstruction, which is the point of the Monte Carlo
 # approach. Note the caveat above when reading the comparison: the ℓ₁-wavelet σ map is lower
-# everywhere, but part of that is bias, not a better-conditioned inverse.
+# over most of the object, but part of that is bias, not a better-conditioned inverse.
 
 res_cs = pseudo_replica(
     acq_us, IterativeReconstruction(L1Wavelet(2.0f-2); maxit = 30);
