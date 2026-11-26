@@ -157,14 +157,18 @@ unname(L::NamedDimsOp) = L.L
 unname(L::AdjointOperator{<:NamedDimsOp}) = L.A.L'
 
 
-Base.:*(L::NamedDimsOp, R::NamedDimsOp) =
-    NamedDimsOp{dimnames(R, 2), dimnames(L, 1)}(unname(L) * unname(R))
-Base.:*(L::AdjointOperator{<:NamedDimsOp}, R::AdjointOperator{<:NamedDimsOp}) =
-    NamedDimsOp{dimnames(R, 2), dimnames(L, 1)}(unname(L) * unname(R))
-Base.:*(L::NamedDimsOp, R::AdjointOperator{<:NamedDimsOp}) =
-    NamedDimsOp{dimnames(R, 2), dimnames(L, 1)}(unname(L) * unname(R))
-Base.:*(L::AdjointOperator{<:NamedDimsOp}, R::NamedDimsOp) =
-    NamedDimsOp{dimnames(R, 2), dimnames(L, 1)}(unname(L) * unname(R))
+function _compose_named(L, R)
+    dimnames(L, 2) == dimnames(R, 1) || throw(
+        DimensionMismatch(
+            "the domain dimensions $(dimnames(L, 2)) of the left operator must match the codomain dimensions $(dimnames(R, 1)) of the right one"
+        )
+    )
+    return NamedDimsOp{dimnames(R, 2), dimnames(L, 1)}(unname(L) * unname(R))
+end
+Base.:*(L::NamedDimsOp, R::NamedDimsOp) = _compose_named(L, R)
+Base.:*(L::AdjointOperator{<:NamedDimsOp}, R::AdjointOperator{<:NamedDimsOp}) = _compose_named(L, R)
+Base.:*(L::NamedDimsOp, R::AdjointOperator{<:NamedDimsOp}) = _compose_named(L, R)
+Base.:*(L::AdjointOperator{<:NamedDimsOp}, R::NamedDimsOp) = _compose_named(L, R)
 AbstractOperators.Scale(α::Number, L::NamedDimsOp) = NamedDimsOp{dimnames(L, 2), dimnames(L, 1)}(α * unname(L))
 AbstractOperators.Scale(α::Number, L::AdjointOperator{<:NamedDimsOp}) =
     NamedDimsOp{dimnames(L, 2), dimnames(L, 1)}(α * unname(L))

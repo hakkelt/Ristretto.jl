@@ -26,7 +26,8 @@ explicitly (`using Ristretto.AbstractOperators: Sum`).
   `get_encoding_operator(ksp; is3D, sensitivity_maps, image_size, subsampling, …)` (`is3D` a required keyword; likewise
   `get_fourier_operator(ksp; is3D)` and `get_sensitivity_map_operator(smaps; is3D)`) and a `NamedDimsArray`
   method.
-- The factors are `𝒮 = get_sensitivity_map_operator(acq)`, `ℱ = get_fourier_operator(acq)` and
+- The factors are `𝒮 = get_sensitivity_map_operator(acq)` (Cartesian or non-Cartesian; it spans the frames
+  and other dimensions the maps do not cover), `ℱ = get_fourier_operator(acq)` and
   `𝒫 = get_subsampling_operator(acq)` (Cartesian only), with `𝒫 * ℱ * 𝒮 ≈ 𝒜`; for Cartesian data the
   encoding operator may be a fused operator. A per-frame trajectory gets one NFFT per frame.
 - Named data give `NamedDimsOp`s. `Ristretto.build_encoding_operator(acq, method; threaded, fft_planning)` is

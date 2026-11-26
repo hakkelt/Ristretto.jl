@@ -293,18 +293,21 @@ function get_encoding_operator(
 end
 
 function _compose_with_sensitivity(ℱ, info::AcquisitionInfo; threaded::Bool)
+    isnothing(info.sensitivity_maps) && return ℱ
+    return ℱ * get_sensitivity_map_operator(info; threaded)
+end
+
+function _sensitivity_map_operator(info::AcquisitionInfo; threaded::Bool)
     smaps = info.sensitivity_maps
     # A named acquisition builds a named Fourier operator, and a plain sensitivity operator cannot
     # be composed with it. Plain maps are given the standard names instead — the layout the
-    # positional branch below assumes anyway. (A Cartesian acquisition already rejects this
-    # combination; a non-Cartesian one, e.g. one `simulate_acquisition` gave named k-space, did
-    # not, and failed here with a storage-type `DomainError`.)
-    if !isnothing(smaps) && !(smaps isa NamedDimsArray) && _has_dimnames(info.kspace_data)
+    # positional branch below assumes anyway. (A Cartesian acquisition rejects this combination
+    # when it is constructed; a non-Cartesian one, e.g. one `simulate_acquisition` gave named
+    # k-space, accepts it.)
+    if !(smaps isa NamedDimsArray) && _has_dimnames(info.kspace_data)
         smaps = NamedDimsArray{_standard_smaps_dimnames(ndims(smaps), info.is3D)}(smaps)
     end
-    return if isnothing(smaps)
-        ℱ
-    elseif smaps isa NamedDimsArray && _has_dimnames(info.kspace_data)
+    return if smaps isa NamedDimsArray && _has_dimnames(info.kspace_data)
         # Named maps only give named batch dimensions when the acquisition itself is named:
         # with unnamed k-space `get_image_dims` answers with integer positions, and building a
         # `NamedTuple` from those is a `TypeError`, not a useful error message. Fall through to
@@ -318,14 +321,11 @@ function _compose_with_sensitivity(ℱ, info::AcquisitionInfo; threaded::Bool)
         batch_dims_size = image_size[(consumed + 1):end]
         batch_dim_names = image_dims[(consumed + 1):end]
         batch_dims = NamedTuple{batch_dim_names}(batch_dims_size)
-        𝒮 = get_sensitivity_map_operator(smaps; batch_dims, threaded)
-        ℱ * 𝒮
+        get_sensitivity_map_operator(smaps; batch_dims, threaded)
     else
         plain_smaps = unname(smaps)
-        batch_dims_start = ndims(plain_smaps) + 1
-        batch_dims = size(ℱ, 2)[batch_dims_start:end]
-        𝒮 = get_sensitivity_map_operator(plain_smaps; is3D = info.is3D, batch_dims, threaded)
-        ℱ * 𝒮
+        batch_dims = Tuple(get_image_size(info))[ndims(plain_smaps):end]
+        get_sensitivity_map_operator(plain_smaps; is3D = info.is3D, batch_dims, threaded)
     end
 end
 
@@ -353,7 +353,7 @@ end
 
 function get_encoding_operator(
         ksp::NamedDimsArray;
-        sensitivity_maps::Union{<:NamedDimsArray, Nothing} = nothing,
+        sensitivity_maps = nothing,
         image_size::Union{NTuple{2, Integer}, NTuple{3, Integer}, Nothing} = nothing,
         subsampling = nothing,
         threaded::Bool = true,

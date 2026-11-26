@@ -1003,6 +1003,12 @@ end
     B = NamedDimsOp{(:b,), (:b,)}(Eye(Float64, (4,)))
     @test_throws DimensionMismatch AbstractOperators.combine(A, B)
     @test_throws "the domain dimensions (:a,) of the left operator" AbstractOperators.combine(A, B)
+    # Composing relabels nothing: every `*` checks the names it joins.
+    @test_throws "the domain dimensions (:a,) of the left operator" A * B
+    @test_throws DimensionMismatch A' * B
+    @test_throws DimensionMismatch A * B'
+    @test_throws DimensionMismatch A' * B'
+    @test (A * A) isa NamedDimsOp
 
     # One pattern per frame: the frames must agree on the image size and on how many
     # dimensions they subsample.
@@ -1157,4 +1163,49 @@ end
         A = get_encoding_operator(a; threaded = false)
         (unname(A * x), unname(A' * a.kspace_data))
     end
+end
+
+@testitem "sensitivity operator of an acquisition carries its batch dimensions" tags = [:encoding, :operators, :nfft] begin
+    using Test
+    using Ristretto
+    using Ristretto: get_encoding_operator, get_fourier_operator, get_sensitivity_map_operator,
+        CartesianAcquisitionInfo, NonCartesianAcquisitionInfo
+    using NamedDims
+    using Random
+
+    Random.seed!(1)
+    n, nc, nt = 16, 3, 4
+    smaps = randn(ComplexF32, n, n, nc)
+    ksp = randn(ComplexF32, n, n, nc, nt)
+    function chain_matches(acq, x)
+        𝒮 = get_sensitivity_map_operator(acq; threaded = false)
+        ℱ = get_fourier_operator(acq; threaded = false, fft_planning = :estimate)
+        𝒜 = get_encoding_operator(acq; threaded = false, fft_planning = :estimate)
+        return unname(ℱ * (𝒮 * x)) ≈ unname(𝒜 * x)
+    end
+
+    # A cine: the maps are shared by every frame, so the operator spans the frame axis too.
+    cine = CartesianAcquisitionInfo(ksp; is3D = false, sensitivity_maps = smaps)
+    @test size(get_sensitivity_map_operator(cine), 2) == (n, n, nt)
+    @test chain_matches(cine, randn(ComplexF32, n, n, nt))
+
+    cine_named = CartesianAcquisitionInfo(
+        NamedDimsArray{(:kx, :ky, :coil, :time)}(ksp); is3D = false,
+        sensitivity_maps = NamedDimsArray{(:x, :y, :coil)}(smaps),
+    )
+    @test chain_matches(cine_named, NamedDimsArray{(:x, :y, :time)}(randn(ComplexF32, n, n, nt)))
+
+    # A non-Cartesian acquisition has the same getter.
+    nread, nspokes = 2n, 12
+    traj = radial_trajectory(nread, nspokes)
+    radial = NonCartesianAcquisitionInfo(
+        randn(ComplexF32, nread, nspokes, nc); trajectory = traj, image_size = (n, n), sensitivity_maps = smaps
+    )
+    @test size(get_sensitivity_map_operator(radial), 2) == (n, n)
+    @test chain_matches(radial, randn(ComplexF32, n, n))
+
+    # Plain maps next to named k-space are refused with an explanation, not a keyword TypeError.
+    @test_throws ArgumentError get_encoding_operator(
+        NamedDimsArray{(:kx, :ky, :coil)}(ksp[:, :, :, 1]); sensitivity_maps = smaps
+    )
 end

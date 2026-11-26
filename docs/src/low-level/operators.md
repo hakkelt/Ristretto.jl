@@ -96,7 +96,12 @@ and its adjoint combines them:
 | 3D | `(nx, ny, nz, ncoil)` |
 | any, with batch dimensions the maps do not have | the maps above plus `batch_dims = (nt, ...)` |
 
-Named maps are `(:x, :y, [:z], :coil)`, in that order.
+Named maps are `(:x, :y, [:z], :coil)`, in that order, except per-slice 2D maps, which are
+`(:x, :y, :coil, :z)`: there `:z` is a batch dimension of the maps, not a transformed axis.
+
+`get_sensitivity_map_operator(acq)` builds the operator from an acquisition, Cartesian or
+non-Cartesian. It spans every image dimension the maps do not cover (the frames of a cine), so it
+is the factor `get_encoding_operator(acq)` composes with the Fourier operator.
 
 ## Subsampling Operators
 

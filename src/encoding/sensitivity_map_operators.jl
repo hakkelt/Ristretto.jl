@@ -8,8 +8,16 @@ single-coil images into multi-coil images and vice versa.
 
 """
 	get_sensitivity_map_operator(sensitivity_maps; is3D, batch_dims = nothing, threaded = true)
+	get_sensitivity_map_operator(acq::AcquisitionInfo; threaded = true)
 
 Create a sensitivity map operator for parallel MRI reconstruction.
+
+The `AcquisitionInfo` method builds the operator that [`get_encoding_operator`](@ref) composes
+with the Fourier operator: the acquisition's maps, shared by every image dimension they do not
+cover (the frames of a cine, say), so its domain is the acquisition's image size. With named
+k-space, plain maps take the standard names `(:x, :y, :coil)`, `(:x, :y, :coil, :z)` or
+`(:x, :y, :z, :coil)`; with unnamed k-space the operator is unnamed even when the maps are named,
+as in the encoding operator. It works for Cartesian and non-Cartesian acquisitions alike.
 
 # Arguments
 - `sensitivity_maps`: Sensitivity maps for each coil (NamedDimsArray or AbstractArray)
@@ -29,6 +37,9 @@ Create a sensitivity map operator for parallel MRI reconstruction.
 - `:y`: Second spatial dimension (required, must be second dimension)
 - `:z`: Third spatial dimension (optional, must be third dimension if present)
 - `:coil`: Coil dimension (required, must be last dimension)
+
+The one exception is a 2D multislice map, `(:x, :y, :coil, :z)`: one 2D map per slice, where `:z`
+follows `:coil` and is a batch dimension of the map rather than a transformed axis.
 
 # Array shapes (AbstractArray method)
 - **2D**: `(nx, ny, ncoils)` or `(nx, ny, ncoils, batch_dims...)`
@@ -86,15 +97,9 @@ function get_sensitivity_map_operator(
     end
 end
 
-function get_sensitivity_map_operator(info::CartesianAcquisitionInfo; threaded::Bool = true)
-    smaps = info.sensitivity_maps
-    @argcheck !isnothing(smaps) "sensitivity_maps must be provided in AcquisitionInfo"
-    if smaps isa NamedDimsArray
-        # Derive batch dims from k-space/fourier layout if possible
-        return get_sensitivity_map_operator(smaps; threaded)
-    else
-        return get_sensitivity_map_operator(smaps; is3D = info.is3D, threaded)
-    end
+function get_sensitivity_map_operator(info::AcquisitionInfo; threaded::Bool = true)
+    @argcheck !isnothing(info.sensitivity_maps) "sensitivity_maps must be provided in AcquisitionInfo"
+    return _sensitivity_map_operator(info; threaded)
 end
 
 function get_sensitivity_map_operator(
