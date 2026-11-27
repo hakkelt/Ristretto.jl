@@ -71,7 +71,7 @@ end
 
 @testitem "AcquisitionInfo(::MRIBase.RawAcquisitionData) — Cartesian" tags = [:extension, :acquisition] setup = [RawAcqHelpers] begin
     using Ristretto
-    using MRIBase: Profile, Limit
+    using MRIBase: MRIBase, Profile, Limit
     using Ristretto: CartesianAcquisitionInfo
     using NamedDims: dimnames, unname
 
@@ -203,6 +203,45 @@ end
             vec(profiles); encoded_size = (4, 4, 3), lim1 = Limit(0, 3, 2), lim2 = Limit(0, 2, 1)
         )
         @test_throws ArgumentError AcquisitionInfo(raw)
+    end
+
+    @testset "two profiles on one k-space line are rejected, naming both" begin
+        # Calibration lines written on the imaging grid: the second profile on ky step 1 would
+        # silently replace the first.
+        profiles = Profile[
+            make_profile(ComplexF32[i + c * 1im for i in 1:4, c in 1:1]; step1, phase, center_sample = 2)
+                for step1 in 0:3, phase in 0:1
+        ]
+        calibration = make_profile(ComplexF32[100 + i for i in 1:4, c in 1:1]; step1 = 1, phase = 1, center_sample = 2)
+        MRIBase.flag_set!(calibration, "ACQ_IS_PARALLEL_CALIBRATION")
+        raw = make_raw([vec(profiles); calibration]; encoded_size = (4, 4, 1), lim1 = Limit(0, 3, 2))
+        @test_throws "profiles 6 and 9 are both on the k-space line kspace_encode_step_1 = 1, kspace_encode_step_2 = 0, phase = 1" AcquisitionInfo(raw)
+        @test_throws "profile 6: no flags; profile 9: flags ACQ_IS_PARALLEL_CALIBRATION" AcquisitionInfo(raw)
+
+        # A phase-correction echo is not k-space of the image: it is refused, by its flag, until
+        # the caller removes it.
+        phasecorr = make_profile(ComplexF32[200 + i for i in 1:4, c in 1:1]; step1 = 1, phase = 1, center_sample = 2)
+        MRIBase.flag_set!(phasecorr, "ACQ_IS_PHASECORR_DATA")
+        with_phasecorr = make_raw([phasecorr; vec(profiles)]; encoded_size = (4, 4, 1), lim1 = Limit(0, 3, 2))
+        @test_throws "profiles flagged as non-image data (1 ACQ_IS_PHASECORR_DATA)" AcquisitionInfo(with_phasecorr)
+        @test_throws "MRIBase.remove_raw_by_flags(raw, [\"ACQ_IS_PHASECORR_DATA\"])" AcquisitionInfo(with_phasecorr)
+        without = MRIBase.remove_raw_by_flags(with_phasecorr, ["ACQ_IS_PHASECORR_DATA"])
+        @test unname(AcquisitionInfo(without).kspace_data)[:, 2, 1, 2] == ComplexF32[i + 1im for i in 1:4]
+
+        # Noise profiles are still skipped.
+        noise = make_profile(ComplexF32[300 + i for i in 1:4, c in 1:1]; step1 = 1, phase = 1, center_sample = 2)
+        MRIBase.flag_set!(noise, "ACQ_IS_NOISE_MEASUREMENT")
+        with_noise = make_raw([noise; vec(profiles)]; encoded_size = (4, 4, 1), lim1 = Limit(0, 3, 2))
+        @test unname(AcquisitionInfo(with_noise).kspace_data)[:, 2, 1, 2] == ComplexF32[i + 1im for i in 1:4]
+
+        # Some exporters flag every imaging profile as a surface-coil correction scan; those stay.
+        surface = deepcopy(vec(profiles))
+        foreach(p -> MRIBase.flag_set!(p, "ACQ_IS_SURFACECOILCORRECTIONSCAN_DATA"), surface)
+        @test size(AcquisitionInfo(make_raw(surface; encoded_size = (4, 4, 1), lim1 = Limit(0, 3, 2))).kspace_data) == (4, 4, 1, 2)
+
+        # Without it, the imaging lines alone build as before.
+        imaging = MRIBase.remove_raw_by_flags(raw, ["ACQ_IS_PARALLEL_CALIBRATION"])
+        @test size(AcquisitionInfo(imaging).kspace_data) == (4, 4, 1, 2)
     end
 end
 
@@ -374,6 +413,56 @@ end
         @test size(info.kspace_data) == (nsamp, ninterleaf, ncoil, nframe)
         @test size(info.trajectory) == (2, nsamp, ninterleaf)
         @test unname(info.kspace_data)[1, 1, 1, 3] == ComplexF32(2 * ninterleaf + 1)
+    end
+
+    @testset "a trajectory that changes per frame keeps the frame axis" begin
+        # Golden-angle radial: every frame's spokes are rotated, so the frames do not share a
+        # trajectory. The density compensation row changes with them.
+        golden = π * (3 - sqrt(5))
+        profiles = Profile[]
+        for frame in 0:(nframe - 1), k in 0:(ninterleaf - 1)
+            angle = golden * (frame * ninterleaf + k)
+            r = range(-0.45f0, 0.45f0; length = nsamp)
+            traj = Float32.(vcat((r .* cos(angle))', (r .* sin(angle))', fill(Float32(frame + 1), 1, nsamp)))
+            data = ComplexF32.(fill(frame * ninterleaf + k + 1, nsamp, ncoil))
+            push!(profiles, make_traj_profile(data, traj; phase = frame, repetition = frame * ninterleaf + k))
+        end
+        raw = make_raw(profiles; encoded_size = (8, 8, 1), lim1 = Limit(0, ninterleaf - 1, 0), trajectory = "radial")
+        info = AcquisitionInfo(raw)
+        @test dimnames(info.trajectory) == (:coord, :sample, :readout, :time)
+        @test size(info.trajectory) == (2, nsamp, ninterleaf, nframe)
+        @test dimnames(info.dcf) == (:sample, :readout, :time)
+        @test unname(info.dcf)[1, 1, 3] == 3
+        for (n, p) in enumerate(profiles)
+            frame, k = divrem(n - 1, ninterleaf)
+            @test unname(info.trajectory)[:, :, k + 1, frame + 1] == p.traj[1:2, :]
+            @test unname(info.kspace_data)[:, k + 1, :, frame + 1] == p.data
+        end
+        # Each frame is gridded with its own trajectory: frame 3 matches frame 3 reconstructed alone.
+        x = reconstruct(info)
+        @test size(x) == (8, 8, ncoil, nframe)
+        frame3 = profiles[(2 * ninterleaf + 1):(3 * ninterleaf)]
+        alone = AcquisitionInfo(make_raw(frame3; encoded_size = (8, 8, 1), lim1 = Limit(0, ninterleaf - 1, 0), trajectory = "radial"))
+        @test unname(x)[:, :, :, 3] ≈ unname(reconstruct(alone)) rtol = 1.0e-5
+    end
+
+    @testset "a slice counter distinct in every profile is still a slice axis" begin
+        # Single-shot multi-slice: one profile per slice.
+        profiles = Profile[
+            make_traj_profile(ComplexF32.(fill(s + 1, nsamp, ncoil)), Float32.(vcat(range(-0.4f0, 0.4f0; length = nsamp)', zeros(Float32, 1, nsamp))); slice = s)
+                for s in 0:2
+        ]
+        raw = make_raw(profiles; encoded_size = (8, 8, 3), lim1 = Limit(0, 0, 0), trajectory = "epi")
+        info = AcquisitionInfo(raw)
+        @test dimnames(info.kspace_data) == (:sample, :readout, :coil, :z)
+        @test size(info.kspace_data) == (nsamp, 1, ncoil, 3)
+        @test size(info.trajectory) == (2, nsamp, 1)
+    end
+
+    @testset "batches with differing profile counts are rejected" begin
+        profiles = spiral_profiles(; frame_counter = :phase)
+        raw = make_raw(profiles[2:end]; encoded_size = (8, 8, 1), lim1 = Limit(0, ninterleaf - 1, 0), trajectory = "spiral")
+        @test_throws "hold differing numbers of profiles (between 2 and 3)" AcquisitionInfo(raw)
     end
 end
 

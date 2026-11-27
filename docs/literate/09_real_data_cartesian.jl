@@ -64,7 +64,9 @@ println("field strength: ", raw.params["systemFieldStrength_T"], " T")
 # activates a package extension that adds
 # `AcquisitionInfo(raw::MRIBase.RawAcquisitionData; sensitivity_maps = nothing)`.
 #
-# It reads the encoding matrix from the header, drops noise-calibration profiles, decides
+# It reads the encoding matrix from the header, drops the noise-calibration profiles, refuses
+# other profiles flagged as non-image data (navigators, phase-correction echoes, ...) until you
+# remove them by their flag, decides
 # Cartesian vs. non-Cartesian from `raw.params["trajectory"]`, turns every encoding counter that
 # actually varies into a named batch dimension, and reduces the sampling pattern that is present
 # in the profiles to a `subsampling` spec.

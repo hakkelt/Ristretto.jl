@@ -7,7 +7,7 @@ using LinearAlgebra: Diagonal, dot, norm
 using ArgCheck: @argcheck
 using NamedDims: NamedDimsArray
 using MRIFiles: MRIFiles, ISMRMRDFile
-using MRIBase: RawAcquisitionData, Limit
+using MRIBase: RawAcquisitionData, Limit, flag_is_set, flags_of
 using FileIO: FileIO
 using HDF5: HDF5
 

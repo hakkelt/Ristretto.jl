@@ -153,6 +153,22 @@ info = AcquisitionInfo(raw)  # raw::MRIBase.RawAcquisitionData
   ky pattern), same as any other `AcquisitionInfo`.
 - **`sensitivity_maps`** is not derivable from raw k-space and must be passed as a keyword if
   needed: `AcquisitionInfo(raw; sensitivity_maps)`.
+- **Noise profiles** (`ACQ_IS_NOISE_MEASUREMENT`) are skipped. Profiles flagged as other
+  non-image data (navigator, phase-correction, dummy-scan, feedback and phase-stabilization)
+  throw an `ArgumentError` that lists the flags; remove them first, e.g. with
+  `MRIBase.remove_raw_by_flags(raw, ["ACQ_IS_PHASECORR_DATA"])`.
+- **Two profiles on one k-space line** (the same encode steps and counters) throw an
+  `ArgumentError` naming both and their flags, since only one could be stored. Calibration
+  profiles written on the imaging grid are the usual cause; remove them first with
+  `MRIBase.remove_raw_by_flags(raw, ["ACQ_IS_PARALLEL_CALIBRATION"])`.
+- **Non-Cartesian data** comes back as `(:sample, :readout, :coil, batch...)` k-space, one
+  `:readout` per profile of a batch in acquisition order, with the trajectory
+  `(:coord, :sample, :readout)`. A trajectory row beyond the encoding dimensions is read as the
+  density compensation. When the trajectory differs between batches (a golden-angle cine), the
+  batch axes it changes along stay on it as frame axes, `(:coord, :sample, :readout, :time)`. A
+  `repetition` counter that is distinct in every profile counts profiles rather than
+  repetitions and makes no dimension; any other counter does (one profile per slice is a
+  single-shot multi-slice acquisition).
 
 #### FFT-shift derivation
 

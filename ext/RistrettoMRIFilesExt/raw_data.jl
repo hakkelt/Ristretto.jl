@@ -1,12 +1,31 @@
-# ISMRMRD flag bit for `ACQ_IS_NOISE_MEASUREMENT` (1-based bit index 19, per the ISMRMRD spec /
-# MRIBase.jl's `Flags.jl`). Noise-calibration profiles carry no image k-space and must be
-# excluded before the profile list is turned into an array.
-const _NOISE_MEASUREMENT_BIT = UInt64(1) << (19 - 1)
-_is_noise_profile(p) = (p.head.flags & _NOISE_MEASUREMENT_BIT) != 0
+# Noise profiles are skipped: they calibrate the receiver (see the prewhitening helpers) and are
+# not k-space. Any other profile ISMRMRD marks as something other than image k-space is an error
+# rather than silently dropped or written into the k-space array; the caller removes it by its
+# flag. Parallel-imaging calibration profiles are k-space and pass, and so do profiles flagged
+# ACQ_IS_SURFACECOILCORRECTIONSCAN_DATA: some exporters (the GE files on mridata.org) set that
+# flag on every imaging profile.
+const _NON_IMAGE_FLAGS = (
+    "ACQ_IS_NAVIGATION_DATA", "ACQ_IS_PHASECORR_DATA", "ACQ_IS_HPFEEDBACK_DATA",
+    "ACQ_IS_DUMMYSCAN_DATA", "ACQ_IS_RTFEEDBACK_DATA", "ACQ_IS_PHASE_STABILIZATION_REFERENCE",
+    "ACQ_IS_PHASE_STABILIZATION",
+)
 
 function _image_profiles(raw::RawAcquisitionData)
-    profiles = [p for p in raw.profiles if !_is_noise_profile(p)]
-    @argcheck !isempty(profiles) "RawAcquisitionData contains no image (non-noise) profiles"
+    profiles = filter(p -> !flag_is_set(p, "ACQ_IS_NOISE_MEASUREMENT"), raw.profiles)
+    @argcheck !isempty(profiles) "RawAcquisitionData contains no image profiles (all are noise measurements)"
+    found = [(f, count(p -> flag_is_set(p, f), profiles)) for f in _NON_IMAGE_FLAGS]
+    filter!(fc -> fc[2] > 0, found)
+    if !isempty(found)
+        names = join(("$(c) $(f)" for (f, c) in found), ", ")
+        flags = join(("\"$(f)\"" for (f, _) in found), ", ")
+        throw(
+            ArgumentError(
+                "RawAcquisitionData holds profiles flagged as non-image data ($(names)), which " *
+                    "are not k-space samples of the image. Remove them first, e.g. with " *
+                    "MRIBase.remove_raw_by_flags(raw, [$(flags)])."
+            )
+        )
+    end
     return profiles
 end
 
@@ -25,7 +44,11 @@ Derived automatically:
   `position`, `read_dir`, `phase_dir` and `slice_dir` (LPS, as MRD stores them).
 - **Cartesian vs. non-Cartesian dispatch**, from `raw.params["trajectory"]`: `"cartesian"``
   (case-insensitive) builds a [`CartesianAcquisitionInfo`](@ref); anything else builds a
-  [`NonCartesianAcquisitionInfo`](@ref) from `MRIBase.trajectory`/`MRIBase.rawdata`.
+  [`NonCartesianAcquisitionInfo`](@ref) from the profiles' `traj` and `data`, one `:readout`
+  per profile of a batch in acquisition order. A trajectory row beyond the encoding dimensions
+  becomes the density compensation (`dcf`). When the trajectory differs between batches (a
+  golden-angle cine, say), it keeps those batch axes as frame axes,
+  `(:coord, :sample, :readout, :time)`, instead of one trajectory for all.
 - **`is3D`**, from whether `kspace_encode_step_2` actually varies (`enc_lim_kspace_encoding_step_2`)
   — a multi-slice 2D acquisition has `encodedSize[3] > 1` but a *singleton* `kspace_encode_step_2`,
   so it stays 2D with slices as a `:z` batch dimension (see below), not a 3D encoding.
@@ -42,9 +65,19 @@ Derived automatically:
   profiles becomes a batch dimension, named respectively `:z`, `:contrast`, `:time`,
   `:repetition`, `:set`, `:average` (`:z` first, matching the convention in
   `docs/src/high-level/nameddims.md`: "Multi-slice data should include `:z` as the first batch
-  dimension"). A counter that never varies contributes no dimension. `is3D` acquisitions with
+  dimension"). A counter that never varies contributes no dimension. For non-Cartesian data, a
+  `repetition` counter that is distinct in every profile counts profiles, not repetitions, and
+  contributes none either. `is3D` acquisitions with
   more than one slice (multi-slab 3D) are not supported (`:z` cannot coexist with 3D k-space) —
   filter `raw.profiles` yourself and construct a `CartesianAcquisitionInfo` slab-by-slab instead.
+
+Noise profiles (`ACQ_IS_NOISE_MEASUREMENT`) are skipped. Profiles flagged as other non-image data
+(navigator, phase-correction, dummy-scan, feedback or phase-stabilization) are an `ArgumentError`
+listing the flags: remove them first, e.g. with
+`MRIBase.remove_raw_by_flags(raw, ["ACQ_IS_PHASECORR_DATA"])`. Two Cartesian profiles on the same
+k-space line (the same encode steps and counters) are an `ArgumentError` naming both profiles and their flags, since only one could be stored. Calibration
+profiles written on the imaging grid (`ACQ_IS_PARALLEL_CALIBRATION`) are the usual cause: remove
+them first, e.g. with `MRIBase.remove_raw_by_flags(raw, ["ACQ_IS_PARALLEL_CALIBRATION"])`.
 
 Not derivable, so it must be passed explicitly if needed:
 - `sensitivity_maps`: `RawAcquisitionData` carries no coil sensitivity information.
@@ -155,6 +188,34 @@ function _positions_to_subsampling(n::Integer, positions::AbstractVector{<:Integ
     return mask
 end
 
+function _duplicate_line_error(p, m, q, n, batch_names)
+    idx = q.head.idx
+    counters = join(
+        (
+            "kspace_encode_step_1 = $(Int(idx.kspace_encode_step_1))",
+            "kspace_encode_step_2 = $(Int(idx.kspace_encode_step_2))",
+            ("$(_COUNTER_FIELDS[name]) = $(_counter_value(idx, name))" for name in batch_names)...,
+        ), ", "
+    )
+    flags(r) = (f = flags_of(r); isempty(f) ? "no flags" : "flags " * join(f, ", "))
+    throw(
+        ArgumentError(
+            "profiles $(m) and $(n) are both on the k-space line $(counters) " *
+                "(profile $(m): $(flags(p)); profile $(n): $(flags(q))). Only one can be stored. " *
+                "Calibration profiles (ACQ_IS_PARALLEL_CALIBRATION) written on the imaging grid are " *
+                "the usual cause: remove them from raw.profiles, e.g. with " *
+                "MRIBase.remove_raw_by_flags(raw, [\"ACQ_IS_PARALLEL_CALIBRATION\"]), and build " *
+                "the calibration data separately."
+        )
+    )
+end
+
+const _COUNTER_FIELDS = Dict(
+    _SLICE_AXIS => :slice, :contrast => :contrast, :time => :phase,
+    :repetition => :repetition, :set => :set, :average => :average,
+)
+_counter_value(idx, name) = Int(getfield(idx, _COUNTER_FIELDS[name]))
+
 function _cartesian_acquisition_info(raw::RawAcquisitionData; sensitivity_maps = nothing)
     profiles = _image_profiles(raw)
 
@@ -244,15 +305,22 @@ function _cartesian_acquisition_info(raw::RawAcquisitionData; sensitivity_maps =
 
     kx_count = length(rows)
     ky_count = length(ky_uids)
-    fourier_size = is3D ? (kx_count, ky_count, length(kz_uids)) : (kx_count, ky_count)
+    kz_count = is3D ? length(kz_uids) : 1
+    fourier_size = is3D ? (kx_count, ky_count, kz_count) : (kx_count, ky_count)
     ksp = zeros(T, fourier_size..., ncoil, batch_sizes...)
 
-    for p in profiles
+    # The profile that filled each k-space line. Two profiles on one line would leave only the
+    # last one in the array, so that is an error rather than a silent overwrite.
+    owner = zeros(Int, ky_count, kz_count, batch_sizes...)
+    for (n, p) in enumerate(profiles)
         ky_idx = ky_map[Int(p.head.idx.kspace_encode_step_1)]
+        kz_idx = is3D ? kz_map[Int(p.head.idx.kspace_encode_step_2)] : 1
         batch_idx = ntuple(j -> batch_maps[j][batch_getters[j](p)], length(batch_names))
+        previous = owner[ky_idx, kz_idx, batch_idx...]
+        previous == 0 || _duplicate_line_error(profiles[previous], previous, p, n, batch_names)
+        owner[ky_idx, kz_idx, batch_idx...] = n
         data = @view p.data[rows, :]
         if is3D
-            kz_idx = kz_map[Int(p.head.idx.kspace_encode_step_2)]
             @views ksp[:, ky_idx, kz_idx, :, batch_idx...] .= data
         else
             @views ksp[:, ky_idx, :, batch_idx...] .= data
@@ -289,11 +357,15 @@ end
 #
 # The layout produced here is `(:sample, :readout, :coil, batch...)` for k-space, with the
 # trajectory `(:coord, :sample, :readout)` and, when the file carries one, a density compensation
-# array `(:sample, :readout)`. `:readout` indexes the profiles of one slab in acquisition order —
-# the spiral interleaves, radial spokes, EPI shots. A dynamic series whose frames are *not*
-# separated by one of the ISMRMRD counters (again USC Speech, which increments `repetition` per
-# profile rather than per frame) therefore arrives as one long readout axis: split it into frames
-# yourself if you want one image per frame.
+# array `(:sample, :readout)`. `:readout` indexes the profiles of one batch in acquisition order —
+# the spiral interleaves, radial spokes, EPI shots. Every batch must hold the same number of
+# profiles. When the trajectory (or the density compensation) differs between batches, as in a
+# golden-angle cine, the batch axes from the first one along which it changes to the last are kept
+# on it as frame axes: `(:coord, :sample, :readout, :time)` for a per-frame trajectory.
+#
+# A dynamic series whose frames are *not* separated by one of the ISMRMRD counters (again USC
+# Speech, which increments `repetition` per profile rather than per frame) arrives as one long
+# readout axis: split it into frames yourself if you want one image per frame.
 function _noncartesian_acquisition_info(raw::RawAcquisitionData; sensitivity_maps = nothing)
     profiles = _image_profiles(raw)
 
@@ -323,10 +395,11 @@ function _noncartesian_acquisition_info(raw::RawAcquisitionData; sensitivity_map
     # edge), not a kz coordinate — a 2D acquisition has no kz to store.
     dcf_row = traj_dims > D ? D + 1 : nothing
 
-    # Only counters that vary *and* are not simply a per-profile running index become batch
-    # dimensions: an exporter that numbers every profile with its own repetition index is
-    # counting profiles, not repetitions, and turning that into a batch dimension would give one
-    # readout per "frame".
+    # Only counters that vary become batch dimensions, and `repetition` only when it is not a
+    # per-profile running index: an exporter that numbers every profile with its own repetition
+    # counts profiles, not repetitions, and turning that into a batch dimension would give one
+    # readout per "frame". Any other counter that is distinct in every profile is a real
+    # dimension (a single-shot multi-slice acquisition has one profile per slice).
     batch_candidates = (
         (_SLICE_AXIS, p -> Int(p.head.idx.slice)),
         (:contrast, p -> Int(p.head.idx.contrast)),
@@ -342,7 +415,8 @@ function _noncartesian_acquisition_info(raw::RawAcquisitionData; sensitivity_map
     for (name, getter) in batch_candidates
         ids = [getter(p) for p in profiles]
         nuniq = length(unique(ids))
-        (nuniq == 1 || nuniq == length(profiles)) && continue
+        nuniq == 1 && continue
+        name === :repetition && nuniq == length(profiles) && continue
         map, uids = _compact_index_map(ids)
         push!(batch_names, name)
         push!(batch_maps, map)
@@ -350,33 +424,43 @@ function _noncartesian_acquisition_info(raw::RawAcquisitionData; sensitivity_map
         push!(batch_sizes, length(uids))
     end
 
-    nbatch = isempty(batch_sizes) ? 1 : prod(batch_sizes)
-    nreadout, r = divrem(length(profiles), nbatch)
-    @argcheck r == 0 "the $(length(profiles)) profiles do not split evenly over the batch dimensions $(batch_names); assemble manually"
+    batch_index(p) = ntuple(j -> batch_maps[j][batch_getters[j](p)], length(batch_names))
+    counts = zeros(Int, batch_sizes...)
+    for p in profiles
+        counts[batch_index(p)...] += 1
+    end
+    nreadout = first(counts)
+    @argcheck all(==(nreadout), counts) "the batches over $(batch_names) hold differing numbers of profiles (between $(minimum(counts)) and $(maximum(counts))); assemble manually"
 
     T = eltype(p1.data)
     R = real(T)
     nsamp = length(rows)
     ksp = zeros(T, nsamp, nreadout, ncoil, batch_sizes...)
-    traj = zeros(R, D, nsamp, nreadout)
-    dcf = dcf_row === nothing ? nothing : zeros(R, nsamp, nreadout)
+    traj = zeros(R, D, nsamp, nreadout, batch_sizes...)
+    dcf = dcf_row === nothing ? nothing : zeros(R, nsamp, nreadout, batch_sizes...)
 
-    counters = zeros(Int, batch_sizes...)
+    fill!(counts, 0)
     for p in profiles
-        batch_idx = ntuple(j -> batch_maps[j][batch_getters[j](p)], length(batch_names))
-        counters[batch_idx...] += 1
-        i = counters[batch_idx...]
+        batch_idx = batch_index(p)
+        i = counts[batch_idx...] += 1
         @views ksp[:, i, :, batch_idx...] .= p.data[rows, :]
-        # The trajectory of a given readout is the same in every batch, so the first batch to
-        # reach readout `i` writes it and the rest agree.
-        @views traj[:, :, i] .= p.traj[1:D, rows]
-        dcf === nothing || (@views dcf[:, i] .= p.traj[dcf_row, rows])
+        @views traj[:, :, i, batch_idx...] .= p.traj[1:D, rows]
+        dcf === nothing || (@views dcf[:, i, batch_idx...] .= p.traj[dcf_row, rows])
     end
+
+    # Frame axes: the batch axes from the first one along which the trajectory or the density
+    # compensation changes to the last. The other batch axes share the first batch's values.
+    nb = length(batch_names)
+    varies(A, lead, j) = any(i -> selectdim(A, lead + j, i) != selectdim(A, lead + j, 1), 2:size(A, lead + j))
+    first_frame = findfirst(j -> varies(traj, 3, j) || (dcf !== nothing && varies(dcf, 2, j)), 1:nb)
+    nframe = isnothing(first_frame) ? 0 : nb - first_frame + 1
+    frame_names = batch_names[(nb - nframe + 1):nb]
+    shared(A, lead) = A[ntuple(_ -> Colon(), lead)..., ntuple(_ -> 1, nb - nframe)..., ntuple(_ -> Colon(), nframe)...]
 
     ksp_names = (:sample, :readout, :coil, batch_names...)
     kspace_data = NamedDimsArray{ksp_names}(ksp)
-    trajectory = NamedDimsArray{(:coord, :sample, :readout)}(traj)
-    dcf_named = dcf === nothing ? nothing : NamedDimsArray{(:sample, :readout)}(dcf)
+    trajectory = NamedDimsArray{(:coord, :sample, :readout, frame_names...)}(shared(traj, 3))
+    dcf_named = dcf === nothing ? nothing : NamedDimsArray{(:sample, :readout, frame_names...)}(shared(dcf, 2))
 
     return NonCartesianAcquisitionInfo(
         kspace_data;
