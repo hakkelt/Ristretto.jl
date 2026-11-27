@@ -170,9 +170,11 @@ picture out.
 function save_image(name, x; kwargs...)
     names = dimnames(x)
     selection = values(kwargs)
+    extra = [d <= length(names) ? names[d] : Symbol(:dim, d) for d in 3:ndims(x)]
+    unknown = setdiff(keys(selection), extra)
+    isempty(unknown) || throw(ArgumentError("save_image: $(join(unknown, ", ")) is not a dimension of the image beyond the first two, which are $(Tuple(extra))"))
     a = abs.(collect(unname(x)))
-    for d in 3:ndims(x)
-        key = d <= length(names) ? names[d] : Symbol(:dim, d)
+    for key in extra
         a = selectdim(a, 3, get(selection, key, 1))
     end
     a = Array{Float64}(a)

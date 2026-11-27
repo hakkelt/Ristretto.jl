@@ -63,3 +63,4 @@ for (path, status, message) in results
     @printf("%-6s %-55s %s\n", status, path, message)
 end
 @printf("\n%d of %d examples ran\n", count(r -> r[2] == :ok, results), length(results))
+exit(all(r -> r[2] == :ok, results) ? 0 : 1)

@@ -11,13 +11,10 @@
 # declared 512-sample readout without being centred (its samples occupy bins 55–182), while its
 # header still says `center_sample = 256`.
 #
-# Assemble both kinds into one k-space and the ACS lines land on top of the central imaging
-# lines they share, whichever comes last winning. Where the ACS wins, the centre of the encoded
-# matrix ends up empty, so `estimate_sensitivities` reads a calibration window that is all
-# zeros and returns all-zero maps (with a warning); SENSE on those maps is an empty image and
-# an iterative solve on them diverges to NaN. Whether it happens at all depends on the order
-# the profiles sit in the file — the sibling `TestSet/P111/t2map` has the same ACS lines and
-# survives, because there the imaging profiles are written last.
+# Assembled into one k-space, the ACS lines would land on top of the central imaging lines they
+# share, whichever comes last winning; where the ACS won, the centre of the encoded matrix would
+# end up empty and the sensitivity maps estimated from it all zero. `AcquisitionInfo` therefore
+# refuses a file with two profiles on one k-space line, and names them and their flags.
 #
 # The fix is to treat the two for what they are: separate acquisitions. Split on the flag,
 # reconstruct the imaging lines, and use the ACS block for calibration (recentred, since its
@@ -50,10 +47,13 @@ println(
         "$(size(calibration[1].data, 1)), header center_sample = $(Int(calibration[1].head.center_sample))"
 )
 
-# Everything together: the maps come back empty, and Ristretto says so.
-mixed = estimate_sensitivities(AcquisitionInfo(first_slab(raw)))
-println("  maps from imaging + calibration profiles: all zero = $(iszero(mixed.sensitivity_maps))")
-report("SENSE on those maps", reconstruct(mixed))
+# Everything together: two profiles on one line, which AcquisitionInfo rejects.
+try
+    AcquisitionInfo(first_slab(raw))
+catch err
+    err isa ArgumentError || rethrow()
+    println("  imaging + calibration profiles: ", first(sprint(showerror, err), 160), "…")
+end
 
 # Split on the flag and the imaging lines behave like any other undersampled acquisition.
 imaging = typeof(raw)(raw.params, [p for p in raw.profiles if !is_calibration(p)])

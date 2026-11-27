@@ -2,9 +2,11 @@
 #
 # mridata.org — 2D knee, fully sampled (`e3573a0f-34f7-4718-827a-027bf9dd4dea`)
 #
-# A plain fully sampled 2D Cartesian acquisition straight off the scanner: 288 profiles, a
-# 768-sample readout, 15 channels, k-space `(:kx, :ky, :coil)`, reconstructed to 768 x 672.
-# ~830 MB on disk.
+# A multi-slice 2D Cartesian acquisition straight off the scanner: 8929 profiles over 31
+# slices, a 768-sample readout, 15 channels, k-space `(:kx, :ky, :coil, :z)`, reconstructed to
+# 768 x 672. ~830 MB on disk. Some profiles are phase-correction reference echoes on the same
+# phase-encoding lines as the imaging profiles. They are not image k-space, and `AcquisitionInfo`
+# refuses them until they are removed by their flag (`ACQ_IS_PHASECORR_DATA`).
 #
 # mridata.org serves vendor-exported ISMRMRD, which is the most faithful raw data in the
 # catalog — nothing has been cropped, combined or re-gridded — and also the least uniform:
@@ -23,6 +25,7 @@ setup()
 
 raw = load_example(MRIDATA, "e3573a0f-34f7-4718-827a-027bf9dd4dea")
 describe(raw)
+raw = MRIBase.remove_raw_by_flags(raw, ["ACQ_IS_PHASECORR_DATA"])
 
 acq = AcquisitionInfo(raw)
 describe(acq)

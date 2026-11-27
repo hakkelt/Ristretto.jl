@@ -8,11 +8,10 @@
 # check that the Synapse credentials and the per-set index are in place.
 #
 # Like every CMRxRecon-300 file it carries its auto-calibration lines as flagged profiles
-# mixed in with the imaging lines (540 of the 1185 profiles here). This one survives being
-# assembled without separating them, because its imaging profiles are written last and
-# therefore win the central phase-encoding lines they share. Its sibling
-# `TestSet/P111/t1map` does not — see `t1map_calibration_lines.jl` for what that looks like
-# and why the flag, not the profile order, is what to rely on.
+# mixed in with the imaging lines (540 of the 1185 profiles here), on the central
+# phase-encoding lines the imaging profiles also fill. `AcquisitionInfo` refuses two profiles on
+# one line, so the calibration profiles are removed first, by their flag;
+# `t1map_calibration_lines.jl` shows why.
 #
 # Needs a Synapse token: `MRITestData.set_synapse_token!(...)` or `SYNAPSE_AUTH_TOKEN`.
 #
@@ -28,6 +27,7 @@ setup()
 
 raw = load_example(CMRXRECON300, "TestSet/P111/t2map")
 describe(raw)
+raw = MRIBase.remove_raw_by_flags(raw, ["ACQ_IS_PARALLEL_CALIBRATION"])
 
 acq = AcquisitionInfo(raw)
 describe(acq)

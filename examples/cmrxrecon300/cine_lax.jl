@@ -11,10 +11,10 @@
 # records which ones, and the direct reconstruction therefore shows the aliasing the sampling
 # pattern produces.
 #
-# CMRxRecon-300 also carries its auto-calibration lines as flagged profiles in the same file.
-# This file's slabs happen to be free of them, so the k-space assembles cleanly; where they are
-# present they have to be separated first, for the reasons `t1map_calibration_lines.jl` spells
-# out.
+# CMRxRecon-300 also carries its auto-calibration lines as flagged profiles in the same file
+# (1920 of the 2560 profiles here), on central phase-encoding lines the imaging profiles also
+# fill. `AcquisitionInfo` refuses two profiles on one line, so the calibration profiles are
+# removed first, by their flag; `t1map_calibration_lines.jl` shows why.
 #
 # With 30 channels, coil compression pays for itself before any iterative solve.
 #
@@ -32,6 +32,7 @@ setup()
 
 raw = load_example(CMRXRECON300, "TrainingSet/P003/cine_lax")
 describe(raw)
+raw = MRIBase.remove_raw_by_flags(raw, ["ACQ_IS_PARALLEL_CALIBRATION"])
 
 acq = AcquisitionInfo(raw)
 describe(acq)

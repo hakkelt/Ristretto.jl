@@ -52,19 +52,8 @@ unless they are named.
 
 ## Last verified
 
-All 35 scripts ran to completion on 2026-10-09 at commit `0e3aabe1` (Julia 1.13.1, 8 threads, login
-node; the large files included). `m4raw/brain_t1.jl` needed a second attempt after a Zenodo download
-timed out, which is the server, not the script.
-
-| source | scripts | result |
-| --- | --- | --- |
-| mridata.org | 9 | ok |
-| OCMR | 2 | ok |
-| CMRxRecon2024 | 7 | ok |
-| CMRxRecon-300 | 3 | ok |
-| USC Speech | 1 | ok |
-| M4Raw | 4 | ok |
-| fastMRI | 9 | ok |
+On 2026-11-27 (Julia 1.13.1, 8 threads, login node) all 35 scripts ran to completion, the large
+files included.
 
 ## What is where
 

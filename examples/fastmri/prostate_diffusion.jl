@@ -32,6 +32,9 @@ setup()
 
 raw = load_example(FASTMRI, "fastMRI_prostate_DIFF_IDS_056_066/file_prostate_AXDIFF_056"; slice = 1)
 describe(raw)
+# The phase-correction (Nyquist ghost reference) echoes are not image k-space; `AcquisitionInfo`
+# refuses them until they are removed.
+raw = MRIBase.remove_raw_by_flags(raw, ["ACQ_IS_PHASECORR_DATA"])
 
 acq = AcquisitionInfo(raw)
 describe(acq)
