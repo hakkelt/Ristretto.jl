@@ -142,7 +142,8 @@ extra_profiles
 
 ### FFT Shift Conventions
 
-K-space is assumed to have DC at the center of each axis, and the image to be centered in the field
+K-space is assumed to have DC at the center of each axis, index `N ÷ 2 + 1` of `N` samples for
+odd and even `N` alike (where `fftshift`, numpy and BART put it), and the image to be centered in the field
 of view, its origin at voxel `N ÷ 2 + 1` of an axis of `N` voxels, as a scanner stores it. A point
 source at that voxel has flat k-space phase. `shifted_kspace_dims` names the axes whose k-space is
 stored pre-shifted (DC at index 1), and `shifted_image_dims` the axes whose image is stored in FFT

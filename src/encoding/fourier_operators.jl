@@ -137,11 +137,11 @@ function get_fourier_operator(
     )
     kspace_dims_to_shift = tuple([d for d in ksp_dims if d ∉ shifted_kspace_dims]...)
     image_dims_to_shift = tuple([d for d in ksp_dims if d ∉ shifted_image_dims]...)
-    if !isempty(kspace_dims_to_shift) || !isempty(image_dims_to_shift)
-        ℱ = ifftshift_op(
-            ℱ; domain_shifts = image_dims_to_shift, codomain_shifts = kspace_dims_to_shift
-        )
-    end
+    # A centered image has its origin at voxel `N ÷ 2 + 1`, which `ifftshift` moves to voxel 1;
+    # centered k-space has its DC at `N ÷ 2 + 1`, where `fftshift` puts index 1. The two shifts
+    # differ for odd `N`.
+    isempty(image_dims_to_shift) || (ℱ = ifftshift_op(ℱ; domain_shifts = image_dims_to_shift))
+    isempty(kspace_dims_to_shift) || (ℱ = fftshift_op(ℱ; codomain_shifts = kspace_dims_to_shift))
     return ℱ
 end
 

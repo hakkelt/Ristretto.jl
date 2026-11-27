@@ -19,11 +19,6 @@ are smaller than the whole-image λ, so `materialize` throws its size `ArgumentE
 `_direct_reconstruct_components` (`src/reconstruction/direct_reconstruct_dispatch.jl`) and the GC threads
 at 100 %. Not investigated; node load may explain it.
 
-**Odd-length Cartesian k-space center is off by one.** For odd N the Fourier operator's k-space side
-uses `ifftshift`, so DC sits at `cld(N, 2) + 1` (9 of 15), while the MRD loader places k = 0 at
-`N ÷ 2 + 1`, as `fftshift` and BART do. Odd encoded axes from scanner data get a one-sample offset (a
-linear image phase). Even N is fine.
-
 ## Dependencies (fix on the fork, then re-vendor)
 
 **ADMM warm start resets the auxiliary variables to zero.** `prepare_initial_duals`

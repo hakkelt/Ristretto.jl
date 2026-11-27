@@ -37,6 +37,13 @@ end
     acq = AcquisitionInfo(is3D = false, image_size = (40, 40))
     dc(k) = k[21, 21]
     @test dc(simulate_acquisition(ones(ComplexF64, 63, 63), acq).kspace_data) ≈ 40^2
+    # On an odd grid the zero frequency is at `n ÷ 2 + 1` too, from a finer phantom and on the same grid.
+    acq = AcquisitionInfo(is3D = false, image_size = (41, 41))
+    for phantom in (ones(ComplexF64, 63, 63), ones(ComplexF64, 41, 41))
+        k = simulate_acquisition(phantom, acq; inverse_crime_check = false).kspace_data
+        @test k[21, 21] ≈ 41^2
+        @test argmax(abs.(k)) == CartesianIndex(21, 21)
+    end
 end
 
 @testitem "simulate_acquisition: finer phantom with coils, subsampling and batch axes" tags = [:simulation] setup = [FinerGridSetup] begin

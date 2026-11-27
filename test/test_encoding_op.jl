@@ -724,19 +724,16 @@ end
     for (Nx, Ny, Nc) in ((32, 32, 3), (31, 33, 3))
         k = randn(ComplexF64, Nx, Ny, Nc)
         x = randn(ComplexF64, Nx, Ny, Nc)
-        even = iseven(Nx) && iseven(Ny)
 
-        # _cartesian_fourier_op must be a consistent forward/adjoint pair, and on even sizes match
-        # the centered transforms built from raw `fft` / `ifft` calls.
+        # _cartesian_fourier_op must be a consistent forward/adjoint pair matching the centered
+        # transforms built from raw `fft` / `ifft` calls.
         acq = CartesianAcquisitionInfo(
             NamedDimsArray{(:kx, :ky, :coil)}(k); is3D = false, image_size = (Nx, Ny),
         )
         ℱ = Ristretto._cartesian_fourier_op(acq, k)
         @test ℱ' * (ℱ * x) ≈ x
-        if even
-            @test ℱ' * k ≈ fftshift(ifft(ifftshift(k, (1, 2)), (1, 2)), (1, 2))
-            @test ℱ * x ≈ fftshift(fft(ifftshift(x, (1, 2)), (1, 2)), (1, 2))
-        end
+        @test ℱ' * k ≈ fftshift(ifft(ifftshift(k, (1, 2)), (1, 2)), (1, 2))
+        @test ℱ * x ≈ fftshift(fft(ifftshift(x, (1, 2)), (1, 2)), (1, 2))
 
         # _axis_dft_op: readout-only, k-space-side shift — exact on even and odd
         ro = Ristretto._axis_dft_op(k, (1,); kspace_shift = true)
@@ -747,6 +744,45 @@ end
         plain = Ristretto._axis_dft_op(x, (1, 2))
         @test plain * x ≈ fft(x, (1, 2))
         @test plain' * k ≈ ifft(k, (1, 2))
+    end
+end
+
+@testitem "Cartesian Fourier operator matches an explicit DFT sum" tags = [:encoding] begin
+    using Ristretto: get_fourier_operator
+    using LinearAlgebra: norm
+
+    # Centered axes follow the `fftshift` convention for every length: k-space index `p` holds
+    # frequency `p - 1 - N ÷ 2` and image voxel `j` sits at `j - 1 - N ÷ 2`. Axes in FFT order
+    # start at 0 instead.
+    axis_dft(N, k_fft, x_fft) =
+        [cispi(-2 * (k_fft ? p - 1 : p - 1 - N ÷ 2) * (x_fft ? j - 1 : j - 1 - N ÷ 2) / N) for p in 1:N, j in 1:N]
+    function dft_matrix(sz, shifted_k, shifted_x)
+        M = ones(ComplexF64, 1, 1)
+        for d in reverse(eachindex(sz))
+            M = kron(M, axis_dft(sz[d], d in shifted_k, d in shifted_x))
+        end
+        return M
+    end
+
+    cases = (
+        ((16, 16), (), ()), ((15, 16), (), ()), ((15, 17), (), ()),
+        ((15, 17), (1,), ()), ((15, 17), (), (2,)), ((15, 17), (1, 2), (1, 2)),
+        ((7, 8, 9), (), ()), ((7, 8, 9), (2,), (1, 3)),
+    )
+    for (sz, shifted_k, shifted_x) in cases
+        nbatch = 2
+        x = randn(ComplexF64, sz..., nbatch)
+        ℱ = get_fourier_operator(
+            x; is3D = length(sz) == 3, shifted_kspace_dims = shifted_k, shifted_image_dims = shifted_x,
+            fft_planning = :estimate,
+        )
+        D = dft_matrix(sz, shifted_k, shifted_x)
+        apply(M, v) = reshape(M * reshape(v, :, nbatch), size(v))
+        y = ℱ * x
+        @test y ≈ apply(D, x)
+        # BACKWARD normalization: the adjoint is the inverse, `D' / N`.
+        @test ℱ' * y ≈ apply(D', y) ./ prod(sz)
+        @test ℱ' * y ≈ x
     end
 end
 

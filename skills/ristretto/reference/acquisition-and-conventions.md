@@ -63,7 +63,7 @@ other non-image profiles as `extra_profiles(acq)` (`ProfileGroup`s by kind and r
 Cartesian image profiles fill one k-space line, and keeps a non-Cartesian trajectory that changes between batches as
 `(:coord, :sample, :readout, frame axes...)`. `estimate_sensitivities` returns
 centered maps (also the bare-array method); the acquisition method `ifftshift`s them along listed axes.
-For odd N the Cartesian operator puts the k-space DC at `cld(N, 2) + 1` (see `known-bugs.md`).
+Centered k-space has its DC at `N ÷ 2 + 1` for odd and even N, as `fftshift`, numpy and BART place it.
 
 ## Non-Cartesian
 

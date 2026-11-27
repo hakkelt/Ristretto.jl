@@ -242,7 +242,7 @@ end
 # per spatial axis, for every frequency `k` the reconstruction grid has: the samples of the finer
 # grid outside that band are what the reconstruction cannot represent.
 #
-# Cartesian k-space is centred, its zero frequency at `cld(n, 2) + 1` (the position `ifftshift`
+# Cartesian k-space is centred, its zero frequency at `n ÷ 2 + 1` (the position `fftshift`
 # moves it to), except along the axes listed in `shifted_kspace_dims`, which are in FFT order.
 # For both acquisition types the image origin is the center voxel, except along the axes listed in
 # `shifted_image_dims`, where it is voxel 1.
@@ -253,12 +253,12 @@ _phase_origin(n::Integer, centred::Bool) = centred ? n ÷ 2 + 1 : 1
 # The signed frequency (cycles per FOV, in `-(n ÷ 2):((n - 1) ÷ 2)`) at position `p` of a
 # k-space axis of `n` samples, centred or in FFT order.
 function _axis_frequency(p::Integer, n::Integer, centred::Bool)
-    q = centred ? mod(p - 1 - cld(n, 2), n) : p - 1
+    q = centred ? mod(p - 1 - n ÷ 2, n) : p - 1
     return q <= (n - 1) ÷ 2 ? q : q - n
 end
 
 # The position of frequency `k` on such an axis.
-_frequency_position(k::Integer, n::Integer, centred::Bool) = mod(k + (centred ? cld(n, 2) : 0), n) + 1
+_frequency_position(k::Integer, n::Integer, centred::Bool) = mod(k + (centred ? n ÷ 2 : 0), n) + 1
 
 # The phase offset `δ` of the formula above, between grids of `M` and `N` voxels.
 _origin_offset(M::Integer, N::Integer, centred::Bool) =

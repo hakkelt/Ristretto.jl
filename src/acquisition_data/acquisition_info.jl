@@ -30,7 +30,8 @@ Smart constructor that dispatches to either `CartesianAcquisitionInfo` or
 - If `trajectory` is provided, constructs `NonCartesianAcquisitionInfo`
 
 The image is centered in the field of view, its origin at voxel `N ÷ 2 + 1` along each spatial axis
-of `N` voxels, and Cartesian k-space has its DC at the center of each axis. `shifted_image_dims`
+of `N` voxels, and Cartesian k-space has its DC at the center of each axis, index `N ÷ 2 + 1` (where `fftshift`
+puts it). `shifted_image_dims`
 lists the spatial axes whose image is stored in FFT order instead (origin at voxel 1), and
 `shifted_kspace_dims` the k-space axes whose DC is at index 1.
 
