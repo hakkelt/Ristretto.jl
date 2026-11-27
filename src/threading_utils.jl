@@ -43,7 +43,7 @@ work item cannot keep the machine busy on its own. Consulted, through
 `_should_thread_work_item`, by `suggest_executor` when it chooses between spreading slices over
 threads and running them one at a time.
 
-It is no longer consulted to decide whether an *operator* may thread: that is the operator's own
+It is not consulted to decide whether an *operator* may thread: that is the operator's own
 call, made per input by `AbstractOperators.threading_threshold` and
 `ProximalOperators.should_thread`.
 
@@ -148,7 +148,7 @@ work item, serial → threaded:
 | 32         |  8   | 12.97 s → 13.05 s    | 8.49 s → 2.19 s        |
 
 That is why the level-3 calls are granted per call rather than the whole solve being left
-threaded, as a low-rank solve used to be: a solve-wide exemption also threads every level-1 call
+threaded: a solve-wide exemption also threads every level-1 call
 around the SVDs (OpenBLAS, 8 threads, locally-low-rank cine: 533 ms threaded, 294 ms serial).
 
 # Why

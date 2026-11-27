@@ -18,8 +18,8 @@ data fidelity, and signal modeling options.
   and in particular not with POGM, which has been observed to diverge on a 1.2% low `Lf`.
 - `disable_operator_normalization::Union{Nothing, Bool}`: Skip the `‖𝒜‖` estimate and let the
   algorithm derive its own step size (default `nothing` for auto-detection: skipped for pure
-  unregularized CG/CGNR, which is scale invariant, run for proximal algorithms). The name predates
-  the change that stopped `‖𝒜‖` being used to rescale `𝒜`; it is a step-size switch only.
+  unregularized CG/CGNR, which is scale invariant, run for proximal algorithms). `𝒜` itself is
+  never rescaled; this is a step-size switch only.
 
 `𝒜` is left at its natural norm and `Lf = n‖𝒜‖²` is passed to the algorithm instead, so the problem
 solved is `½‖𝒜x - y‖² + R(x)`: `λ` weights the regularizer in the data's own units and the result

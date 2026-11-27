@@ -666,7 +666,7 @@ blurry → decrease it; move in factors of 2–3.
 | Piecewise-constant anatomy, strong edges | [`TotalVariation`](@ref) | + [`L1Wavelet`](@ref) |
 | Edges *and* smooth intensity variation (staircasing is a problem) | [`TotalGeneralizedVariation`](@ref) | infimal convolution: [`TotalVariation`](@ref) + [`SecondOrderTotalVariation`](@ref) as components |
 | Smooth penalty wanted (gradient-based solver, model-based recon) | [`EdgePreservingRoughness`](@ref) | + [`L1Wavelet`](@ref) |
-| ℓ₁ amplitude bias is a problem | [`L0Image`](@ref) / [`L0Wavelet`](@ref) / [`L0Wavelet`](@ref) | warm-started from an ℓ₁ solution |
+| ℓ₁ amplitude bias is a problem | [`L0Image`](@ref) / [`L0Wavelet`](@ref) | warm-started from an ℓ₁ solution |
 | A trained or off-the-shelf denoiser is available | [`PlugAndPlay`](@ref) | — |
 | Periodic dynamics (cine, cardiac) | [`L1TemporalFourier`](@ref) | + [`TotalVariation`](@ref) |
 | Irregular dynamics (free-breathing, real-time) | [`TemporalTotalVariation`](@ref) | + [`TotalVariation`](@ref) |
@@ -709,7 +709,7 @@ Sparsity and total variation:
 - Chambolle, A., & Lions, P.-L. (1997). *Image recovery via total variation minimization and related problems.* Numerische Mathematik, 76(2), 167-188. — infimal convolution of first- and second-order TV.
 - Bredies, K., Kunisch, K., & Pock, T. (2010). *Total generalized variation.* SIAM Journal on Imaging Sciences, 3(3), 492-526. — [`TotalGeneralizedVariation`](@ref).
 - Knoll, F., Bredies, K., Pock, T., & Stollberger, R. (2011). *Second order total generalized variation (TGV) for MRI.* Magnetic Resonance in Medicine, 65(2), 480-491.
-- Blumensath, T., & Davies, M. E. (2009). *Iterative hard thresholding for compressed sensing.* Applied and Computational Harmonic Analysis, 27(3), 265-274. — [`L0Image`](@ref), [`L0Wavelet`](@ref) and [`L0Wavelet`](@ref).
+- Blumensath, T., & Davies, M. E. (2009). *Iterative hard thresholding for compressed sensing.* Applied and Computational Harmonic Analysis, 27(3), 265-274. — [`L0Image`](@ref) and [`L0Wavelet`](@ref).
 
 Dynamic imaging:
 - Lustig, M., Santos, J. M., Donoho, D. L., & Pauly, J. M. (2006). *k-t SPARSE: High frame rate dynamic MRI exploiting spatio-temporal sparsity.* Proc. ISMRM. — sparsity in the temporal Fourier domain ([`L1TemporalFourier`](@ref)).

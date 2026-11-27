@@ -160,28 +160,3 @@ function _device_batched_sensitivity_operator(sensitivity_maps, is3D::Bool, batc
     I = reshape(Eye(similar(sensitivity_maps, image)), one_coil...)
     return DiagOp(maps; threaded = false) * BroadCast(I, codomain; threaded = false)
 end
-
-"""
-	_check_smaps(ksp, smaps)
-
-Internal function to validate compatibility between k-space data and sensitivity maps.
-
-# Arguments
-- `ksp`: K-space data array
-- `smaps`: Sensitivity maps array
-
-# Validation checks
-1. Element types must match between ksp and smaps
-2. Sensitivity maps must be 3D or 4D array
-3. If ksp has named dimensions, it must include a `:coil` dimension when smaps are provided
-
-# Throws
-- `ArgumentError`: If any validation check fails
-"""
-function _check_smaps(ksp, smaps)
-    @argcheck eltype(ksp) == eltype(smaps) "k-space array and sensitivity maps array must have the same element type"
-    @argcheck 3 ≤ ndims(smaps) ≤ 4 "sensitivity maps array must be a 3D or 4D array"
-    return if _has_dimnames(ksp) && :coil ∉ dimnames(ksp)
-        @argcheck false "k-space array must have a dimension named :coil when sensitivity maps are provided"
-    end
-end

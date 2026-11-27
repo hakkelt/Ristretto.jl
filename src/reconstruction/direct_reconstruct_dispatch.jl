@@ -3,7 +3,7 @@ function _direct_reconstruct_components(𝒜, acq_data, method::ReconstructionMe
         x̂ = 𝒜' * _measurement(acq_data.kspace_data)
     end
     scale = _resolve_scale(𝒜, x̂, acq_data, method, config, scale_override)
-    # Computed from the pre-rescale `x̂`, so `scale` above stays exactly as before.
+    # The warm start is rescaled after `scale` is read from `x̂`, so it does not change `scale`.
     x̂s, L, curvature = _scale_default_warm_start(𝒜, x̂, _adjoint_measurement(acq_data), method, config)
     return x̂s, scale, _warm_start_prior(L, curvature)
 end

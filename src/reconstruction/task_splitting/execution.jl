@@ -272,9 +272,8 @@ A [`SequentialExecutor`](@ref) runs slices one at a time, leaving the threads fr
 `config.threaded` through unchanged. It deliberately does **not** also apply a size gate: how
 small is too small to thread is a per-kernel question that the operator answers with its own
 input, through `AbstractOperators.threading_threshold` and `ProximalOperators.should_thread`. A
-blanket gate here would override all of them at once, which is what it used to do — and what
-kept the coil-fused encoding operator from ever being built on a 2-D slice. See `solve_core.jl`
-for the measurements.
+blanket gate here would override all of them at once, and would keep the coil-fused encoding
+operator from ever being built on a 2-D slice. See `solve_core.jl` for the measurements.
 """
 slice_threading(config, executor::ReconstructionExecutor) =
     config.threaded && !(executor isa MultiThreadingExecutor)

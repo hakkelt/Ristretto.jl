@@ -309,14 +309,13 @@ Whether `‖𝒜‖` is worth computing for this method, i.e. whether the algori
 step-size hint at all. A pure unregularized CG/CGNR solve does not: Krylov subspaces are scale
 invariant, so it derives everything it needs itself.
 
-Neither does ADMM, and that is [`consumes_lf`](@ref)'s job to say. This used to ask only whether
-the solve was a *pure* Krylov one, so every regularized solve paid `estimate_opnorm` — including
-every ADMM solve, whose `patch_algorithm_with_default_values` method has always thrown the `Lf` it
-was handed away. The estimate's only remaining consumer there was the warm-start scale, which
-[`_warm_start_scale_proxy`](@ref) supplies for one operator application instead of twenty.
+Neither does ADMM, whose `patch_algorithm_with_default_values` method discards any `Lf` it is
+handed; [`consumes_lf`](@ref) says which algorithms take one. Such a solve still needs a warm-start
+scale, which [`_warm_start_scale_proxy`](@ref) supplies for one operator application instead of
+the twenty of `estimate_opnorm`.
 
-Reads `method.disable_operator_normalization`, whose name predates the change that stopped this
-rescaling the operator — it now suppresses the `Lf` estimate and nothing else.
+Reads `method.disable_operator_normalization`, which does not rescale the operator: it suppresses
+the `Lf` estimate and nothing else.
 
 `algorithm` is the algorithm that will actually run. For a tuple of candidates that is the one
 [`_select_algorithm`](@ref) resolves once the model exists; asked about the tuple itself, the
