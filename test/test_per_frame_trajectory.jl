@@ -225,3 +225,116 @@ end
     @test parent(xt) ≈ parent(xt_whole) rtol = 1.0e-3
     @test align_nrmse(xt[:, :, 1, :], img) < 0.15
 end
+
+@testitem "Per-frame trajectory: frames with different spoke counts" tags = [:acquisition, :nfft, :reconstruction] setup = [PerFrameTrajectory] begin
+    using Ristretto
+    using Ristretto: NonCartesianAcquisitionInfo, get_encoding_operator, parts, nparts, is_partitioned,
+        to_array_partition
+    using NamedDims, LinearAlgebra
+
+    # A golden-angle radial series whose frames hold 5 and 7 spokes: the k-space, the trajectory and
+    # the dcf are held one frame at a time, ragged along the spoke axis.
+    n, ns, nc = 16, 32, 3
+    counts = [5, 7, 5, 7]
+    nt = length(counts)
+    golden = Float32(π * (3 - sqrt(5)))
+    first_spoke = cumsum([0; counts[1:(end - 1)]])
+    function golden_spokes(nspokes, first)
+        r = (-(ns ÷ 2):(ns - ns ÷ 2 - 1)) ./ ns
+        return Float32.(stack(vcat((r .* cos(golden * k))', (r .* sin(golden * k))') for k in first:(first + nspokes - 1)))
+    end
+    traj_parts = [NamedDimsArray{(:coord, :sample, :spoke)}(golden_spokes(counts[t], first_spoke[t])) for t in 1:nt]
+    traj = PartitionedKSpace(traj_parts; ragged_dim = 3, dimnames = (:coord, :sample, :spoke, :time))
+    smaps = NamedDimsArray{(:x, :y, :coil)}(gaussian_maps(n, nc))
+    truth = NamedDimsArray{(:x, :y, :time)}(moving_square(n, nt))
+
+    template = NonCartesianAcquisitionInfo(; trajectory = traj, sensitivity_maps = smaps, image_size = (n, n))
+    acq = simulate_acquisition(truth, template; inverse_crime_check = false, keep_sensitivity_maps = true)
+    ksp = acq.kspace_data
+    @test is_partitioned(ksp)
+    @test nparts(ksp) == nt
+    @test map(p -> size(p, 2), parts(ksp)) == counts
+    @test dimnames(ksp) == (:sample, :spoke, :coil, :time)
+    @test occursin("spoke: {5,7,5,7}", string(acq))
+    @test occursin("trajectory=PartitionedKSpace", string(acq))
+
+    # Frame t on its own: the same samples, trajectory and maps as an ordinary dense acquisition.
+    frame_acq(acq, t; kwargs...) = NonCartesianAcquisitionInfo(
+        parts(acq.kspace_data)[t]; trajectory = traj_parts[t], image_size = (n, n),
+        sensitivity_maps = acq.sensitivity_maps, kwargs...,
+    )
+
+    # The forward model is per frame, one block of each frame's own spoke count.
+    𝒜 = get_encoding_operator(acq)
+    y = 𝒜 * truth
+    @test y ≈ to_array_partition(ksp)
+    @test all(t -> size(y.x[t]) == (ns, counts[t], nc), 1:nt)
+    for t in 1:nt
+        @test y.x[t] ≈ unname(get_encoding_operator(frame_acq(acq, t)) * NamedDimsArray{(:x, :y)}(unname(truth)[:, :, t]))
+    end
+    x = NamedDimsArray{(:x, :y, :time)}(randn(ComplexF32, n, n, nt))
+    @test real(dot(unname(𝒜 * x), y)) ≈ real(dot(unname(x), unname(𝒜' * y))) rtol = 1.0e-4
+
+    # The adjoint reconstruction, and an iterative one split over the frames, equal each frame
+    # reconstructed alone.
+    x_adj = reconstruct(acq; verbosity = Silent())
+    @test dimnames(x_adj) == (:x, :y, :time)
+    @test unname(x_adj) isa Array{ComplexF32, 3}
+    method = IterativeReconstruction(L2Image(1.0f-2); maxit = 300, reltol = 1.0f-12)
+    x_l2 = reconstruct(acq, method; verbosity = Silent(), scaling = NoScaling())
+    for t in 1:nt
+        @test unname(x_adj)[:, :, t] ≈ unname(reconstruct(frame_acq(acq, t); verbosity = Silent())) rtol = 1.0e-5
+        x_t = reconstruct(frame_acq(acq, t), method; verbosity = Silent(), scaling = NoScaling())
+        @test unname(x_l2)[:, :, t] ≈ unname(x_t) rtol = 1.0e-4
+    end
+
+    # A temporal regularizer keeps `:time` in the variable, so the partitioned operator is used whole.
+    x_cs = reconstruct(acq, IterativeReconstruction(L1TemporalFourier(1.0f-3; time_dim = :time); maxit = 5); verbosity = Silent())
+    @test size(x_cs) == (n, n, nt)
+    @test all(isfinite, unname(x_cs))
+
+    # Density compensation is computed per frame, and gridding with it equals each frame gridded alone.
+    acq_d = density_compensation(acq)
+    @test is_partitioned(acq_d.dcf)
+    @test dimnames(acq_d.dcf) == (:sample, :spoke, :time)
+    x_grid = reconstruct(acq_d, DirectReconstruction(); verbosity = Silent())
+    for t in 1:nt
+        alone = density_compensation(frame_acq(acq, t))
+        @test unname(parts(acq_d.dcf)[t]) ≈ unname(alone.dcf)
+        @test unname(x_grid)[:, :, t] ≈ unname(reconstruct(alone, DirectReconstruction(); verbosity = Silent())) rtol = 1.0e-5
+    end
+
+    # Without maps, each coil image is the frame's own.
+    no_maps = NonCartesianAcquisitionInfo(acq; sensitivity_maps = nothing)
+    x_coils = reconstruct(no_maps; verbosity = Silent())
+    @test size(x_coils) == (n, n, nc, nt)
+    @test unname(x_coils)[:, :, :, 2] ≈ unname(reconstruct(frame_acq(no_maps, 2); verbosity = Silent())) rtol = 1.0e-5
+
+    # Maps are estimated from the time-averaged gridded frames.
+    est = estimate_sensitivities(no_maps)
+    @test dimnames(est.sensitivity_maps) == (:x, :y, :coil)
+    @test size(est.sensitivity_maps) == (n, n, nc)
+    @test all(isfinite, unname(est.sensitivity_maps))
+
+    # What does not support the partitioned layout says so.
+    @test_throws "give `ChambollePock` its own `tau` and `sigma`" reconstruct(
+        acq, IterativeReconstruction(L1TemporalFourier(1.0f-3; time_dim = :time); algorithm = ChambollePock(maxit = 2));
+        verbosity = Silent()
+    )
+    @test_throws "gradient delay estimation is not supported for partitioned k-space" estimate_gradient_delays(acq)
+    @test_throws "prewhitening is not supported for partitioned k-space" prewhiten(acq, Matrix{ComplexF32}(I, nc, nc))
+    @test_throws "coil compression is not supported for partitioned k-space" compress_coils(acq, 2)
+
+    # The trajectory and the dcf must be partitioned like the k-space.
+    @test_throws "partitioned k-space needs a partitioned trajectory" NonCartesianAcquisitionInfo(
+        ksp; trajectory = traj_parts[1], image_size = (n, n)
+    )
+    @test_throws "a partitioned trajectory needs partitioned k-space" NonCartesianAcquisitionInfo(
+        parts(ksp)[1]; trajectory = traj, image_size = (n, n)
+    )
+    short = PartitionedKSpace(traj_parts[1:(end - 1)]; ragged_dim = 3, dimnames = (:coord, :sample, :spoke, :time))
+    @test_throws "k-space has $nt parts, the trajectory $(nt - 1)" NonCartesianAcquisitionInfo(ksp; trajectory = short, image_size = (n, n))
+    @test_throws "the dcf of a partitioned trajectory must be partitioned too" NonCartesianAcquisitionInfo(
+        ksp; trajectory = traj, image_size = (n, n), dcf = ones(Float32, ns, 7, nt)
+    )
+end

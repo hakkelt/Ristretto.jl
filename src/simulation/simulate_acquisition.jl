@@ -81,6 +81,11 @@ function simulate_acquisition(
     grid = _simulation_grid(phantom, acq_info)
     _check_simulation_grid(grid, acq_info.image_size, inverse_crime_check)
     _check_simulation_maps(acq_info, grid)
+    if acq_info.trajectory isa PartitionedKSpace
+        ksp = _simulate_partitioned_acquisition(phantom, acq_info)
+        smaps = _returned_maps(acq_info, grid, keep_sensitivity_maps)
+        return NonCartesianAcquisitionInfo(acq_info; kspace_data = ksp, sensitivity_maps = smaps)
+    end
     ksp = if grid == acq_info.image_size
         _simulate_on_grid(phantom, acq_info)
     else
@@ -227,6 +232,31 @@ function _simulate_partitioned_acquisition(image, acq_info::CartesianAcquisition
         ragged_dim = _ragged_subsampling_dim(acq_info.image_size, specs),
         dimnames = ksp_names,
     )
+end
+
+# A partitioned trajectory (frames with different numbers of samples): each frame is simulated as a
+# single-frame acquisition with its own part of the trajectory and of the dcf, the image's last axis
+# being the frames, and the frames are collected into a `PartitionedKSpace`.
+function _simulate_partitioned_acquisition(image, acq_info::NonCartesianAcquisitionInfo)
+    traj = acq_info.trajectory
+    nd = ndims(image)
+    nspatial = acq_info.is3D ? 3 : 2
+    @argcheck nd > nspatial && size(image, nd) == nparts(traj) "the image's last dimension must hold the $(nparts(traj)) frames of the partitioned trajectory; got an image of size $(size(image))"
+    frame_names = image isa NamedDimsArray ? dimnames(image)[1:(end - 1)] : nothing
+    raw_image = unname(image)
+    dcf = acq_info.dcf
+    frame_ksps = map(1:nparts(traj)) do t
+        frame_acq = NonCartesianAcquisitionInfo(
+            acq_info; trajectory = parts(traj)[t], dcf = isnothing(dcf) ? nothing : parts(dcf)[t],
+            kspace_data = nothing, frame_dims = 0,
+        )
+        frame_image = collect(selectdim(raw_image, nd, t))
+        isnothing(frame_names) || (frame_image = NamedDimsArray{frame_names}(frame_image))
+        return simulate_acquisition(frame_image, frame_acq; inverse_crime_check = false, keep_sensitivity_maps = false).kspace_data
+    end
+    first_ksp = first(frame_ksps)
+    names = first_ksp isa NamedDimsArray ? (dimnames(first_ksp)..., dimnames(image)[end]) : nothing
+    return PartitionedKSpace(collect(frame_ksps); ragged_dim = ragged_dim(traj) - 1, dimnames = names)
 end
 
 # ─── Simulation on a finer grid ─────────────────────────────────────────────────────────────────

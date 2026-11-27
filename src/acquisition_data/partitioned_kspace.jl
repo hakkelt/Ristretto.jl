@@ -22,6 +22,10 @@ Code that must handle both layouts asks with [`is_partitioned`](@ref), `ragged_d
 `reconstruct` accepts a partitioned acquisition and still returns an ordinary dense `Array` — the
 *image* size is the same for every frame, so only the measurement side is ragged.
 
+A non-Cartesian acquisition whose frames hold different numbers of samples uses the same container
+for its trajectory and density compensation too, one part per frame, ragged along the same sample
+axis as the k-space (see [`NonCartesianAcquisitionInfo`](@ref)).
+
 See also [`CartesianAcquisitionInfo`](@ref).
 """
 struct PartitionedKSpace{T, N, A <: AbstractArray{T}, D}

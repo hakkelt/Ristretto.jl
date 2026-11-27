@@ -69,8 +69,7 @@
 
 ## Things Ristretto lacks
 
-Users have had to build these themselves: a ragged per-frame NFFT (different spoke counts per frame, no
-non-Cartesian `PartitionedKSpace`), time chunking of real-time series with thousands of frames, a weighted
+Users have had to build these themselves: time chunking of real-time series with thousands of frames, a weighted
 locally low-rank term as a custom `Regularization`, and models that bring their own solver (subspace,
 spline, Kalman). Code that calls private names (`Ristretto._select_algorithm` and friends) to do so can
 break without notice.

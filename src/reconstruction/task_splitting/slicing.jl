@@ -52,6 +52,14 @@ function slice_frames(a, nframe, ksp_ndims, kspace_batch_dims, idx)
     return a[slicer...]
 end
 
+# A partitioned trajectory or dcf holds one part per frame along the k-space's last axis, the partition
+# axis, which task splitting always splits (see `_ksp_eachslice`): each task takes its frame's part.
+function slice_frames(a::PartitionedKSpace, nframe, ksp_ndims, kspace_batch_dims, idx)
+    position = findfirst(==(ksp_ndims), kspace_batch_dims)
+    @argcheck !isnothing(position) "a partitioned trajectory can only be split over its partition dimension ($ksp_ndims); task splitting asked for $kspace_batch_dims"
+    return parts(a)[idx[position]]
+end
+
 # A subsampling spec shared by every batch element (`nothing`, or the per-axis tuple `(:, mask)`)
 # is handed to each task unchanged.
 slice_subsampling(subsampling, kspace_data, kspace_batch_dims, idx) = subsampling

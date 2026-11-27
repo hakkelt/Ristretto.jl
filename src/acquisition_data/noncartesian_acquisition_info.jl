@@ -42,6 +42,18 @@ states the number of trailing frame axes instead (`frame_dims = 1` there). The c
 with the acquisition: copies, preprocessing and the per-task acquisitions of task splitting keep
 it rather than reading the layout again.
 
+# Frames with different numbers of samples
+
+When the frames of a dynamic series hold different numbers of samples (5 spokes in one frame, 7 in
+the next), `kspace_data`, `trajectory` and `dcf` are each a [`PartitionedKSpace`](@ref) with one
+part per frame, ragged along the same sample axis: k-space parts `(:sample, :spoke, :coil)` with
+dimnames `(:sample, :spoke, :coil, :time)`, trajectory parts `(:coord, :sample, :spoke)` with
+dimnames `(:coord, :sample, :spoke, :time)`, dcf parts `(:sample, :spoke)`. The partition axis is
+the one frame axis (`frame_dims` is 1); each frame is encoded with its own NFFT, and the encoding
+operator's codomain is an `ArrayPartition`, one block per frame. Density compensation, sensitivity
+estimation, simulation and reconstruction work on this layout; prewhitening, coil compression,
+gradient delay estimation and the default Chambolle-Pock preconditioning of a joint solve throw.
+
 `dcf` is forwarded to `NFFTOp` unchanged and follows its contract: `nothing` (the default)
 applies **no** density compensation, so the encoding operator's adjoint is the true adjoint; an
 array matching the trajectory sample dimensions (and its frame dimensions, for a per-frame
@@ -70,7 +82,7 @@ struct NonCartesianAcquisitionInfo{K, T, D, S, I, SD, ID} <: AcquisitionInfo
         @argcheck coord_dim == 2 || coord_dim == 3 "the first dimension of trajectory must be 2 or 3"
         is3D = coord_dim == 3
 
-        if traj isa NamedDimsArray
+        if _has_dimnames(traj)
             first_name = dimnames(traj)[1]
             @argcheck first_name == :dim || first_name == :coord "trajectory first dimension must be :dim or :coord"
         end
@@ -82,7 +94,9 @@ struct NonCartesianAcquisitionInfo{K, T, D, S, I, SD, ID} <: AcquisitionInfo
         _resolve_image_axes(sI, is3D)
         @argcheck length(img_size) == (is3D ? 3 : 2) "image_size length must match trajectory dimensionality"
 
-        if !isnothing(ksp)
+        if traj isa PartitionedKSpace || ksp isa PartitionedKSpace
+            frame_dims = _check_partitioned_layout(ksp, traj, dcf, smaps, frame_dims)
+        elseif !isnothing(ksp)
             if ksp isa NamedDimsArray
                 @argcheck traj isa NamedDimsArray "trajectory must be a NamedDimsArray when k-space data is a NamedDimsArray"
             end
@@ -100,7 +114,7 @@ struct NonCartesianAcquisitionInfo{K, T, D, S, I, SD, ID} <: AcquisitionInfo
             end
         end
 
-        if !isnothing(dcf)
+        if !isnothing(dcf) && !(traj isa PartitionedKSpace)
             @argcheck size(dcf) == size(traj)[2:end] "dcf shape must match trajectory sample dimensions"
             @argcheck eltype(dcf) <: Real "dcf must be real-valued"
             @argcheck eltype(dcf) == eltype(traj) "dcf element type must match trajectory element type"
@@ -220,17 +234,56 @@ function _check_frame_dims(frame_dims::Integer, traj, ksp)
     return Int(frame_dims)
 end
 
+# A partitioned acquisition holds k-space, trajectory and dcf one frame at a time, the frames
+# differing in their number of samples along one sample axis (see [`PartitionedKSpace`](@ref)). The
+# partition axis is the one frame axis: each part of the trajectory is that frame's own, shared by
+# the coils and any other axis of the k-space part. Returns the frame-axis count, `1`.
+function _check_partitioned_layout(ksp, traj, dcf, smaps, frame_dims)
+    @argcheck traj isa PartitionedKSpace "partitioned k-space needs a partitioned trajectory, one part per frame"
+    @argcheck isnothing(frame_dims) || frame_dims == 1 "a partitioned trajectory has one frame axis, its partition axis; got frame_dims = $frame_dims"
+    nsample = ndims(traj) - 2
+    @argcheck nsample >= 1 "each part of a partitioned trajectory must have a coordinate axis and at least one sample axis"
+    @argcheck ragged_dim(traj) >= 2 "a partitioned trajectory must be ragged along a sample axis, not along its coordinate axis"
+    if !isnothing(dcf)
+        @argcheck dcf isa PartitionedKSpace "the dcf of a partitioned trajectory must be partitioned too, one part per frame"
+        @argcheck nparts(dcf) == nparts(traj) "dcf has $(nparts(dcf)) parts, the trajectory $(nparts(traj))"
+        @argcheck all(((d, t),) -> size(d) == size(t)[2:end], zip(parts(dcf), parts(traj))) "each dcf part must match the sample dimensions of its trajectory part"
+        if _has_dimnames(traj) && _has_dimnames(dcf)
+            @argcheck dimnames(dcf) == dimnames(traj)[2:end] "dcf dimension names $(dimnames(dcf)) must match the trajectory's $(dimnames(traj)[2:end])"
+        end
+    end
+    isnothing(ksp) && return 1
+    @argcheck ksp isa PartitionedKSpace "a partitioned trajectory needs partitioned k-space, one part per frame"
+    @argcheck nparts(ksp) == nparts(traj) "k-space has $(nparts(ksp)) parts, the trajectory $(nparts(traj))"
+    @argcheck ndims(ksp) > nsample "k-space parts have fewer axes than the trajectory's $nsample sample axes"
+    @argcheck ragged_dim(ksp) + 1 == ragged_dim(traj) "k-space (ragged along dimension $(ragged_dim(ksp))) and trajectory (ragged along dimension $(ragged_dim(traj))) must be ragged along the same sample axis"
+    for (t, (k, tr)) in enumerate(zip(parts(ksp), parts(traj)))
+        @argcheck all(i -> size(k, i) == size(tr, i + 1), 1:nsample) "frame $t: k-space sample dimensions $(size(k)[1:nsample]) must match trajectory sample dimensions $(size(tr)[2:end])"
+    end
+    if _has_dimnames(ksp)
+        @argcheck _has_dimnames(traj) "the trajectory must carry dimension names when the k-space does"
+        kn, tn = dimnames(ksp), dimnames(traj)
+        @argcheck kn[1:nsample] == tn[2:(nsample + 1)] "k-space data dimension names must match trajectory sample dimension names"
+        @argcheck kn[end] === tn[end] "the partition axis is $(kn[end]) in the k-space and $(tn[end]) in the trajectory"
+        @argcheck :coil ∉ tn "a trajectory frame axis cannot be the :coil axis"
+        isnothing(smaps) || @argcheck :coil ∈ kn "k-space must have :coil dimension when sensitivity maps are provided"
+    end
+    return 1
+end
+
 # The number of the trajectory's trailing axes that are frame axes (`0` for a shared trajectory).
 _frame_dims(acq::NonCartesianAcquisitionInfo) = something(acq.frame_dims, 0)
 
 function _get_acq_info_meta(info::NonCartesianAcquisitionInfo)
     meta = String[]
+    # A partitioned array's own `show` prints the ragged axis as its per-frame counts.
+    describe(a) = a isa PartitionedKSpace ? string(a) : "Array{$(eltype(a))}<$(join(size(a), "×"))>"
     if !isnothing(info.kspace_data)
-        push!(meta, "kspace_data=Array{$(eltype(info.kspace_data))}<$(join(size(info.kspace_data), "×"))>")
+        push!(meta, "kspace_data=" * describe(info.kspace_data))
     end
-    push!(meta, "trajectory=Array{$(eltype(info.trajectory))}<$(join(size(info.trajectory), "×"))>")
+    push!(meta, "trajectory=" * describe(info.trajectory))
     if !isnothing(info.dcf)
-        push!(meta, "dcf=Array{$(eltype(info.dcf))}<$(join(size(info.dcf), "×"))>")
+        push!(meta, "dcf=" * describe(info.dcf))
     end
     push!(meta, "encoding=" * (info.is3D ? "3D" : "2D"))
     push!(meta, "image_size=$(join(info.image_size, "×"))")

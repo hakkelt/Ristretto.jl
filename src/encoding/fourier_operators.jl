@@ -325,6 +325,47 @@ function _per_frame_nfft_operator(ksp, image_size, trajectory, nframe, fourier_d
     return BatchOp(ops, middle, op_mask(length(image_size)) => op_mask(fourier_dims); threaded)
 end
 
+# Frames holding different numbers of samples (see [`PartitionedKSpace`](@ref)): frame `t` of the
+# image goes through frame `t`'s NFFT, repeated over the axes between the samples and the partition
+# axis (coils, slabs), and a `VCAT` stacks the frames into an `ArrayPartition`, one block per frame.
+# The frames are the parallel layer when `threaded`, so each NFFT runs single-threaded.
+function get_fourier_operator(
+        ksp::PartitionedKSpace,
+        image_size::Tuple,
+        trajectory::PartitionedKSpace;
+        dcf = nothing,
+        frame_dims::Union{Nothing, Integer} = nothing,
+        threaded::Bool = true,
+        m::Union{Nothing, Integer} = nothing,
+        sigma::Union{Nothing, Real} = nothing,
+        precompute = nothing,
+        fft_planning::Symbol = :measure,
+    )
+    @argcheck isnothing(frame_dims) || frame_dims == 1 "a partitioned trajectory has one frame axis, its partition axis; got frame_dims = $frame_dims"
+    @argcheck nparts(ksp) == nparts(trajectory) "k-space has $(nparts(ksp)) parts, the trajectory $(nparts(trajectory))"
+    @argcheck isnothing(dcf) || dcf isa Symbol || dcf isa PartitionedKSpace "the dcf of a partitioned trajectory must be partitioned too, one part per frame"
+    _is_device(ksp) && throw(ArgumentError("partitioned non-Cartesian k-space (frames with different numbers of samples) is supported in host memory only"))
+    nsample = ndims(trajectory) - 2
+    template = unname(first(parts(ksp)))
+    nfft_kwargs = _nfft_operating_point_kwargs(m, sigma, precompute, fft_planning, template)
+    middle = ntuple(i -> size(ksp, nsample + i), ndims(ksp) - nsample - 1)
+    image = similar(template, (image_size..., middle..., nparts(ksp)))
+    frame_axes = ntuple(_ -> Colon(), length(image_size) + length(middle))
+    ops = map(1:nparts(ksp)) do t
+        dcf_t = dcf isa PartitionedKSpace ? unname(parts(dcf)[t]) : dcf
+        𝒩 = NFFTOp(image_size, unname(parts(trajectory)[t]), dcf_t; threaded = false, nfft_kwargs...)
+        isempty(middle) || (𝒩 = BatchOp(𝒩, middle; threaded = false))
+        𝒩 * GetIndex(image, (frame_axes..., t))
+    end
+    op = VCAT(Tuple(ops), allocate_in_domain(first(ops)); threaded)
+    _has_dimnames(ksp) || return op
+    ksp_names = dimnames(ksp)
+    @argcheck _has_dimnames(trajectory) && ksp_names[1:nsample] == dimnames(trajectory)[2:(nsample + 1)] "k-space dimension names must match trajectory sample dimension names"
+    spatial_names = length(image_size) == 3 ? (:x, :y, :z) : (:x, :y)
+    # The codomain is one block per frame, not axes of one array, so it carries no names.
+    return NamedDimsOp{(spatial_names..., ksp_names[(nsample + 1):end]...), nothing}(op)
+end
+
 """
     DEFAULT_NFFT_M, DEFAULT_NFFT_SIGMA, DEFAULT_NFFT_PRECOMPUTE
 

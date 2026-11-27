@@ -110,7 +110,10 @@ Derived automatically:
   per profile of a batch in acquisition order. A trajectory row beyond the encoding dimensions
   becomes the density compensation (`dcf`). When the trajectory differs between batches (a
   golden-angle cine, say), it keeps those batch axes as frame axes,
-  `(:coord, :sample, :readout, :time)`, instead of one trajectory for all.
+  `(:coord, :sample, :readout, :time)`, instead of one trajectory for all. When the frames (the
+  last batch axis) hold different numbers of profiles, k-space, trajectory and density compensation
+  are [`PartitionedKSpace`](@ref)s, one part per frame; a count that varies along any other batch
+  axis throws.
 - **`is3D`**, from whether `kspace_encode_step_2` actually varies (`enc_lim_kspace_encoding_step_2`)
   — a multi-slice 2D acquisition has `encodedSize[3] > 1` but a *singleton* `kspace_encode_step_2`,
   so it stays 2D with slices as a `:z` batch dimension (see below), not a 3D encoding.
@@ -431,10 +434,12 @@ end
 # The layout produced here is `(:sample, :readout, :coil, batch...)` for k-space, with the
 # trajectory `(:coord, :sample, :readout)` and, when the file carries one, a density compensation
 # array `(:sample, :readout)`. `:readout` indexes the profiles of one batch in acquisition order —
-# the spiral interleaves, radial spokes, EPI shots. Every batch must hold the same number of
-# profiles. When the trajectory (or the density compensation) differs between batches, as in a
-# golden-angle cine, the batch axes from the first one along which it changes to the last are kept
-# on it as frame axes: `(:coord, :sample, :readout, :time)` for a per-frame trajectory.
+# the spiral interleaves, radial spokes, EPI shots. When the trajectory (or the density
+# compensation) differs between batches, as in a golden-angle cine, the batch axes from the first
+# one along which it changes to the last are kept on it as frame axes:
+# `(:coord, :sample, :readout, :time)` for a per-frame trajectory. When the batches hold different
+# numbers of profiles, the data are held one frame at a time instead (see
+# `_ragged_noncartesian_acquisition_info`).
 #
 # A dynamic series whose frames are *not* separated by one of the ISMRMRD counters (again USC
 # Speech, which increments `repetition` per profile rather than per frame) arrives as one long
@@ -504,7 +509,12 @@ function _noncartesian_acquisition_info(raw::RawAcquisitionData; sensitivity_map
         counts[batch_index(p)...] += 1
     end
     nreadout = first(counts)
-    @argcheck all(==(nreadout), counts) "the batches over $(batch_names) hold differing numbers of profiles (between $(minimum(counts)) and $(maximum(counts))); assemble manually"
+    if !all(==(nreadout), counts)
+        return _ragged_noncartesian_acquisition_info(
+            raw, profiles, extra, counts, batch_names, batch_index, rows, D, dcf_row, ncoil,
+            image_size, lim1, lim2; sensitivity_maps,
+        )
+    end
 
     T = eltype(p1.data)
     R = real(T)
@@ -540,6 +550,73 @@ function _noncartesian_acquisition_info(raw::RawAcquisitionData; sensitivity_map
         kspace_data;
         trajectory,
         dcf = dcf_named,
+        sensitivity_maps,
+        image_size,
+        header = _raw_header(raw, profiles, image_size),
+        extra_profiles = _profile_groups(raw, extra, lim1, lim2, D),
+    )
+end
+
+# Batches holding different numbers of profiles: k-space, trajectory and density compensation are
+# `PartitionedKSpace`s ragged along `:readout`, partitioned along the last batch axis, one part per
+# frame. The profile count may vary along that axis only, and a frame's trajectory must be the same
+# in every batch of the axes before it, since each part holds one trajectory per frame.
+function _ragged_noncartesian_acquisition_info(
+        raw, profiles, extra, counts, batch_names, batch_index, rows, D, dcf_row, ncoil,
+        image_size, lim1, lim2; sensitivity_maps,
+    )
+    nb = length(batch_names)
+    for j in 1:(nb - 1)
+        varies = any(i -> selectdim(counts, j, i) != selectdim(counts, j, 1), 2:size(counts, j))
+        varies && throw(
+            ArgumentError(
+                "the batches over $(batch_names) hold differing numbers of profiles along $(repr(batch_names[j])) (between $(minimum(counts)) and $(maximum(counts))); only the last batch axis, $(repr(batch_names[end])), may hold a different number per frame. Assemble manually"
+            )
+        )
+    end
+    frame_counts = vec(counts[ntuple(_ -> 1, nb - 1)..., :])
+    middle = size(counts)[1:(nb - 1)]
+
+    p1 = first(profiles)
+    T = eltype(p1.data)
+    R = real(T)
+    nsamp = length(rows)
+    ksp = [zeros(T, nsamp, n, ncoil, middle...) for n in frame_counts]
+    traj = [zeros(R, D, nsamp, n, middle...) for n in frame_counts]
+    dcf = dcf_row === nothing ? nothing : [zeros(R, nsamp, n, middle...) for n in frame_counts]
+
+    fill!(counts, 0)
+    for p in profiles
+        batch_idx = batch_index(p)
+        t, outer = batch_idx[end], batch_idx[1:(end - 1)]
+        i = counts[batch_idx...] += 1
+        @views ksp[t][:, i, :, outer...] .= p.data[rows, :]
+        @views traj[t][:, :, i, outer...] .= p.traj[1:D, rows]
+        dcf === nothing || (@views dcf[t][:, i, outer...] .= p.traj[dcf_row, rows])
+    end
+
+    # The part of each frame: its values in the first batch of the axes before the partition axis,
+    # which every other batch must repeat.
+    function frame_part(A, lead)
+        first_batch = A[ntuple(_ -> Colon(), lead)..., ntuple(_ -> 1, nb - 1)...]
+        flat = reshape(A, size(A)[1:lead]..., :)
+        all(k -> selectdim(flat, lead + 1, k) == first_batch, axes(flat, lead + 1)) || throw(
+            ArgumentError(
+                "the batches over $(batch_names) hold differing numbers of profiles, and the trajectory or density compensation of a frame changes along $(batch_names[1:(end - 1)]); assemble manually"
+            )
+        )
+        return first_batch
+    end
+    frame = batch_names[end]
+    kspace_data = PartitionedKSpace(ksp; ragged_dim = 2, dimnames = (:sample, :readout, :coil, batch_names...))
+    trajectory = PartitionedKSpace(map(A -> frame_part(A, 3), traj); ragged_dim = 3, dimnames = (:coord, :sample, :readout, frame))
+    dcf_parts = dcf === nothing ? nothing :
+        PartitionedKSpace(map(A -> frame_part(A, 2), dcf); ragged_dim = 2, dimnames = (:sample, :readout, frame))
+
+    return NonCartesianAcquisitionInfo(
+        kspace_data;
+        trajectory,
+        dcf = dcf_parts,
         sensitivity_maps,
         image_size,
         header = _raw_header(raw, profiles, image_size),

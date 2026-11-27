@@ -458,7 +458,7 @@ end
 @testitem "AcquisitionInfo(::MRIBase.RawAcquisitionData) — non-Cartesian density compensation and batches" tags = [:extension, :acquisition, :nfft] setup = [RawAcqHelpers] begin
     using Ristretto
     using MRIBase: Profile, Limit
-    using Ristretto: NonCartesianAcquisitionInfo
+    using Ristretto: NonCartesianAcquisitionInfo, is_partitioned, parts
     using NamedDims: dimnames, unname
 
     nsamp, ncoil, ninterleaf, nframe = 5, 2, 3, 4
@@ -553,10 +553,39 @@ end
         @test size(info.trajectory) == (2, nsamp, 1)
     end
 
-    @testset "batches with differing profile counts are rejected" begin
-        profiles = spiral_profiles(; frame_counter = :phase)
-        raw = make_raw(profiles[2:end]; encoded_size = (8, 8, 1), lim1 = Limit(0, ninterleaf - 1, 0), trajectory = "spiral")
-        @test_throws "hold differing numbers of profiles (between 2 and 3)" AcquisitionInfo(raw)
+    @testset "frames with differing profile counts are held one frame at a time" begin
+        profiles = spiral_profiles(; frame_counter = :phase)[2:end]
+        raw = make_raw(profiles; encoded_size = (8, 8, 1), lim1 = Limit(0, ninterleaf - 1, 0), trajectory = "spiral")
+        info = AcquisitionInfo(raw)
+        @test info isa NonCartesianAcquisitionInfo
+        @test is_partitioned(info.kspace_data)
+        @test dimnames(info.kspace_data) == (:sample, :readout, :coil, :time)
+        @test map(p -> size(p, 2), parts(info.kspace_data)) == [2, 3, 3, 3]
+        @test dimnames(info.trajectory) == (:coord, :sample, :readout, :time)
+        @test dimnames(info.dcf) == (:sample, :readout, :time)
+        @test unname(parts(info.kspace_data)[1])[:, 1, :] == profiles[1].data
+        @test unname(parts(info.trajectory)[2])[:, :, 1] == profiles[3].traj[1:2, :]
+        @test unname(parts(info.dcf)[1])[:, 2] == profiles[2].traj[3, :]
+        # Each frame is gridded with its own profiles: the 2-interleaf frame matches itself alone.
+        x = reconstruct(info)
+        @test size(x) == (8, 8, ncoil, nframe)
+        alone = AcquisitionInfo(make_raw(profiles[1:2]; encoded_size = (8, 8, 1), lim1 = Limit(0, ninterleaf - 1, 0), trajectory = "spiral"))
+        @test unname(x)[:, :, :, 1] ≈ unname(reconstruct(alone)) rtol = 1.0e-5
+    end
+
+    @testset "profile counts that differ along a non-frame batch axis are rejected" begin
+        # Two slices of two frames; slice 0 lacks one interleaf in both frames, so the counts
+        # differ along :z, which cannot be held one frame at a time.
+        profiles = Profile[]
+        for slice in 0:1, frame in 0:1, k in 0:(ninterleaf - 1)
+            slice == 0 && k == 0 && continue
+            angle = 2π * k / ninterleaf
+            r = range(0.0f0, 0.45f0; length = nsamp)
+            traj = Float32.(vcat((r .* cos(angle))', (r .* sin(angle))'))
+            push!(profiles, make_traj_profile(ComplexF32.(fill(k + 1, nsamp, ncoil)), traj; slice, phase = frame))
+        end
+        raw = make_raw(profiles; encoded_size = (8, 8, 2), lim1 = Limit(0, ninterleaf - 1, 0), trajectory = "spiral")
+        @test_throws "hold differing numbers of profiles along :z (between 2 and 3); only the last batch axis, :time" AcquisitionInfo(raw)
     end
 end
 

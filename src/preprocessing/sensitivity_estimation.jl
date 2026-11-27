@@ -225,7 +225,6 @@ function estimate_sensitivities(
     _calibration_source(acq, calibration) === :kspace ||
         throw(ArgumentError("calibration = :extra_profiles is supported for Cartesian acquisitions only; estimate the maps of a non-Cartesian acquisition from its k-space, calibration = :kspace"))
     @argcheck !isnothing(acq.kspace_data) "sensitivity estimation needs k-space data, and this NonCartesianAcquisitionInfo carries none"
-    _reject_partitioned(acq.kspace_data, "sensitivity estimation")
     @argcheck !isnothing(dcf) "gridding for sensitivity estimation needs density compensation: pass `dcf = :auto` to estimate it, or attach one with `density_compensation`"
 
     is3D = acq.is3D
@@ -280,6 +279,17 @@ function _grid_coil_images(ksp::AbstractArray, acq::NonCartesianAcquisitionInfo,
     end
 end
 
+# Frames with different numbers of samples are gridded through the partitioned operator, which
+# returns one dense image array `(:x, :y, :coil, batch...)`.
+function _grid_coil_images(ksp::PartitionedKSpace, acq::NonCartesianAcquisitionInfo, dcf, threaded::Bool)
+    𝒩 = get_fourier_operator(ksp, acq.image_size, acq.trajectory; dcf, frame_dims = 1, threaded)
+    images = unname(𝒩' * to_array_partition(ksp))
+    _has_dimnames(ksp) || return images
+    nsample = _get_sample_dims_count(acq)
+    spatial_names = acq.is3D ? (:x, :y, :z) : (:x, :y)
+    return NamedDimsArray{(spatial_names..., dimnames(ksp)[(nsample + 1):end]...)}(images)
+end
+
 """
     _calibration_average_indices(kspace, average_dims, nfourier, nspatial) -> Vector{Int}
 
@@ -291,9 +301,9 @@ default, must be a no-op for the many acquisitions that have no time axis. Integ
 k-space layout whenever the trajectory's sample axes do not number `nspatial`. Sample axes and
 the coil axis are never averaged.
 """
-function _calibration_average_indices(kspace::AbstractArray, average_dims, nfourier::Int, nspatial::Int)
+function _calibration_average_indices(kspace, average_dims, nfourier::Int, nspatial::Int)
     dims = average_dims isa Union{Integer, Symbol} ? (average_dims,) : average_dims
-    names = kspace isa NamedDimsArray ? dimnames(kspace) : ()
+    names = _has_dimnames(kspace) ? dimnames(kspace) : ()
     idx = Int[]
     for d in dims
         # `average_dims` is untyped, so without this the resolved index stays `Any` and

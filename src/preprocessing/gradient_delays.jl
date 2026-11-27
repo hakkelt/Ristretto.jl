@@ -161,6 +161,7 @@ function estimate_gradient_delays(
         acq::NonCartesianAcquisitionInfo;
         method::GradientDelay = RING(),
     )
+    _reject_partitioned(acq.kspace_data, "gradient delay estimation")
     # A device array stays on the device (see `_project_readouts`); the trajectory is on the host.
     kspace = acq.kspace_data isa AbstractArray ? acq.kspace_data : _adapt_any(Array, acq.kspace_data)
     traj, ksp = _pooled_spokes(acq.trajectory, kspace, _frame_dims(acq))

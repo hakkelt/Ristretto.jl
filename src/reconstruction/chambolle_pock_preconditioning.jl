@@ -92,6 +92,11 @@ end
 # sample out of the data term, so every weight is at least the smallest positive one.
 _density_weights(::CartesianAcquisitionInfo) = nothing
 function _density_weights(acq::NonCartesianAcquisitionInfo)
+    acq.trajectory isa PartitionedKSpace && throw(
+        ArgumentError(
+            "the density-weighted Chambolle-Pock preconditioning does not support a joint solve of frames with different numbers of samples (a partitioned acquisition); give `ChambollePock` its own `tau` and `sigma` to run without it"
+        )
+    )
     dcf = isnothing(acq.dcf) ? density_compensation(acq).dcf : acq.dcf
     w = Array(unname(dcf))
     w = max.(w, minimum(filter(>(0), w)))

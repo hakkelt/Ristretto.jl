@@ -103,6 +103,15 @@ partial-Fourier band detection, GRAPPA/SPIRiT, the `KSpaceToImage` signal model 
 error for a partitioned acquisition instead of quietly reading the wrong samples. `add_noise`
 works, since noise is well defined per frame.
 
+A non-Cartesian series whose frames hold different numbers of profiles (5 spokes in one frame, 7
+in the next) is partitioned the same way, with its trajectory and density compensation as
+`PartitionedKSpace`s too, one part per frame, ragged along the same sample axis. Each frame is
+encoded with its own NFFT. `AcquisitionInfo(raw)` builds this layout from ISMRMRD data whose
+frames hold different profile counts, the last batch axis being the frames. `density_compensation`,
+`estimate_sensitivities` and `simulate_acquisition` work on it; gradient delay estimation and the
+default Chambolle-Pock preconditioning of a solve that couples the frames throw (give
+`ChambollePock` its own `tau` and `sigma`).
+
 ```@docs
 Ristretto.CartesianAcquisitionInfo
 Ristretto.NonCartesianAcquisitionInfo
