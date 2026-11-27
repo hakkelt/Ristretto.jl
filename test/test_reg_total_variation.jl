@@ -166,8 +166,6 @@ end
     end
 
     @testset "get_affected_dims" begin
-        ksp = randn(ComplexF32, 8, 8, 10)
-        info = AcquisitionInfo(ksp; image_size = (8, 8))
         reg = TemporalTotalVariation(0.1f0; time_dim = 3)
         @test Ristretto.get_affected_dims(reg, 1:3) == (3,)
         reg_named = TemporalTotalVariation(0.1f0; time_dim = :time)
@@ -258,8 +256,6 @@ end
     end
 
     @testset "get_affected_dims" begin
-        ksp = randn(ComplexF32, 8, 8, 4)
-        info = AcquisitionInfo(ksp; image_size = (8, 8))
         @test Ristretto.get_affected_dims(SecondOrderTotalVariation(0.1f0; dims = 2), 1:3) == 1:2
         @test Ristretto.get_affected_dims(
             SecondOrderTotalVariation(0.1f0; dims = 3), (:x, :y, :z, :time)
@@ -287,7 +283,8 @@ end
     @test size(out3) == (6, 6, 6, 3, 3)
     @test dimnames(out3) == (:x, :y, :z, :t, :direction)
 
-    # Without batch dims the direction axis is last either way, which is why this went unnoticed.
+    # Without batch dims the direction axis is last in either order, so only the cases above tell
+    # the two orders apart.
     xs = NamedDimsArray{(:x, :y)}(rand(ComplexF32, 8, 8))
     outs = Ristretto.get_operator(TotalVariation(0.1; dims = 2), xs; threaded = false) * xs
     @test dimnames(outs) == (:x, :y, :direction)

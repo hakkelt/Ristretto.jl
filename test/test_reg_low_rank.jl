@@ -48,10 +48,12 @@ using TestItems
     end
 
     @testset "materialize" begin
-        x = Variable(Float64, 8, 8, 10)
+        x = Variable(randn(8, 8, 10))
         reg = LowRank(0.1; time_dim = 3)
         term = Ristretto.materialize(reg, x; threaded = false)
-        @test term !== nothing
+        @test term isa StructuredOptimization.Term
+        casorati = get_operator(reg, ~x; threaded = false) * ~x
+        @test term.lambda * term.f(casorati) ≈ 0.1 * sum(svdvals(reshape(~x, 64, 10)))
     end
 
     # With dimensions after `time_dim` the penalty is one nuclear norm per batch index, so
@@ -141,7 +143,12 @@ end
         x = Variable(Float64, 8, 8, 10)
         reg = LowRank(; max_rank = 3, time_dim = 3)
         term = Ristretto.materialize(reg, x; threaded = false)
-        @test term !== nothing
+        @test term isa StructuredOptimization.Term
+        # The indicator of the rank ball: zero on a rank-3 Casorati matrix, infinite on a full-rank one.
+        op = get_operator(reg, randn(8, 8, 10); threaded = false)
+        rank3 = reshape(randn(64, 3) * randn(3, 10), 8, 8, 10)
+        @test term.f(op * rank3) == 0
+        @test term.f(op * randn(8, 8, 10)) == Inf
     end
 
     @testset "reconstruct end-to-end" begin
@@ -243,8 +250,6 @@ end
     end
 
     @testset "get_affected_dims couples space and time" begin
-        ksp = randn(ComplexF32, 8, 8, 10)
-        info = AcquisitionInfo(ksp; image_size = (8, 8))
         reg = LocallyLowRank(0.1f0; block_size = 4, time_dim = 3)
         @test Ristretto.get_affected_dims(reg, 1:3) == 1:3
         reg_named = LocallyLowRank(0.1f0; block_size = 4, time_dim = :time)

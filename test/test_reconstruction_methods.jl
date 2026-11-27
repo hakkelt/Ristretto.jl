@@ -655,7 +655,7 @@ end
         @test size(loose) == size(tight)
         @test norm(loose - tight) > 0
 
-        # `PhaseConstrained`'s CG length was hardcoded at 25; it is now a field.
+        # `PhaseConstrained`'s CG length is its `maxit` field.
         pc_short = reconstruct(acq_pf, PhaseConstrained(; maxit = 1); verbosity = Silent())
         pc_long = reconstruct(acq_pf, PhaseConstrained(; maxit = 25); verbosity = Silent())
         @test norm(pc_short - pc_long) > 0

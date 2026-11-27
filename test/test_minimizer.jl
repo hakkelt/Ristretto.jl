@@ -376,9 +376,9 @@ end
     nrmse_adjoint = nrmse(𝒜' * data.kspace_data)
 
     # The bare adjoint `𝒜'y` is an un-normalized-NFFT-scale warm start (off by orders of
-    # magnitude), which a finite-`maxit` CG-SENSE solve does not correct on its own -- it used to
-    # score *worse* than the plain adjoint. The scale-correct `𝒜'y/‖𝒜‖²` warm start
-    # (`_direct_reconstruct`) fixes that.
+    # magnitude), which a finite-`maxit` CG-SENSE solve does not correct on its own, so it would
+    # score *worse* than the plain adjoint. The warm start must be the scale-correct `𝒜'y/‖𝒜‖²`
+    # (`_direct_reconstruct`).
     method = IterativeReconstruction(; algorithm = CGNR(maxit = 20, tol = 1.0e-6), fidelity = L2Loss())
     rec = reconstruct(data, method; verbosity = Silent())
     @test nrmse(rec) < nrmse_adjoint
@@ -507,8 +507,8 @@ end
     PA = Ristretto.ProximalAlgorithms
 
     @testset "the preconditioned iterations solve the regularized system" begin
-        # `PCGIteration`/`PCGNRIteration` used to drop the λ term from both the initial residual
-        # and the `Ap` update, so a `CGNR(; P, λ)` solve silently returned the *unregularized*
+        # `PCGIteration`/`PCGNRIteration` must carry the λ term in both the initial residual and
+        # the `Ap` update; without it a `CGNR(; P, λ)` solve silently returns the *unregularized*
         # minimizer -- a wrong answer, not an error.
         Random.seed!(1)
         n, m = 20, 30
@@ -678,8 +678,8 @@ end
 
     # Multiplying the sensitivity maps and the data by `c` multiplies the encoding by `c` and
     # leaves the problem unchanged, once the data scaling is recomputed. A penalty relative to the
-    # curvature makes ADMM's iterates unchanged too; an absolute one does not, which is how a
-    # radial NFFT encoding (curvature ~10⁶) used to make the result independent of `λ`.
+    # curvature makes ADMM's iterates unchanged too; an absolute one does not, and on a radial NFFT
+    # encoding (curvature ~10⁶) it makes the result independent of `λ`.
     nx, ny = 32, 32
     img = zeros(ComplexF32, nx, ny)
     img[10:22, 10:22] .= 1

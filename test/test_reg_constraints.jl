@@ -56,8 +56,6 @@ using TestItems
         x = randn(4, 4)
         @test get_operator(NonNegative(), x; threaded = false) isa Eye
         @test get_operator(BoxConstraint(0.0, 1.0), x; threaded = false) isa Eye
-        ksp = randn(ComplexF32, 4, 4)
-        info = AcquisitionInfo(ksp; image_size = (4, 4))
         @test Ristretto.get_affected_dims(NonNegative(), 1:2) == ()
         @test Ristretto.get_affected_dims(BoxConstraint(0.0, 1.0), 1:2) == ()
         # array-valued bounds have the size of the full image, so task splitting must be blocked

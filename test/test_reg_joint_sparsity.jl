@@ -47,8 +47,6 @@ using TestItems
     end
 
     @testset "get_affected_dims" begin
-        ksp = randn(ComplexF32, 8, 8, 4)
-        info = AcquisitionInfo(ksp; image_size = (8, 8))
         @test Ristretto.get_affected_dims(JointSparsity(0.1f0; group_dim = 3), 1:3) == (3,)
         @test Ristretto.get_affected_dims(
             JointSparsity(0.1f0; group_dim = :echo), (:x, :y, :echo)

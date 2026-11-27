@@ -84,7 +84,12 @@ end
     @test_throws "an array λ must have the size of the image" materialize(L1TemporalFourier(rand(8, 8); time_dim = 3), x; threaded = false)
     @test_throws "an array λ must have the size of the image" materialize(ReferencePrior(rand(8, 8), zeros(8, 8, 3)), x; threaded = false)
     @test_throws "must have the size of the temporal differences δₜx, (8, 8, 2)" materialize(TemporalTotalVariation(rand(8, 8, 3); time_dim = 3), x; threaded = false)
-    @test materialize(TemporalTotalVariation(rand(8, 8, 2); time_dim = 3), x; threaded = false) !== nothing
+    λ_δₜ = rand(8, 8, 2)
+    xv = Variable(randn(ComplexF64, 8, 8, 3))
+    reg_δₜ = TemporalTotalVariation(λ_δₜ; time_dim = 3)
+    term_δₜ = materialize(reg_δₜ, xv; threaded = false)
+    @test term_δₜ.lambda * term_δₜ.f(get_operator(reg_δₜ, ~xv; threaded = false) * ~xv) ≈
+        sum(λ_δₜ .* abs.(diff(~xv; dims = 3)))
 
     # Multi-slice data: the same answer with and without task splitting.
     ksp = NamedDimsArray{(:kx, :ky, :coil, :slice)}(randn(ComplexF64, 8, 8, 2, 3))

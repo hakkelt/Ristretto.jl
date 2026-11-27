@@ -99,12 +99,11 @@ using TestItems
         @test_throws ArgumentError reconstruct(
             acq, IterativeReconstruction(reg; algorithm = FISTA(maxit = 3)); verbosity = Silent()
         )
-        @test reconstruct(
-            acq, IterativeReconstruction(reg; algorithm = ISTA(maxit = 3)); verbosity = Silent()
-        ) isa Any
-        @test reconstruct(
-            acq, IterativeReconstruction(reg; algorithm = ADMM(maxit = 3)); verbosity = Silent()
-        ) isa Any
+        for algorithm in (ISTA(maxit = 3), ADMM(maxit = 3))
+            img = reconstruct(acq, IterativeReconstruction(reg; algorithm); verbosity = Silent())
+            @test size(img) == (8, 8)
+            @test all(isfinite, img)
+        end
     end
 
     @testset "ISTA with a soft-threshold denoiser reproduces L1Image" begin

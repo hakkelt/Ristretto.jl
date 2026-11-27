@@ -52,7 +52,7 @@ using TestItems
         @test relerr(img_recon) < 0.2
     end
 
-    @testset "L+S with LowRank and JointSparsity components" begin
+    @testset "L+S with LowRank and L1Image components" begin
         components = (
             Component(:lowrank, LowRank(0.02f0; time_dim = 3)),
             Component(:sparse, L1Image(0.02f0)),
@@ -62,10 +62,9 @@ using TestItems
         @test relerr(img_recon) < 0.2
     end
 
-    # Regression: two components whose operators are both non-tight (here `LowRank`'s reshape and
-    # the finite difference of temporal TV) used to fail to prepare for any algorithm, because
-    # `Reshape` claimed `is_AAc_diagonal == true` without a `diag_AAc` method to back it up, so any
-    # code path that trusted the trait crashed instead of falling back to a different assumption.
+    # Two components whose operators are both non-tight (here `LowRank`'s reshape and the finite
+    # difference of temporal TV) must prepare for an algorithm: an operator claims
+    # `is_AAc_diagonal == true` only when it has a `diag_AAc` method to back the claim.
     @testset "LowRank + TemporalTotalVariation components" begin
         components = (
             Component(:lowrank, LowRank(0.02f0; time_dim = 3)),

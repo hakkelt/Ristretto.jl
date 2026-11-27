@@ -27,15 +27,15 @@ using TestItems
     end
 
     @testset "materialize" begin
-        x = Variable(Float32, 8, 8, 10)
+        x = Variable(randn(Float32, 8, 8, 10))
         reg = L1TemporalFourier(0.1f0; time_dim = 3)
         term = Ristretto.materialize(reg, x; threaded = false)
-        @test term !== nothing
+        @test term isa StructuredOptimization.Term
+        coefficients = get_operator(reg, ~x; threaded = false) * ~x
+        @test term.lambda * term.f(coefficients) ≈ 0.1f0 * sum(abs, coefficients)
     end
 
     @testset "get_affected_dims" begin
-        ksp = randn(ComplexF32, 8, 8, 10)
-        info = AcquisitionInfo(ksp; image_size = (8, 8))
         reg = L1TemporalFourier(0.1f0; time_dim = 3)
         dims = Ristretto.get_affected_dims(reg, 1:3)
         @test dims == (3,)

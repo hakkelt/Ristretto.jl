@@ -73,8 +73,12 @@ using TestItems
         for w in ((4, 3), (3, 3, 2))
             dims = length(w) == 2 ? (12, 10, 4) : (8, 7, 6, 3)
             x = Variable(randn(ComplexF64, dims...))
-            @test materialize(StructuredLowRank(0.05; window = w), x; threaded) !== nothing
-            @test materialize(StructuredLowRank(max_rank = 4, window = w), x; threaded) !== nothing
+            penalty = materialize(StructuredLowRank(0.05; window = w), x; threaded)
+            @test penalty.f isa Ristretto.HankelLowRankProx{false}
+            @test penalty.f.λ == 0.05
+            constraint = materialize(StructuredLowRank(max_rank = 4, window = w), x; threaded)
+            @test constraint.f isa Ristretto.HankelLowRankProx{true}
+            @test constraint.f.max_rank == 4
         end
     end
 

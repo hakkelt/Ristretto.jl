@@ -301,7 +301,7 @@ end
         end
 
         @testset "Dynamic 2D Cartesian PI (plain arrays)" begin
-            # Same off-by-one as above, on the un-named branch of `_compose_with_sensitivity`.
+            # The same batch-dimension offset, on the un-named branch of `_compose_with_sensitivity`.
             ksp = rand(ComplexF32, 64, 64, 8, 10)
             smaps = rand(ComplexF32, 64, 64, 8)
             ℱ = get_encoding_operator(ksp; is3D = false, sensitivity_maps = smaps)

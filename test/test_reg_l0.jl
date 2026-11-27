@@ -111,4 +111,51 @@ end
         reg = L0Wavelet(count = 7; dims = 2)
         @test Ristretto.scale_regularization(reg, 3.0) === reg
     end
+
+    @testset "scale_regularization scales the threshold by factor² and keeps the transform" begin
+        reg = Ristretto.scale_regularization(L0Wavelet(threshold = 0.2; wavelet = WT.haar, levels = 3, dims = 2), 3.0)
+        @test reg.threshold ≈ 1.8
+        @test reg.count === nothing
+        @test (reg.wavelet, reg.levels, reg.dims) == (WT.haar, 3, 2)
+    end
+
+    @testset "calculate counts non-zero wavelet coefficients (threshold form)" begin
+        # A constant image has no Haar detail coefficients, so at two levels only the 4×4
+        # approximation coefficients of a 16×16 image are non-zero.
+        x = fill(2.0, 16, 16)
+        reg = L0Wavelet(threshold = 0.3; wavelet = WT.haar, levels = 2, dims = 2)
+        @test count(!iszero, get_operator(reg, x; threaded = false) * x) == 16
+        @test Ristretto.calculate(reg, x) ≈ 0.3 * 16
+    end
+
+    @testset "calculate is the indicator of the sparsity ball (count form)" begin
+        x = fill(2.0, 16, 16)
+        @test Ristretto.calculate(L0Wavelet(count = 16; wavelet = WT.haar, levels = 2, dims = 2), x) == 0
+        @test Ristretto.calculate(L0Wavelet(count = 15; wavelet = WT.haar, levels = 2, dims = 2), x) == Inf
+    end
+
+    @testset "the prox hard-thresholds the wavelet coefficients (threshold form)" for T in (Float64, ComplexF64)
+        x = randn(T, 16, 16)
+        λ, γ = 0.3, 0.8
+        reg = L0Wavelet(threshold = λ; dims = 2)
+        c = get_operator(reg, x; threaded = false) * x
+        y, _ = prox_of(reg, c, γ)
+        kept = abs.(c) .> sqrt(2 * γ * λ)
+        @test any(kept) && !all(kept)
+        @test y[kept] == c[kept]
+        @test all(iszero, y[.!kept])
+    end
+
+    @testset "the prox keeps the k largest wavelet coefficients (count form)" begin
+        x = randn(ComplexF64, 16, 16)
+        k = 12
+        reg = L0Wavelet(count = k; dims = 2)
+        C = get_operator(reg, x; threaded = false) * x
+        Y, _ = prox_of(reg, C, 1.0)
+        c, y = vec(C), vec(Y)
+        kept = findall(!iszero, y)
+        @test length(kept) == k
+        @test y[kept] == c[kept]
+        @test maximum(abs, c[setdiff(eachindex(c), kept)]) <= minimum(abs, c[kept])
+    end
 end

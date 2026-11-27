@@ -384,8 +384,8 @@ end
     image_dims = Ristretto.get_image_dims(acq_data)
     @test image_dims == (:x, :y, :z, :time)
 
-    # bind_dimensions is the symbol-resolution step the fix moved ahead of unnaming: every
-    # component's regularizer must come back with an integer `time_dim` (4, here).
+    # bind_dimensions resolves dimension symbols before the image is unnamed: every component's
+    # regularizer must come back with an integer `time_dim` (4, here).
     bound = Ristretto.bind_dimensions(components, image_dims)
     @test bound[1].regularizations[1].time_dim == 4
     @test bound[2].regularizations[1].time_dim == 4

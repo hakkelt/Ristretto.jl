@@ -86,8 +86,6 @@ using TestItems
     end
 
     @testset "get_affected_dims" begin
-        ksp = randn(ComplexF32, 8, 8, 4)
-        info = AcquisitionInfo(ksp; image_size = (8, 8))
         @test Ristretto.get_affected_dims(EdgePreservingRoughness(0.1f0; dims = 2), 1:3) == 1:2
         @test Ristretto.get_affected_dims(
             EdgePreservingRoughness(0.1f0; dims = 3), (:x, :y, :z, :time)
@@ -121,9 +119,8 @@ end
     using Ristretto: get_operator, calculate, materialize, get_affected_dims, scale_regularization
     using Ristretto.StructuredOptimization
 
-    # Regression: the constructor accepts λ >= 0, but materialize built SeparableHuberLoss(δ, λ/δ),
-    # which rejects μ == 0 -- so disabling the term raised an opaque error from inside
-    # ProximalOperators. Every other term in the package treats λ = 0 as a disabled no-op.
+    # The constructor accepts λ >= 0, and λ = 0 disables the term as it does every other term in the
+    # package, although `SeparableHuberLoss(δ, λ/δ)` rejects μ == 0.
     x = Variable(rand(ComplexF32, 8, 8))
     for reg in (EdgePreservingRoughness(0.0; dims = 2), EdgePreservingRoughness(0.0; δ = 0.5, dims = 2))
         term = Ristretto.materialize(reg, x; threaded = false)
@@ -146,9 +143,9 @@ end
     using Ristretto
     using Ristretto.StructuredOptimization
 
-    # Regression: the step size counted only the data term's curvature ‖𝒜‖², while the Huber term
-    # adds λ/δ⋅‖∇‖², about twenty times as much at the default δ. The iterates then alternated between
-    # two points with a growing objective instead of converging.
+    # The step size must count the Huber term's curvature λ/δ⋅‖∇‖², about twenty times the data
+    # term's ‖𝒜‖² at the default δ. With ‖𝒜‖² alone the iterates alternate between two points with a
+    # growing objective instead of converging.
     img = zeros(ComplexF32, 16, 16)
     img[4:12, 4:12] .= 1
     img[6:8, 6:8] .= 2

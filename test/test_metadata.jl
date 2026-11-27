@@ -24,7 +24,7 @@ using TestItems
     @test h.extra[:site] == "A"
     delete!(h, :TR)
     @test isnothing(h.TR)
-    @test_throws Exception h.protocl
+    @test_throws r"has no field `?protocl" h.protocl
     @test_throws ArgumentError h.protocol = "x"
     @test_throws ArgumentError Header(; orientation = rand(2, 2))
     @test_throws ArgumentError Header(; offset = (1, 2))

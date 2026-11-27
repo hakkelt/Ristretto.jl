@@ -387,13 +387,15 @@ end
             acq = AcquisitionInfo(is3D = false, sensitivity_maps = smaps, subsampling = pattern)
             acq_with_data = simulate_acquisition(img_true, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
 
-            # Only the output shape is checked here, so a single iteration is enough -- 20 iterations
-            # bought no extra coverage, just a slower test.
-            img_bart = test_type_stable(Matrix{ComplexF32}, reconstruct(acq_with_data, IterativeReconstruction(L2Image(0.01); maxit = 1); scaling = BartScaling(), verbosity = Silent()))
-            img_noscale = test_type_stable(Matrix{ComplexF32}, reconstruct(acq_with_data, IterativeReconstruction(L2Image(0.01); maxit = 1); scaling = NoScaling(), verbosity = Silent()))
-            img_meas = test_type_stable(Matrix{ComplexF32}, reconstruct(acq_with_data, IterativeReconstruction(L2Image(0.01); maxit = 1); scaling = MeasurementBasedScaling(), verbosity = Silent()))
+            # The data are divided by the scale and the result multiplied by it. An `L2Image` solve is
+            # linear in the data from its linear warm start on, so the scale cancels and every
+            # strategy gives the same image.
+            img_bart = test_type_stable(Matrix{ComplexF32}, reconstruct(acq_with_data, IterativeReconstruction(L2Image(0.01); maxit = 5); scaling = BartScaling(), verbosity = Silent()))
+            img_noscale = test_type_stable(Matrix{ComplexF32}, reconstruct(acq_with_data, IterativeReconstruction(L2Image(0.01); maxit = 5); scaling = NoScaling(), verbosity = Silent()))
+            img_meas = test_type_stable(Matrix{ComplexF32}, reconstruct(acq_with_data, IterativeReconstruction(L2Image(0.01); maxit = 5); scaling = MeasurementBasedScaling(), verbosity = Silent()))
 
-            @test size(img_bart) == size(img_noscale) == size(img_meas)
+            @test img_bart ≈ img_noscale rtol = 1.0e-4
+            @test img_meas ≈ img_noscale rtol = 1.0e-4
         end
 
         @testset "FixedScaling" begin
@@ -418,11 +420,16 @@ end
                     @test Ristretto._quantile_select!(copy(v), q) == quantile(v, q)
                 end
             end
-            # Only the output shape is checked here, so a single iteration is enough -- 20 iterations
-            # bought no extra coverage, just a slower test.
-            img_fixed = test_type_stable(Matrix{ComplexF32}, reconstruct(acq_with_data, IterativeReconstruction(L2Image(0.01); maxit = 1, reltol = 0.0); scaling = FixedScaling(scale), verbosity = Silent()))
-            img_bart = test_type_stable(Matrix{ComplexF32}, reconstruct(acq_with_data, IterativeReconstruction(L2Image(0.01); maxit = 1, reltol = 0.0); scaling = BartScaling(), verbosity = Silent()))
-            @test size(img_fixed) == size(img_bart)
+            # `FixedScaling` with the scale `BartScaling` reads off the direct reconstruction `𝒜'y` is the
+            # same reconstruction. `L1Image` is not homogeneous of degree 2, so a different scale would
+            # give a different image.
+            𝒜 = Ristretto.get_encoding_operator(acq_with_data)
+            bart_scale = Ristretto.get_scale(BartScaling(), acq_with_data, 𝒜' * acq_with_data.kspace_data, 𝒜)
+            img_fixed = test_type_stable(Matrix{ComplexF32}, reconstruct(acq_with_data, IterativeReconstruction(L1Image(0.01); maxit = 3, reltol = 0.0); scaling = FixedScaling(bart_scale), verbosity = Silent()))
+            img_bart = test_type_stable(Matrix{ComplexF32}, reconstruct(acq_with_data, IterativeReconstruction(L1Image(0.01); maxit = 3, reltol = 0.0); scaling = BartScaling(), verbosity = Silent()))
+            @test img_fixed ≈ img_bart rtol = 1.0e-5
+            img_other = reconstruct(acq_with_data, IterativeReconstruction(L1Image(0.01); maxit = 3, reltol = 0.0); scaling = FixedScaling(10 * bart_scale), verbosity = Silent())
+            @test !isapprox(img_other, img_bart; rtol = 1.0e-3)
         end
     end
 end
@@ -489,12 +496,15 @@ end
             acq = AcquisitionInfo(is3D = false, sensitivity_maps = smaps, subsampling = pattern)
             acq_with_data = simulate_acquisition(img_true, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
 
-            # Only the output shape is checked here, so a single iteration is enough -- 20 iterations
-            # bought no extra coverage, just a slower test.
-            img_norm = test_type_stable(Matrix{ComplexF32}, reconstruct(acq_with_data, IterativeReconstruction(L2Image(0.01); disable_operator_normalization = false, maxit = 1); verbosity = Silent()))
-            img_unnorm = test_type_stable(Matrix{ComplexF32}, reconstruct(acq_with_data, IterativeReconstruction(L2Image(0.01); disable_operator_normalization = true, maxit = 1); verbosity = Silent()))
+            # The switch only decides whether FISTA is handed the `Lf` estimated from `‖𝒜‖` or
+            # finds its own step; the problem, and so its unique minimizer, is the same.
+            reference = reconstruct(acq_with_data, IterativeReconstruction(L2Image(0.01); algorithm = CGNR(maxit = 500, tol = 1.0e-12)); verbosity = Silent())
+            relerr_to_reference(maxit, disable) = norm(
+                test_type_stable(Matrix{ComplexF32}, reconstruct(acq_with_data, IterativeReconstruction(L2Image(0.01); algorithm = FISTA(; maxit, tol = 0.0), disable_operator_normalization = disable); verbosity = Silent())) - reference
+            ) / norm(reference)
 
-            @test size(img_norm) == size(img_unnorm)
+            @test relerr_to_reference(500, false) < 1.0e-2
+            @test relerr_to_reference(100, true) < relerr_to_reference(5, true)
         end
 
         @testset "Task splitting control" begin
@@ -520,8 +530,8 @@ end
 
             # The two paths are the same computation in a different summation order, so they can
             # only agree to Float32 precision (eps ≈ 1.2e-7), and the order the reductions actually
-            # take depends on threading. 1e-10 was below what the element type can deliver and made
-            # this assertion flaky; 1e-5 still catches any real divergence between the paths.
+            # take depends on threading. 1e-5 allows for that and still catches any real divergence
+            # between the paths.
             @test norm(img_split - img_no_split) / norm(img_split) < 1.0e-5
 
             # Regularized case: slices are identical, so the per-slice median scale equals
@@ -546,11 +556,10 @@ end
             x₀_wrong = zeros(ComplexF32, nx, ny)
             @test_throws ArgumentError reconstruct(acq_ms, IterativeReconstruction(L2Image(0.01); maxit = 5); x₀ = x₀_wrong, verbosity = Silent())
 
-            # `reconstruct` must not write its solution back through the caller's `x₀`. The
-            # component path handed the arrays straight to `Variable`, which stores them by
-            # reference, so `solve`'s final write-back landed in the caller's arrays -- visible
-            # whenever `scale == 1` skips the reallocating rescale, and through the `@view`s the
-            # task-splitting path passes down.
+            # `reconstruct` must not write its solution back through the caller's `x₀`: `Variable`
+            # stores its array by reference and `solve` writes the solution into it. `NoScaling`
+            # skips the rescale that would copy `x₀`, and the task-splitting path passes `@view`s
+            # of it down. test_image_decomposition.jl checks the per-component `x₀`s the same way.
             x₀_keep = rand(ComplexF32, nx, ny, nslices)
             x₀_ref = copy(x₀_keep)
             reconstruct(acq_ms, IterativeReconstruction(L2Image(0.01); maxit = 5); x₀ = x₀_keep, scaling = NoScaling(), verbosity = Silent())
@@ -637,7 +646,7 @@ end
     img_threaded = reconstruct(acq, method; threaded = true, verbosity = Silent())
     img_serial = reconstruct(acq, method; threaded = false, verbosity = Silent())
     @test size(img_threaded) == (nx, ny, nslices)
-    @test img_threaded == img_serial
+    @test img_threaded ≈ img_serial rtol = 1.0e-5
 end
 
 @testitem "Threading scopes: BLAS is not a proxy for the process" tags = [:reconstruction, :minimizer] begin
@@ -977,7 +986,7 @@ end
     # The remaining `_reject_partitioned` guards, so that dropping one fails here rather than
     # returning a plausible image built from the wrong samples. Every entry point that indexes
     # k-space as a rectangle belongs in this list.
-    @test_throws ArgumentError pseudo_replica(acq, DirectReconstruction(); nreplicas = 2)
+    @test_throws "not supported for partitioned k-space" pseudo_replica(acq, DirectReconstruction(); replicas = 2)
     @test_throws ArgumentError reconstruct(
         acq,
         IterativeReconstruction(

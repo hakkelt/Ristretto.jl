@@ -127,8 +127,8 @@ end
     @test size(trace.values[end]) == size(img)
     @test trace.values[end] ≈ img
 
-    # With named dimensions the iterate is wrapped in the image's names, which failed outright
-    # while the auxiliary field was still part of it.
+    # With named dimensions the iterate is wrapped in the image's names; the auxiliary field is not
+    # part of it, so the names fit.
     named = simulate_acquisition(
         NamedDimsArray{(:x, :y)}(x_true), CartesianAcquisitionInfo(; is3D = false, image_size = size(x_true)); inverse_crime_check = false, keep_sensitivity_maps = true
     )

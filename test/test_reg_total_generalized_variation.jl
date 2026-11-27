@@ -60,8 +60,6 @@ using TestItems
     end
 
     @testset "get_affected_dims" begin
-        ksp = randn(ComplexF32, 8, 8, 4)
-        info = AcquisitionInfo(ksp; image_size = (8, 8))
         @test Ristretto.get_affected_dims(TotalGeneralizedVariation(0.1f0; dims = 2), 1:3) == 1:2
     end
 
@@ -268,8 +266,6 @@ end
     end
 
     @testset "get_affected_dims" begin
-        ksp = randn(ComplexF32, 6, 6, 6, 4)
-        info = AcquisitionInfo(ksp; image_size = (6, 6, 6))
         @test Ristretto.get_affected_dims(TotalGeneralizedVariation(0.1f0; dims = 3), 1:4) == 1:3
     end
 
