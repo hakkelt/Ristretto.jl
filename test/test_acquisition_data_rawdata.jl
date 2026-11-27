@@ -231,46 +231,114 @@ end
         @test_throws ArgumentError AcquisitionInfo(raw)
     end
 
-    @testset "two profiles on one k-space line are rejected, naming both" begin
-        # Calibration lines written on the imaging grid: the second profile on ky step 1 would
-        # silently replace the first.
+    @testset "two image profiles on one k-space line are rejected, naming both" begin
+        # A calibration line that is also an imaging line is image k-space: a second profile on
+        # ky step 1 would silently replace the first.
         profiles = Profile[
             make_profile(ComplexF32[i + c * 1im for i in 1:4, c in 1:1]; step1, phase, center_sample = 2)
                 for step1 in 0:3, phase in 0:1
         ]
-        calibration = make_profile(ComplexF32[100 + i for i in 1:4, c in 1:1]; step1 = 1, phase = 1, center_sample = 2)
-        MRIBase.flag_set!(calibration, "ACQ_IS_PARALLEL_CALIBRATION")
-        raw = make_raw([vec(profiles); calibration]; encoded_size = (4, 4, 1), lim1 = Limit(0, 3, 2))
+        both = make_profile(ComplexF32[100 + i for i in 1:4, c in 1:1]; step1 = 1, phase = 1, center_sample = 2)
+        MRIBase.flag_set!(both, "ACQ_IS_PARALLEL_CALIBRATION")
+        MRIBase.flag_set!(both, "ACQ_IS_PARALLEL_CALIBRATION_AND_IMAGING")
+        raw = make_raw([vec(profiles); both]; encoded_size = (4, 4, 1), lim1 = Limit(0, 3, 2))
         @test_throws "profiles 6 and 9 are both on the k-space line kspace_encode_step_1 = 1, kspace_encode_step_2 = 0, phase = 1" AcquisitionInfo(raw)
-        @test_throws "profile 6: no flags; profile 9: flags ACQ_IS_PARALLEL_CALIBRATION" AcquisitionInfo(raw)
-
-        # A phase-correction echo is not k-space of the image: it is refused, by its flag, until
-        # the caller removes it.
-        phasecorr = make_profile(ComplexF32[200 + i for i in 1:4, c in 1:1]; step1 = 1, phase = 1, center_sample = 2)
-        MRIBase.flag_set!(phasecorr, "ACQ_IS_PHASECORR_DATA")
-        with_phasecorr = make_raw([phasecorr; vec(profiles)]; encoded_size = (4, 4, 1), lim1 = Limit(0, 3, 2))
-        @test_throws "profiles flagged as non-image data (1 ACQ_IS_PHASECORR_DATA)" AcquisitionInfo(with_phasecorr)
-        @test_throws "MRIBase.remove_raw_by_flags(raw, [\"ACQ_IS_PHASECORR_DATA\"])" AcquisitionInfo(with_phasecorr)
-        without = MRIBase.remove_raw_by_flags(with_phasecorr, ["ACQ_IS_PHASECORR_DATA"])
-        @test unname(AcquisitionInfo(without).kspace_data)[:, 2, 1, 2] == ComplexF32[i + 1im for i in 1:4]
-
-        # Noise profiles are still skipped.
-        noise = make_profile(ComplexF32[300 + i for i in 1:4, c in 1:1]; step1 = 1, phase = 1, center_sample = 2)
-        MRIBase.flag_set!(noise, "ACQ_IS_NOISE_MEASUREMENT")
-        with_noise = make_raw([noise; vec(profiles)]; encoded_size = (4, 4, 1), lim1 = Limit(0, 3, 2))
-        @test unname(AcquisitionInfo(with_noise).kspace_data)[:, 2, 1, 2] == ComplexF32[i + 1im for i in 1:4]
+        @test_throws "profile 6: no flags; profile 9: flags ACQ_IS_PARALLEL_CALIBRATION_AND_IMAGING" AcquisitionInfo(raw)
 
         # Some exporters flag every imaging profile as a surface-coil correction scan; those stay.
         surface = deepcopy(vec(profiles))
         foreach(p -> MRIBase.flag_set!(p, "ACQ_IS_SURFACECOILCORRECTIONSCAN_DATA"), surface)
         @test size(AcquisitionInfo(make_raw(surface; encoded_size = (4, 4, 1), lim1 = Limit(0, 3, 2))).kspace_data) == (4, 4, 1, 2)
-
-        # Without it, the imaging lines alone build as before.
-        imaging = MRIBase.remove_raw_by_flags(raw, ["ACQ_IS_PARALLEL_CALIBRATION"])
-        @test size(AcquisitionInfo(imaging).kspace_data) == (4, 4, 1, 2)
     end
 end
 
+@testitem "AcquisitionInfo(::MRIBase.RawAcquisitionData) — extra profiles" tags = [:extension, :acquisition] setup = [RawAcqHelpers] begin
+    using MRIBase
+    using MRIBase: Profile, Limit
+
+    flagged(p, flags...) = (foreach(f -> MRIBase.flag_set!(p, f), flags); p)
+    # Four imaging lines of 8 samples, 2 coils, two slices; the encoding centre is line 2.
+    imaging = Profile[
+        make_profile(ComplexF32[i + 10c + 100s for i in 1:8, c in 1:2]; step1, slice = s, center_sample = 4)
+            for step1 in 0:3, s in 0:1
+    ]
+    noise = [flagged(make_profile(fill(ComplexF32(n), 16, 2)), "ACQ_IS_NOISE_MEASUREMENT") for n in 1:3]
+    # A calibration block of 4-sample readouts, with 1 sample discarded at either end of 6.
+    calibration = [
+        flagged(
+            make_profile(ComplexF32[1000 + i for i in 1:6, c in 1:2]; step1, slice = s, center_sample = 3, discard_pre = 1, discard_post = 1),
+            "ACQ_IS_PARALLEL_CALIBRATION",
+        ) for step1 in 1:2, s in 0:1
+    ]
+    phasecorr = flagged(make_profile(ones(ComplexF32, 8, 2); step1 = 2, center_sample = 4), "ACQ_IS_PHASECORR_DATA")
+    navigator = flagged(make_profile(ones(ComplexF32, 8, 2); center_sample = 4), "ACQ_IS_NAVIGATION_DATA")
+    # Calibration profiles of another readout length form a group of their own.
+    long_calibration = flagged(make_profile(ones(ComplexF32, 12, 2); step1 = 2, center_sample = 6), "ACQ_IS_PARALLEL_CALIBRATION")
+    raw = make_raw(
+        [noise; vec(imaging)[1:4]; vec(calibration); phasecorr; vec(imaging)[5:8]; navigator; long_calibration];
+        encoded_size = (8, 4, 1), lim1 = Limit(0, 3, 2),
+    )
+    acq = AcquisitionInfo(raw)
+
+    @test size(acq.kspace_data) == (8, 4, 2, 2)
+    groups = extra_profiles(acq)
+    @test [g.kind for g in groups] == [:noise, :calibration, :phase_correction, :navigator, :calibration]
+    @test extra_profiles(acq, :noise) == groups[1:1]
+    @test extra_profiles(acq, :dummy_scan) == ProfileGroup[]
+
+    n = only(extra_profiles(acq, :noise))
+    @test size(n.samples) == (16, 2, 3)
+    @test n.samples[1, 1, :] == ComplexF32[1, 2, 3]
+    # A centre sample of 0 records no centre.
+    @test isnothing(n.center_sample)
+
+    c = groups[2]
+    @test size(c.samples) == (4, 2, 4)
+    @test c.samples[:, 1, 1] == ComplexF32[1002, 1003, 1004, 1005]
+    @test c.center_sample == 2
+    # Encode steps are offsets from the encoding centre.
+    @test c.counters.ky == [-1, 0, -1, 0]
+    @test c.counters.slice == [0, 0, 1, 1]
+    @test all(f -> f & MRIBase.ACQ_IS_PARALLEL_CALIBRATION != 0, c.flags)
+    @test size(groups[5].samples) == (12, 2, 1)
+    @test groups[3].counters.ky == [0]
+
+    # Copies share the groups; task acquisitions and an explicit keyword replace them.
+    @test extra_profiles(AcquisitionInfo(acq; image_size = (8, 4))) === groups
+    @test isempty(extra_profiles(AcquisitionInfo(acq; extra_profiles = ProfileGroup[])))
+    @test occursin("extra_profiles=[noise: 16×2×3", sprint(show, acq))
+
+    # A separate calibration scan numbers its lines in its own grid: offsets from its middle line.
+    separate = [
+        flagged(make_profile(ones(ComplexF32, 4, 2); step1, center_sample = 2), "ACQ_IS_PARALLEL_CALIBRATION")
+            for step1 in 0:1
+    ]
+    raw_separate = make_raw(
+        [vec(imaging)[1:4]; separate]; encoded_size = (8, 4, 1), lim1 = Limit(0, 3, 2), calibrationMode = "separate"
+    )
+    @test only(extra_profiles(AcquisitionInfo(raw_separate), :calibration)).counters.ky == [-1, 0]
+
+    # A calibration line that is also an imaging line is in both the k-space and the calibration
+    # group; a phase-correction profile flagged so is phase correction only.
+    shared = deepcopy(vec(imaging)[1:4])
+    flagged(shared[3], "ACQ_IS_PARALLEL_CALIBRATION_AND_IMAGING")
+    pc_shared = flagged(
+        make_profile(ones(ComplexF32, 8, 2); step1 = 1, center_sample = 4),
+        "ACQ_IS_PHASECORR_DATA", "ACQ_IS_PARALLEL_CALIBRATION_AND_IMAGING",
+    )
+    acq_shared = AcquisitionInfo(make_raw([shared; pc_shared]; encoded_size = (8, 4, 1), lim1 = Limit(0, 3, 2)))
+    @test size(acq_shared.kspace_data) == (8, 4, 2)
+    @test acq_shared.kspace_data[:, 3, :] == shared[3].data
+    cs = only(extra_profiles(acq_shared, :calibration))
+    @test cs.counters.ky == [0]
+    @test cs.samples[:, :, 1] == shared[3].data
+    @test only(extra_profiles(acq_shared, :phase_correction)).counters.ky == [-1]
+
+    # A group whose coil count is not the k-space's is refused.
+    @test_throws "extra profile group 1 (noise) has 3 coils, the k-space 2" AcquisitionInfo(
+        acq; extra_profiles = [ProfileGroup(:noise, zeros(ComplexF32, 4, 3, 1))]
+    )
+end
 @testitem "AcquisitionInfo(::MRIBase.RawAcquisitionData) — header" tags = [:extension, :acquisition] setup = [RawAcqHelpers] begin
     using Test
     using Ristretto

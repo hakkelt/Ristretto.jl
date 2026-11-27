@@ -8,7 +8,7 @@
 # splits the direct reconstruction into one task per (coil, frame).
 #
 # This file still carries its noise-adjustment profiles (32 of them), which is what makes it
-# the example for `estimate_noise_covariance` + `prewhiten`. Because the acquisition is
+# the example for `prewhiten`: `AcquisitionInfo` keeps them as `:noise` extra profiles. Because the acquisition is
 # genuinely undersampled, the temporal-Fourier sparsity of `L1TemporalFourier` is the
 # regularizer that suits it: cardiac motion is periodic, so the x-f representation is sparse.
 #
@@ -38,10 +38,13 @@ x = reconstruct(acq)
 report("direct, all coils/frames", x)
 save_image("ocmr_cine_undersampled_direct", x)
 
-# Prewhitening needs the noise profiles the exporter kept alongside the image profiles.
-Ψ = noise_covariance(raw)
-acq = Ψ === nothing ? acq : prewhiten(acq, Ψ)
-Ψ === nothing || println("  prewhitened with a $(size(Ψ)) noise covariance")
+# Prewhitening estimates the noise covariance from the noise profiles the exporter kept alongside
+# the image profiles.
+noise = extra_profiles(acq, :noise)
+if !isempty(noise)
+    acq = prewhiten(acq)
+    println("  prewhitened, noise covariance from $(sum(g -> size(g.samples, 3), noise)) noise profiles")
+end
 
 # 24 channels are more than this matrix needs; compress before the iterative solve.
 acq = compress_coils(acq, 8; method = SVDCompression())

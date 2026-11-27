@@ -8,6 +8,7 @@
             shifted_kspace_dims::Tuple=(),
             shifted_image_dims::Tuple=(),
             header=nothing,
+            extra_profiles=ProfileGroup[],
     )
 
 Configuration container for Cartesian MRI acquisition and encoding settings.
@@ -19,6 +20,9 @@ index 1.
 
 `header` is the metadata: a [`Header`](@ref), stored as given, or keywords for one as a
 `NamedTuple` or another dictionary. An empty header is created when none is given.
+
+`extra_profiles` holds the [`ProfileGroup`](@ref)s carried next to the k-space (noise and
+calibration scans, say), each with the coil count of the k-space; see [`extra_profiles`](@ref).
 
 `subsampling` may be a single pattern shared by the whole acquisition, or an *array of patterns*,
 one per batch element (a different ky mask per frame). In the latter case `kspace_data` is a dense
@@ -34,8 +38,9 @@ struct CartesianAcquisitionInfo{K, I, S, Sub, SD, ID} <: AcquisitionInfo
     shifted_kspace_dims::SD
     shifted_image_dims::ID
     header::Header
+    extra_profiles::Vector{ProfileGroup}
 
-    function CartesianAcquisitionInfo(ksp, is3D, img_size, smaps, subs, sK, sI, hdr = nothing)
+    function CartesianAcquisitionInfo(ksp, is3D, img_size, smaps, subs, sK, sI, hdr = nothing, extra = nothing)
         img_size = _to_image_size(img_size)
         if !isnothing(subs)
             if !isnothing(ksp)
@@ -113,10 +118,18 @@ struct CartesianAcquisitionInfo{K, I, S, Sub, SD, ID} <: AcquisitionInfo
             end
         end
 
+        extra = _to_extra_profiles(extra)
+        if !isempty(extra)
+            position = (isnothing(subs) ? length(img_size) : _get_subsampled_dims_count(subs)) + 1
+            # Behind a dynamic call: the groups' array types are not known to inference, and the
+            # constructor itself stays statically dispatched.
+            Base.invokelatest(_check_extra_profiles, extra, ksp, _kspace_coil_count(ksp, position, !isnothing(ksp) && ndims(ksp) >= position))
+        end
+
         hdr = _to_header(hdr)
         _complete_geometry!(hdr, img_size)
         return new{typeof(ksp), typeof(img_size), typeof(smaps), typeof(subs), typeof(sK), typeof(sI)}(
-            ksp, is3D, img_size, smaps, subs, sK, sI, hdr
+            ksp, is3D, img_size, smaps, subs, sK, sI, hdr, extra
         )
     end
 end
@@ -148,7 +161,8 @@ CartesianAcquisitionInfo(
     shifted_kspace_dims::Union{Tuple, Integer, Symbol} = (),
     shifted_image_dims::Union{Tuple, Integer, Symbol} = (),
     header = nothing,
-) = CartesianAcquisitionInfo(kspace_data, is3D, image_size, sensitivity_maps, subsampling, shifted_kspace_dims, shifted_image_dims, header)
+    extra_profiles = nothing,
+) = CartesianAcquisitionInfo(kspace_data, is3D, image_size, sensitivity_maps, subsampling, shifted_kspace_dims, shifted_image_dims, header, extra_profiles)
 
 CartesianAcquisitionInfo(;
     kspace_data = nothing,
@@ -159,7 +173,8 @@ CartesianAcquisitionInfo(;
     shifted_kspace_dims::Union{Tuple, Integer, Symbol} = (),
     shifted_image_dims::Union{Tuple, Integer, Symbol} = (),
     header = nothing,
-) = CartesianAcquisitionInfo(kspace_data, is3D, image_size, sensitivity_maps, subsampling, shifted_kspace_dims, shifted_image_dims, header)
+    extra_profiles = nothing,
+) = CartesianAcquisitionInfo(kspace_data, is3D, image_size, sensitivity_maps, subsampling, shifted_kspace_dims, shifted_image_dims, header, extra_profiles)
 
 
 function _check_smaps(smaps, ksp, subs, is3D, img_size)
@@ -272,6 +287,7 @@ function _get_acq_info_meta(info::CartesianAcquisitionInfo)
         end
         push!(meta, "shifted_image_dims=$shifted_image_dims")
     end
+    append!(meta, _extra_profiles_meta(info.extra_profiles))
     return meta
 end
 

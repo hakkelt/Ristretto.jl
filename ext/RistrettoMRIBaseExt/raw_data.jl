@@ -1,32 +1,94 @@
-# Noise profiles are skipped: they calibrate the receiver (see the prewhitening helpers) and are
-# not k-space. Any other profile ISMRMRD marks as something other than image k-space is an error
-# rather than silently dropped or written into the k-space array; the caller removes it by its
-# flag. Parallel-imaging calibration profiles are k-space and pass, and so do profiles flagged
-# ACQ_IS_SURFACECOILCORRECTIONSCAN_DATA: some exporters (the GE files on mridata.org) set that
-# flag on every imaging profile.
-const _NON_IMAGE_FLAGS = (
-    "ACQ_IS_NAVIGATION_DATA", "ACQ_IS_PHASECORR_DATA", "ACQ_IS_HPFEEDBACK_DATA",
-    "ACQ_IS_DUMMYSCAN_DATA", "ACQ_IS_RTFEEDBACK_DATA", "ACQ_IS_PHASE_STABILIZATION_REFERENCE",
-    "ACQ_IS_PHASE_STABILIZATION",
+# The kind of `ProfileGroup` a profile is filed under, from its ISMRMRD flags, the first matching
+# flag deciding. Calibration comes last, so a phase-correction or navigator profile inside a
+# calibration block is filed by what it is. Profiles flagged ACQ_IS_SURFACECOILCORRECTIONSCAN_DATA
+# are image k-space: some exporters (the GE files on mridata.org) set that flag on every imaging
+# profile.
+const _KIND_FLAGS = (
+    (:noise, "ACQ_IS_NOISE_MEASUREMENT"),
+    (:phase_correction, "ACQ_IS_PHASECORR_DATA"),
+    (:navigator, "ACQ_IS_NAVIGATION_DATA"),
+    (:dummy_scan, "ACQ_IS_DUMMYSCAN_DATA"),
+    (:rt_feedback, "ACQ_IS_RTFEEDBACK_DATA"),
+    (:hp_feedback, "ACQ_IS_HPFEEDBACK_DATA"),
+    (:phase_stabilization_reference, "ACQ_IS_PHASE_STABILIZATION_REFERENCE"),
+    (:phase_stabilization, "ACQ_IS_PHASE_STABILIZATION"),
+    (:calibration, "ACQ_IS_PARALLEL_CALIBRATION"),
 )
 
-function _image_profiles(raw::RawAcquisitionData)
-    profiles = filter(p -> !flag_is_set(p, "ACQ_IS_NOISE_MEASUREMENT"), raw.profiles)
-    @argcheck !isempty(profiles) "RawAcquisitionData contains no image profiles (all are noise measurements)"
-    found = [(f, count(p -> flag_is_set(p, f), profiles)) for f in _NON_IMAGE_FLAGS]
-    filter!(fc -> fc[2] > 0, found)
-    if !isempty(found)
-        names = join(("$(c) $(f)" for (f, c) in found), ", ")
-        flags = join(("\"$(f)\"" for (f, _) in found), ", ")
-        throw(
-            ArgumentError(
-                "RawAcquisitionData holds profiles flagged as non-image data ($(names)), which " *
-                    "are not k-space samples of the image. Remove them first, e.g. with " *
-                    "MRIBase.remove_raw_by_flags(raw, [$(flags)])."
-            )
-        )
+# The extra-profile kind of `p` (`nothing` for none) and whether it is image k-space. A
+# calibration line that is also an imaging line (ACQ_IS_PARALLEL_CALIBRATION_AND_IMAGING) is both,
+# so that the calibration group holds the whole fully sampled block, as the reference data of an
+# ISMRMRD reconstruction does.
+function _profile_kind(p)
+    shared = flag_is_set(p, "ACQ_IS_PARALLEL_CALIBRATION_AND_IMAGING")
+    for (kind, flag) in _KIND_FLAGS
+        flag_is_set(p, flag) || (kind === :calibration && shared) || continue
+        return kind, kind === :calibration && shared
     end
-    return profiles
+    return nothing, true
+end
+
+# The image profiles of `raw`, and the extra profiles paired with their kind.
+function _split_profiles(raw::RawAcquisitionData)
+    kinds = map(_profile_kind, raw.profiles)
+    image = raw.profiles[last.(kinds)]
+    @argcheck !isempty(image) "RawAcquisitionData contains no image profiles, only $(join(unique(first.(kinds)), ", ")) profiles"
+    extra = [(k, p) for ((k, _), p) in zip(kinds, raw.profiles) if !isnothing(k)]
+    return image, extra
+end
+
+# The non-image profiles as `ProfileGroup`s, one per kind and readout shape, in the order each first
+# appears. Samples are trimmed by `discard_pre`/`discard_post` as the k-space is, and the centre
+# sample counted in the trimmed readout; a centre sample of 0 is how exporters write "not recorded",
+# so it is kept as unknown. Encode steps become offsets from the encoding centre, except for the
+# calibration profiles of a separate calibration scan (MRD `calibrationMode = "separate"`), which
+# number their lines in a grid of their own: theirs are offsets from the middle of the encode steps
+# they cover. `D` is the number of trajectory coordinates of a non-Cartesian acquisition (`nothing`
+# for Cartesian): a profile with as many trajectory rows keeps its trajectory.
+function _profile_groups(raw::RawAcquisitionData, extra, lim1::Limit, lim2::Limit, D)
+    centres = Dict{Symbol, Tuple{Int, Int}}()
+    calibration = [p for (kind, p) in extra if kind === :calibration]
+    if lowercase(String(get(raw.params, "calibrationMode", ""))) == "separate" && !isempty(calibration)
+        middle(f) = ((lo, hi) = extrema(Int(getfield(p.head.idx, f)) for p in calibration); lo + (hi - lo + 1) ÷ 2)
+        centres[:calibration] = (middle(:kspace_encode_step_1), middle(:kspace_encode_step_2))
+    end
+    order = Any[]
+    members = Dict{Any, Vector{Any}}()
+    for (kind, p) in extra
+        pre, post = Int(p.head.discard_pre), Int(p.head.discard_post)
+        ns = size(p.data, 1) - pre - post
+        c = Int(p.head.center_sample) - pre
+        c = (Int(p.head.center_sample) == 0 || !(0 <= c < ns)) ? nothing : c
+        dt = Float64(p.head.sample_time_us)
+        key = (kind, ns, size(p.data, 2), c, dt > 0 ? dt : nothing, !isnothing(D) && size(p.traj, 1) >= D)
+        haskey(members, key) || (push!(order, key); members[key] = Any[])
+        push!(members[key], p)
+    end
+    return ProfileGroup[
+        _profile_group(key, members[key], get(centres, key[1], (Int(lim1.center), Int(lim2.center))), D)
+            for key in order
+    ]
+end
+
+function _profile_group((kind, ns, nc, c, dt, has_traj), ps, (centre1, centre2), D)
+    T = eltype(first(ps).data)
+    samples = Array{T}(undef, ns, nc, length(ps))
+    traj = has_traj ? Array{real(T)}(undef, D, ns, length(ps)) : nothing
+    for (j, p) in pairs(ps)
+        rows = (Int(p.head.discard_pre) + 1):(size(p.data, 1) - Int(p.head.discard_post))
+        samples[:, :, j] .= @view p.data[rows, :]
+        has_traj && (traj[:, :, j] .= @view p.traj[1:D, rows])
+    end
+    counter(f) = [Int(getfield(p.head.idx, f)) for p in ps]
+    counters = (;
+        ky = counter(:kspace_encode_step_1) .- centre1,
+        kz = counter(:kspace_encode_step_2) .- centre2,
+        slice = counter(:slice), contrast = counter(:contrast), phase = counter(:phase),
+        repetition = counter(:repetition), set = counter(:set), average = counter(:average),
+        segment = counter(:segment),
+    )
+    flags = [UInt64(p.head.flags) for p in ps]
+    return ProfileGroup(kind, samples; counters, flags, center_sample = c, sample_time_us = dt, trajectory = traj)
 end
 
 """
@@ -71,13 +133,25 @@ Derived automatically:
   more than one slice (multi-slab 3D) are not supported (`:z` cannot coexist with 3D k-space) —
   filter `raw.profiles` yourself and construct a `CartesianAcquisitionInfo` slab-by-slab instead.
 
-Noise profiles (`ACQ_IS_NOISE_MEASUREMENT`) are skipped. Profiles flagged as other non-image data
-(navigator, phase-correction, dummy-scan, feedback or phase-stabilization) are an `ArgumentError`
-listing the flags: remove them first, e.g. with
-`MRIBase.remove_raw_by_flags(raw, ["ACQ_IS_PHASECORR_DATA"])`. Two Cartesian profiles on the same
-k-space line (the same encode steps and counters) are an `ArgumentError` naming both profiles and their flags, since only one could be stored. Calibration
-profiles written on the imaging grid (`ACQ_IS_PARALLEL_CALIBRATION`) are the usual cause: remove
-them first, e.g. with `MRIBase.remove_raw_by_flags(raw, ["ACQ_IS_PARALLEL_CALIBRATION"])`.
+Profiles that are not image k-space are kept as the acquisition's [`extra_profiles`](@ref Ristretto.extra_profiles),
+one [`ProfileGroup`](@ref Ristretto.ProfileGroup) per kind and readout shape: noise
+(`ACQ_IS_NOISE_MEASUREMENT`, kind `:noise`), parallel-imaging calibration
+(`ACQ_IS_PARALLEL_CALIBRATION`, `:calibration`),
+phase correction (`:phase_correction`), navigators (`:navigator`), dummy scans (`:dummy_scan`),
+feedback (`:rt_feedback`, `:hp_feedback`) and phase stabilization (`:phase_stabilization`,
+`:phase_stabilization_reference`). Their samples are trimmed by `discard_pre`/`discard_post`, their
+encode steps stored as offsets from the encoding centre. Calibration profiles that are also imaging
+profiles (`ACQ_IS_PARALLEL_CALIBRATION_AND_IMAGING`) are both: they stay in the k-space and are
+copied into the `:calibration` group, which so holds the whole calibration block. A profile flagged
+both phase correction (or another kind) and calibration is filed under that other kind only. A separate calibration scan
+(`calibrationMode = "separate"` in the MRD header) numbers its lines in a grid of its own, so its
+offsets are taken from the middle of the lines it covers instead. [`prewhiten(acq)`](@ref Ristretto.prewhiten)
+reads the noise groups, and [`estimate_sensitivities`](@ref Ristretto.estimate_sensitivities) the
+calibration groups when asked to (`calibration = :extra_profiles`). The readout dwell time of the
+image profiles is recorded in the header as `:sample_time_us` when the file gives one.
+
+Two Cartesian image profiles on the same k-space line (the same encode steps and counters) are an
+`ArgumentError` naming both profiles and their flags, since only one could be stored.
 
 Not derivable, so it must be passed explicitly if needed:
 - `sensitivity_maps`: `RawAcquisitionData` carries no coil sensitivity information.
@@ -135,6 +209,7 @@ function _raw_header(raw::RawAcquisitionData, profiles, img_size)
     isnothing(f) || f <= 0 || (h.field_strength = f / _GAMMA_HZ_PER_T)
 
     head = first(profiles).head
+    head.sample_time_us > 0 && (h[:sample_time_us] = Float64(head.sample_time_us))
     R = Float64[collect(head.read_dir) collect(head.phase_dir) collect(head.slice_dir)]
     if all(c -> norm(c) > 0.5, eachcol(R))
         h.orientation = R
@@ -201,11 +276,8 @@ function _duplicate_line_error(p, m, q, n, batch_names)
     throw(
         ArgumentError(
             "profiles $(m) and $(n) are both on the k-space line $(counters) " *
-                "(profile $(m): $(flags(p)); profile $(n): $(flags(q))). Only one can be stored. " *
-                "Calibration profiles (ACQ_IS_PARALLEL_CALIBRATION) written on the imaging grid are " *
-                "the usual cause: remove them from raw.profiles, e.g. with " *
-                "MRIBase.remove_raw_by_flags(raw, [\"ACQ_IS_PARALLEL_CALIBRATION\"]), and build " *
-                "the calibration data separately."
+                "(profile $(m): $(flags(p)); profile $(n): $(flags(q))). Only one can be stored: " *
+                "remove one of them from raw.profiles, or give them different counters."
         )
     )
 end
@@ -217,7 +289,7 @@ const _COUNTER_FIELDS = Dict(
 _counter_value(idx, name) = Int(getfield(idx, _COUNTER_FIELDS[name]))
 
 function _cartesian_acquisition_info(raw::RawAcquisitionData; sensitivity_maps = nothing)
-    profiles = _image_profiles(raw)
+    profiles, extra = _split_profiles(raw)
 
     enc = Int.(raw.params["encodedSize"])
     nkx, nky, nkz_full = enc[1], enc[2], enc[3]
@@ -344,6 +416,7 @@ function _cartesian_acquisition_info(raw::RawAcquisitionData; sensitivity_maps =
         header = _raw_header(raw, profiles, image_size),
         sensitivity_maps,
         subsampling,
+        extra_profiles = _profile_groups(raw, extra, lim1, lim2, nothing),
     )
 end
 
@@ -367,9 +440,10 @@ end
 # Speech, which increments `repetition` per profile rather than per frame) arrives as one long
 # readout axis: split it into frames yourself if you want one image per frame.
 function _noncartesian_acquisition_info(raw::RawAcquisitionData; sensitivity_maps = nothing)
-    profiles = _image_profiles(raw)
+    profiles, extra = _split_profiles(raw)
 
     enc = Int.(raw.params["encodedSize"])
+    lim1 = get(raw.params, "enc_lim_kspace_encoding_step_1", Limit(0, 0, 0))::Limit
     lim2 = get(raw.params, "enc_lim_kspace_encoding_step_2", Limit(0, 0, 0))::Limit
     is3D = lim2.maximum > lim2.minimum
     D = is3D ? 3 : 2
@@ -469,5 +543,6 @@ function _noncartesian_acquisition_info(raw::RawAcquisitionData; sensitivity_map
         sensitivity_maps,
         image_size,
         header = _raw_header(raw, profiles, image_size),
+        extra_profiles = _profile_groups(raw, extra, lim1, lim2, D),
     )
 end

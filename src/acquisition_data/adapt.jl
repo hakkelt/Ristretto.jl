@@ -1,6 +1,7 @@
 # Moving an acquisition between host and device storage with `Adapt.adapt`.
 #
-# The k-space, the sensitivity maps and the density compensation move to the target storage;
+# The k-space, the sensitivity maps, the density compensation and the samples of the extra profile
+# groups move to the target storage;
 # the subsampling pattern and the trajectory stay on the host, because the operators built from
 # them (`GetIndex`, the NFFT plan) take host indices and a host trajectory on every storage, and
 # move to the device what they apply there.
@@ -12,6 +13,7 @@ Adapt.adapt_structure(to, info::CartesianAcquisitionInfo) = CartesianAcquisition
     info;
     kspace_data = _adapt_any(to, info.kspace_data),
     sensitivity_maps = _adapt_any(to, info.sensitivity_maps),
+    extra_profiles = _adapt_extra_profiles(to, info.extra_profiles),
 )
 
 Adapt.adapt_structure(to, info::NonCartesianAcquisitionInfo) = NonCartesianAcquisitionInfo(
@@ -19,7 +21,10 @@ Adapt.adapt_structure(to, info::NonCartesianAcquisitionInfo) = NonCartesianAcqui
     kspace_data = _adapt_any(to, info.kspace_data),
     sensitivity_maps = _adapt_any(to, info.sensitivity_maps),
     dcf = _adapt_any(to, info.dcf),
+    extra_profiles = _adapt_extra_profiles(to, info.extra_profiles),
 )
+
+_adapt_extra_profiles(to, groups) = ProfileGroup[_with_samples(g, _adapt_any(to, g.samples)) for g in groups]
 
 # The array wrappers whose storage is their parent's.
 const _ArrayWrapper = Union{NamedDimsArray, SubArray, Base.ReshapedArray, Base.ReinterpretArray}

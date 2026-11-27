@@ -94,7 +94,7 @@ export SPIRiT, SPIRiTConsistency
 export partial_fourier_band
 
 # Acquisition data and signal models
-export AcquisitionInfo, PartitionedKSpace
+export AcquisitionInfo, PartitionedKSpace, ProfileGroup, extra_profiles
 export TemporalBasis, KSpaceToImage
 
 # Image decomposition
@@ -149,6 +149,7 @@ public DEVICE_DISABLES_TASK_SPLITTING
 include("acquisition_data/partitioned_kspace.jl")
 include("acquisition_data/header.jl")
 include("acquisition_data/acquisition_info.jl")
+include("acquisition_data/profile_group.jl")
 include("acquisition_data/cartesian_acquisition_info.jl")
 include("acquisition_data/noncartesian_acquisition_info.jl")
 include("acquisition_data/acquisition_info_copy.jl")

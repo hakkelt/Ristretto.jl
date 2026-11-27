@@ -9,9 +9,9 @@
 #
 # Like every CMRxRecon-300 file it carries its auto-calibration lines as flagged profiles
 # mixed in with the imaging lines (540 of the 1185 profiles here), on the central
-# phase-encoding lines the imaging profiles also fill. `AcquisitionInfo` refuses two profiles on
-# one line, so the calibration profiles are removed first, by their flag;
-# `t1map_calibration_lines.jl` shows why.
+# phase-encoding lines the imaging profiles also fill. `AcquisitionInfo` keeps them apart from
+# the image k-space, as `:calibration` extra profiles, and the maps here come from the k-space
+# itself (`calibration = :kspace`); `t1map_calibration_lines.jl` shows why.
 #
 # Needs a Synapse token: `MRITestData.set_synapse_token!(...)` or `SYNAPSE_AUTH_TOKEN`.
 #
@@ -27,7 +27,6 @@ setup()
 
 raw = load_example(CMRXRECON300, "TestSet/P111/t2map")
 describe(raw)
-raw = MRIBase.remove_raw_by_flags(raw, ["ACQ_IS_PARALLEL_CALIBRATION"])
 
 acq = AcquisitionInfo(raw)
 describe(acq)
@@ -36,7 +35,7 @@ x = reconstruct(acq)
 report("direct, all coils/slices/preps", x)
 save_image("cmrx300_t2map_direct", x)
 
-acq1 = estimate_sensitivities(AcquisitionInfo(first_slab(raw)))
+acq1 = estimate_sensitivities(AcquisitionInfo(first_slab(raw)); calibration = :kspace)
 
 xs = reconstruct(acq1)
 report("SENSE, one slice/prep", xs)

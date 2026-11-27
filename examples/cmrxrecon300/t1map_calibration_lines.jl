@@ -11,14 +11,11 @@
 # declared 512-sample readout without being centred (its samples occupy bins 55–182), while its
 # header still says `center_sample = 256`.
 #
-# Assembled into one k-space, the ACS lines would land on top of the central imaging lines they
-# share, whichever comes last winning; where the ACS won, the centre of the encoded matrix would
-# end up empty and the sensitivity maps estimated from it all zero. `AcquisitionInfo` therefore
-# refuses a file with two profiles on one k-space line, and names them and their flags.
-#
-# The fix is to treat the two for what they are: separate acquisitions. Split on the flag,
-# reconstruct the imaging lines, and use the ACS block for calibration (recentred, since its
-# header is not to be trusted on that point).
+# `AcquisitionInfo` keeps them apart from the image k-space, as `:calibration` extra profiles. The
+# imaging lines alone leave the centre of the encoded matrix empty, so sensitivity maps estimated
+# from the k-space (`calibration = :kspace`) come out all zero. Estimating them from the
+# calibration profiles (`calibration = :extra_profiles`) would place each ACS readout by its
+# header's `center_sample`, which is wrong here: recentre the block by hand before using it.
 #
 # Needs a Synapse token: `MRITestData.set_synapse_token!(...)` or `SYNAPSE_AUTH_TOKEN`.
 #
@@ -47,25 +44,15 @@ println(
         "$(size(calibration[1].data, 1)), header center_sample = $(Int(calibration[1].head.center_sample))"
 )
 
-# Everything together: two profiles on one line, which AcquisitionInfo rejects.
-try
-    AcquisitionInfo(first_slab(raw))
-catch err
-    err isa ArgumentError || rethrow()
-    println("  imaging + calibration profiles: ", first(sprint(showerror, err), 160), "…")
-end
-
-# Split on the flag and the imaging lines behave like any other undersampled acquisition.
-imaging = typeof(raw)(raw.params, [p for p in raw.profiles if !is_calibration(p)])
-
-acq = AcquisitionInfo(imaging)
+acq = AcquisitionInfo(raw)
 describe(acq)
+println("  extra profiles: ", extra_profiles(acq))
 
 x = reconstruct(acq)
 report("direct, imaging lines only", x)
 save_image("cmrx300_t1map_direct", x)
 
-acq1 = estimate_sensitivities(AcquisitionInfo(first_slab(imaging)))
+acq1 = estimate_sensitivities(AcquisitionInfo(first_slab(raw)); calibration = :kspace)
 println("  maps from imaging profiles only: all zero = $(iszero(acq1.sensitivity_maps))")
 
 xs = reconstruct(acq1)

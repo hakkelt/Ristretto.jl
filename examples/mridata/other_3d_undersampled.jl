@@ -15,8 +15,9 @@
 # compressed k-space.
 #
 # Like mridata.org's 3D brain data it also holds a separate calibration scan, with a shorter
-# readout, so the profiles have to be split on `ACQ_IS_PARALLEL_CALIBRATION` before anything
-# can be assembled — see `brain_3d_with_calibration_block.jl` for that story in full.
+# readout, which `AcquisitionInfo` keeps next to the k-space as a `:calibration` extra profile
+# group and the maps are estimated from — see `brain_3d_with_calibration_block.jl` for that story
+# in full.
 #
 # This is the file to reach for when testing that a pipeline scales — nothing else in the
 # catalog combines a large 3D matrix, heavy undersampling and a high channel count.
@@ -35,12 +36,9 @@ raw = load_example(MRIDATA, "4a39e0bb-5c36-45a6-9c45-7415e054fb1b")
 describe(raw)
 println("  readout lengths present: $(sort(unique(size(p.data, 1) for p in raw.profiles)))")
 
-is_calibration(p) = MRIBase.flag_is_set(p, "ACQ_IS_PARALLEL_CALIBRATION")
-imaging = typeof(raw)(raw.params, [p for p in raw.profiles if !is_calibration(p)])
-println("  $(length(imaging.profiles)) imaging profiles, $(length(raw.profiles) - length(imaging.profiles)) calibration profiles")
-
-acq = AcquisitionInfo(imaging)
+acq = AcquisitionInfo(raw)
 describe(acq)
+println("  extra profiles: ", extra_profiles(acq))
 
 acq = compress_coils(acq, 4; method = SVDCompression())
 println("  compressed to $(size(acq.kspace_data, :coil)) virtual coils")
@@ -49,7 +47,7 @@ x = reconstruct(acq)
 report("direct 3D", x)
 save_image("mridata_mprage_direct", x; z = size(x, :z) ÷ 2)
 
-acq = estimate_sensitivities(acq)
+acq = estimate_sensitivities(acq; calibration = :extra_profiles)
 xs = reconstruct(acq)
 report("SENSE 3D", xs)
 save_image("mridata_mprage_sense", xs; z = size(xs, :z) ÷ 2)

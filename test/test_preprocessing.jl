@@ -723,3 +723,83 @@ end
     @test_throws "coil_dim = :coil is not a dimension" estimate_noise_covariance(noise; coil_dim = :coil)
     @test_throws "defaults to dimension 3, which the 1-dimensional data does not have" prewhiten(randn(ComplexF64, 8), ones(1, 1))
 end
+
+@testitem "Extra profiles follow the coil transforms and feed preprocessing" tags = [:preprocessing, :acquisition, :gpu] setup = [SyntheticCoils, GpuEnvSetup, GpuHelpers] begin
+    using Ristretto: CartesianAcquisitionInfo
+    using LinearAlgebra
+    using NamedDims
+
+    Nc, Nx, Ny = 4, 16, 16
+    A = randn(ComplexF32, Nc, Nc)
+    L = cholesky(Hermitian(A * A' + 0.2f0 * I)).L
+    img = NamedDimsArray{(:x, :y)}(randn(ComplexF32, Nx, Ny))
+    sens = NamedDimsArray{(:x, :y, :coil)}(synthetic_sensitivities(ComplexF32, Nx, Ny, Nc))
+    template = CartesianAcquisitionInfo(NamedDimsArray{(:kx, :ky, :coil)}(zeros(ComplexF32, Nx, Ny, Nc)); is3D = false, sensitivity_maps = sens)
+    ksp = unname(simulate_acquisition(img, template; inverse_crime_check = false).kspace_data)
+
+    # Noise, with the coil correlation L, and the central 8 lines of the k-space as calibration.
+    noise_samples = permutedims(reshape(L * randn(ComplexF32, Nc, 32 * 50), Nc, 32, 50), (2, 1, 3))
+    noise = ProfileGroup(:noise, noise_samples)
+    centre = (Ny ÷ 2 - 3):(Ny ÷ 2 + 4)
+    calibration = ProfileGroup(
+        :calibration, permutedims(ksp[:, centre, :], (1, 3, 2));
+        counters = (; ky = centre .- (Ny ÷ 2 + 1)), center_sample = Nx ÷ 2,
+    )
+    acq = CartesianAcquisitionInfo(NamedDimsArray{(:kx, :ky, :coil)}(ksp); is3D = false, extra_profiles = [noise, calibration])
+
+    @testset "prewhitening" begin
+        Ψ = estimate_noise_covariance(reshape(permutedims(noise_samples, (2, 1, 3)), Nc, :); coil_dim = 1)
+        white = prewhiten(acq)
+        @test white.kspace_data ≈ prewhiten(acq, Ψ).kspace_data
+        @test extra_profiles(white, :calibration)[1].samples ≈ prewhiten(calibration.samples, Ψ; coil_dim = 2)
+        # The whitened noise is kept, and white.
+        w = only(extra_profiles(white, :noise)).samples
+        @test estimate_noise_covariance(reshape(permutedims(w, (2, 1, 3)), Nc, :); coil_dim = 1) ≈ I atol = 1.0e-4
+        @test_throws "carries no :noise profiles" prewhiten(AcquisitionInfo(acq; extra_profiles = [calibration]))
+    end
+
+    @testset "coil compression" begin
+        C = coil_compression_matrix(acq, 2)
+        compressed = compress_coils(acq, 2)
+        @test size(compressed.kspace_data, :coil) == 2
+        @test extra_profiles(compressed, :noise)[1].samples ≈ compress_coils(noise_samples, C; coil_dim = 2)
+
+        # Per-readout matrices transform a group on the k-space readout exactly as the k-space lines
+        # it copies.
+        geometric = compress_coils(AcquisitionInfo(acq; extra_profiles = [calibration]), 2; method = GeometricCompression())
+        @test extra_profiles(geometric)[1].samples ≈ permutedims(unname(geometric.kspace_data)[:, centre, :], (1, 3, 2))
+        # The noise readout has 32 samples, the k-space 16.
+        @test_throws "the extra profiles of kind :noise (32 samples) do not sample the readout of the k-space (16 samples, centre sample 8)" compress_coils(
+            acq, 2; method = GeometricCompression()
+        )
+        @test_throws "SVDCompression()" compress_coils(acq, 2; method = GeometricCompression())
+        shifted = ProfileGroup(:calibration, calibration.samples; center_sample = 3)
+        @test_throws "centre sample 3" compress_coils(AcquisitionInfo(acq; extra_profiles = [shifted]), 2; method = GeometricCompression())
+    end
+
+    @testset "sensitivity estimation from calibration profiles" begin
+        method = SelfCalibrating(; calib_size = 8)
+        @test_throws "calibration = :kspace (the centre of the k-space) or calibration = :extra_profiles" estimate_sensitivities(acq; method)
+        @test_throws "calibration must be :kspace or :extra_profiles" estimate_sensitivities(acq; method, calibration = :noise)
+        from_kspace = estimate_sensitivities(acq; method, calibration = :kspace)
+        from_profiles = estimate_sensitivities(acq; method, calibration = :extra_profiles)
+        # The calibration lines are the central k-space lines, so both windows hold the same data.
+        @test from_profiles.sensitivity_maps ≈ from_kspace.sensitivity_maps
+        bare = AcquisitionInfo(acq; extra_profiles = ProfileGroup[])
+        @test estimate_sensitivities(bare; method).sensitivity_maps ≈ from_kspace.sensitivity_maps
+        @test_throws "carries no :calibration profiles" estimate_sensitivities(bare; method, calibration = :extra_profiles)
+    end
+
+    @testset "device storage" begin
+        for backend in all_backends()
+            @testset "$(backend.name)" begin
+                dev = to_device(backend, acq)
+                @test all(g -> Ristretto._is_device(g.samples), extra_profiles(dev))
+                @test isnothing(extra_profiles(dev)[1].trajectory)
+                white = prewhiten(dev)
+                @test Array(extra_profiles(white, :calibration)[1].samples) ≈ extra_profiles(prewhiten(acq), :calibration)[1].samples
+                @test_throws "both be in host memory or both in device memory" AcquisitionInfo(dev; extra_profiles = [noise])
+            end
+        end
+    end
+end

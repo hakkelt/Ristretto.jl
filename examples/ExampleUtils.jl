@@ -17,7 +17,7 @@ using Ristretto
 using Printf
 using Statistics
 
-export setup, load_example, first_slab, describe, save_image, report, noise_covariance
+export setup, load_example, first_slab, describe, save_image, report
 
 """
     setup()
@@ -99,19 +99,6 @@ function first_slab(raw)
         )
     )
     return typeof(raw)(raw.params, [p for p in raw.profiles if keep(p)])
-end
-
-"""
-    noise_covariance(raw)
-
-The coil noise covariance estimated from the noise-adjustment profiles, or `nothing` when
-the exporter dropped them. Feed it to [`prewhiten`](@ref).
-"""
-function noise_covariance(raw)
-    noise = [p for p in raw.profiles if (p.head.flags & (UInt64(1) << 18)) != 0]
-    isempty(noise) && return nothing
-    samples = cat((p.data for p in noise)...; dims = 1)
-    return estimate_noise_covariance(samples; coil_dim = 2)
 end
 
 """

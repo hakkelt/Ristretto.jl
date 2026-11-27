@@ -13,8 +13,9 @@
 #
 # CMRxRecon-300 also carries its auto-calibration lines as flagged profiles in the same file
 # (1920 of the 2560 profiles here), on central phase-encoding lines the imaging profiles also
-# fill. `AcquisitionInfo` refuses two profiles on one line, so the calibration profiles are
-# removed first, by their flag; `t1map_calibration_lines.jl` shows why.
+# fill. `AcquisitionInfo` keeps them apart from the image k-space, as `:calibration` extra
+# profiles, and the maps here come from the k-space itself (`calibration = :kspace`);
+# `t1map_calibration_lines.jl` shows why.
 #
 # With 30 channels, coil compression pays for itself before any iterative solve.
 #
@@ -32,7 +33,6 @@ setup()
 
 raw = load_example(CMRXRECON300, "TrainingSet/P003/cine_lax")
 describe(raw)
-raw = MRIBase.remove_raw_by_flags(raw, ["ACQ_IS_PARALLEL_CALIBRATION"])
 
 acq = AcquisitionInfo(raw)
 describe(acq)
@@ -44,7 +44,7 @@ save_image("cmrx300_cine_lax_direct", x)
 
 acq1 = AcquisitionInfo(first_slab(raw))
 acq1 = compress_coils(acq1, 8; method = SVDCompression())
-acq1 = estimate_sensitivities(acq1)
+acq1 = estimate_sensitivities(acq1; calibration = :kspace)
 
 xs = reconstruct(acq1)
 report("SENSE, one slice/phase", xs)

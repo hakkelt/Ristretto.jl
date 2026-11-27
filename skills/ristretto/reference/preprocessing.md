@@ -11,7 +11,13 @@ compute a DCF, and finally estimate sensitivities.
 ```julia
 Ψ   = estimate_noise_covariance(noise; coil_dim = nothing)   # Nc × Nc; coil dim :coil, else 3 (2D) / 4 (3D)
 acq = prewhiten(acq, Ψ; coil_dim = nothing)                  # also whitens attached maps; applies L⁻¹ with Ψ = LLᴴ
+acq = prewhiten(acq)                                         # Ψ from the acquisition's :noise extra profiles
 ```
+
+Every coil transform (`prewhiten`, `compress_coils`, `Adapt.adapt`) also transforms `extra_profiles(acq)`;
+the whitened noise stays attached. `GeometricCompression` throws for a group not on the k-space readout
+(other sample count, centre sample or dwell time, e.g. a longer noise scan): use `SVDCompression` or drop it
+with `AcquisitionInfo(acq; extra_profiles = filter(...))`.
 
 `prewhiten(data::AbstractArray, Ψ; coil_dim)` works on a bare array too.
 
@@ -42,9 +48,12 @@ acq  = estimate_sensitivities(acq; method = ESPIRiT(; calib_size = 24, kernel_si
 acq  = estimate_sensitivities(acq_nc; method = AdaptiveCombine(; kernel_size = 5),
            average_dims = (:time,), threaded = true)    # non-Cartesian
 maps = estimate_sensitivities(kspace; method, is3D = false, coil_dim = nothing, image_size = nothing)
+acq  = estimate_sensitivities(acq; calibration = :extra_profiles)   # maps from :calibration extra profiles (Cartesian)
 acq  = normalize_sensitivity_maps(acq; threshold = 1e-4, coil_dim = nothing)
 ```
 
+- An acquisition carrying `:calibration` extra profiles throws unless `calibration = :kspace` or
+  `calibration = :extra_profiles` is passed.
 - It returns a new acquisition with maps of size `acq.image_size` (the k-space is zero-padded if it covers
   less).
 - Every batch axis (`:z`, `:time`, …) gets its own set of maps, except the axes named in `average_dims`

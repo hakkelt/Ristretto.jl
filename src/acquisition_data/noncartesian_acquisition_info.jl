@@ -7,6 +7,7 @@
             image_size,
             header=nothing,
             frame_dims=nothing,
+            extra_profiles=ProfileGroup[],
     )
 
 Container for non-Cartesian MRI acquisition settings. The trajectory coordinates place the
@@ -17,6 +18,9 @@ FFT order with the origin at voxel 1.
 
 `header` is the metadata: a [`Header`](@ref), stored as given, or keywords for one as a
 `NamedTuple` or another dictionary. An empty header is created when none is given.
+
+`extra_profiles` holds the [`ProfileGroup`](@ref)s carried next to the k-space (noise and
+calibration scans, say), each with the coil count of the k-space; see [`extra_profiles`](@ref).
 
 The trajectory stores coordinate axes in its first dimension. Its remaining
 dimensions must match the non-coil k-space sample layout.
@@ -56,8 +60,9 @@ struct NonCartesianAcquisitionInfo{K, T, D, S, I, SD, ID} <: AcquisitionInfo
     is3D::Bool
     header::Header
     frame_dims::Union{Nothing, Int}
+    extra_profiles::Vector{ProfileGroup}
 
-    function NonCartesianAcquisitionInfo(ksp, traj, dcf, smaps, img_size, sK, sI, hdr = nothing, frame_dims = nothing)
+    function NonCartesianAcquisitionInfo(ksp, traj, dcf, smaps, img_size, sK, sI, hdr = nothing, frame_dims = nothing, extra = nothing)
         @argcheck !isnothing(traj) "trajectory must be provided"
         nd = ndims(traj)
         @argcheck nd > 1 "trajectory must have at least 2 dimensions"
@@ -123,11 +128,18 @@ struct NonCartesianAcquisitionInfo{K, T, D, S, I, SD, ID} <: AcquisitionInfo
 
         _check_same_storage(ksp, smaps, "sensitivity maps")
         _check_same_storage(ksp, dcf, "dcf")
+        extra = _to_extra_profiles(extra)
+        if !isempty(extra) && !isnothing(ksp)
+            position = ndims(traj) - something(frame_dims, 0)
+            # Behind a dynamic call: the groups' array types are not known to inference, and the
+            # constructor itself stays statically dispatched.
+            Base.invokelatest(_check_extra_profiles, extra, ksp, _kspace_coil_count(ksp, position, ndims(ksp) >= position + something(frame_dims, 0)))
+        end
         hdr = _to_header(hdr)
         _complete_geometry!(hdr, img_size)
         isnothing(frame_dims) || (frame_dims = Int(frame_dims))
         return new{typeof(ksp), typeof(traj), typeof(dcf), typeof(smaps), typeof(img_size), typeof(sK), typeof(sI)}(
-            ksp, traj, dcf, smaps, img_size, sK, sI, is3D, hdr, frame_dims
+            ksp, traj, dcf, smaps, img_size, sK, sI, is3D, hdr, frame_dims, extra
         )
     end
 end
@@ -142,7 +154,8 @@ NonCartesianAcquisitionInfo(
     shifted_image_dims::Union{Tuple, Integer, Symbol} = (),
     header = nothing,
     frame_dims::Union{Nothing, Integer} = nothing,
-) = NonCartesianAcquisitionInfo(kspace_data, trajectory, dcf, sensitivity_maps, image_size, shifted_kspace_dims, shifted_image_dims, header, frame_dims)
+    extra_profiles = nothing,
+) = NonCartesianAcquisitionInfo(kspace_data, trajectory, dcf, sensitivity_maps, image_size, shifted_kspace_dims, shifted_image_dims, header, frame_dims, extra_profiles)
 
 NonCartesianAcquisitionInfo(;
     kspace_data = nothing,
@@ -154,7 +167,8 @@ NonCartesianAcquisitionInfo(;
     shifted_image_dims::Union{Tuple, Integer, Symbol} = (),
     header = nothing,
     frame_dims::Union{Nothing, Integer} = nothing,
-) = NonCartesianAcquisitionInfo(kspace_data, trajectory, dcf, sensitivity_maps, image_size, shifted_kspace_dims, shifted_image_dims, header, frame_dims)
+    extra_profiles = nothing,
+) = NonCartesianAcquisitionInfo(kspace_data, trajectory, dcf, sensitivity_maps, image_size, shifted_kspace_dims, shifted_image_dims, header, frame_dims, extra_profiles)
 
 """
     _trajectory_frame_dims_count(trajectory, kspace) -> Int
@@ -226,6 +240,7 @@ function _get_acq_info_meta(info::NonCartesianAcquisitionInfo)
     if !isnothing(info.sensitivity_maps)
         push!(meta, "sensitivity_maps=$(eltype(info.sensitivity_maps))<$(join(size(info.sensitivity_maps), "×"))>")
     end
+    append!(meta, _extra_profiles_meta(info.extra_profiles))
     return meta
 end
 

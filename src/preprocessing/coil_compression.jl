@@ -228,7 +228,8 @@ _coil_compression_matrix(method::CoilCompression, data, n_virtual, c_idx) =
     compress_coils(data::AbstractArray, C::AbstractArray; coil_dim = nothing, image_space = nothing)
 
 Compress multi-coil k-space data to fewer virtual channels and return the compressed acquisition
-(or array). An acquisition's sensitivity maps, if it has any, are compressed with the same matrix.
+(or array). An acquisition's sensitivity maps, if it has any, and its [`extra_profiles`](@ref) are compressed
+with the same matrix.
 
 With a channel count `n_virtual` the compression matrix is computed from the data by `method`
 ([`SVDCompression`](@ref) or [`GeometricCompression`](@ref)). With a matrix `C`, as returned by
@@ -249,7 +250,11 @@ per-readout matrix throw. The acquisition methods and `compress_coils(data, n_vi
 themselves. Image-space data is taken to be centered along the readout, as Ristretto's sensitivity
 maps are; the acquisition method also handles maps stored in FFT order along `:x` (`:x` listed in
 `shifted_image_dims`). Per-readout compression is defined for Cartesian data
-only; a non-Cartesian acquisition throws.
+only; a non-Cartesian acquisition throws. It applies to an extra profile group only when the group
+samples the readout of the k-space: the same sample count, and the same centre sample and dwell
+time (the header's `:sample_time_us`) where both the group and the acquisition record them. A
+group on another readout, such as a noise scan of another length, throws; compress with
+`SVDCompression` instead, or remove the group from the acquisition first.
 
 # Example
 ```julia
@@ -288,8 +293,48 @@ function compress_coils(acq::AcquisitionInfo, C::AbstractArray)
         C_maps = per_readout && _x_in_fft_order(acq) ? ifftshift(_to_host(C), 3) : C
         compress_coils(acq.sensitivity_maps, C_maps; coil_dim = _maps_coil_dim(acq), image_space = true)
     end
-    return AcquisitionInfo(acq; kspace_data = compressed_ksp, sensitivity_maps = compressed_sens)
+    extra = ProfileGroup[_compress_group(acq, g, C) for g in acq.extra_profiles]
+    return AcquisitionInfo(acq; kspace_data = compressed_ksp, sensitivity_maps = compressed_sens, extra_profiles = extra)
 end
+
+_compress_group(acq, g::ProfileGroup, C::AbstractMatrix) = _with_samples(g, compress_coils(g.samples, C; coil_dim = 2))
+
+# A per-readout matrix belongs to a position along the k-space readout, so it applies to a group
+# only when the group samples that same readout: as many samples, the k-space centre at the same
+# sample, and the same dwell time. The centre and the dwell time are compared where both sides
+# record them.
+function _compress_group(acq, g::ProfileGroup, C::AbstractArray)
+    nx = size(C, 3)
+    centre = _readout_centre(acq)
+    dwell = get(header(acq), :sample_time_us, nothing)
+    matches = size(g.samples, 1) == nx &&
+        (isnothing(centre) || isnothing(g.center_sample) || g.center_sample == centre) &&
+        (isnothing(dwell) || isnothing(g.sample_time_us) || isapprox(g.sample_time_us, dwell; rtol = 1.0e-6))
+    if !matches
+        describe(n, c, d) = "$n samples" * (isnothing(c) ? "" : ", centre sample $c") * (isnothing(d) ? "" : ", dwell time $d µs")
+        throw(
+            ArgumentError(
+                "GeometricCompression has one compression matrix per readout position, and the extra profiles " *
+                    "of kind :$(g.kind) ($(describe(size(g.samples, 1), g.center_sample, g.sample_time_us))) do not " *
+                    "sample the readout of the k-space ($(describe(nx, centre, dwell))). Compress with " *
+                    "SVDCompression(), or remove the group first: " *
+                    "AcquisitionInfo(acq; extra_profiles = filter(g -> g.kind !== :$(g.kind), extra_profiles(acq)))."
+            )
+        )
+    end
+    return _with_samples(g, compress_coils(g.samples, C; coil_dim = 2, image_space = false))
+end
+
+# The 0-based sample of the k-space readout at the k-space centre, when the subsampling says where
+# the stored readout lies in the encoded one.
+function _readout_centre(acq::CartesianAcquisitionInfo)
+    nkx = acq.image_size[1]
+    spec = isnothing(acq.subsampling) ? Colon() : first(_normalize_subsampling(acq.subsampling))
+    spec isa Colon && return nkx ÷ 2
+    spec isa AbstractUnitRange && return nkx ÷ 2 + 1 - first(spec)
+    return nothing
+end
+_readout_centre(acq) = nothing
 
 function _x_in_fft_order(acq::CartesianAcquisitionInfo)
     isempty(acq.shifted_image_dims) && return false

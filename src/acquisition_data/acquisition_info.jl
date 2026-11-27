@@ -20,6 +20,7 @@ abstract type AcquisitionInfo end
             shifted_image_dims::Union{Tuple,Integer,Symbol}=(),
             header=nothing,
             frame_dims=nothing,
+            extra_profiles=ProfileGroup[],
     )
 
 Smart constructor that dispatches to either `CartesianAcquisitionInfo` or
@@ -39,6 +40,10 @@ and `is3D`, when given, must agree with the number of trajectory coordinates. Le
 the encoding operator's adjoint the true adjoint; see [`NonCartesianAcquisitionInfo`](@ref).
 `frame_dims` is the number of trailing trajectory axes that are per-frame axes, for a layout that
 does not say so by itself (also there).
+
+`extra_profiles` holds data carried next to the k-space that the reconstruction does not encode,
+such as noise and calibration scans, as a vector of [`ProfileGroup`](@ref)s; read them with
+[`extra_profiles`](@ref). Copies share the vector unless a new one is passed.
 
 `header` holds the acquisition's metadata (geometry, sequence parameters, anything else): a
 [`Header`](@ref), stored as given and not copied, or keywords for one as a `NamedTuple` or another
@@ -67,6 +72,7 @@ function AcquisitionInfo(
         shifted_image_dims::Union{Tuple, Integer, Symbol} = (),
         header = nothing,
         frame_dims::Union{Nothing, Integer} = nothing,
+        extra_profiles = nothing,
     )
     if isnothing(trajectory)
         @argcheck isnothing(dcf) "dcf can only be used with trajectory-based acquisitions"
@@ -80,6 +86,7 @@ function AcquisitionInfo(
             shifted_kspace_dims,
             shifted_image_dims,
             header,
+            extra_profiles,
         )
     end
     @argcheck isnothing(subsampling) "subsampling cannot be used with trajectory-based acquisitions"
@@ -94,6 +101,7 @@ function AcquisitionInfo(
         shifted_image_dims,
         header,
         frame_dims,
+        extra_profiles,
     )
 end
 

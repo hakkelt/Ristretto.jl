@@ -110,6 +110,36 @@ PartitionedKSpace
 Ristretto.is_partitioned
 ```
 
+### Extra profiles
+
+An acquisition can carry data next to its k-space that the reconstruction does not encode but
+preprocessing reads: a noise scan, a parallel-imaging calibration block, phase-correction echoes.
+They are kept as a vector of [`ProfileGroup`](@ref)s, each holding profiles of one `kind` and one
+readout shape as `(sample, coil, profile)` samples with the profiles' counters and flags.
+`AcquisitionInfo(raw)` fills it from the ISMRMRD flags; `extra_profiles` attaches groups by hand.
+
+```julia
+acq = AcquisitionInfo(raw)
+extra_profiles(acq, :noise)                  # the noise groups
+acq = prewhiten(acq)                         # covariance from the :noise groups
+acq = compress_coils(acq, 8)                 # groups compressed with the k-space
+acq = estimate_sensitivities(acq; calibration = :extra_profiles)   # maps from the :calibration groups
+```
+
+Every group has the coil count of the k-space. `prewhiten`, `compress_coils` and `Adapt.adapt`
+transform the groups with the k-space, so they stay consistent with it; the whitened noise stays
+on the acquisition. `GeometricCompression` applies only to groups on the readout of the k-space and
+throws for others, such as a noise scan of another length. A copy shares the groups unless
+`extra_profiles` is passed, and the per-task acquisitions of task splitting carry none. An
+acquisition with `:calibration` groups needs `calibration = :kspace` or
+`calibration = :extra_profiles` in `estimate_sensitivities`, so the source of the maps is always
+stated.
+
+```@docs
+ProfileGroup
+extra_profiles
+```
+
 ### FFT Shift Conventions
 
 K-space is assumed to have DC at the center of each axis, and the image to be centered in the field
@@ -153,14 +183,15 @@ info = AcquisitionInfo(raw)  # raw::MRIBase.RawAcquisitionData
   ky pattern), same as any other `AcquisitionInfo`.
 - **`sensitivity_maps`** is not derivable from raw k-space and must be passed as a keyword if
   needed: `AcquisitionInfo(raw; sensitivity_maps)`.
-- **Noise profiles** (`ACQ_IS_NOISE_MEASUREMENT`) are skipped. Profiles flagged as other
-  non-image data (navigator, phase-correction, dummy-scan, feedback and phase-stabilization)
-  throw an `ArgumentError` that lists the flags; remove them first, e.g. with
-  `MRIBase.remove_raw_by_flags(raw, ["ACQ_IS_PHASECORR_DATA"])`.
-- **Two profiles on one k-space line** (the same encode steps and counters) throw an
-  `ArgumentError` naming both and their flags, since only one could be stored. Calibration
-  profiles written on the imaging grid are the usual cause; remove them first with
-  `MRIBase.remove_raw_by_flags(raw, ["ACQ_IS_PARALLEL_CALIBRATION"])`.
+- **Profiles that are not image k-space** are kept next to it, as the acquisition's
+  [`extra_profiles`](@ref): one [`ProfileGroup`](@ref) per kind and readout shape, named after
+  the ISMRMRD flag (`:noise`, `:calibration`, `:phase_correction`, `:navigator`, `:dummy_scan`,
+  `:rt_feedback`, `:hp_feedback`, `:phase_stabilization`, `:phase_stabilization_reference`).
+  Calibration profiles that are also imaging profiles (`ACQ_IS_PARALLEL_CALIBRATION_AND_IMAGING`)
+  stay in the k-space and are copied into the `:calibration` group, so that the group holds the
+  whole calibration block. See [Extra profiles](@ref) below.
+- **Two image profiles on one k-space line** (the same encode steps and counters) throw an
+  `ArgumentError` naming both and their flags, since only one could be stored.
 - **Non-Cartesian data** comes back as `(:sample, :readout, :coil, batch...)` k-space, one
   `:readout` per profile of a batch in acquisition order, with the trajectory
   `(:coord, :sample, :readout)`. A trajectory row beyond the encoding dimensions is read as the

@@ -12,10 +12,12 @@ function get_slices(plan, acq_data)
     return zip(indices, slice_ids, local_acq)
 end
 
+# A task acquisition carries no extra profiles: the solver does not read them, and a split over
+# `:coil` would leave them with more coils than the task's k-space.
 function get_acquisition_info_slice(acq_info::CartesianAcquisitionInfo, plan, idx, kspace_data, slice_sensitivity_maps)
     subsampling = slice_subsampling(acq_info.subsampling, acq_info.kspace_data, plan.kspace_batch_dims, idx)
     sensitivity_maps = slice_sensitivity_maps_of(acq_info, idx, slice_sensitivity_maps)
-    return CartesianAcquisitionInfo(acq_info; kspace_data, sensitivity_maps, subsampling)
+    return CartesianAcquisitionInfo(acq_info; kspace_data, sensitivity_maps, subsampling, extra_profiles = ProfileGroup[])
 end
 
 function get_acquisition_info_slice(acq_info::NonCartesianAcquisitionInfo, plan, idx, kspace_data, slice_sensitivity_maps)
@@ -28,7 +30,7 @@ function get_acquisition_info_slice(acq_info::NonCartesianAcquisitionInfo, plan,
     # coil left after splitting over `:coil`): the frame count goes with it, less the frame axes
     # the split indexed away.
     frame_dims = nframe - (ndims(acq_info.trajectory) - ndims(trajectory))
-    return NonCartesianAcquisitionInfo(acq_info; kspace_data, trajectory, dcf, sensitivity_maps, frame_dims)
+    return NonCartesianAcquisitionInfo(acq_info; kspace_data, trajectory, dcf, sensitivity_maps, frame_dims, extra_profiles = ProfileGroup[])
 end
 
 # Maps with a slice axis (4-D for a 2-D encoding) go to each task one slice at a time.

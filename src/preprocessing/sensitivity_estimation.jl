@@ -67,8 +67,8 @@ struct ESPIRiT{T1, T2, T3, T4} <: SensitivityEstimation
 end
 
 """
-    estimate_sensitivities(acq::CartesianAcquisitionInfo; method = SelfCalibrating())
-    estimate_sensitivities(acq::NonCartesianAcquisitionInfo; method = SelfCalibrating(), dcf = acq.dcf, average_dims = (:time,), threaded = true)
+    estimate_sensitivities(acq::CartesianAcquisitionInfo; method = SelfCalibrating(), calibration = nothing)
+    estimate_sensitivities(acq::NonCartesianAcquisitionInfo; method = SelfCalibrating(), dcf = acq.dcf, average_dims = (:time,), threaded = true, calibration = nothing)
     estimate_sensitivities(kspace::AbstractArray; method = SelfCalibrating(), is3D = false, coil_dim = nothing, image_size = nothing)
 
 Estimates coil sensitivity maps from multi-coil k-space data using the specified method.
@@ -79,6 +79,16 @@ of a subsampled acquisition). Passing `image_size` explicitly has the same effec
 K-space with batch dimensions past the coil axis (`:z` slices, `:time` frames, `:contrast`, ...)
 is estimated slab by slab — coil sensitivities differ from slice to slice — and the maps come
 back in the k-space's own layout, e.g. `(:x, :y, :coil, :z)` for multi-slice data.
+
+## Calibration profiles
+
+An acquisition may carry parallel-imaging calibration profiles next to its k-space, as
+`:calibration` [`extra_profiles`](@ref) (an MRD file's `ACQ_IS_PARALLEL_CALIBRATION` profiles). The
+maps can then come from either, and `calibration` must say which: `:kspace` estimates them from the
+k-space as above, `:extra_profiles` from the calibration profiles, placed on the encoded k-space grid
+(their readout centred by the group's `center_sample`, a line acquired several times averaged), one
+set of maps per slice. Without calibration profiles `calibration` may be left out and the k-space is
+used. `:extra_profiles` is supported for Cartesian acquisitions only.
 
 ## Non-Cartesian acquisitions
 
@@ -114,21 +124,88 @@ be `ifftshift`ed the same way before being attached to such an acquisition.
 function estimate_sensitivities(
         acq::CartesianAcquisitionInfo;
         method::SensitivityEstimation = SelfCalibrating(),
+        calibration::Union{Nothing, Symbol} = nothing,
     )
-    _is_device(acq) && return _to_storage_of(acq, estimate_sensitivities(Adapt.adapt(Array, acq); method))
-    _reject_partitioned(acq.kspace_data, "sensitivity estimation")
+    _is_device(acq) && return _to_storage_of(acq, estimate_sensitivities(Adapt.adapt(Array, acq); method, calibration))
+    source = _calibration_source(acq, calibration)
     is3D = acq.is3D
-    sens = estimate_sensitivities(
-        acq.kspace_data;
-        method,
-        is3D,
-        image_size = acq.image_size,
-    )
+    sens = if source === :extra_profiles
+        estimate_sensitivities(_calibration_kspace(acq); method, is3D, image_size = acq.image_size)
+    else
+        _reject_partitioned(acq.kspace_data, "sensitivity estimation")
+        estimate_sensitivities(acq.kspace_data; method, is3D, image_size = acq.image_size)
+    end
     if !isempty(acq.shifted_image_dims)
         axes = _normalize_shifted_dims(acq.shifted_image_dims, is3D, acq.kspace_data, "shifted_image_dims", (:x, :y, :z))
         sens = _shift_sensitivity_maps(ifftshift, sens, Tuple(axes), is3D)
     end
     return AcquisitionInfo(acq; sensitivity_maps = sens)
+end
+
+# Where the maps of an acquisition are estimated from. An acquisition that carries calibration
+# profiles next to its k-space has two candidate sources, and the caller must name one.
+function _calibration_source(acq::AcquisitionInfo, calibration)
+    groups = extra_profiles(acq, :calibration)
+    if isnothing(calibration)
+        isempty(groups) && return :kspace
+        sizes = join((join(size(g.samples), "×") for g in groups), ", ")
+        throw(
+            ArgumentError(
+                "this acquisition carries calibration profiles next to its k-space ($(length(groups)) " *
+                    "group$(length(groups) == 1 ? "" : "s"), samples $sizes); say which to estimate the " *
+                    "sensitivities from: calibration = :kspace (the centre of the k-space) or " *
+                    "calibration = :extra_profiles (the calibration profiles)"
+            )
+        )
+    end
+    @argcheck calibration in (:kspace, :extra_profiles) "calibration must be :kspace or :extra_profiles, got $(repr(calibration))"
+    @argcheck calibration === :kspace || !isempty(groups) "calibration = :extra_profiles, but this acquisition carries no :calibration profiles"
+    return calibration
+end
+
+# The calibration profiles of a Cartesian acquisition placed on its encoded k-space grid,
+# `(:kx, :ky, :coil)`, `(:kx, :ky, :coil, :z)` for several slices, or `(:kx, :ky, :kz, :coil)`.
+# Each profile's readout is centred by its group's centre sample (the middle sample when unknown);
+# a line acquired more than once (several averages, repetitions or frames) is averaged.
+function _calibration_kspace(acq::CartesianAcquisitionInfo)
+    groups = extra_profiles(acq, :calibration)
+    is3D = acq.is3D
+    img = acq.image_size
+    ksp = acq.kspace_data
+    T = isnothing(ksp) ? eltype(first(groups).samples) : eltype(ksp)
+    ncoil = size(first(groups).samples, 2)
+    slices = sort!(unique!(reduce(vcat, (g.counters.slice for g in groups))))
+    nz = length(slices)
+    if is3D
+        @argcheck nz == 1 "the calibration profiles of a 3D acquisition belong to $nz slices (slabs); one is supported"
+    elseif ksp isa NamedDimsArray && _SLICE_AXIS in dimnames(ksp)
+        @argcheck nz == size(ksp, _SLICE_AXIS) "the calibration profiles belong to $nz slices, the k-space has $(size(ksp, _SLICE_AXIS))"
+    else
+        @argcheck nz == 1 "the calibration profiles belong to $nz slices, and the k-space has no :z axis"
+    end
+    slice_index = Dict(s => i for (i, s) in pairs(slices))
+    grid = zeros(T, img..., ncoil, (is3D ? () : (nz,))...)
+    hits = zeros(Int, img..., (is3D ? () : (nz,))...)
+    for g in groups
+        ns = size(g.samples, 1)
+        kx = (1:ns) .- something(g.center_sample, ns ÷ 2) .+ img[1] ÷ 2
+        keep = findall(i -> 1 <= kx[i] <= img[1], eachindex(kx))
+        for p in axes(g.samples, 3)
+            ky = g.counters.ky[p] + img[2] ÷ 2 + 1
+            kz = is3D ? g.counters.kz[p] + img[3] ÷ 2 + 1 : 1
+            @argcheck 1 <= ky <= img[2] && 1 <= kz <= (is3D ? img[3] : 1) "calibration profile $p of a :calibration group lies outside the encoded k-space (ky = $(g.counters.ky[p]), kz = $(g.counters.kz[p]) from the centre)"
+            z = slice_index[g.counters.slice[p]]
+            line = is3D ? (ky, kz) : (ky,)
+            tail = is3D ? () : (z,)
+            @views grid[kx[keep], line..., :, tail...] .+= g.samples[keep, :, p]
+            @views hits[kx[keep], line..., tail...] .+= 1
+        end
+    end
+    hits_c = reshape(max.(hits, 1), img..., 1, size(hits)[(length(img) + 1):end]...)
+    grid ./= hits_c
+    names = is3D ? (:kx, :ky, :kz, :coil) : (nz > 1 || (ksp isa NamedDimsArray && _SLICE_AXIS in dimnames(ksp)) ? (:kx, :ky, :coil, :z) : (:kx, :ky, :coil))
+    nz == 1 && !is3D && length(names) == 3 && (grid = dropdims(grid; dims = 4))
+    return NamedDimsArray{names}(grid)
 end
 
 function estimate_sensitivities(
@@ -137,13 +214,16 @@ function estimate_sensitivities(
         dcf = isnothing(acq.dcf) ? :auto : acq.dcf,
         average_dims = (:time,),
         threaded::Bool = true,
+        calibration::Union{Nothing, Symbol} = nothing,
     )
     if _is_device(acq)
         host = estimate_sensitivities(
-            Adapt.adapt(Array, acq); method, dcf = _adapt_any(Array, dcf), average_dims, threaded
+            Adapt.adapt(Array, acq); method, dcf = _adapt_any(Array, dcf), average_dims, threaded, calibration
         )
         return _to_storage_of(acq, host)
     end
+    _calibration_source(acq, calibration) === :kspace ||
+        throw(ArgumentError("calibration = :extra_profiles is supported for Cartesian acquisitions only; estimate the maps of a non-Cartesian acquisition from its k-space, calibration = :kspace"))
     @argcheck !isnothing(acq.kspace_data) "sensitivity estimation needs k-space data, and this NonCartesianAcquisitionInfo carries none"
     _reject_partitioned(acq.kspace_data, "sensitivity estimation")
     @argcheck !isnothing(dcf) "gridding for sensitivity estimation needs density compensation: pass `dcf = :auto` to estimate it, or attach one with `density_compensation`"

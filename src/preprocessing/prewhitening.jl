@@ -27,11 +27,17 @@ function estimate_noise_covariance(noise_data::AbstractArray; coil_dim = nothing
 end
 
 """
+    prewhiten(acq::AcquisitionInfo)
     prewhiten(acq::AcquisitionInfo, Ψ::AbstractMatrix)
     prewhiten(data::AbstractArray, Ψ::AbstractMatrix; coil_dim = nothing)
 
 Prewhitens multi-coil k-space data (and sensitivity maps if present) using the noise covariance matrix ``\\Psi``.
 Applies ``L^{-1}`` where ``\\Psi = L L^*`` is the Cholesky factorization of the noise covariance.
+
+An acquisition's [`extra_profiles`](@ref) are whitened with the same matrix and kept, so the noise
+groups afterwards hold white noise of unit variance. Without `Ψ`, the covariance is estimated with
+[`estimate_noise_covariance`](@ref) from the samples of all the acquisition's `:noise` groups
+together; an acquisition without one throws.
 
 For an acquisition the coil axes of the k-space and of the maps are their `:coil` dimensions, else
 the axis that follows the sample axes of the k-space and the spatial axes of the maps. For an array,
@@ -43,7 +49,16 @@ function prewhiten(acq::AcquisitionInfo, Ψ::AbstractMatrix)
     whitened_ksp = prewhiten(acq.kspace_data, Ψ; coil_dim = _kspace_coil_dim(acq))
     whitened_sens = isnothing(acq.sensitivity_maps) ? nothing :
         prewhiten(acq.sensitivity_maps, Ψ; coil_dim = _maps_coil_dim(acq))
-    return AcquisitionInfo(acq; kspace_data = whitened_ksp, sensitivity_maps = whitened_sens)
+    extra = ProfileGroup[_with_samples(g, prewhiten(g.samples, Ψ; coil_dim = 2)) for g in acq.extra_profiles]
+    return AcquisitionInfo(acq; kspace_data = whitened_ksp, sensitivity_maps = whitened_sens, extra_profiles = extra)
+end
+
+function prewhiten(acq::AcquisitionInfo)
+    noise = extra_profiles(acq, :noise)
+    @argcheck !isempty(noise) "this acquisition carries no :noise profiles to estimate the noise covariance from; pass the covariance, prewhiten(acq, Ψ)"
+    # The covariance is a small coil-by-coil matrix, estimated on the host.
+    flat = reduce(hcat, (reshape(permutedims(_to_host(g.samples), (2, 1, 3)), size(g.samples, 2), :) for g in noise))
+    return prewhiten(acq, estimate_noise_covariance(flat; coil_dim = 1))
 end
 
 function prewhiten(data::AbstractArray, Ψ::AbstractMatrix; coil_dim = nothing)

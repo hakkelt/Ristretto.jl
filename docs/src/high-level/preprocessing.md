@@ -18,6 +18,9 @@ graph LR
 
 Inter-coil noise correlation degrades reconstruction SNR and compromises optimal regularizer tuning.
 Noise prewhitening estimates the noise covariance matrix $\Psi \in \mathbb{C}^{N_c \times N_c}$ from noise-only calibration data and decorrelates both k-space and sensitivity maps by applying $L^{-1}$, where $\Psi = L L^*$.
+`prewhiten(acq)` estimates $\Psi$ from the acquisition's `:noise` [`extra_profiles`](@ref), which
+`AcquisitionInfo(raw)` fills from an MRD file's noise scan. Prewhitening and coil compression transform
+the extra profiles with the k-space.
 The whitened noise has identity covariance, so the plain $\ell_2$ data term becomes the
 maximum-likelihood fit; it is also the first step of reconstruction in SNR units (Kellman &
 McVeigh 2005).
