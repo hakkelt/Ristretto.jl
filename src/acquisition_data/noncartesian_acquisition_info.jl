@@ -45,7 +45,7 @@ it rather than reading the layout again.
 # Frames with different numbers of samples
 
 When the frames of a dynamic series hold different numbers of samples (5 spokes in one frame, 7 in
-the next), `kspace_data`, `trajectory` and `dcf` are each a [`PartitionedKSpace`](@ref) with one
+the next), `kspace_data`, `trajectory` and `dcf` are each a [`PartitionedArray`](@ref) with one
 part per frame, ragged along the same sample axis: k-space parts `(:sample, :spoke, :coil)` with
 dimnames `(:sample, :spoke, :coil, :time)`, trajectory parts `(:coord, :sample, :spoke)` with
 dimnames `(:coord, :sample, :spoke, :time)`, dcf parts `(:sample, :spoke)`. The partition axis is
@@ -94,7 +94,7 @@ struct NonCartesianAcquisitionInfo{K, T, D, S, I, SD, ID} <: AcquisitionInfo
         _resolve_image_axes(sI, is3D)
         @argcheck length(img_size) == (is3D ? 3 : 2) "image_size length must match trajectory dimensionality"
 
-        if traj isa PartitionedKSpace || ksp isa PartitionedKSpace
+        if traj isa PartitionedArray || ksp isa PartitionedArray
             frame_dims = _check_partitioned_layout(ksp, traj, dcf, smaps, frame_dims)
         elseif !isnothing(ksp)
             if ksp isa NamedDimsArray
@@ -114,7 +114,7 @@ struct NonCartesianAcquisitionInfo{K, T, D, S, I, SD, ID} <: AcquisitionInfo
             end
         end
 
-        if !isnothing(dcf) && !(traj isa PartitionedKSpace)
+        if !isnothing(dcf) && !(traj isa PartitionedArray)
             @argcheck size(dcf) == size(traj)[2:end] "dcf shape must match trajectory sample dimensions"
             @argcheck eltype(dcf) <: Real "dcf must be real-valued"
             @argcheck eltype(dcf) == eltype(traj) "dcf element type must match trajectory element type"
@@ -235,17 +235,17 @@ function _check_frame_dims(frame_dims::Integer, traj, ksp)
 end
 
 # A partitioned acquisition holds k-space, trajectory and dcf one frame at a time, the frames
-# differing in their number of samples along one sample axis (see [`PartitionedKSpace`](@ref)). The
+# differing in their number of samples along one sample axis (see [`PartitionedArray`](@ref)). The
 # partition axis is the one frame axis: each part of the trajectory is that frame's own, shared by
 # the coils and any other axis of the k-space part. Returns the frame-axis count, `1`.
 function _check_partitioned_layout(ksp, traj, dcf, smaps, frame_dims)
-    @argcheck traj isa PartitionedKSpace "partitioned k-space needs a partitioned trajectory, one part per frame"
+    @argcheck traj isa PartitionedArray "partitioned k-space needs a partitioned trajectory, one part per frame"
     @argcheck isnothing(frame_dims) || frame_dims == 1 "a partitioned trajectory has one frame axis, its partition axis; got frame_dims = $frame_dims"
     nsample = ndims(traj) - 2
     @argcheck nsample >= 1 "each part of a partitioned trajectory must have a coordinate axis and at least one sample axis"
     @argcheck ragged_dim(traj) >= 2 "a partitioned trajectory must be ragged along a sample axis, not along its coordinate axis"
     if !isnothing(dcf)
-        @argcheck dcf isa PartitionedKSpace "the dcf of a partitioned trajectory must be partitioned too, one part per frame"
+        @argcheck dcf isa PartitionedArray "the dcf of a partitioned trajectory must be partitioned too, one part per frame"
         @argcheck nparts(dcf) == nparts(traj) "dcf has $(nparts(dcf)) parts, the trajectory $(nparts(traj))"
         @argcheck all(((d, t),) -> size(d) == size(t)[2:end], zip(parts(dcf), parts(traj))) "each dcf part must match the sample dimensions of its trajectory part"
         if _has_dimnames(traj) && _has_dimnames(dcf)
@@ -253,7 +253,7 @@ function _check_partitioned_layout(ksp, traj, dcf, smaps, frame_dims)
         end
     end
     isnothing(ksp) && return 1
-    @argcheck ksp isa PartitionedKSpace "a partitioned trajectory needs partitioned k-space, one part per frame"
+    @argcheck ksp isa PartitionedArray "a partitioned trajectory needs partitioned k-space, one part per frame"
     @argcheck nparts(ksp) == nparts(traj) "k-space has $(nparts(ksp)) parts, the trajectory $(nparts(traj))"
     @argcheck ndims(ksp) > nsample "k-space parts have fewer axes than the trajectory's $nsample sample axes"
     @argcheck ragged_dim(ksp) + 1 == ragged_dim(traj) "k-space (ragged along dimension $(ragged_dim(ksp))) and trajectory (ragged along dimension $(ragged_dim(traj))) must be ragged along the same sample axis"
@@ -277,7 +277,7 @@ _frame_dims(acq::NonCartesianAcquisitionInfo) = something(acq.frame_dims, 0)
 function _get_acq_info_meta(info::NonCartesianAcquisitionInfo)
     meta = String[]
     # A partitioned array's own `show` prints the ragged axis as its per-frame counts.
-    describe(a) = a isa PartitionedKSpace ? string(a) : "Array{$(eltype(a))}<$(join(size(a), "×"))>"
+    describe(a) = a isa PartitionedArray ? string(a) : "Array{$(eltype(a))}<$(join(size(a), "×"))>"
     if !isnothing(info.kspace_data)
         push!(meta, "kspace_data=" * describe(info.kspace_data))
     end

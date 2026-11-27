@@ -244,7 +244,7 @@ end
         return Float32.(stack(vcat((r .* cos(golden * k))', (r .* sin(golden * k))') for k in first:(first + nspokes - 1)))
     end
     traj_parts = [NamedDimsArray{(:coord, :sample, :spoke)}(golden_spokes(counts[t], first_spoke[t])) for t in 1:nt]
-    traj = PartitionedKSpace(traj_parts; ragged_dim = 3, dimnames = (:coord, :sample, :spoke, :time))
+    traj = PartitionedArray(traj_parts; ragged_dim = 3, dimnames = (:coord, :sample, :spoke, :time))
     smaps = NamedDimsArray{(:x, :y, :coil)}(gaussian_maps(n, nc))
     truth = NamedDimsArray{(:x, :y, :time)}(moving_square(n, nt))
 
@@ -256,7 +256,7 @@ end
     @test map(p -> size(p, 2), parts(ksp)) == counts
     @test dimnames(ksp) == (:sample, :spoke, :coil, :time)
     @test occursin("spoke: {5,7,5,7}", string(acq))
-    @test occursin("trajectory=PartitionedKSpace", string(acq))
+    @test occursin("trajectory=PartitionedArray", string(acq))
 
     # Frame t on its own: the same samples, trajectory and maps as an ordinary dense acquisition.
     frame_acq(acq, t; kwargs...) = NonCartesianAcquisitionInfo(
@@ -332,7 +332,7 @@ end
     @test_throws "a partitioned trajectory needs partitioned k-space" NonCartesianAcquisitionInfo(
         parts(ksp)[1]; trajectory = traj, image_size = (n, n)
     )
-    short = PartitionedKSpace(traj_parts[1:(end - 1)]; ragged_dim = 3, dimnames = (:coord, :sample, :spoke, :time))
+    short = PartitionedArray(traj_parts[1:(end - 1)]; ragged_dim = 3, dimnames = (:coord, :sample, :spoke, :time))
     @test_throws "k-space has $nt parts, the trajectory $(nt - 1)" NonCartesianAcquisitionInfo(ksp; trajectory = short, image_size = (n, n))
     @test_throws "the dcf of a partitioned trajectory must be partitioned too" NonCartesianAcquisitionInfo(
         ksp; trajectory = traj, image_size = (n, n), dcf = ones(Float32, ns, 7, nt)

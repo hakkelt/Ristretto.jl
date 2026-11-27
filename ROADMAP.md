@@ -413,7 +413,7 @@ Examine first whether it is worth it, and what it risks:
   has the order the user passed; in `reconstruct`, every solve pays the copy again.
 - Plain arrays carry no names, so the returned image must be permuted back into the order the
   user expects; named arrays are safe either way.
-- Per-batch subsampling vectors, `PartitionedKSpace` (whose ragged dimension is a batch dimension)
+- Per-batch subsampling vectors, `PartitionedArray` (whose ragged dimension is a batch dimension)
   and sensitivity maps with batch dimensions all have to follow the same permutation.
 
 ## New domains (survey first)

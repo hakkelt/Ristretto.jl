@@ -557,7 +557,7 @@ println(dimnames(data_dyn_varying.kspace_data), " ", size(data_dyn_varying.kspac
 #
 # When the per-frame specs select *different numbers* of samples — a more aggressive schedule
 # for later frames, say — the result can no longer be one dense array. `simulate_acquisition`
-# detects this automatically and returns a `PartitionedKSpace` instead, wrapping one dense
+# detects this automatically and returns a `PartitionedArray` instead, wrapping one dense
 # k-space array per frame. `reconstruct` still returns a plain `Array`: the partitioning is an
 # internal storage detail of the measurement, not something that propagates to the image.
 

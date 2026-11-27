@@ -78,10 +78,10 @@ end
 
 # A per-frame trajectory's frames are separate acquisitions, each with its own sample density: the
 # weights are computed frame by frame, never over the samples of every frame pooled together.
-function _per_frame_dcf(trajectory::PartitionedKSpace, image_size, method, nframe::Int; array_type = Array)
+function _per_frame_dcf(trajectory::PartitionedArray, image_size, method, nframe::Int; array_type = Array)
     dcfs = map(t -> compute_dcf(t, image_size, method; array_type), parts(trajectory))
     names = isnothing(trajectory.dimnames) ? nothing : trajectory.dimnames[2:end]
-    return PartitionedKSpace(dcfs; ragged_dim = ragged_dim(trajectory) - 1, dimnames = names)
+    return PartitionedArray(dcfs; ragged_dim = ragged_dim(trajectory) - 1, dimnames = names)
 end
 function _per_frame_dcf(trajectory, image_size, method, nframe::Int; array_type = Array)
     traj = unname(trajectory)

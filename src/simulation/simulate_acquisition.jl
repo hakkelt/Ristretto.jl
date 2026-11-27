@@ -81,7 +81,7 @@ function simulate_acquisition(
     grid = _simulation_grid(phantom, acq_info)
     _check_simulation_grid(grid, acq_info.image_size, inverse_crime_check)
     _check_simulation_maps(acq_info, grid)
-    if acq_info.trajectory isa PartitionedKSpace
+    if acq_info.trajectory isa PartitionedArray
         ksp = _simulate_partitioned_acquisition(phantom, acq_info)
         smaps = _returned_maps(acq_info, grid, keep_sensitivity_maps)
         return NonCartesianAcquisitionInfo(acq_info; kspace_data = ksp, sensitivity_maps = smaps)
@@ -195,7 +195,7 @@ end
 
 Simulation when the per-frame subsampling specs select different numbers of samples: the result
 cannot be one dense array, so each frame is simulated on its own and the frames are collected into
-a [`PartitionedKSpace`](@ref).
+a [`PartitionedArray`](@ref).
 
 Each frame goes through the ordinary dense path — one frame, one spec — so the samples are exactly
 what a per-frame acquisition would have produced, which is also what the partitioned encoding
@@ -227,7 +227,7 @@ function _simulate_partitioned_acquisition(image, acq_info::CartesianAcquisition
     else
         (dimnames(first(frame_ksps))..., dimnames(image)[end])
     end
-    return PartitionedKSpace(
+    return PartitionedArray(
         collect(frame_ksps);
         ragged_dim = _ragged_subsampling_dim(acq_info.image_size, specs),
         dimnames = ksp_names,
@@ -236,7 +236,7 @@ end
 
 # A partitioned trajectory (frames with different numbers of samples): each frame is simulated as a
 # single-frame acquisition with its own part of the trajectory and of the dcf, the image's last axis
-# being the frames, and the frames are collected into a `PartitionedKSpace`.
+# being the frames, and the frames are collected into a `PartitionedArray`.
 function _simulate_partitioned_acquisition(image, acq_info::NonCartesianAcquisitionInfo)
     traj = acq_info.trajectory
     nd = ndims(image)
@@ -256,7 +256,7 @@ function _simulate_partitioned_acquisition(image, acq_info::NonCartesianAcquisit
     end
     first_ksp = first(frame_ksps)
     names = first_ksp isa NamedDimsArray ? (dimnames(first_ksp)..., dimnames(image)[end]) : nothing
-    return PartitionedKSpace(collect(frame_ksps); ragged_dim = ragged_dim(traj) - 1, dimnames = names)
+    return PartitionedArray(collect(frame_ksps); ragged_dim = ragged_dim(traj) - 1, dimnames = names)
 end
 
 # ─── Simulation on a finer grid ─────────────────────────────────────────────────────────────────

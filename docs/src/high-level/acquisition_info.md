@@ -79,7 +79,7 @@ When every element keeps the same number of samples, `kspace_data` stays one den
 A dense `kspace_data` array has one length along its sample axis, so it can only hold a per-frame
 pattern when every frame selects the same number of samples. When the counts genuinely differ —
 a variable-density dynamic acquisition, rather than a shifted mask of fixed size — the measurement
-is held one frame at a time in a [`PartitionedKSpace`](@ref) instead. `simulate_acquisition`
+is held one frame at a time in a [`PartitionedArray`](@ref) instead. `simulate_acquisition`
 produces one automatically:
 
 ```@example acqinfo
@@ -95,7 +95,7 @@ frame. Reconstruction is otherwise unchanged: task splitting hands each frame it
 own spec, a temporal regularizer keeps the whole partitioned operator, and **`reconstruct` still
 returns an ordinary dense array**, because the *image* size is the same for every frame.
 
-`PartitionedKSpace` is deliberately not an `AbstractArray`: dimension `ragged_dim` has no single
+`PartitionedArray` is deliberately not an `AbstractArray`: dimension `ragged_dim` has no single
 size, and `size(ksp)` says so rather than inventing a number. Ask for `size(ksp, d)` of a
 non-ragged dimension, or reach the frames through `parts(ksp)`. Preprocessing and analysis that
 needs a rectangle — prewhitening, coil compression, sensitivity estimation, `pseudo_replica`,
@@ -105,7 +105,7 @@ works, since noise is well defined per frame.
 
 A non-Cartesian series whose frames hold different numbers of profiles (5 spokes in one frame, 7
 in the next) is partitioned the same way, with its trajectory and density compensation as
-`PartitionedKSpace`s too, one part per frame, ragged along the same sample axis. Each frame is
+`PartitionedArray`s too, one part per frame, ragged along the same sample axis. Each frame is
 encoded with its own NFFT. `AcquisitionInfo(raw)` builds this layout from ISMRMRD data whose
 frames hold different profile counts, the last batch axis being the frames. `density_compensation`,
 `estimate_sensitivities` and `simulate_acquisition` work on it; gradient delay estimation and the
@@ -115,7 +115,7 @@ default Chambolle-Pock preconditioning of a solve that couples the frames throw 
 ```@docs
 Ristretto.CartesianAcquisitionInfo
 Ristretto.NonCartesianAcquisitionInfo
-PartitionedKSpace
+PartitionedArray
 Ristretto.is_partitioned
 ```
 

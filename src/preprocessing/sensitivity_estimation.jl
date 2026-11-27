@@ -281,7 +281,7 @@ end
 
 # Frames with different numbers of samples are gridded through the partitioned operator, which
 # returns one dense image array `(:x, :y, :coil, batch...)`.
-function _grid_coil_images(ksp::PartitionedKSpace, acq::NonCartesianAcquisitionInfo, dcf, threaded::Bool)
+function _grid_coil_images(ksp::PartitionedArray, acq::NonCartesianAcquisitionInfo, dcf, threaded::Bool)
     𝒩 = get_fourier_operator(ksp, acq.image_size, acq.trajectory; dcf, frame_dims = 1, threaded)
     images = unname(𝒩' * to_array_partition(ksp))
     _has_dimnames(ksp) || return images

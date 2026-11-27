@@ -648,7 +648,7 @@ end
 
 @testitem "Adapt: an acquisition moves to a device and back" tags = [:acquisition, :gpu] setup = [GpuEnvSetup, GpuHelpers] begin
     using Ristretto
-    using Ristretto: CartesianAcquisitionInfo, NonCartesianAcquisitionInfo, PartitionedKSpace
+    using Ristretto: CartesianAcquisitionInfo, NonCartesianAcquisitionInfo, PartitionedArray
     using NamedDims
 
     ksp = NamedDimsArray{(:kx, :ky, :coil)}(rand(ComplexF32, 8, 6, 2))
@@ -660,7 +660,7 @@ end
     nc_ksp = rand(ComplexF32, 16, 3, 2)
     noncart = NonCartesianAcquisitionInfo(nc_ksp; trajectory = traj, image_size = (8, 8), dcf = rand(Float32, 16, 3))
 
-    parts = PartitionedKSpace(
+    parts = PartitionedArray(
         [rand(ComplexF32, 8, n, 2) for n in (3, 5)]; ragged_dim = 2, dimnames = (:kx, :ky, :coil, :time)
     )
 

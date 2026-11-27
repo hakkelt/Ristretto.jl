@@ -54,7 +54,7 @@ preprocessing share the header unless a new one is passed. A copy with a differe
 gets a header of its own, with the spacing rescaled so that the field of view stays the same.
 
 `kspace_data` is normally an `AbstractArray` (plain or `NamedDimsArray`). For a Cartesian
-acquisition whose frames select *different numbers of samples* it is a [`PartitionedKSpace`](@ref)
+acquisition whose frames select *different numbers of samples* it is a [`PartitionedArray`](@ref)
 instead, one array per frame — a dense array cannot hold a ragged sample axis.
 
 The k-space, the sensitivity maps and `dcf` may be device (GPU) arrays, all of them or none:

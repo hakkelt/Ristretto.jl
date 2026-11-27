@@ -274,7 +274,7 @@ function _coil_maps(info::CartesianAcquisitionInfo)
     return [copy(selectdim(plain_smaps, nd + 1, c)) for c in axes(plain_smaps, nd + 1)]
 end
 
-# `PartitionedKSpace` and friends do not have one array behind them, so `ksp[…, 1]` is not a
+# `PartitionedArray` and friends do not have one array behind them, so `ksp[…, 1]` is not a
 # single-coil k-space of the same kind and the fused form does not apply.
 _is_cartesian_storage(::AbstractArray) = true
 _is_cartesian_storage(::Any) = false

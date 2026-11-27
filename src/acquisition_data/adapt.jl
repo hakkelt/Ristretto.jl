@@ -6,8 +6,8 @@
 # them (`GetIndex`, the NFFT plan) take host indices and a host trajectory on every storage, and
 # move to the device what they apply there.
 
-Adapt.adapt_structure(to, p::PartitionedKSpace) =
-    PartitionedKSpace(map(part -> _adapt_any(to, part), p.parts), p.ragged_dim, p.dimnames)
+Adapt.adapt_structure(to, p::PartitionedArray) =
+    PartitionedArray(map(part -> _adapt_any(to, part), p.parts), p.ragged_dim, p.dimnames)
 
 Adapt.adapt_structure(to, info::CartesianAcquisitionInfo) = CartesianAcquisitionInfo(
     info;
@@ -36,7 +36,7 @@ Whether `x` is held in device (GPU) memory. Wrappers (`NamedDimsArray`, views, r
 looked through. `false` for everything the GPU extension does not claim, including `nothing`.
 """
 _is_device(x) = false
-_is_device(x::Union{_ArrayWrapper, PartitionedKSpace}) = _is_device(_storage_template(x))
+_is_device(x::Union{_ArrayWrapper, PartitionedArray}) = _is_device(_storage_template(x))
 _is_device(info::AcquisitionInfo) = _is_device(info.kspace_data)
 
 """
@@ -55,11 +55,11 @@ _release_device_plans!(op, storage) = nothing
     _storage_template(x)
 
 The unwrapped array whose storage `x` lives in, for `similar` and `adapt`: the parent of a
-`NamedDimsArray`, the first part of a `PartitionedKSpace`.
+`NamedDimsArray`, the first part of a `PartitionedArray`.
 """
 _storage_template(x::AbstractArray) = x
 _storage_template(x::_ArrayWrapper) = _storage_template(parent(x))
-_storage_template(x::PartitionedKSpace) = _storage_template(first(x.parts))
+_storage_template(x::PartitionedArray) = _storage_template(first(x.parts))
 _storage_template(info::AcquisitionInfo) = _storage_template(info.kspace_data)
 
 # `x` on the host: itself if it is there already, a host copy otherwise.

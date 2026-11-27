@@ -124,7 +124,7 @@ end
 # named data (none means one coil), else that dimension when `has_axis`, else one.
 function _kspace_coil_count(ksp, position::Int, has_axis::Bool)
     isnothing(ksp) && return nothing
-    ksp isa PartitionedKSpace && return nothing
+    ksp isa PartitionedArray && return nothing
     if ksp isa NamedDimsArray
         return :coil in dimnames(ksp) ? size(ksp, :coil) : 1
     end

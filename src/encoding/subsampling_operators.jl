@@ -83,7 +83,7 @@ use `get_subsampled_fourier_operator`.
 # Returns
 - `𝒫`: A `GetIndex` or `BatchOp{GetIndex}` — or, when `subsampling` is an array of per-frame specs
   selecting *different numbers of samples*, a `VCAT` of per-frame `GetIndex`es whose codomain is an
-  `ArrayPartition` (see [`PartitionedKSpace`](@ref)). For NamedDims inputs, a
+  `ArrayPartition` (see [`PartitionedArray`](@ref)). For NamedDims inputs, a
   `NamedDimsOp` wrapping the un-named 𝒫 is returned to preserve
   dimension names; a partitioned codomain carries no names, since its blocks are separate arrays
   rather than axes of one.
@@ -451,7 +451,7 @@ end
 # The unequal-count operator: one `GetIndex` per frame, reaching into the *full* dense k-space and
 # picking both that frame's slab and its own mask, stacked by a `VCAT`. Its codomain is an
 # `ArrayPartition` — one array per frame, each with its own sample count — which is exactly the
-# storage `PartitionedKSpace` holds. No new operator type is needed, and `BatchOp`'s equal-size
+# storage `PartitionedArray` holds. No new operator type is needed, and `BatchOp`'s equal-size
 # assertions stay in place, because this case never reaches `BatchOp`.
 function _get_partitioned_subsampling_operator(ksp, img_size, subsampling)
     @argcheck subsampling isa AbstractVector "unequal per-frame sample counts are supported only for a Vector of subsampling specs, one per frame (got a $(ndims(subsampling))-dimensional spec array)"
@@ -539,7 +539,7 @@ end
 # The *full* k-space is dense even when the measured one is not — every frame has the same full
 # grid; only the selected samples differ. So the template stays an ordinary array, and the ragged
 # dimension is never asked for.
-function _full_kspace_template(subsampled_ksp::PartitionedKSpace, img_size, subsampling)
+function _full_kspace_template(subsampled_ksp::PartitionedArray, img_size, subsampling)
     @argcheck 2 ≤ length(img_size) ≤ 3 "img_size must be either length 2 or 3"
     batch_dims_start = _get_subsampled_dims_count(subsampling) + 1
     batch_sizes = _ksp_trailing_size(subsampled_ksp, batch_dims_start)

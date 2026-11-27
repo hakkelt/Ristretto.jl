@@ -1,7 +1,7 @@
 module RistrettoMRIBaseExt
 
 using Ristretto: Ristretto
-using Ristretto: CartesianAcquisitionInfo, NonCartesianAcquisitionInfo, PartitionedKSpace, Header, header, ProfileGroup,
+using Ristretto: CartesianAcquisitionInfo, NonCartesianAcquisitionInfo, PartitionedArray, Header, header, ProfileGroup,
     _complete_geometry!, _offset_from_centre, _SLICE_AXIS, _GAMMA_HZ_PER_T
 using LinearAlgebra: Diagonal, dot, norm
 using ArgCheck: @argcheck

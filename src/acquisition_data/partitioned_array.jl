@@ -1,8 +1,9 @@
 """
-    PartitionedKSpace(parts; ragged_dim, dimnames = nothing)
+    PartitionedArray(parts; ragged_dim, dimnames = nothing)
 
-k-space data whose frames select **different numbers of samples**, held as one array per frame
-instead of as a single dense array.
+Per-frame arrays whose frames hold **different numbers of samples**, kept as one array per frame
+instead of as a single dense array: k-space data, and for a non-Cartesian acquisition also its
+trajectory and density compensation.
 
 A dense `kspace_data` array can only hold a per-frame sampling pattern when every frame selects
 the same number of samples, because the sample axis has one length for the whole array. When the
@@ -28,13 +29,13 @@ axis as the k-space (see [`NonCartesianAcquisitionInfo`](@ref)).
 
 See also [`CartesianAcquisitionInfo`](@ref).
 """
-struct PartitionedKSpace{T, N, A <: AbstractArray{T}, D}
+struct PartitionedArray{T, N, A <: AbstractArray{T}, D}
     parts::Vector{A}
     ragged_dim::Int
     dimnames::D
 
-    function PartitionedKSpace(parts::Vector{A}, ragged_dim::Integer, names::D) where {T, A <: AbstractArray{T}, D}
-        @argcheck !isempty(parts) "PartitionedKSpace needs at least one part"
+    function PartitionedArray(parts::Vector{A}, ragged_dim::Integer, names::D) where {T, A <: AbstractArray{T}, D}
+        @argcheck !isempty(parts) "PartitionedArray needs at least one part"
         M = ndims(first(parts))
         @argcheck all(p -> ndims(p) == M, parts) "every part must have the same number of dimensions"
         @argcheck 1 <= ragged_dim <= M "ragged_dim ($ragged_dim) out of range for $(M)-dimensional parts"
@@ -52,7 +53,7 @@ struct PartitionedKSpace{T, N, A <: AbstractArray{T}, D}
     end
 end
 
-function PartitionedKSpace(parts::AbstractVector; ragged_dim::Integer, dimnames = nothing)
+function PartitionedArray(parts::AbstractVector; ragged_dim::Integer, dimnames = nothing)
     parts = collect(parts)
     if !isnothing(dimnames)
         # Each part carries the part-dimension names, so a task-splitting slice of a partitioned
@@ -64,40 +65,40 @@ function PartitionedKSpace(parts::AbstractVector; ragged_dim::Integer, dimnames 
             @argcheck NamedDims.dimnames(part) == part_names "part dimnames $(NamedDims.dimnames(part)) do not match the leading dimnames $(part_names)"
         end
     end
-    return PartitionedKSpace(parts, ragged_dim, dimnames)
+    return PartitionedArray(parts, ragged_dim, dimnames)
 end
-PartitionedKSpace(parts::Tuple; kwargs...) = PartitionedKSpace(collect(parts); kwargs...)
+PartitionedArray(parts::Tuple; kwargs...) = PartitionedArray(collect(parts); kwargs...)
 # The forward model's output is an `ArrayPartition`; this is how a simulated measurement becomes
 # the `kspace_data` of an acquisition again.
-PartitionedKSpace(parts::ArrayPartition; kwargs...) = PartitionedKSpace(collect(parts.x); kwargs...)
+PartitionedArray(parts::ArrayPartition; kwargs...) = PartitionedArray(collect(parts.x); kwargs...)
 
 """
     is_partitioned(x) -> Bool
 
-Whether `x` is k-space held one frame at a time ([`PartitionedKSpace`](@ref)) rather than as a
+Whether `x` is k-space held one frame at a time ([`PartitionedArray`](@ref)) rather than as a
 single dense array.
 """
-is_partitioned(::PartitionedKSpace) = true
+is_partitioned(::PartitionedArray) = true
 is_partitioned(::Any) = false
 
-parts(p::PartitionedKSpace) = p.parts
-nparts(p::PartitionedKSpace) = length(p.parts)
-ragged_dim(p::PartitionedKSpace) = p.ragged_dim
+parts(p::PartitionedArray) = p.parts
+nparts(p::PartitionedArray) = length(p.parts)
+ragged_dim(p::PartitionedArray) = p.ragged_dim
 
-Base.eltype(::PartitionedKSpace{T}) where {T} = T
-Base.ndims(::PartitionedKSpace{T, N}) where {T, N} = N
-Base.length(p::PartitionedKSpace) = sum(length, p.parts)
-Base.similar(p::PartitionedKSpace) = PartitionedKSpace(map(similar, p.parts), p.ragged_dim, p.dimnames)
+Base.eltype(::PartitionedArray{T}) where {T} = T
+Base.ndims(::PartitionedArray{T, N}) where {T, N} = N
+Base.length(p::PartitionedArray) = sum(length, p.parts)
+Base.similar(p::PartitionedArray) = PartitionedArray(map(similar, p.parts), p.ragged_dim, p.dimnames)
 
-NamedDims.dimnames(p::PartitionedKSpace) =
+NamedDims.dimnames(p::PartitionedArray) =
     isnothing(p.dimnames) ?
-    throw(ArgumentError("this PartitionedKSpace carries no dimension names")) : p.dimnames
-NamedDims.dimnames(p::PartitionedKSpace, d::Integer) = dimnames(p)[d]
+    throw(ArgumentError("this PartitionedArray carries no dimension names")) : p.dimnames
+NamedDims.dimnames(p::PartitionedArray, d::Integer) = dimnames(p)[d]
 
-# Whether k-space carries dimension names, in either layout: a `PartitionedKSpace` can be named
+# Whether k-space carries dimension names, in either layout: a `PartitionedArray` can be named
 # too, and skipping its name checks would let a mislabelled acquisition through.
 _has_dimnames(ksp) = ksp isa NamedDimsArray
-_has_dimnames(p::PartitionedKSpace) = !isnothing(p.dimnames)
+_has_dimnames(p::PartitionedArray) = !isnothing(p.dimnames)
 
 # `size(ksp)[start:end]`, but asking one dimension at a time so it also works on a partitioned
 # k-space. The trailing dimensions of an acquisition — coil, slice, frame — are never the ragged
@@ -108,14 +109,14 @@ _ksp_trailing_size(ksp, start::Int) =
 # The k-space layout as task splitting records it: sizes where there are sizes, a `Colon` where the
 # axis is ragged. Task splitting only ever indexes the batch dimensions, which are never ragged.
 _ksp_plan_size(ksp) = size(ksp)
-_ksp_plan_size(p::PartitionedKSpace) = _partition_shape(p)
+_ksp_plan_size(p::PartitionedArray) = _partition_shape(p)
 
 # The task-splitting slices of a k-space, in the order `CartesianIndices` over the batch dimensions
 # visits them (first dimension fastest). For a partitioned k-space the partition dimension *is* one
 # of the batch dimensions — that is what makes the unequal-count case decompose at all — so each
 # slice is an ordinary dense array again.
 _ksp_eachslice(ksp, dims::Tuple) = eachslice(ksp; dims)
-function _ksp_eachslice(p::PartitionedKSpace, dims::Tuple)
+function _ksp_eachslice(p::PartitionedArray, dims::Tuple)
     N = ndims(p)
     @argcheck N ∈ dims "a partitioned k-space can only be split over its partition dimension ($N); task splitting asked for $dims"
     inner = filter(!=(N), dims)
@@ -126,7 +127,7 @@ end
 # `size` along any dimension but the ragged one is well defined and is what the encoding and
 # task-splitting code actually asks for (coil count, frame count, the non-ragged sample axes).
 # Along the ragged dimension there is no single answer, so asking is a bug in the caller.
-function Base.size(p::PartitionedKSpace{T, N}, d::Integer) where {T, N}
+function Base.size(p::PartitionedArray{T, N}, d::Integer) where {T, N}
     d == N && return length(p.parts)
     d > N && return 1
     d == p.ragged_dim && throw(
@@ -137,29 +138,29 @@ function Base.size(p::PartitionedKSpace{T, N}, d::Integer) where {T, N}
     return size(first(p.parts), d)
 end
 
-Base.size(p::PartitionedKSpace) = throw(
+Base.size(p::PartitionedArray) = throw(
     ArgumentError(
-        "PartitionedKSpace has no dense size: dimension $(p.ragged_dim) is ragged. Ask for `size(ksp, d)` of a non-ragged dimension, or use `parts(ksp)`."
+        "PartitionedArray has no dense size: dimension $(p.ragged_dim) is ragged. Ask for `size(ksp, d)` of a non-ragged dimension, or use `parts(ksp)`."
     )
 )
 
 # The sizes that *are* shared, with the ragged axis left out — the honest summary of the layout.
-function _partition_shape(p::PartitionedKSpace{T, N}) where {T, N}
+function _partition_shape(p::PartitionedArray{T, N}) where {T, N}
     return ntuple(d -> d == p.ragged_dim ? (:) : size(p, d), N)
 end
 
 """
-    to_array_partition(p::PartitionedKSpace) -> ArrayPartition
+    to_array_partition(p::PartitionedArray) -> ArrayPartition
 
 The solver-facing storage: the same data as a `RecursiveArrayTools.ArrayPartition`, which is what
 the `VCAT` of per-frame `GetIndex` operators produces and consumes.
 """
-to_array_partition(p::PartitionedKSpace) = ArrayPartition(map(unname, p.parts)...)
+to_array_partition(p::PartitionedArray) = ArrayPartition(map(unname, p.parts)...)
 
 # The measurement in the form the operators and the solver take it: an ordinary array when k-space
 # is dense, the `ArrayPartition` the `VCAT` of per-frame `GetIndex`es produces when it is not.
 _measurement(ksp) = ksp
-_measurement(p::PartitionedKSpace) = to_array_partition(p)
+_measurement(p::PartitionedArray) = to_array_partition(p)
 
 """
     _reject_partitioned(ksp, what)
@@ -171,7 +172,7 @@ the failure mode to avoid, so anything that has not been made partition-aware sa
 instead of producing a plausible-looking image from the wrong samples.
 """
 function _reject_partitioned(ksp, what::AbstractString)
-    ksp isa PartitionedKSpace && throw(
+    ksp isa PartitionedArray && throw(
         ArgumentError(
             "$what is not supported for partitioned k-space (frames selecting different numbers of samples). Reconstruct the frames whose sample counts agree as one dense acquisition, or apply $what per frame via `parts(kspace_data)`."
         )
@@ -181,15 +182,15 @@ end
 
 # `ksp ./ scale`, in either layout.
 _scale_kspace(ksp, scale) = ksp ./ scale
-_scale_kspace(p::PartitionedKSpace, scale) =
-    PartitionedKSpace(map(part -> part ./ scale, p.parts), p.ragged_dim, p.dimnames)
+_scale_kspace(p::PartitionedArray, scale) =
+    PartitionedArray(map(part -> part ./ scale, p.parts), p.ragged_dim, p.dimnames)
 
-function Base.show(io::IO, p::PartitionedKSpace{T, N}) where {T, N}
+function Base.show(io::IO, p::PartitionedArray{T, N}) where {T, N}
     counts = join(map(q -> size(q, p.ragged_dim), p.parts), ",")
     shape = map(s -> s === (:) ? "{$counts}" : string(s), _partition_shape(p))
     labels = isnothing(p.dimnames) ? shape : ["$n: $s" for (n, s) in zip(p.dimnames, shape)]
-    return print(io, "PartitionedKSpace{$T}<", join(labels, ", "), ">")
+    return print(io, "PartitionedArray{$T}<", join(labels, ", "), ">")
 end
 
-NamedDims.unname(p::PartitionedKSpace) =
-    isnothing(p.dimnames) ? p : PartitionedKSpace(map(unname, p.parts), p.ragged_dim, nothing)
+NamedDims.unname(p::PartitionedArray) =
+    isnothing(p.dimnames) ? p : PartitionedArray(map(unname, p.parts), p.ragged_dim, nothing)

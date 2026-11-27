@@ -325,14 +325,14 @@ function _per_frame_nfft_operator(ksp, image_size, trajectory, nframe, fourier_d
     return BatchOp(ops, middle, op_mask(length(image_size)) => op_mask(fourier_dims); threaded)
 end
 
-# Frames holding different numbers of samples (see [`PartitionedKSpace`](@ref)): frame `t` of the
+# Frames holding different numbers of samples (see [`PartitionedArray`](@ref)): frame `t` of the
 # image goes through frame `t`'s NFFT, repeated over the axes between the samples and the partition
 # axis (coils, slabs), and a `VCAT` stacks the frames into an `ArrayPartition`, one block per frame.
 # The frames are the parallel layer when `threaded`, so each NFFT runs single-threaded.
 function get_fourier_operator(
-        ksp::PartitionedKSpace,
+        ksp::PartitionedArray,
         image_size::Tuple,
-        trajectory::PartitionedKSpace;
+        trajectory::PartitionedArray;
         dcf = nothing,
         frame_dims::Union{Nothing, Integer} = nothing,
         threaded::Bool = true,
@@ -343,7 +343,7 @@ function get_fourier_operator(
     )
     @argcheck isnothing(frame_dims) || frame_dims == 1 "a partitioned trajectory has one frame axis, its partition axis; got frame_dims = $frame_dims"
     @argcheck nparts(ksp) == nparts(trajectory) "k-space has $(nparts(ksp)) parts, the trajectory $(nparts(trajectory))"
-    @argcheck isnothing(dcf) || dcf isa Symbol || dcf isa PartitionedKSpace "the dcf of a partitioned trajectory must be partitioned too, one part per frame"
+    @argcheck isnothing(dcf) || dcf isa Symbol || dcf isa PartitionedArray "the dcf of a partitioned trajectory must be partitioned too, one part per frame"
     _is_device(ksp) && throw(ArgumentError("partitioned non-Cartesian k-space (frames with different numbers of samples) is supported in host memory only"))
     nsample = ndims(trajectory) - 2
     template = unname(first(parts(ksp)))
@@ -352,7 +352,7 @@ function get_fourier_operator(
     image = similar(template, (image_size..., middle..., nparts(ksp)))
     frame_axes = ntuple(_ -> Colon(), length(image_size) + length(middle))
     ops = map(1:nparts(ksp)) do t
-        dcf_t = dcf isa PartitionedKSpace ? unname(parts(dcf)[t]) : dcf
+        dcf_t = dcf isa PartitionedArray ? unname(parts(dcf)[t]) : dcf
         𝒩 = NFFTOp(image_size, unname(parts(trajectory)[t]), dcf_t; threaded = false, nfft_kwargs...)
         isempty(middle) || (𝒩 = BatchOp(𝒩, middle; threaded = false))
         𝒩 * GetIndex(image, (frame_axes..., t))

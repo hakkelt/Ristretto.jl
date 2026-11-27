@@ -832,7 +832,7 @@ end
     masks = [circshift(base, t - 1) for t in 1:nframes]
     nlines = sum(base)
     # Equal line counts keep the dense path: one k-space array, one `BatchOp` of `GetIndex`es.
-    # Unequal counts are supported too, through `PartitionedKSpace` — see the next testitem.
+    # Unequal counts are supported too, through `PartitionedArray` — see the next testitem.
     @test all(m -> sum(m) == nlines, masks)
 
     smaps = NamedDimsArray{(:x, :y, :coil)}(randn(rng, ComplexF32, nkx, nky, ncoil))
@@ -889,7 +889,7 @@ end
     using Random: Xoshiro
 
     # When the per-frame masks select *different* numbers of lines, the measurement no longer fits
-    # in a rectangle: the sample axis would need one length per frame. `PartitionedKSpace` holds it
+    # in a rectangle: the sample axis would need one length per frame. `PartitionedArray` holds it
     # one frame at a time instead, and the subsampling operator becomes a `VCAT` of per-frame
     # `GetIndex`es whose codomain is an `ArrayPartition`.
     rng = Xoshiro(2)

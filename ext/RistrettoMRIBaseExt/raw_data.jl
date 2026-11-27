@@ -112,7 +112,7 @@ Derived automatically:
   golden-angle cine, say), it keeps those batch axes as frame axes,
   `(:coord, :sample, :readout, :time)`, instead of one trajectory for all. When the frames (the
   last batch axis) hold different numbers of profiles, k-space, trajectory and density compensation
-  are [`PartitionedKSpace`](@ref)s, one part per frame; a count that varies along any other batch
+  are [`PartitionedArray`](@ref)s, one part per frame; a count that varies along any other batch
   axis throws.
 - **`is3D`**, from whether `kspace_encode_step_2` actually varies (`enc_lim_kspace_encoding_step_2`)
   — a multi-slice 2D acquisition has `encodedSize[3] > 1` but a *singleton* `kspace_encode_step_2`,
@@ -558,7 +558,7 @@ function _noncartesian_acquisition_info(raw::RawAcquisitionData; sensitivity_map
 end
 
 # Batches holding different numbers of profiles: k-space, trajectory and density compensation are
-# `PartitionedKSpace`s ragged along `:readout`, partitioned along the last batch axis, one part per
+# `PartitionedArray`s ragged along `:readout`, partitioned along the last batch axis, one part per
 # frame. The profile count may vary along that axis only, and a frame's trajectory must be the same
 # in every batch of the axes before it, since each part holds one trajectory per frame.
 function _ragged_noncartesian_acquisition_info(
@@ -608,10 +608,10 @@ function _ragged_noncartesian_acquisition_info(
         return first_batch
     end
     frame = batch_names[end]
-    kspace_data = PartitionedKSpace(ksp; ragged_dim = 2, dimnames = (:sample, :readout, :coil, batch_names...))
-    trajectory = PartitionedKSpace(map(A -> frame_part(A, 3), traj); ragged_dim = 3, dimnames = (:coord, :sample, :readout, frame))
+    kspace_data = PartitionedArray(ksp; ragged_dim = 2, dimnames = (:sample, :readout, :coil, batch_names...))
+    trajectory = PartitionedArray(map(A -> frame_part(A, 3), traj); ragged_dim = 3, dimnames = (:coord, :sample, :readout, frame))
     dcf_parts = dcf === nothing ? nothing :
-        PartitionedKSpace(map(A -> frame_part(A, 2), dcf); ragged_dim = 2, dimnames = (:sample, :readout, frame))
+        PartitionedArray(map(A -> frame_part(A, 2), dcf); ragged_dim = 2, dimnames = (:sample, :readout, frame))
 
     return NonCartesianAcquisitionInfo(
         kspace_data;

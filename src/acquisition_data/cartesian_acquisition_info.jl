@@ -27,7 +27,7 @@ calibration scans, say), each with the coil count of the k-space; see [`extra_pr
 `subsampling` may be a single pattern shared by the whole acquisition, or an *array of patterns*,
 one per batch element (a different ky mask per frame). In the latter case `kspace_data` is a dense
 array as long as every frame selects the same number of samples; when the counts differ it is a
-[`PartitionedKSpace`](@ref) instead, holding one array per frame.
+[`PartitionedArray`](@ref) instead, holding one array per frame.
 """
 struct CartesianAcquisitionInfo{K, I, S, Sub, SD, ID} <: AcquisitionInfo
     kspace_data::K
@@ -250,7 +250,7 @@ _subsampling_to_str(subs::AbstractArray) =
 
 function _get_acq_info_meta(info::CartesianAcquisitionInfo)
     meta = String[]
-    if info.kspace_data isa PartitionedKSpace
+    if info.kspace_data isa PartitionedArray
         # Its own `show` is the honest summary: the ragged axis printed as its per-frame counts
         # rather than as a single number it does not have.
         push!(meta, "kspace_data=$(info.kspace_data)")
