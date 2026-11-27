@@ -172,9 +172,9 @@ function save_image(name, x; kwargs...)
     mkpath(dir)
     path = joinpath(dir, string(name, ".pgm"))
     open(path, "w") do io
-        # A PGM row runs along the image's first axis, so write the transpose.
+        # A PGM row runs along the image's first axis: the column-major order of `scaled`.
         write(io, "P5\n$(size(scaled, 1)) $(size(scaled, 2))\n255\n")
-        write(io, round.(UInt8, 255 .* scaled'))
+        write(io, round.(UInt8, 255 .* scaled))
     end
     println("  wrote $(relpath(path, dirname(@__DIR__)))")
     return path
