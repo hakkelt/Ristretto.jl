@@ -93,6 +93,11 @@ end
 _normalize(::Val{:slice_thickness}, v) = _float(v)
 _normalize(::Val{:TR}, v) = _float(v)
 _normalize(::Val{:field_strength}, v) = _float(v)
+
+# Gyromagnetic ratio of ¹H in Hz/T: converts `field_strength` to and from the resonance frequency
+# that MRD headers store.
+const _GAMMA_HZ_PER_T = 42.577478e6
+
 _normalize(::Val{:TE}, v) = _float_or_vector(v)
 _normalize(::Val{:TI}, v) = _float_or_vector(v)
 _normalize(::Val{:flip_angle}, v) = _float_or_vector(v)

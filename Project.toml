@@ -59,6 +59,7 @@ RistrettoCUDAExt = ["CUDA", "GPUArrays"]
 RistrettoDICOMExt = ["DICOM", "FileIO"]
 RistrettoGPUExt = ["GPUArrays", "KernelAbstractions"]
 RistrettoMKLExt = "MKL"
+RistrettoMRIBaseExt = "MRIBase"
 RistrettoMRIFilesExt = ["FileIO", "HDF5", "MRIBase", "MRIFiles"]
 RistrettoNIfTIExt = ["FileIO", "NIfTI"]
 

@@ -71,7 +71,7 @@ end
     # The file-format extensions. RistrettoMKLExt is not loaded here because it swaps the BLAS
     # library of the whole process, and the GPU extensions need GPUArrays, which only the GPU
     # test environment provides.
-    extensions = (:RistrettoMRIFilesExt, :RistrettoDICOMExt, :RistrettoNIfTIExt)
+    extensions = (:RistrettoMRIBaseExt, :RistrettoMRIFilesExt, :RistrettoDICOMExt, :RistrettoNIfTIExt)
 
     # Non-public names that have no public equivalent.
     internal = (

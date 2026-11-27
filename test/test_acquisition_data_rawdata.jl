@@ -1,6 +1,5 @@
 @testmodule RawAcqHelpers begin
-    # Loading MRIFiles loads the extension that builds an AcquisitionInfo from raw data.
-    using MRIFiles: MRIFiles
+    # Loading MRIBase loads the extension that builds an AcquisitionInfo from raw data.
     using MRIBase: RawAcquisitionData, Profile, AcquisitionHeader, EncodingCounters, Limit
 
     export make_profile, make_traj_profile, make_raw
@@ -67,6 +66,33 @@
         end
         return RawAcquisitionData(p, profiles)
     end
+end
+
+@testitem "AcquisitionInfo(::MRIBase.RawAcquisitionData) needs only MRIBase" tags = [:extension, :acquisition] begin
+    # A fresh process, so that no other test item has loaded MRIFiles already.
+    code = """
+    using Ristretto, MRIBase
+    using MRIBase: RawAcquisitionData, Profile, AcquisitionHeader, EncodingCounters, Limit
+    Base.get_extension(Ristretto, :RistrettoMRIBaseExt) === nothing && error("RistrettoMRIBaseExt not loaded")
+    Base.get_extension(Ristretto, :RistrettoMRIFilesExt) === nothing || error("RistrettoMRIFilesExt loaded")
+    profiles = [
+        Profile(
+            AcquisitionHeader(;
+                number_of_samples = UInt16(4), available_channels = UInt16(1), active_channels = UInt16(1),
+                idx = EncodingCounters(; kspace_encode_step_1 = UInt16(s)),
+            ),
+            zeros(Float32, 1, 1), ones(ComplexF32, 4, 1),
+        ) for s in 0:3
+    ]
+    params = Dict{String, Any}(
+        "encodedSize" => [4, 4, 1], "trajectory" => "cartesian",
+        "enc_lim_kspace_encoding_step_1" => Limit(0, 3, 2), "enc_lim_kspace_encoding_step_2" => Limit(0, 0, 0),
+    )
+    acq = AcquisitionInfo(RawAcquisitionData(params, profiles))
+    print(acq.image_size)
+    """
+    cmd = `$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project()) -e $code`
+    @test readchomp(cmd) == "(4, 4)"
 end
 
 @testitem "AcquisitionInfo(::MRIBase.RawAcquisitionData) — Cartesian" tags = [:extension, :acquisition] setup = [RawAcqHelpers] begin

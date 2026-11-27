@@ -22,7 +22,7 @@
 isdefined(Main, :ExampleUtils) || include(joinpath(@__DIR__, "..", "ExampleUtils.jl"))
 using .ExampleUtils
 using Ristretto
-using MRITestData  # loads MRIFiles, and with it the extension that turns a RawAcquisitionData into an AcquisitionInfo
+using MRITestData  # loads MRIBase, and with it the extension that turns a RawAcquisitionData into an AcquisitionInfo
 using MRIBase
 
 setup()

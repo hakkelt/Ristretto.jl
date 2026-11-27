@@ -129,12 +129,12 @@ AcquisitionInfo(ksp_named; shifted_image_dims = (:x, :y))  # image in FFT order
 ### Building from raw ISMRMRD data (`MRIBase.RawAcquisitionData`)
 
 An `MRIBase.RawAcquisitionData`, as `MRIFiles` reads it from an ISMRMRD file (`RawAcquisitionData(ISMRMRDFile(path))`, or `MRITestData.load_raw`),
-converts directly once `MRIFiles` is loaded (MRITestData loads it). The constructor derives the encoding
+converts directly once `MRIBase` is loaded (MRIFiles and MRITestData load it). The constructor derives the encoding
 matrix, k-space layout, coil dimension, subsampling pattern and Cartesian/non-Cartesian dispatch
 directly from the ISMRMRD header, instead of hand-assembling arrays from `raw.profiles`:
 
 ```julia
-using MRIFiles  # loads the MRIFiles extension
+using MRIFiles  # reads ISMRMRD files; loads MRIBase and with it the raw-data extension
 using Ristretto
 
 info = AcquisitionInfo(raw)  # raw::MRIBase.RawAcquisitionData

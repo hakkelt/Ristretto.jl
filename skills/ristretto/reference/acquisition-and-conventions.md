@@ -56,7 +56,7 @@ Declare deviations instead of shifting the data yourself, as indices or names:
 
 Before 2026-11-20 the image default was FFT order and `shifted_image_dims` meant the opposite (listed axes
 centered); code or notes from before then that pass `shifted_image_dims = (:x, :y)` now get an image rolled
-by half a FOV. `AcquisitionInfo(raw::RawAcquisitionData)` (after `using MRIFiles`) recenters the samples
+by half a FOV. `AcquisitionInfo(raw::RawAcquisitionData)` (after `using MRIBase`, which MRIFiles and MRITestData load) recenters the samples
 by `encoding_limits.center` and leaves `shifted_image_dims` empty. It skips noise profiles, throws on
 profiles flagged as other non-image data (phase-correction, navigator, ...: remove them by flag), throws when two Cartesian profiles
 fill one k-space line (usually `ACQ_IS_PARALLEL_CALIBRATION` profiles on the imaging grid: drop them with
