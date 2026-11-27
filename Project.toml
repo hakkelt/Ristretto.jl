@@ -47,8 +47,10 @@ CUDA = "052768ef-5323-5732-b1bb-66c8b64840ba"
 DICOM = "a26e6606-dd52-5f6a-a97f-4f611373d757"
 FileIO = "5789e2e9-d7fb-5bc7-8068-2c6fae9b9549"
 GPUArrays = "0c68f7d7-f131-5f86-a1c3-88cf8149b2d7"
+HDF5 = "f67ccb44-e63f-5c2f-98bd-6dc0ccc4ba2f"
 KernelAbstractions = "63c18a36-062a-441e-b654-da1e3ab1ce7c"
 MKL = "33e6dc65-8f57-5167-99aa-e5a354878fb2"
+MRIBase = "f7771a9a-6e57-4e71-863b-6e4b6a2f17df"
 MRIFiles = "5a6f062f-bf45-497d-b654-ad17aae2a530"
 NIfTI = "a3a9e032-41b5-5fc4-967a-a6b7a19844d3"
 
@@ -57,7 +59,7 @@ RistrettoCUDAExt = ["CUDA", "GPUArrays"]
 RistrettoDICOMExt = ["DICOM", "FileIO"]
 RistrettoGPUExt = ["GPUArrays", "KernelAbstractions"]
 RistrettoMKLExt = "MKL"
-RistrettoMRIFilesExt = "MRIFiles"
+RistrettoMRIFilesExt = ["FileIO", "HDF5", "MRIBase", "MRIFiles"]
 RistrettoNIfTIExt = ["FileIO", "NIfTI"]
 
 [compat]
@@ -77,11 +79,13 @@ FastBroadcast = "1"
 FileIO = "1"
 FileWatching = "1"
 GPUArrays = "10, 11"
+HDF5 = "0.17"
 IterativeSolvers = "0.8 - 0.9"
 KernelAbstractions = "0.9"
 LinearAlgebra = "1"
 LoopVectorization = "0.12"
 MKL = "0.6 - 0.9"
+MRIBase = "0.4"
 MRIFiles = "0.3"
 NFFTTools = "0.2"
 NIfTI = "0.6"

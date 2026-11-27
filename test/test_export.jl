@@ -105,6 +105,12 @@ end
     @test JSON.parse(d[(0x0020, 0x4000)])["subject"] == "s01"
     pixels = d[(0x0028, 0x1053)] .* permutedims(d[(0x7FE0, 0x0010)])
     @test pixels ≈ abs.(Array(img)[:, :, 2, 2]) rtol = 1.0e-4
+
+    # DICOM pixels are integers: a NaN has no value to be stored as.
+    a = ComplexF32.(ones(24, 16))
+    a[3, 4] = NaN
+    bad = ReconImage(NamedDimsArray{(:x, :y)}(a), h; spatial_ndims = 2)
+    @test_throws "1 non-finite (NaN or Inf) values" save(joinpath(mktempdir(), "nan.dcm"), bad)
 end
 
 @testitem "export: MRD images" tags = [:export, :extension] setup = [ExportCase] begin

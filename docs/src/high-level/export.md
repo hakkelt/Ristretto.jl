@@ -72,4 +72,5 @@ has all of it.
 | other keys | sidecar | — | — |
 | tags | sidecar, `Tags` | `ImageComments` as JSON | meta attributes of each image |
 
-NIfTI and MRD keep complex images complex; DICOM stores the magnitude.
+NIfTI and MRD keep complex images complex; DICOM stores the magnitude, as 16-bit integers with a
+rescale slope, so an image holding NaN or Inf values is rejected with an `ArgumentError`.

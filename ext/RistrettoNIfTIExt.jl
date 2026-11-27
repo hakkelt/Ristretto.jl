@@ -1,6 +1,6 @@
 module RistrettoNIfTIExt
 
-using Ristretto
+using Ristretto: Ristretto
 using Ristretto: ReconImage, header, _export_geometry, _bids_parameters, _json
 using NIfTI: NIfTI, NIVolume, niwrite
 using FileIO: FileIO, File, @format_str

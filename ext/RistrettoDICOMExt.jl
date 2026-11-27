@@ -1,6 +1,6 @@
 module RistrettoDICOMExt
 
-using Ristretto
+using Ristretto: Ristretto
 using Ristretto: ReconImage, header, _export_geometry, _json
 using DICOM: DICOM, dcm_write
 using FileIO: FileIO, File, @format_str
@@ -35,6 +35,8 @@ function fileio_save(f::File{format"DCM"}, img::ReconImage; series_description::
     normal = cross(row_dir, col_dir)
 
     vol = reshape(vol, nx, ny, nz, nextra)
+    # DICOM stores integers; a NaN or Inf has no integer value and no scale makes room for it.
+    all(isfinite, vol) || throw(ArgumentError("the image holds $(count(!isfinite, vol)) non-finite (NaN or Inf) values, which a DICOM file cannot store"))
     peak = maximum(abs, vol; init = 0.0)
     slope = peak > 0 ? Float64(peak) / typemax(UInt16) : 1.0
 

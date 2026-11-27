@@ -60,6 +60,53 @@ end
     @test isempty([x.name for x in accesses if !x.public_access && x.name ∉ internal])
 end
 
+@testitem "ExplicitImports: extensions" tags = [:quality, :explicit_imports, :extension] begin
+    using ExplicitImports
+    using Ristretto
+    using MRIFiles: MRIFiles
+    using DICOM: DICOM
+    using NIfTI: NIfTI
+    using FileIO: FileIO
+
+    # The file-format extensions. RistrettoMKLExt is not loaded here because it swaps the BLAS
+    # library of the whole process, and the GPU extensions need GPUArrays, which only the GPU
+    # test environment provides.
+    extensions = (:RistrettoMRIFilesExt, :RistrettoDICOMExt, :RistrettoNIfTIExt)
+
+    # Non-public names that have no public equivalent.
+    internal = (
+        # HDF5: the low-level API that builds the ISMRMRD image header type, whose array members
+        # HDF5.jl's struct conversion does not produce
+        :API, :hdf5_type_id,
+        # MRIFiles: the ISMRMRD XML header writer
+        :GeneralParametersToXML,
+        # DICOM: the data set type that dcm_write takes
+        :DICOMData,
+        # FileIO: the format registry, read so that NIfTI is registered only once
+        :sym2info,
+    )
+
+    for name in extensions
+        ext = Base.get_extension(Ristretto, name)
+        @test ext !== nothing
+        ext === nothing && continue
+        file = pathof(ext)
+        implicit = explicit_imports_nonrecursive(ext, file)
+        @test implicit !== nothing
+        @test isempty([x.name for x in something(implicit, [])])
+
+        # An extension may import Ristretto's own internals.
+        imports = [x for x in improper_explicit_imports_nonrecursive(ext, file) if x.importing_from !== Ristretto]
+        @test isempty([x.name for x in imports if x.stale])
+        @test isempty([x.name for x in imports if !(x.importing_from_owns_name || x.importing_from_submodule_owns_name)])
+        @test isempty([x.name for x in imports if !x.public_import && x.name ∉ internal])
+
+        accesses = [x for x in improper_qualified_accesses_nonrecursive(ext, file) if x.accessing_from !== Ristretto]
+        @test isempty([x.name for x in accesses if !(x.accessing_from_owns_name || x.accessing_from_submodule_owns_name)])
+        @test isempty([x.name for x in accesses if !x.public_access && x.name ∉ internal])
+    end
+end
+
 @testitem "JET test_package" tags = [:quality, :jet] begin
     using JET
     using Ristretto

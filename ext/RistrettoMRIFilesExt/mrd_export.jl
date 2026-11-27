@@ -96,44 +96,65 @@ function _image_header(; data_type, matrix_size, fov, position, dirs, slice, pha
     return NTuple{_IMAGE_HEADER_SIZE, UInt8}(bytes)
 end
 
+# The header's array fields (`matrix_size`, `position`, ...) are HDF5 array members, which a
+# Julia struct with tuple fields does not produce (HDF5.jl writes those as nested compounds), so
+# the compound type is assembled through the low-level API.
 function _image_header_type()
+    API = HDF5.API
     t = API.h5t_create(API.H5T_COMPOUND, _IMAGE_HEADER_SIZE)
-    offset = 0
-    for (name, T, count) in _IMAGE_HEADER_FIELDS
-        if count == 1
-            API.h5t_insert(t, name, offset, HDF5.hdf5_type_id(T))
-        else
-            a = API.h5t_array_create(HDF5.hdf5_type_id(T), Cuint(1), API.hsize_t[count])
-            API.h5t_insert(t, name, offset, a)
-            API.h5t_close(a)
+    try
+        offset = 0
+        for (name, T, count) in _IMAGE_HEADER_FIELDS
+            if count == 1
+                API.h5t_insert(t, name, offset, HDF5.hdf5_type_id(T))
+            else
+                a = API.h5t_array_create(HDF5.hdf5_type_id(T), Cuint(1), API.hsize_t[count])
+                try
+                    API.h5t_insert(t, name, offset, a)
+                finally
+                    API.h5t_close(a)
+                end
+            end
+            offset += sizeof(T) * count
         end
-        offset += sizeof(T) * count
+    catch
+        API.h5t_close(t)
+        rethrow()
     end
     return t
 end
 
 function _write_headers(file, name, headers)
+    API = HDF5.API
     t = _image_header_type()
-    space = API.h5s_create_simple(1, API.hsize_t[length(headers)], API.hsize_t[length(headers)])
-    dset = API.h5d_create(file, name, t, space, API.H5P_DEFAULT, API.H5P_DEFAULT, API.H5P_DEFAULT)
-    API.h5d_write(dset, t, API.H5S_ALL, API.H5S_ALL, API.H5P_DEFAULT, headers)
-    API.h5d_close(dset)
-    API.h5s_close(space)
-    API.h5t_close(t)
+    try
+        space = API.h5s_create_simple(1, API.hsize_t[length(headers)], API.hsize_t[length(headers)])
+        try
+            dset = API.h5d_create(file, name, t, space, API.H5P_DEFAULT, API.H5P_DEFAULT, API.H5P_DEFAULT)
+            try
+                API.h5d_write(dset, t, API.H5S_ALL, API.H5S_ALL, API.H5P_DEFAULT, headers)
+            finally
+                API.h5d_close(dset)
+            end
+        finally
+            API.h5s_close(space)
+        end
+    finally
+        API.h5t_close(t)
+    end
     return nothing
 end
 
-# ISMRMRD stores complex samples as a compound of `real` and `imag`.
-_write_data(file, name, data::Array{<:Real}) = (write(file, name, data); nothing)
+# ISMRMRD stores complex samples as a compound of `real` and `imag`, which is the HDF5 type of
+# this struct.
+struct _MRDComplex{T}
+    real::T
+    imag::T
+end
+
+_write_data(file, name, data::Array{<:Real}) = (HDF5.write_dataset(file, name, data); nothing)
 function _write_data(file, name, data::Array{Complex{T}}) where {T}
-    t = MRIFiles.get_hdf5type_complex(T)
-    dims = API.hsize_t[reverse(size(data))...]
-    space = API.h5s_create_simple(ndims(data), dims, dims)
-    dset = API.h5d_create(file, name, t, space, API.H5P_DEFAULT, API.H5P_DEFAULT, API.H5P_DEFAULT)
-    API.h5d_write(dset, t, API.H5S_ALL, API.H5S_ALL, API.H5P_DEFAULT, data)
-    API.h5d_close(dset)
-    API.h5s_close(space)
-    API.h5t_close(t)
+    HDF5.write_dataset(file, name, collect(reinterpret(_MRDComplex{T}, data)))
     return nothing
 end
 
@@ -144,7 +165,7 @@ function _xml_header(h, matrix, fov, nslices)
         "encodedSize" => collect(Int, matrix), "encodedFOV" => collect(Float64, fov),
         "reconSize" => collect(Int, matrix), "reconFOV" => collect(Float64, fov),
         "trajectory" => "other",
-        "enc_lim_slice" => MRIFiles.Limit(0, nslices - 1, 0),
+        "enc_lim_slice" => Limit(0, nslices - 1, 0),
         "H1resonanceFrequency_Hz" => isnothing(h.field_strength) ? 0 : round(Int, h.field_strength * _GAMMA_HZ_PER_T),
     )
     isnothing(h.field_strength) || (params["systemFieldStrength_T"] = h.field_strength)
