@@ -97,20 +97,23 @@ returns an ordinary dense array**, because the *image* size is the same for ever
 
 `PartitionedArray` is deliberately not an `AbstractArray`: dimension `ragged_dim` has no single
 size, and `size(ksp)` says so rather than inventing a number. Ask for `size(ksp, d)` of a
-non-ragged dimension, or reach the frames through `parts(ksp)`. Preprocessing and analysis that
-needs a rectangle — prewhitening, coil compression, sensitivity estimation, `pseudo_replica`,
-partial-Fourier band detection, GRAPPA/SPIRiT, the `KSpaceToImage` signal model — throws a clear
-error for a partitioned acquisition instead of quietly reading the wrong samples. `add_noise`
-works, since noise is well defined per frame.
+non-ragged dimension, or reach the frames through `parts(ksp)`. `add_noise`, `prewhiten` and
+`compress_coils` work frame by frame, with one matrix for all frames (coil compression computes it
+from the frames concatenated along their ragged axis), and `pseudo_replica` counts the
+acceleration of its g-factor per frame. What needs a rectangle — Cartesian sensitivity
+estimation, partial-Fourier band detection, GRAPPA/SPIRiT, the `KSpaceToImage` signal model —
+throws a clear error for a partitioned acquisition instead of quietly reading the wrong samples.
 
 A non-Cartesian series whose frames hold different numbers of profiles (5 spokes in one frame, 7
 in the next) is partitioned the same way, with its trajectory and density compensation as
 `PartitionedArray`s too, one part per frame, ragged along the same sample axis. Each frame is
 encoded with its own NFFT. `AcquisitionInfo(raw)` builds this layout from ISMRMRD data whose
 frames hold different profile counts, the last batch axis being the frames. `density_compensation`,
-`estimate_sensitivities` and `simulate_acquisition` work on it; gradient delay estimation and the
-default Chambolle-Pock preconditioning of a solve that couples the frames throw (give
-`ChambollePock` its own `tau` and `sigma`).
+`estimate_sensitivities`, `simulate_acquisition`, prewhitening, coil compression and
+`pseudo_replica` work on it, in host memory; gradient delay estimation pools the spokes
+of all frames. `ChambollePock` refuses a solve that couples frames with different sample counts;
+FISTA, POGM and ADMM solve it, and a regularization that keeps the frames separable lets task
+splitting solve each frame on its own.
 
 ```@docs
 Ristretto.CartesianAcquisitionInfo

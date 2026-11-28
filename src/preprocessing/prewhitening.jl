@@ -39,13 +39,15 @@ groups afterwards hold white noise of unit variance. Without `Ψ`, the covarianc
 [`estimate_noise_covariance`](@ref) from the samples of all the acquisition's `:noise` groups
 together; an acquisition without one throws.
 
+Frames holding different numbers of samples (a [`PartitionedArray`](@ref)) are whitened frame by
+frame with the same matrix; `data` may be one too.
+
 For an acquisition the coil axes of the k-space and of the maps are their `:coil` dimensions, else
 the axis that follows the sample axes of the k-space and the spatial axes of the maps. For an array,
 `coil_dim` names or indexes the coil axis; by default it is the `:coil` dimension of named data,
 else dimension 4 of data with four or more dimensions and dimension 3 otherwise.
 """
 function prewhiten(acq::AcquisitionInfo, Ψ::AbstractMatrix)
-    _reject_partitioned(acq.kspace_data, "prewhitening")
     whitened_ksp = prewhiten(acq.kspace_data, Ψ; coil_dim = _kspace_coil_dim(acq))
     whitened_sens = isnothing(acq.sensitivity_maps) ? nothing :
         prewhiten(acq.sensitivity_maps, Ψ; coil_dim = _maps_coil_dim(acq))
@@ -85,3 +87,6 @@ function prewhiten(data::AbstractArray, Ψ::AbstractMatrix; coil_dim = nothing)
         return whitened_data
     end
 end
+
+prewhiten(data::PartitionedArray, Ψ::AbstractMatrix; coil_dim = nothing) =
+    PartitionedArray(map(part -> prewhiten(part, Ψ; coil_dim), parts(data)), ragged_dim(data), data.dimnames)

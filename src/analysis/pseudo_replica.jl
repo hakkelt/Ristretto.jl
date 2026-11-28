@@ -28,6 +28,9 @@ the fully sampled acquisition over that of `acq`.
   whose `Σ|S|²` is one at every voxel.
 - Without it, for a non-Cartesian acquisition, `g_factor` is `nothing`.
 
+For frames holding different numbers of samples (a [`PartitionedArray`](@ref) k-space), `R` is
+counted per frame.
+
 `kwargs` are passed on to [`reconstruct`](@ref). `scaling` must be fixed (`FixedScaling()` or
 `NoScaling()`, the default here) so that the noise variance is the same for every replica.
 """
@@ -40,7 +43,6 @@ function pseudo_replica(
         reference::Union{Nothing, AcquisitionInfo} = nothing,
         kwargs...,
     )
-    _reject_partitioned(acq.kspace_data, "the pseudo-replica analysis")
     @argcheck replicas >= 2 "Number of pseudo-replicas must be at least 2"
 
     config_kwargs = Dict{Symbol, Any}(kwargs)
@@ -74,7 +76,7 @@ function pseudo_replica(
     else
         _, ref_std = _replica_mean_std(ref_images)
         @argcheck size(ref_std) == size(std_img) "the reference reconstructs to size $(size(ref_std)), the acquisition to $(size(std_img)); they must image the same grid with the same coils and batch axes"
-        std_img ./ (ref_std .* sqrt(_samples_per_frame(reference) / _samples_per_frame(acq)))
+        std_img ./ (ref_std .* sqrt.(_samples_per_frame(reference) ./ _samples_per_frame(acq, std_img)))
     end
 
     first_img = first(images)
@@ -95,20 +97,22 @@ end
 # Reconstructions of `replicas` noisy copies of `acq`, as plain arrays. The noise is drawn on the
 # host, so that a seeded `rng` gives the same replicas on every device.
 function _replica_images(acq, method, replicas, noise_std, rng, config_kwargs, tick)
-    raw_ksp = unname(acq.kspace_data)
-    T = eltype(raw_ksp)
-    ksp_size = size(raw_ksp)
     return map(1:replicas) do _
-        noise = (randn(rng, real(T), ksp_size) .+ im .* randn(rng, real(T), ksp_size)) .* (real(T)(noise_std / sqrt(2)))
-        replica_ksp = raw_ksp .+ _to_storage_of(raw_ksp, noise)
-        if acq.kspace_data isa NamedDimsArray
-            replica_ksp = NamedDimsArray{dimnames(acq.kspace_data)}(replica_ksp)
-        end
+        replica_ksp = _with_noise(acq.kspace_data, noise_std, rng)
         img = parent(reconstruct(AcquisitionInfo(acq; kspace_data = replica_ksp), method; config_kwargs...))
         isnothing(tick) || tick()
         img
     end
 end
+
+function _with_noise(ksp, noise_std, rng)
+    raw = unname(ksp)
+    T = eltype(raw)
+    noise = (randn(rng, real(T), size(raw)) .+ im .* randn(rng, real(T), size(raw))) .* (real(T)(noise_std / sqrt(2)))
+    return _rewrap_like(ksp, raw .+ _to_storage_of(raw, noise))
+end
+_with_noise(ksp::PartitionedArray, noise_std, rng) =
+    PartitionedArray(map(part -> _with_noise(part, noise_std, rng), parts(ksp)), ragged_dim(ksp), ksp.dimnames)
 
 function _replica_mean_std(images)
     n = length(images)
@@ -117,14 +121,24 @@ function _replica_mean_std(images)
     return mean_img, std_img
 end
 
-# Acquired k-space samples per frame: the extent of the sample axes of the k-space, which holds the
-# same count for every frame (ragged frames are rejected before).
-_samples_per_frame(acq::AcquisitionInfo) =
-    prod(size(unname(acq.kspace_data), i) for i in 1:_get_sample_dims_count(acq); init = 1)
+# Acquired k-space samples per frame: the extent of the sample axes of the k-space.
+_samples_per_frame(acq::AcquisitionInfo) = _sample_count(acq.kspace_data, _get_sample_dims_count(acq))
+_sample_count(ksp, nsample) = prod(size(unname(ksp), i) for i in 1:nsample; init = 1)
+
+# The same, shaped to broadcast against the image `img` reconstructed from `acq`: one number, or,
+# for frames holding different numbers of samples, one count per frame along the last image axis,
+# which is the frame axis.
+function _samples_per_frame(acq::AcquisitionInfo, img)
+    ksp = acq.kspace_data
+    ksp isa PartitionedArray || return _samples_per_frame(acq)
+    counts = [_sample_count(part, _get_sample_dims_count(acq)) for part in parts(ksp)]
+    @argcheck size(img, ndims(img)) == length(counts) "the image's last axis has $(size(img, ndims(img))) entries, the k-space $(length(counts)) frames"
+    return _to_storage_of(img, reshape(real(eltype(img)).(counts), ntuple(_ -> 1, ndims(img) - 1)..., length(counts)))
+end
 
 _pseudo_replica_g_factor(::NonCartesianAcquisitionInfo, std_img, noise_std) = nothing
 function _pseudo_replica_g_factor(acq::CartesianAcquisitionInfo, std_img, noise_std)
     N = prod(acq.image_size)
     ref_std = noise_std / sqrt(N)
-    return std_img ./ (ref_std * sqrt(N / _samples_per_frame(acq)))
+    return std_img ./ (ref_std .* sqrt.(N ./ _samples_per_frame(acq, std_img)))
 end
