@@ -19,10 +19,9 @@ end
 
 @testitem "simulate_acquisition: a finer phantom gives the data of the reconstruction grid" tags = [:simulation] setup = [FinerGridSetup] begin
     using Ristretto, NamedDims
-    # Even and odd reconstruction and phantom grids; centred and FFT-ordered k-space; image origin
-    # at the first or the centre voxel, together and apart.
-    for n in (64, 63), (sK, sI) in (((), ()), ((1, 2), (1, 2)), ((1,), ()), ((), (2,))), fine in (101, 128, 77)
-        acq = AcquisitionInfo(is3D = false, image_size = (n, n), shifted_kspace_dims = sK, shifted_image_dims = sI)
+    # Even and odd reconstruction and phantom grids.
+    for n in (64, 63), fine in (101, 128, 77)
+        acq = AcquisitionInfo(is3D = false, image_size = (n, n))
         coarse = simulate_acquisition(blob(n, n), acq; inverse_crime_check = false).kspace_data
         finer = simulate_acquisition(blob(fine, fine), acq; inverse_crime_check = false).kspace_data
         @test size(finer) == size(coarse)
@@ -104,12 +103,12 @@ end
     @test_logs simulate_acquisition(blob(n, n), acq; inverse_crime_check = false)
 end
 
-@testitem "simulate_acquisition: shifted axes given by name, finer phantom" tags = [:simulation] setup = [FinerGridSetup] begin
+@testitem "simulate_acquisition: named template and phantom, finer phantom" tags = [:simulation] setup = [FinerGridSetup] begin
     using Ristretto, NamedDims
     n, fine = 32, 51
     template = NamedDimsArray{(:kx, :ky)}(zeros(ComplexF64, n, n))
-    by_name = AcquisitionInfo(template; image_size = (n, n), shifted_kspace_dims = (:kx,), shifted_image_dims = (:y,))
-    by_position = AcquisitionInfo(is3D = false, image_size = (n, n), shifted_kspace_dims = (1,), shifted_image_dims = (2,))
+    by_name = AcquisitionInfo(template; image_size = (n, n))
+    by_position = AcquisitionInfo(is3D = false, image_size = (n, n))
     reference = simulate_acquisition(blob(fine, fine), by_position).kspace_data
     @test simulate_acquisition(blob(fine, fine), by_name).kspace_data ≈ reference
     named = simulate_acquisition(NamedDimsArray{(:x, :y)}(blob(fine, fine)), by_name).kspace_data

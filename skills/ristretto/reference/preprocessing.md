@@ -77,8 +77,7 @@ acq  = normalize_sensitivity_maps(acq; threshold = 1e-4, coil_dim = nothing)
 - Non-Cartesian estimation grids with a density-compensated adjoint (`dcf` defaults to `acq.dcf`, or to
   `:auto`, which lets NFFTOperators estimate one, when the acquisition has none); `dcf = nothing` is
   rejected.
-- Maps are centered, like the default images, also from the bare-array method; an acquisition with
-  `shifted_image_dims` gets them `ifftshift`ed along those axes automatically.
+- Maps are centered, like the images, also from the bare-array method.
 
 ## Density compensation (non-Cartesian only)
 

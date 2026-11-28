@@ -588,7 +588,7 @@ side_by_side(
 #   window). LORAKS proper imposes both constraints at once, which here means two `Component`
 #   terms — one `:c`, one `:s` — each with its own `λ`.
 # - `kspace_center` tells `:s` and `:g` where DC sits. It defaults to Ristretto's centered convention
-#   (`N ÷ 2 + 1`); data declared with `shifted_kspace_dims`, where DC is at index 1, has to say so.
+#   (`N ÷ 2 + 1`), which is where k-space data passed to `AcquisitionInfo` has it.
 
 # ### 2.4 ALOHA: transform-domain weighting
 #

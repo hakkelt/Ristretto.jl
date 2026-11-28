@@ -113,12 +113,11 @@ instead. `examples/mridata/` demonstrates both.
 
 Sensitivity maps live in the image domain, so they must sit on the same image grid as the
 reconstruction that multiplies them. Both methods return maps centered in the field of view, like
-the images Ristretto reconstructs by default, so maps from the raw-array method
-`estimate_sensitivities(kspace; ...)` can be attached to an acquisition as they are. The
-`AcquisitionInfo` method `estimate_sensitivities(acq; ...)` also `ifftshift`s the maps along the
-axes the acquisition stores in FFT order (`shifted_image_dims`, see [FFT Shift Conventions](@ref)).
-Prefer passing the `AcquisitionInfo`: maps rolled by half the FOV relative to the images they
-multiply do not merely displace the reconstruction, they make it wrong everywhere.
+the images Ristretto reconstructs (see [FFT Shift Conventions](@ref)), so maps from the raw-array
+method `estimate_sensitivities(kspace; ...)` can be attached to an acquisition as they are. Maps
+from elsewhere that are stored in FFT order must be `fftshift`ed first: maps rolled by half the FOV
+relative to the images they multiply do not merely displace the reconstruction, they make it wrong
+everywhere.
 
 ## Sensitivity Map Normalization
 

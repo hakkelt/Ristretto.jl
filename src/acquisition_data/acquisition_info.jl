@@ -16,8 +16,6 @@ abstract type AcquisitionInfo end
             image_size=nothing,
             subsampling=nothing,
             dcf=nothing,
-            shifted_kspace_dims::Union{Tuple,Integer,Symbol}=(),
-            shifted_image_dims::Union{Tuple,Integer,Symbol}=(),
             header=nothing,
             frame_dims=nothing,
             extra_profiles=ProfileGroup[],
@@ -31,12 +29,12 @@ Smart constructor that dispatches to either `CartesianAcquisitionInfo` or
 
 The image is centered in the field of view, its origin at voxel `N ÷ 2 + 1` along each spatial axis
 of `N` voxels, and Cartesian k-space has its DC at the center of each axis, index `N ÷ 2 + 1` (where `fftshift`
-puts it). `shifted_image_dims`
-lists the spatial axes whose image is stored in FFT order instead (origin at voxel 1), and
-`shifted_kspace_dims` the k-space axes whose DC is at index 1.
+puts it). k-space stored in FFT order (DC at index 1) has to be `fftshift`ed along its spatial
+axes before it is passed here, and sensitivity maps, initial guesses and prior images are centered
+images too.
 
 For non-Cartesian acquisitions, `dcf` may be provided as an optional density
-compensation array; `subsampling` and `shifted_kspace_dims` are not allowed,
+compensation array; `subsampling` is not allowed,
 and `is3D`, when given, must agree with the number of trajectory coordinates. Leaving `dcf` at `nothing` keeps
 the encoding operator's adjoint the true adjoint; see [`NonCartesianAcquisitionInfo`](@ref).
 `frame_dims` is the number of trailing trajectory axes that are per-frame axes, for a layout that
@@ -71,8 +69,6 @@ function AcquisitionInfo(
         image_size = nothing,
         subsampling = nothing,
         dcf = nothing,
-        shifted_kspace_dims::Union{Tuple, Integer, Symbol} = (),
-        shifted_image_dims::Union{Tuple, Integer, Symbol} = (),
         header = nothing,
         frame_dims::Union{Nothing, Integer} = nothing,
         extra_profiles = nothing,
@@ -86,8 +82,6 @@ function AcquisitionInfo(
             sensitivity_maps,
             image_size,
             subsampling,
-            shifted_kspace_dims,
-            shifted_image_dims,
             header,
             extra_profiles,
         )
@@ -100,8 +94,6 @@ function AcquisitionInfo(
         dcf,
         sensitivity_maps,
         image_size,
-        shifted_kspace_dims,
-        shifted_image_dims,
         header,
         frame_dims,
         extra_profiles,

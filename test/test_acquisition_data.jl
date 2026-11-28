@@ -92,8 +92,6 @@ end
             image_size = (16, 16),
             sensitivity_maps = smaps,
             subsampling = mask,
-            shifted_kspace_dims = (1,),
-            shifted_image_dims = (2,),
         )
 
         # Override kspace_data
@@ -105,8 +103,6 @@ end
         @test c1.image_size === orig.image_size
         @test c1.sensitivity_maps === orig.sensitivity_maps
         @test c1.subsampling === orig.subsampling
-        @test c1.shifted_kspace_dims === orig.shifted_kspace_dims
-        @test c1.shifted_image_dims === orig.shifted_image_dims
 
         # Override sensitivity_maps
         new_smaps = randn(ComplexF32, 16, 16, 4)
@@ -129,11 +125,9 @@ end
         @test c4.subsampling === new_mask
         @test c4.kspace_data === orig.kspace_data
 
-        # Override shifted dims
-        c5 = AcquisitionInfo(orig; shifted_kspace_dims = (2,), shifted_image_dims = (1,))
-        @test c5.shifted_kspace_dims == (2,)
-        @test c5.shifted_image_dims == (1,)
-        @test c5.kspace_data === orig.kspace_data
+        # A keyword that names no field is refused, not dropped.
+        @test_throws "unknown keyword `shifted_image_dims`" AcquisitionInfo(orig; shifted_image_dims = (1,))
+        @test_throws "unknown keyword `sensitivity_map`" AcquisitionInfo(orig; sensitivity_map = new_smaps)
     end
 
     @testset "NonCartesianAcquisitionInfo individual field round-trips" begin
@@ -520,59 +514,19 @@ end
     end
 end
 
-@testitem "CartesianAcquisitionInfo shifted dims" tags = [:acquisition] begin
+@testitem "CartesianAcquisitionInfo keywords" tags = [:acquisition] begin
     using Ristretto: CartesianAcquisitionInfo
     using Ristretto
-    using Ristretto: get_encoding_operator, get_fourier_operator
     using NamedDims
 
-    @testset "shifted_kspace_dims as single Integer" begin
+    @testset "k-space and image are always centered" begin
+        # Data in FFT order is fftshifted by the caller; there is no keyword declaring it.
         ksp = rand(ComplexF32, 16, 16, 2)
-        acq = AcquisitionInfo(ksp; is3D = false, shifted_kspace_dims = 1)
-        @test acq.shifted_kspace_dims == (1,)
-    end
-
-    @testset "shifted_kspace_dims as Symbol" begin
-        ksp = NamedDimsArray{(:kx, :ky, :coil)}(rand(ComplexF32, 16, 16, 2))
-        acq = AcquisitionInfo(ksp; shifted_kspace_dims = :kx)
-        @test acq.shifted_kspace_dims == (:kx,)
-    end
-
-    @testset "shifted_image_dims as single Integer" begin
-        ksp = rand(ComplexF32, 16, 16, 2)
-        acq = AcquisitionInfo(ksp; is3D = false, shifted_image_dims = 1)
-        @test acq.shifted_image_dims == (1,)
-    end
-
-    @testset "shifted_image_dims as Symbol" begin
-        ksp = NamedDimsArray{(:kx, :ky, :coil)}(rand(ComplexF32, 16, 16, 2))
-        acq = AcquisitionInfo(ksp; shifted_image_dims = :x)
-        @test acq.shifted_image_dims == (:x,)
-    end
-
-    @testset "shifted_kspace_dims as Tuple of Integers" begin
-        ksp = rand(ComplexF32, 16, 16, 2)
-        acq = AcquisitionInfo(ksp; is3D = false, shifted_kspace_dims = (1, 2))
-        @test acq.shifted_kspace_dims == (1, 2)
-    end
-
-    @testset "Symbol shifted dims build the same operator as Int dims" begin
-        ksp = NamedDimsArray{(:kx, :ky)}(rand(ComplexF32, 16, 16))
-        img = NamedDimsArray{(:x, :y)}(rand(ComplexF32, 16, 16))
-
-        acq_sym = AcquisitionInfo(ksp; shifted_kspace_dims = :kx, shifted_image_dims = :y)
-        acq_int = AcquisitionInfo(ksp; shifted_kspace_dims = 1, shifted_image_dims = 2)
-
-        F_sym = get_fourier_operator(acq_sym)
-        F_int = get_fourier_operator(acq_int)
-        @test parent(F_sym * img) ≈ parent(F_int * img)
-
-        E_sym = get_encoding_operator(acq_sym)
-        @test parent(E_sym * img) ≈ parent(F_int * img)
-
-        @test_throws ArgumentError get_fourier_operator(
-            AcquisitionInfo(ksp; shifted_kspace_dims = :kz)
-        )
+        @test_throws "shifted_kspace_dims" AcquisitionInfo(ksp; is3D = false, shifted_kspace_dims = 1)
+        @test_throws "shifted_image_dims" AcquisitionInfo(ksp; is3D = false, shifted_image_dims = (1, 2))
+        @test_throws "shifted_image_dims" CartesianAcquisitionInfo(ksp; is3D = false, shifted_image_dims = 1)
+        traj = rand(Float32, 2, 32, 8) .- 0.5f0
+        @test_throws "shifted_image_dims" AcquisitionInfo(zeros(ComplexF32, 32, 8); trajectory = traj, image_size = (16, 16), shifted_image_dims = 1)
     end
 
     @testset "NamedDims 2D multislice smaps validation" begin
@@ -751,14 +705,9 @@ end
     @test_throws ":kz" AcquisitionInfo(NamedDimsArray{(:kx, :ky, :kz)}(zeros(ComplexF32, 8, 8, 4)); is3D = false)
     @test_throws ":kz" AcquisitionInfo(NamedDimsArray{(:kx, :ky, :kz)}(zeros(ComplexF32, 8, 4, 4)); is3D = false, subsampling = (:, 1:2:8), image_size = (8, 8))
 
-    # A trajectory decides is3D, and its coordinates, not shift keywords, place the k-space centre.
+    # A trajectory decides is3D.
     @test_throws "contradicts the trajectory" AcquisitionInfo(zeros(ComplexF32, 32, 8); trajectory = traj, image_size = (16, 16), is3D = true)
     @test !AcquisitionInfo(zeros(ComplexF32, 32, 8); trajectory = traj, image_size = (16, 16), is3D = false).is3D
-    @test_throws "Cartesian acquisitions only" AcquisitionInfo(zeros(ComplexF32, 32, 8); trajectory = traj, image_size = (16, 16), shifted_kspace_dims = :sample)
-    # An image shift is meaningful for non-Cartesian data too, along the spatial axes only.
-    @test AcquisitionInfo(zeros(ComplexF32, 32, 8); trajectory = traj, image_size = (16, 16), shifted_image_dims = 1).shifted_image_dims == (1,)
-    @test_throws "not a spatial image axis" AcquisitionInfo(zeros(ComplexF32, 32, 8); trajectory = traj, image_size = (16, 16), shifted_image_dims = :z)
-    @test_throws "not a spatial image axis" AcquisitionInfo(zeros(ComplexF32, 32, 8); trajectory = traj, image_size = (16, 16), shifted_image_dims = (3,))
 end
 
 @testitem "AcquisitionInfo refuses offset axes" tags = [:acquisition] begin

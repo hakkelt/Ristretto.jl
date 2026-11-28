@@ -9,17 +9,16 @@
     named_image(x) = NamedDimsArray{ndims(x) == 2 ? (:x, :y) : (:x, :y, :z)}(x)
 
     # A random image of size n and k-space simulated from it, with smooth maps of nc coils and,
-    # optionally, a ky mask and k-space stored with DC at index 1 along kx.
-    function cartesian_case(n; nc = 3, mask = nothing, shifted_kspace_dims = nothing, seed = 1)
+    # optionally, a ky mask.
+    function cartesian_case(n; nc = 3, mask = nothing, seed = 1)
         rng = MersenneTwister(seed)
         x = named_image(randn(rng, ComplexF64, n...))
         maps = cat((cis.(0.3c .* (1:n[1]) .+ 0.2 .* (1:n[2])') .* (1 .+ 0.1c .* randn(rng, n[1], n[2])) for c in 1:nc)...; dims = 3)
         maps = NamedDimsArray{(:x, :y, :coil)}(ComplexF64.(maps))
         ksp = zeros(ComplexF64, n..., nc)
-        kw = isnothing(shifted_kspace_dims) ? (;) : (; shifted_kspace_dims)
         template = isnothing(mask) ?
-            CartesianAcquisitionInfo(NamedDimsArray{(:kx, :ky, :coil)}(ksp); is3D = false, sensitivity_maps = maps, kw...) :
-            CartesianAcquisitionInfo(nothing; is3D = false, image_size = n, sensitivity_maps = maps, subsampling = (:, mask), kw...)
+            CartesianAcquisitionInfo(NamedDimsArray{(:kx, :ky, :coil)}(ksp); is3D = false, sensitivity_maps = maps) :
+            CartesianAcquisitionInfo(nothing; is3D = false, image_size = n, sensitivity_maps = maps, subsampling = (:, mask))
         acq = simulate_acquisition(x, template; inverse_crime_check = false, keep_sensitivity_maps = true)
         return x, acq
     end
@@ -71,7 +70,7 @@ end
     @test unname(s.kspace_data) ≈ encoded(s, named_image(circshift(unname(x), (0, 6))))
 end
 
-@testitem "shift_fov: subsampled, pre-shifted and 3D Cartesian k-space" tags = [:preprocessing, :acquisition] setup = [FOVShiftCases] begin
+@testitem "shift_fov: subsampled and 3D Cartesian k-space" tags = [:preprocessing, :acquisition] setup = [FOVShiftCases] begin
     using Ristretto
     using Ristretto: CartesianAcquisitionInfo
     using NamedDims
@@ -84,10 +83,6 @@ end
     ref = unname(shift_fov(full, (2, 3.5)).kspace_data)[:, mask, :]
     @test unname(s.kspace_data) ≈ ref
     @test s.subsampling === acq.subsampling
-
-    # k-space stored with DC at index 1 along kx: the same ramp at the stored positions.
-    _, pre = cartesian_case(n; shifted_kspace_dims = (1,))
-    @test unname(shift_fov(pre, (3, -1)).kspace_data) ≈ encoded(shift_fov(pre, (3, -1)), named_image(circshift(unname(x), (3, -1))))
 
     # 3D, single coil, no maps.
     img = randn(ComplexF64, 8, 7, 6)

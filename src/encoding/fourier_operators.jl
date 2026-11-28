@@ -6,7 +6,7 @@ between image space and k-space (frequency domain) representations in MRI data.
 """
 
 """
-    get_fourier_operator(ksp; is3D, shifted_kspace_dims = (), shifted_image_dims = (), threaded = true, fft_planning = :measure)
+    get_fourier_operator(ksp; is3D, threaded = true, fft_planning = :measure)
     get_fourier_operator(info::CartesianAcquisitionInfo; threaded = true, fft_planning = :measure)
     get_fourier_operator(info::NonCartesianAcquisitionInfo; threaded=true, m=nothing, sigma=nothing, precompute=nothing)
     get_fourier_operator(ksp, image_size, trajectory; dcf=nothing, threaded=true, m=nothing, sigma=nothing, precompute=nothing)
@@ -19,6 +19,10 @@ acquisitions it transforms between image space and regularly sampled k-space.
 For non-Cartesian acquisitions it maps images on a Cartesian grid to
 trajectory-sampled k-space.
 
+The image is centered in the field of view, its origin at voxel `N ÷ 2 + 1` along each spatial
+axis of `N` voxels, and Cartesian k-space has its DC at index `N ÷ 2 + 1` (where `fftshift` puts
+it).
+
 For named-dimension Cartesian arrays, 2D versus 3D is inferred from the
 presence of `:kz`. For plain arrays, the `is3D` keyword must be given.
 For non-Cartesian inputs, dispatch is selected by passing
@@ -29,10 +33,6 @@ arguments.
 - `ksp`: Cartesian k-space data array (`NamedDimsArray` or `AbstractArray`)
 - `is3D::Bool`: keyword, whether the Cartesian data is 3D. Required for a plain array; inferred from
   `:kz` for a `NamedDimsArray`
-- `shifted_kspace_dims`: K-space dimensions stored in FFT order, the DC at the first index; along the
-  others the DC is at the center
-- `shifted_image_dims`: Image dimensions stored in FFT order, the origin at voxel 1; along the
-  others the image is centered in the field of view, its origin at voxel `N ÷ 2 + 1`
 - `threaded::Bool`: Whether to use multi-threading for FFT/NFFT construction
 - `fft_planning::Symbol = :measure`: how FFTW plans the transforms: `:measure` times candidate
   algorithms for a faster plan, `:estimate` plans instantly from a heuristic
@@ -74,23 +74,12 @@ function get_fourier_operator(info::CartesianAcquisitionInfo; threaded::Bool = t
         # avoid materializing the full k-space via an adjoint apply.
         ksp = _full_kspace_template(info.kspace_data, info.image_size, info.subsampling)
     end
-    shifted_image_dims = info.shifted_image_dims
-    shifted_kspace_dims = info.shifted_kspace_dims
-    return get_fourier_operator(
-        ksp;
-        is3D = info.is3D,
-        shifted_kspace_dims,
-        shifted_image_dims,
-        threaded,
-        fft_planning,
-    )
+    return get_fourier_operator(ksp; is3D = info.is3D, threaded, fft_planning)
 end
 
 function get_fourier_operator(
         ksp::NamedDimsArray;
         is3D::Bool = (:kz ∈ dimnames(ksp)),
-        shifted_kspace_dims::Union{Tuple, Integer, Symbol} = (),
-        shifted_image_dims::Union{Tuple, Integer, Symbol} = (),
         threaded::Bool = true,
         fft_planning::Symbol = :measure,
     )
@@ -106,43 +95,24 @@ function get_fourier_operator(
     else
         img_dimnames = (:x, :y, ksp_dimnames[3:end]...)
     end
-    shifted_kspace_dims = _normalize_shifted_dims(
-        shifted_kspace_dims, is3D, ksp, "shifted_kspace_dims", (:kx, :ky, :kz)
-    )
-    shifted_image_dims = _normalize_shifted_dims(
-        shifted_image_dims, is3D, ksp, "shifted_image_dims", (:x, :y, :z)
-    )
-    ℱ = get_fourier_operator(
-        parent(ksp); is3D, shifted_kspace_dims, shifted_image_dims, threaded, fft_planning
-    )
+    ℱ = get_fourier_operator(parent(ksp); is3D, threaded, fft_planning)
     return NamedDimsOp{img_dimnames, ksp_dimnames}(ℱ)
 end
 
 function get_fourier_operator(
         ksp::AbstractArray;
         is3D::Bool,
-        shifted_kspace_dims::Union{Tuple, Integer, Symbol} = (),
-        shifted_image_dims::Union{Tuple, Integer, Symbol} = (),
         threaded::Bool = true,
         fft_planning::Symbol = :measure,
     )
     flags = _fftw_flags(fft_planning, ksp)
     ksp_dims = is3D ? (1, 2, 3) : (1, 2)
     ℱ = DFT(ksp, ksp_dims; normalization = FFTWOperators.BACKWARD, flags, threaded)
-    shifted_kspace_dims = _normalize_shifted_dims(
-        shifted_kspace_dims, is3D, ksp, "shifted_kspace_dims", (:kx, :ky, :kz)
-    )
-    shifted_image_dims = _normalize_shifted_dims(
-        shifted_image_dims, is3D, ksp, "shifted_image_dims", (:x, :y, :z)
-    )
-    kspace_dims_to_shift = tuple([d for d in ksp_dims if d ∉ shifted_kspace_dims]...)
-    image_dims_to_shift = tuple([d for d in ksp_dims if d ∉ shifted_image_dims]...)
     # A centered image has its origin at voxel `N ÷ 2 + 1`, which `ifftshift` moves to voxel 1;
     # centered k-space has its DC at `N ÷ 2 + 1`, where `fftshift` puts index 1. The two shifts
     # differ for odd `N`.
-    isempty(image_dims_to_shift) || (ℱ = ifftshift_op(ℱ; domain_shifts = image_dims_to_shift))
-    isempty(kspace_dims_to_shift) || (ℱ = fftshift_op(ℱ; codomain_shifts = kspace_dims_to_shift))
-    return ℱ
+    ℱ = ifftshift_op(ℱ; domain_shifts = ksp_dims)
+    return fftshift_op(ℱ; codomain_shifts = ksp_dims)
 end
 
 function get_fourier_operator(
@@ -154,39 +124,13 @@ function get_fourier_operator(
         fft_planning::Symbol = :measure,
     )
     @argcheck !isnothing(info.kspace_data) "The provided NonCartesianAcquisitionInfo does not contain k-space data, which is required to build the NFFT operator."
-    𝒩 = get_fourier_operator(
+    return get_fourier_operator(
         info.kspace_data,
         info.image_size,
         info.trajectory;
         dcf = info.dcf, frame_dims = _frame_dims(info),
         threaded, m, sigma, precompute, fft_planning,
     )
-    return _image_in_fft_order(𝒩, _image_shift_axes(info))
-end
-
-# The NFFT places the image origin at voxel `N ÷ 2 + 1`. Along `axes` the image is stored in FFT
-# order instead (origin at voxel 1), which the operator takes back to centered order with an
-# `fftshift` of its input. A circular shift, not a k-space phase ramp: FFT order stores the voxels
-# past the origin's antipode at negative positions, which a ramp would place past the FOV.
-function _image_in_fft_order(𝒩, axes::Tuple)
-    isempty(axes) && return 𝒩
-    𝒩 isa NamedDimsOp || return fftshift_op(𝒩; domain_shifts = axes)
-    return _named_like(𝒩, fftshift_op(parent(𝒩); domain_shifts = axes))
-end
-
-_named_like(::NamedDimsOp{D, C}, op) where {D, C} = NamedDimsOp{D, C}(op)
-
-# The spatial axes, by position, that a non-Cartesian acquisition stores in FFT order.
-_image_shift_axes(info::NonCartesianAcquisitionInfo) = _resolve_image_axes(info.shifted_image_dims, info.is3D)
-
-function _resolve_image_axes(dims, is3D::Bool)
-    dims = dims isa Union{Integer, Symbol} ? (dims,) : dims
-    names = is3D ? (:x, :y, :z) : (:x, :y)
-    return map(Tuple(dims)) do d
-        i = d isa Integer ? (d in eachindex(names) ? Int(d) : nothing) : findfirst(==(d), names)
-        isnothing(i) && throw(ArgumentError("shifted_image_dims names $(repr(d)), which is not a spatial image axis; the axes are $(names) or 1:$(length(names))"))
-        i
-    end
 end
 
 function get_fourier_operator(
@@ -445,29 +389,4 @@ function _axis_dft_op(
     flags = _fftw_flags(fft_planning, template)
     ℱ = DFT(template, dims; normalization = FFTWOperators.BACKWARD, flags, threaded)
     return kspace_shift ? fftshift_op(ℱ; codomain_shifts = dims) : ℱ
-end
-
-function _normalize_shifted_dims(
-        shifted_dims::Union{Tuple, Integer, Symbol},
-        is3D::Bool,
-        ksp::AbstractArray,
-        context::String,
-        valid_symbols::Tuple,
-    )
-    if shifted_dims isa Integer || shifted_dims isa Symbol
-        shifted_dims = (shifted_dims,)
-    end
-    valid_symbols = is3D ? valid_symbols : valid_symbols[1:2]
-    return map(shifted_dims) do d
-        if d isa Integer
-            @argcheck d in (is3D ? (1, 2, 3) : (1, 2)) "$context contains invalid dimension $d for is3D=$is3D"
-            Int(d)
-        else
-            @argcheck d isa Symbol "$context contains invalid dimension $d (must be Integer or Symbol)"
-            @argcheck (ksp isa NamedDimsArray) "$context with Symbol dimensions requires the kspace data to be a NamedDimsArray"
-            i = findfirst(==(d), valid_symbols)
-            @argcheck !isnothing(i) "$context contains invalid dimension $d (valid dimension names: $valid_symbols)"
-            i
-        end
-    end
 end

@@ -248,8 +248,7 @@ along it, and directly to image-space data such as sensitivity maps. `image_spac
 `:x` is present, k-space when `:kx` is present), and other names, or an unnamed array, with a
 per-readout matrix throw. The acquisition methods and `compress_coils(data, n_virtual)` set it
 themselves. Image-space data is taken to be centered along the readout, as Ristretto's sensitivity
-maps are; the acquisition method also handles maps stored in FFT order along `:x` (`:x` listed in
-`shifted_image_dims`). Per-readout compression is defined for Cartesian data
+maps are. Per-readout compression is defined for Cartesian data
 only; a non-Cartesian acquisition throws. It applies to an extra profile group only when the group
 samples the readout of the k-space: the same sample count, and the same centre sample and dwell
 time (the header's `:sample_time_us`) where both the group and the acquisition record them. A
@@ -288,10 +287,7 @@ function compress_coils(acq::AcquisitionInfo, C::AbstractArray)
     compressed_sens = if isnothing(acq.sensitivity_maps)
         nothing
     else
-        # Maps stored in FFT order along x (`:x` in `shifted_image_dims`) need the matrices in
-        # their own order, which the `fftshift` of the image-space method undoes.
-        C_maps = per_readout && _x_in_fft_order(acq) ? ifftshift(_to_host(C), 3) : C
-        compress_coils(acq.sensitivity_maps, C_maps; coil_dim = _maps_coil_dim(acq), image_space = true)
+        compress_coils(acq.sensitivity_maps, C; coil_dim = _maps_coil_dim(acq), image_space = true)
     end
     extra = ProfileGroup[_compress_group(acq, g, C) for g in acq.extra_profiles]
     return AcquisitionInfo(acq; kspace_data = compressed_ksp, sensitivity_maps = compressed_sens, extra_profiles = extra)
@@ -335,12 +331,6 @@ function _readout_centre(acq::CartesianAcquisitionInfo)
     return nothing
 end
 _readout_centre(acq) = nothing
-
-function _x_in_fft_order(acq::CartesianAcquisitionInfo)
-    isempty(acq.shifted_image_dims) && return false
-    shifted = _normalize_shifted_dims(acq.shifted_image_dims, acq.is3D, acq.kspace_data, "shifted_image_dims", (:x, :y, :z))
-    return 1 in shifted
-end
 
 function compress_coils(data::AbstractArray, C::AbstractMatrix; coil_dim = nothing, image_space = nothing)
     c_idx = _resolve_coil_dim(data, coil_dim)

@@ -416,7 +416,7 @@ end
     @test size(unpadded) == (Nx, measured, Nc)
 end
 
-@testitem "Sensitivity estimation follows the acquisition's shifted_image_dims" tags = [:preprocessing, :acquisition, :reconstruction] setup = [SyntheticCoils] begin
+@testitem "Sensitivity estimation returns centered maps" tags = [:preprocessing, :acquisition, :reconstruction] setup = [SyntheticCoils] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -424,9 +424,9 @@ end
     using FFTW: fft, fftshift, ifftshift
     using LinearAlgebra: norm
 
-    # The maps must lie on the grid of the images they multiply: centered by default, in FFT order
-    # along the axes listed in `shifted_image_dims`. Maps rolled by half the FOV relative to the
-    # images make the reconstruction wrong everywhere, not merely displaced.
+    # The maps must lie on the grid of the images they multiply, which are centered. Maps rolled by
+    # half the FOV relative to the images make the reconstruction wrong everywhere, not merely
+    # displaced.
     Nx, Ny, Nc = 48, 48, 4
     truth = zeros(ComplexF32, Nx, Ny)
     truth[14:22, 20:32] .= 1                     # off-centre, so a half-FOV roll is unambiguous
@@ -440,14 +440,9 @@ end
     )
 
     acq_centered = CartesianAcquisitionInfo(ksp; is3D = false)
-    acq_fft_order = CartesianAcquisitionInfo(ksp; is3D = false, shifted_image_dims = (:x, :y))
 
     for method in (SelfCalibrating(calib_size = 24), ESPIRiT(calib_size = 24, kernel_size = 6))
         centered = unname(estimate_sensitivities(acq_centered; method).sensitivity_maps)
-        fft_order = unname(estimate_sensitivities(acq_fft_order; method).sensitivity_maps)
-        # Same k-space, same estimator: the only difference is which image grid the maps live on.
-        @test fft_order ≈ ifftshift(centered, (1, 2))
-        @test !(fft_order ≈ centered)            # the shift is not a no-op at this size
         # The raw-array method returns centered maps.
         @test unname(estimate_sensitivities(ksp; method, is3D = false)) ≈ centered
 
@@ -455,6 +450,10 @@ end
         ρ = dropdims(sum(conj.(centered) .* coil_images; dims = 3); dims = 3)
         residual = norm(centered .* reshape(ρ, Nx, Ny, 1) - coil_images) / norm(coil_images)
         @test residual < 0.15
+        # Maps rolled by half the FOV do not.
+        rolled = ifftshift(centered, (1, 2))
+        ρr = dropdims(sum(conj.(rolled) .* coil_images; dims = 3); dims = 3)
+        @test norm(rolled .* reshape(ρr, Nx, Ny, 1) - coil_images) / norm(coil_images) > 0.5
     end
 
     # End to end: the object must come back where it was put.
@@ -604,7 +603,7 @@ end
     @test_throws "have no coil axis" prewhiten(CartesianAcquisitionInfo(ksp[:, :, 1, 1]; is3D = false), ones(ComplexF32, 1, 1))
 end
 
-@testitem "Geometric coil compression follows shifted_image_dims and is Cartesian only" tags = [:preprocessing, :acquisition, :reconstruction] setup = [SyntheticCoils] begin
+@testitem "Geometric coil compression of centered maps; Cartesian only" tags = [:preprocessing, :acquisition, :reconstruction] setup = [SyntheticCoils] begin
     using Test
     using Ristretto
     using Ristretto: CartesianAcquisitionInfo, NonCartesianAcquisitionInfo
@@ -614,7 +613,7 @@ end
 
     # The maps are centered along x while the per-readout matrices are indexed by the uncentered
     # hybrid position. Compressing both consistently must reconstruct what the uncompressed data
-    # does, with the image centered or stored in FFT order.
+    # does.
     Nx, Ny, Nc = 48, 48, 8
     truth = zeros(ComplexF32, Nx, Ny)
     truth[14:22, 20:32] .= 1
@@ -625,22 +624,12 @@ end
     acq = CartesianAcquisitionInfo(
         ksp; is3D = false, sensitivity_maps = NamedDimsArray{(:x, :y, :coil)}(maps),
     )
-    acq_fft_order = CartesianAcquisitionInfo(
-        acq; shifted_image_dims = (:x, :y),
-        sensitivity_maps = NamedDimsArray{(:x, :y, :coil)}(ifftshift(maps, (1, 2))),
-    )
     relerr(a, b) = norm(unname(a) - unname(b)) / norm(unname(b))
     reference = reconstruct(acq; verbosity = Silent())
     @test relerr(reference, truth) < 1.0e-4
-    @test relerr(reconstruct(acq_fft_order; verbosity = Silent()), ifftshift(truth)) < 1.0e-4
     for method in (SVDCompression(), GeometricCompression())
         @test relerr(reconstruct(compress_coils(acq, 4; method); verbosity = Silent()), reference) < 0.01
-        @test relerr(reconstruct(compress_coils(acq_fft_order, 4; method); verbosity = Silent()), ifftshift(unname(reference))) < 0.01
     end
-    # Integer and Symbol forms of shifted_image_dims name the same axes.
-    acq_int = CartesianAcquisitionInfo(acq_fft_order; shifted_image_dims = (1, 2))
-    @test compress_coils(acq_int, 4; method = GeometricCompression()).sensitivity_maps ==
-        compress_coils(acq_fft_order, 4; method = GeometricCompression()).sensitivity_maps
 
     # Non-Cartesian data has no Cartesian readout to compress along.
     traj = NamedDimsArray{(:coord, :sample, :spoke)}(rand(Float32, 2, 16, 8) .- 0.5f0)

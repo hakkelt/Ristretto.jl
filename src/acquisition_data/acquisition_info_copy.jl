@@ -6,13 +6,12 @@ and constructs a new `CartesianAcquisitionInfo`.
 """
 function _copy_with_overrides(config::CartesianAcquisitionInfo; kwargs...)
     kw = kwargs
+    _check_copy_keywords(config, kw)
     kspace_data = get(kw, :kspace_data, config.kspace_data)
     is3D = get(kw, :is3D, config.is3D)
     image_size = get(kw, :image_size, config.image_size)
     sensitivity_maps = get(kw, :sensitivity_maps, config.sensitivity_maps)
     subsampling = get(kw, :subsampling, config.subsampling)
-    shifted_kspace_dims = get(kw, :shifted_kspace_dims, config.shifted_kspace_dims)
-    shifted_image_dims = get(kw, :shifted_image_dims, config.shifted_image_dims)
     header = _copied_header(config, kw, image_size)
     extra_profiles = get(kw, :extra_profiles, config.extra_profiles)
     return CartesianAcquisitionInfo(
@@ -21,8 +20,6 @@ function _copy_with_overrides(config::CartesianAcquisitionInfo; kwargs...)
         image_size,
         sensitivity_maps,
         subsampling,
-        shifted_kspace_dims,
-        shifted_image_dims,
         header,
         extra_profiles,
     )
@@ -36,13 +33,12 @@ and constructs a new `NonCartesianAcquisitionInfo` (skipping the derived `:is3D`
 """
 function _copy_with_overrides(config::NonCartesianAcquisitionInfo; kwargs...)
     kw = kwargs
+    _check_copy_keywords(config, kw)
     kspace_data = get(kw, :kspace_data, config.kspace_data)
     trajectory = get(kw, :trajectory, config.trajectory)
     dcf = get(kw, :dcf, config.dcf)
     sensitivity_maps = get(kw, :sensitivity_maps, config.sensitivity_maps)
     image_size = get(kw, :image_size, config.image_size)
-    shifted_kspace_dims = get(kw, :shifted_kspace_dims, config.shifted_kspace_dims)
-    shifted_image_dims = get(kw, :shifted_image_dims, config.shifted_image_dims)
     header = _copied_header(config, kw, image_size)
     # The frame-axis count is kept rather than read again from the new arrays, where it could come
     # out differently (a task's k-space without the axis the split removed).
@@ -54,12 +50,19 @@ function _copy_with_overrides(config::NonCartesianAcquisitionInfo; kwargs...)
         dcf,
         sensitivity_maps,
         image_size,
-        shifted_kspace_dims,
-        shifted_image_dims,
         header,
         frame_dims,
         extra_profiles,
     )
+end
+
+# A copy overrides fields by name; any other keyword is refused rather than dropped.
+function _check_copy_keywords(config::AcquisitionInfo, kw)
+    allowed = fieldnames(typeof(config))
+    for k in keys(kw)
+        k in allowed || throw(ArgumentError("unknown keyword `$k` for a copy of $(nameof(typeof(config))); the fields are $(join(allowed, ", "))"))
+    end
+    return nothing
 end
 
 # The header of a copy: the one passed, else the original's, shared, while the image size stays.

@@ -154,16 +154,19 @@ extra_profiles
 K-space is assumed to have DC at the center of each axis, index `N ÷ 2 + 1` of `N` samples for
 odd and even `N` alike (where `fftshift`, numpy and BART put it), and the image to be centered in the field
 of view, its origin at voxel `N ÷ 2 + 1` of an axis of `N` voxels, as a scanner stores it. A point
-source at that voxel has flat k-space phase. `shifted_kspace_dims` names the axes whose k-space is
-stored pre-shifted (DC at index 1), and `shifted_image_dims` the axes whose image is stored in FFT
-order (origin at voxel 1, half a FOV away); both take indices or, for named arrays, dimension
-names. `shifted_image_dims` applies to non-Cartesian acquisitions too, as a circular shift of the
-image; `shifted_kspace_dims` is Cartesian only, since a non-Cartesian trajectory places the k-space
-center by its coordinates.
+source at that voxel has flat k-space phase. A non-Cartesian trajectory places the k-space center
+by its coordinates, and its image is centered the same way.
+
+The convention is fixed: there is no keyword declaring another one. k-space stored in FFT order
+(DC at index 1) is `fftshift`ed along its spatial axes before it is passed to `AcquisitionInfo`,
+and sensitivity maps, initial guesses and prior images are centered images too; an image array in
+FFT order is `fftshift`ed the same way. An image that should come out moved by half a field of view,
+or by any other amount, is a job for [`shift_fov`](@ref) below.
 
 ```@example acqinfo
-AcquisitionInfo(ksp; is3D = false, shifted_kspace_dims = (1, 2))
-AcquisitionInfo(ksp_named; shifted_image_dims = (:x, :y))  # image in FFT order
+using FFTW: fft, fftshift
+ksp_fft_order = fft(randn(ComplexF32, 32, 32, 4), (1, 2))   # DC at index 1
+AcquisitionInfo(fftshift(ksp_fft_order, (1, 2)); is3D = false)
 ```
 
 ### Shifting the field of view
@@ -246,14 +249,12 @@ from 0, with the true k=0 line/sample at `encoding_limits.center` / `head.center
 need not be the geometric middle of the encoded axis (partial-Fourier and asymmetric-echo
 acquisitions in particular). Consistent with "FFT Shift Conventions" above (DC at
 `N ÷ 2 + 1`), this constructor places every sample at `raw_index - center + N ÷ 2` along its axis
-before construction, so the result already satisfies that convention and no `shifted_kspace_dims`
-is needed. Naively placing sample/line `i` at raw position `i + 1` (ignoring `center`) is exactly
+before construction, so the result already satisfies that convention. Naively placing sample/line `i` at raw position `i + 1` (ignoring `center`) is exactly
 the bug this avoids: it silently shifts the reconstructed image by `center - N ÷ 2` samples along
 the affected axis.
 
 In the image domain an ISMRMRD acquisition images an object **centered in the FOV**, which is
-Ristretto's default convention, so the constructor leaves `shifted_image_dims` empty. No manual
-`fftshift` is needed anywhere, and `estimate_sensitivities(acq)` returns maps on the same
+Ristretto's convention. No manual `fftshift` is needed anywhere, and `estimate_sensitivities(acq)` returns maps on the same
 (centered) image grid; see [Coil Sensitivity Estimation](@ref).
 
 #### Non-Cartesian raw data

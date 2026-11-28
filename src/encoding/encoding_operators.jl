@@ -231,21 +231,17 @@ function _coil_fused_frame_operator(
     nd = length(image_size)
     ncoils = length(coil_maps)
     ksp_one_coil = ksp[ntuple(_ -> Colon(), ndims(ksp) - 1)..., 1]
-    shift_kwargs = (
-        shifted_kspace_dims = info.shifted_kspace_dims,
-        shifted_image_dims = info.shifted_image_dims,
-    )
     # A fresh Fourier operator per coil, never one shared object: each carries its own FFT plan
     # and scratch buffers, which is what makes the batch loop race-free without locking.
     single_coil_fourier() = unname(
         if isnothing(info.subsampling)
             ksp_one_coil isa NamedDimsArray ?
-                get_fourier_operator(ksp_one_coil; shift_kwargs..., threaded = false, fft_planning) :
-                get_fourier_operator(ksp_one_coil; is3D = info.is3D, shift_kwargs..., threaded = false, fft_planning)
+                get_fourier_operator(ksp_one_coil; threaded = false, fft_planning) :
+                get_fourier_operator(ksp_one_coil; is3D = info.is3D, threaded = false, fft_planning)
         else
             get_subsampled_fourier_operator(
                 ksp_one_coil, image_size, info.subsampling;
-                shift_kwargs..., threaded = false, fft_planning,
+                threaded = false, fft_planning,
             )
         end
     )

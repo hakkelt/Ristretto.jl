@@ -49,9 +49,9 @@
 - A per-frame trajectory whose frame axes are not evident from the names or sizes is read as shared:
   pass `frame_dims` (`dynamic-noncartesian.md`).
 - The slice axis of 2D multi-slice data is `:z`; per-slice maps are `(nx, ny, nc, nz)`.
-- Images are centered in the FOV by default, as scanner data are; `shifted_image_dims` lists axes stored
-  in FFT order. Its meaning flipped on 2026-11-20: older scripts passing `(:x, :y)` now reconstruct a
-  half-FOV-rolled image (NRMSE near √2 against a reference is the symptom).
+- Images and k-space are always centered, as scanner data are; there is no keyword for FFT order.
+  Maps, initial guesses or references in FFT order give a half-FOV-rolled comparison (NRMSE near √2
+  against a reference is the symptom): `fftshift` them.
 - Without maps the coil axis is a batch axis of the image: task splitting may split over it, and the
   low-rank terms treat it as described in `regularizers.md`.
 

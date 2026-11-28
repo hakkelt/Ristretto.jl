@@ -59,7 +59,6 @@ function simulate_acquisition(
         phantom, acq_info::CartesianAcquisitionInfo;
         inverse_crime_check::Bool = true, keep_sensitivity_maps::Union{Bool, Nothing} = nothing,
     )
-    acq_info = _with_positional_shifts(acq_info)
     grid = _simulation_grid(phantom, acq_info)
     _check_simulation_grid(grid, acq_info.image_size, inverse_crime_check)
     _check_simulation_maps(acq_info, grid)
@@ -273,9 +272,8 @@ end
 # grid outside that band are what the reconstruction cannot represent.
 #
 # Cartesian k-space is centred, its zero frequency at `n ÷ 2 + 1` (the position `fftshift`
-# moves it to), except along the axes listed in `shifted_kspace_dims`, which are in FFT order.
-# For both acquisition types the image origin is the center voxel, except along the axes listed in
-# `shifted_image_dims`, where it is voxel 1.
+# moves it to), and for both acquisition types the image origin is the center voxel. The
+# sensitivity maps are resampled in FFT order (origin at voxel 1, zero frequency at index 1).
 
 # The image-domain origin of the Fourier operator along an axis of `n` voxels.
 _phase_origin(n::Integer, centred::Bool) = centred ? n ÷ 2 + 1 : 1
@@ -312,15 +310,6 @@ function _restrict_kspace(K::AbstractArray, dims, coarse::Tuple, centred_k, cent
         out = out[idx...] .* _to_storage_of(out, reshape(w, shape))
     end
     return out
-end
-
-# `acq` with its shifted axes given by position rather than by name, so that its copies without
-# named k-space (the phantom-grid acquisition, the result of an unnamed phantom) stay valid.
-function _with_positional_shifts(acq::CartesianAcquisitionInfo)
-    ksp = something(acq.kspace_data, Int[])
-    sk = _normalize_shifted_dims(acq.shifted_kspace_dims, acq.is3D, ksp, "shifted_kspace_dims", (:kx, :ky, :kz))
-    si = _normalize_shifted_dims(acq.shifted_image_dims, acq.is3D, ksp, "shifted_image_dims", (:x, :y, :z))
-    return CartesianAcquisitionInfo(acq; shifted_kspace_dims = Tuple(sk), shifted_image_dims = Tuple(si))
 end
 
 # The spatial size of the phantom: the grid the data are simulated on.
@@ -413,9 +402,8 @@ function _simulate_on_finer_grid(phantom, acq_info::CartesianAcquisitionInfo, gr
     recon = acq_info.image_size
     fine = CartesianAcquisitionInfo(acq_info; image_size = grid, subsampling = nothing, kspace_data = nothing)
     K = _simulate_on_grid(phantom, fine)
-    centred_k = ntuple(d -> !(d in acq_info.shifted_kspace_dims), nspatial)
-    centred_img = ntuple(d -> !(d in acq_info.shifted_image_dims), nspatial)
-    Kc = _restrict_kspace(unname(K), 1:nspatial, recon, centred_k, centred_img)
+    centred = ntuple(_ -> true, nspatial)
+    Kc = _restrict_kspace(unname(K), 1:nspatial, recon, centred, centred)
     K isa NamedDimsArray && (Kc = NamedDimsArray{dimnames(K)}(Kc))
     isnothing(acq_info.subsampling) && return Kc
     # The subsampled layout, and the operator that takes the full k-space to it, are those of the
@@ -445,8 +433,7 @@ function _simulate_on_finer_grid(phantom, acq_info::NonCartesianAcquisitionInfo,
     # origin, per sample: `(M / N) exp(2πi k δ)` along each axis, with `k = traj · M` in cycles
     # per FOV.
     T = real(eltype(K))
-    fft_order = _image_shift_axes(acq_info)
-    δ = ntuple(d -> T(_origin_offset(recon[d], grid[d], !(d in fft_order))), nspatial)
+    δ = ntuple(d -> T(_origin_offset(recon[d], grid[d], true)), nspatial)
     amplitude = T(prod(recon ./ grid))
     host_traj = Array(unname(traj))
     w = map(CartesianIndices(size(host_traj)[2:end])) do I

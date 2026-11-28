@@ -310,15 +310,12 @@ time-to-accuracy) and the hardware. Generated from the committed snapshot, so re
 `export_snapshot.jl` updates it.
 
 ### 26. Image shifts other than an fftshift
-**Status:** todo. **Tier:** Deferred.
+**Status:** done. **Tier:** Deferred.
 
-`shifted_image_dims` only says whether an image axis is fftshifted, i.e. moved by `n ÷ 2` voxels.
-Acquired data can need a different shift: an off-centre FOV, a scanner that places the origin
-elsewhere, or a shift by a fraction of a voxel. Let the user pass the shift per axis in voxels
-(`image_shift = (dx, dy[, dz])`, possibly non-integer), applied as a k-space phase ramp, so the
-image needs no copy and the encoding operator stays a DFT. An integer shift of `n ÷ 2` must give
-the same result as `shifted_image_dims`; the simulation's origin bookkeeping
-(`_phase_origin`, `_origin_offset` in `src/simulation/simulate_acquisition.jl`) has to follow.
+`shift_fov(acq, shift)` translates the image by any number of voxels, fractions and multiples of
+`FOV` included, as a phase ramp on the k-space samples; the encoding operator is unchanged
+(`src/preprocessing/fov_shift.jl`). Data and images are always centered, so there is no
+half-FOV declaration next to it.
 
 ### 27. Surfacelet and shearlet sparsifiers
 **Status:** todo. **Tier:** Deferred.

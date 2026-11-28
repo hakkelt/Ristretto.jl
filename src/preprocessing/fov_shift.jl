@@ -51,8 +51,7 @@ for 3D, `z`). An entry is a number of voxels, fractions allowed, or a multiple o
 A positive entry moves the image content toward higher indices.
 
 The k-space samples are multiplied by the phase ramp ``\exp(-2\pi i\, k \cdot \Delta)``, ``k`` in
-cycles per voxel and ``\Delta`` in voxels: the grid frequencies of a Cartesian acquisition
-(`shifted_kspace_dims` taken into account), the trajectory of a non-Cartesian one, each frame of a
+cycles per voxel and ``\Delta`` in voxels: the grid frequencies of a Cartesian acquisition, the trajectory of a non-Cartesian one, each frame of a
 [`PartitionedArray`](@ref) from its own trajectory or sampling pattern. The encoding operator is
 unchanged.
 
@@ -116,12 +115,11 @@ _ramp(f, Δ, n) = cispi(-2 * f * Δ / n)
 function _shift_kspace(acq::CartesianAcquisitionInfo, Δ)
     img = acq.image_size
     nd = length(img)
-    fft_axes = _normalize_shifted_dims(acq.shifted_kspace_dims, acq.is3D, _any_part(acq.kspace_data), "shifted_kspace_dims", (:kx, :ky, :kz))
     T = real(eltype(acq.kspace_data))
     # The ramp over the spatial k-space grid, separable along the axes.
     R = ones(Complex{T}, img)
     for d in 1:nd
-        r = Complex{T}.(_ramp.(_axis_frequencies(img[d], d in fft_axes), Δ[d], img[d]))
+        r = Complex{T}.(_ramp.(_axis_frequencies(img[d], false), Δ[d], img[d]))
         R .*= reshape(r, ntuple(i -> i == d ? img[d] : 1, nd))
     end
     ksp = acq.kspace_data

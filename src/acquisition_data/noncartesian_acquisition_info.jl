@@ -11,10 +11,8 @@
     )
 
 Container for non-Cartesian MRI acquisition settings. The trajectory coordinates place the
-k-space center, so the Cartesian `shifted_kspace_dims` keyword is rejected here. The image is
-centered in the field of view (its origin at voxel `N ÷ 2 + 1`), as for Cartesian data, except along
-the spatial axes listed in `shifted_image_dims` (`:x`, `:y`, `:z` or `1:3`), which are stored in
-FFT order with the origin at voxel 1.
+k-space center. The image is centered in the field of view (its origin at voxel `N ÷ 2 + 1`), as
+for Cartesian data; sensitivity maps, initial guesses and prior images are centered images too.
 
 `header` is the metadata: a [`Header`](@ref), stored as given, or keywords for one as a
 `NamedTuple` or another dictionary. An empty header is created when none is given.
@@ -61,20 +59,18 @@ trajectory) makes that adjoint a density-compensated approximate inverse — the
 reconstruction — instead. Compute one with [`density_compensation`](@ref), which returns a copy of
 the acquisition carrying it.
 """
-struct NonCartesianAcquisitionInfo{K, T, D, S, I, SD, ID} <: AcquisitionInfo
+struct NonCartesianAcquisitionInfo{K, T, D, S, I} <: AcquisitionInfo
     kspace_data::K
     trajectory::T
     dcf::D
     sensitivity_maps::S
     image_size::I
-    shifted_kspace_dims::SD
-    shifted_image_dims::ID
     is3D::Bool
     header::Header
     frame_dims::Union{Nothing, Int}
     extra_profiles::Vector{ProfileGroup}
 
-    function NonCartesianAcquisitionInfo(ksp, traj, dcf, smaps, img_size, sK, sI, hdr = nothing, frame_dims = nothing, extra = nothing)
+    function NonCartesianAcquisitionInfo(ksp, traj, dcf, smaps, img_size, hdr = nothing, frame_dims = nothing, extra = nothing)
         @argcheck !isnothing(traj) "trajectory must be provided"
         _check_one_based("kspace_data", ksp)
         _check_one_based("trajectory", traj)
@@ -93,9 +89,6 @@ struct NonCartesianAcquisitionInfo{K, T, D, S, I, SD, ID} <: AcquisitionInfo
 
         @argcheck !isnothing(img_size) "image_size must be provided"
         img_size = _to_image_size(img_size)
-        @argcheck sK == () "shifted_kspace_dims applies to Cartesian acquisitions only; the trajectory coordinates place the k-space center of a non-Cartesian acquisition"
-        sI isa Union{Integer, Symbol} && (sI = (sI,))
-        _resolve_image_axes(sI, is3D)
         @argcheck length(img_size) == (is3D ? 3 : 2) "image_size length must match trajectory dimensionality"
 
         if traj isa PartitionedArray || ksp isa PartitionedArray
@@ -156,8 +149,8 @@ struct NonCartesianAcquisitionInfo{K, T, D, S, I, SD, ID} <: AcquisitionInfo
         hdr = _to_header(hdr)
         _complete_geometry!(hdr, img_size)
         isnothing(frame_dims) || (frame_dims = Int(frame_dims))
-        return new{typeof(ksp), typeof(traj), typeof(dcf), typeof(smaps), typeof(img_size), typeof(sK), typeof(sI)}(
-            ksp, traj, dcf, smaps, img_size, sK, sI, is3D, hdr, frame_dims, extra
+        return new{typeof(ksp), typeof(traj), typeof(dcf), typeof(smaps), typeof(img_size)}(
+            ksp, traj, dcf, smaps, img_size, is3D, hdr, frame_dims, extra
         )
     end
 end
@@ -168,12 +161,10 @@ NonCartesianAcquisitionInfo(
     dcf = nothing,
     sensitivity_maps = nothing,
     image_size = nothing,
-    shifted_kspace_dims::Union{Tuple, Integer, Symbol} = (),
-    shifted_image_dims::Union{Tuple, Integer, Symbol} = (),
     header = nothing,
     frame_dims::Union{Nothing, Integer} = nothing,
     extra_profiles = nothing,
-) = NonCartesianAcquisitionInfo(kspace_data, trajectory, dcf, sensitivity_maps, image_size, shifted_kspace_dims, shifted_image_dims, header, frame_dims, extra_profiles)
+) = NonCartesianAcquisitionInfo(kspace_data, trajectory, dcf, sensitivity_maps, image_size, header, frame_dims, extra_profiles)
 
 NonCartesianAcquisitionInfo(;
     kspace_data = nothing,
@@ -181,12 +172,10 @@ NonCartesianAcquisitionInfo(;
     dcf = nothing,
     sensitivity_maps = nothing,
     image_size = nothing,
-    shifted_kspace_dims::Union{Tuple, Integer, Symbol} = (),
-    shifted_image_dims::Union{Tuple, Integer, Symbol} = (),
     header = nothing,
     frame_dims::Union{Nothing, Integer} = nothing,
     extra_profiles = nothing,
-) = NonCartesianAcquisitionInfo(kspace_data, trajectory, dcf, sensitivity_maps, image_size, shifted_kspace_dims, shifted_image_dims, header, frame_dims, extra_profiles)
+) = NonCartesianAcquisitionInfo(kspace_data, trajectory, dcf, sensitivity_maps, image_size, header, frame_dims, extra_profiles)
 
 """
     _trajectory_frame_dims_count(trajectory, kspace) -> Int
@@ -291,9 +280,6 @@ function _get_acq_info_meta(info::NonCartesianAcquisitionInfo)
     end
     push!(meta, "encoding=" * (info.is3D ? "3D" : "2D"))
     push!(meta, "image_size=$(join(info.image_size, "×"))")
-    if !isempty(info.shifted_image_dims)
-        push!(meta, "shifted_image_dims=($(join(info.shifted_image_dims, ",")))")
-    end
     if !isnothing(info.sensitivity_maps)
         push!(meta, "sensitivity_maps=$(eltype(info.sensitivity_maps))<$(join(size(info.sensitivity_maps), "×"))>")
     end

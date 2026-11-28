@@ -356,7 +356,7 @@ end
     @test norm(abs.(unname(rec_iter))[mask_obj] .- img[mask_obj]) / norm(img[mask_obj]) < 0.2
 end
 
-@testitem "Direct FFT methods respect shifted_kspace_dims" tags = [:reconstruction, :acquisition] begin
+@testitem "Direct FFT methods on k-space stored in FFT order" tags = [:reconstruction, :acquisition] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -372,23 +372,26 @@ end
 
     # Standard DC-centered k-space
     ksp_centered = fftshift(fft(ifftshift(unname(img_true)))) ./ sqrt(Nx * Ny)
-    # Pre-shifted (corner-centered) k-space
+    # k-space in FFT order (DC at index 1), which the caller centers with `fftshift`
     ksp_unshifted = fft(ifftshift(unname(img_true))) ./ sqrt(Nx * Ny)
+    @test fftshift(ksp_unshifted) ≈ ksp_centered
 
     acq_default = CartesianAcquisitionInfo(
         NamedDimsArray{(:kx, :ky)}(ksp_centered);
         is3D = false, image_size = (Nx, Ny),
     )
     acq_shifted = CartesianAcquisitionInfo(
-        NamedDimsArray{(:kx, :ky)}(ksp_unshifted);
+        NamedDimsArray{(:kx, :ky)}(fftshift(ksp_unshifted));
         is3D = false, image_size = (Nx, Ny),
-        shifted_kspace_dims = (1, 2),
     )
 
     rec_default = reconstruct(acq_default, DirectReconstruction(); verbosity = Silent())
     rec_shifted = reconstruct(acq_shifted, DirectReconstruction(); verbosity = Silent())
 
     @test isapprox(abs.(unname(rec_default)), abs.(unname(rec_shifted)); atol = 1.0e-5)
+    # The image is centered: the direct reconstruction is the object, scaled by the transform's
+    # normalization.
+    @test unname(rec_default) .* sqrt(Nx * Ny) ≈ unname(img_true) atol = 1.0e-4
 end
 
 @testitem "DirectReconstruction: coil combination without sensitivity maps" tags = [:reconstruction, :acquisition] setup = [SyntheticCoils] begin

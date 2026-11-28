@@ -113,13 +113,11 @@ image array) work in place of names, and are the only form available for unnamed
 
 ## FFT-shift convention
 
-The maps are centered in the field of view, like the images Ristretto reconstructs by default, so
-the raw-array method's maps can be attached to an acquisition as they are. Along the axes an
-acquisition lists in `shifted_image_dims` its images are stored in FFT order instead, and the
-`AcquisitionInfo` methods `ifftshift` the maps along those axes before attaching them. Maps
-rolled by half the FOV relative to the images they multiply do not shift the reconstruction, they
-make every sensitivity-weighted reconstruction wrong. Maps estimated by hand from a raw array must
-be `ifftshift`ed the same way before being attached to such an acquisition.
+The maps are centered in the field of view, like the images Ristretto reconstructs, so the
+raw-array method's maps can be attached to an acquisition as they are. Maps rolled by half the FOV
+relative to the images they multiply do not shift the reconstruction, they make every
+sensitivity-weighted reconstruction wrong; maps from elsewhere in FFT order must be `fftshift`ed
+before they are attached.
 """
 function estimate_sensitivities(
         acq::CartesianAcquisitionInfo;
@@ -134,10 +132,6 @@ function estimate_sensitivities(
     else
         _reject_partitioned(acq.kspace_data, "sensitivity estimation")
         estimate_sensitivities(acq.kspace_data; method, is3D, image_size = acq.image_size)
-    end
-    if !isempty(acq.shifted_image_dims)
-        axes = _normalize_shifted_dims(acq.shifted_image_dims, is3D, acq.kspace_data, "shifted_image_dims", (:x, :y, :z))
-        sens = _shift_sensitivity_maps(ifftshift, sens, Tuple(axes), is3D)
     end
     return AcquisitionInfo(acq; sensitivity_maps = sens)
 end
@@ -255,8 +249,6 @@ function estimate_sensitivities(
     ksp_gridded = fftshift(fft(ifftshift(raw_images, spatial_dims), spatial_dims), spatial_dims)
     sens = _estimate_sensitivities_batched(ksp_gridded, method, nspatial + 1, is3D, nothing)
     sens = _shift_sensitivity_maps(fftshift, sens, spatial_dims, is3D)
-    fft_order = _image_shift_axes(acq)
-    isempty(fft_order) || (sens = _shift_sensitivity_maps(ifftshift, sens, fft_order, is3D))
 
     if averaged isa NamedDimsArray
         sens = NamedDimsArray{dimnames(averaged)}(sens)

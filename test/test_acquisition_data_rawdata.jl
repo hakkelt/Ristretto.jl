@@ -140,7 +140,6 @@ end
         @test size(info.kspace_data) == (4, 4, 1)
         @test isnothing(info.subsampling)
         @test info.image_size == (4, 4)
-        @test info.shifted_image_dims == ()
     end
 
     @testset "an unrecorded center_sample falls back to a symmetric readout" begin
@@ -176,7 +175,6 @@ end
         raw = make_raw(
             vec(profiles); encoded_size = (4, 4, 3), lim1 = Limit(0, 3, 2), lim2 = Limit(0, 2, 1)
         )
-        @test AcquisitionInfo(raw).shifted_image_dims == ()
     end
 
     @testset "irregular undersampled ky -> boolean mask" begin
@@ -417,7 +415,6 @@ end
     raw = make_raw(profiles; encoded_size = (n, n, 1), lim1 = Limit(0, n - 1, n ÷ 2))
 
     info = AcquisitionInfo(raw)
-    @test info.shifted_image_dims == ()
 
     rec = abs.(unname(reconstruct(info; verbosity = Silent()))[:, :, 1])
     @test Tuple(argmax(rec)) == (7, 8)                       # not (15, 16), the half-FOV-rolled peak
@@ -610,7 +607,6 @@ end
         @test dimnames(info.kspace_data) == (:kx, :ky, :coil, :z)
         @test size(info.kspace_data) == (256, 256, 4, 18)
         @test isnothing(info.subsampling) # M4Raw stores every encoded ky line (some are all-zero)
-        @test info.shifted_image_dims == ()
 
         # Must reproduce the notebook's hand-rolled single-slice assembly exactly (no extra
         # `fftshift` needed — see the constructor's docstring on the FFT-shift convention).

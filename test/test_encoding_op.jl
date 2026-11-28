@@ -751,32 +751,22 @@ end
     using Ristretto: get_fourier_operator
     using LinearAlgebra: norm
 
-    # Centered axes follow the `fftshift` convention for every length: k-space index `p` holds
-    # frequency `p - 1 - N ÷ 2` and image voxel `j` sits at `j - 1 - N ÷ 2`. Axes in FFT order
-    # start at 0 instead.
-    axis_dft(N, k_fft, x_fft) =
-        [cispi(-2 * (k_fft ? p - 1 : p - 1 - N ÷ 2) * (x_fft ? j - 1 : j - 1 - N ÷ 2) / N) for p in 1:N, j in 1:N]
-    function dft_matrix(sz, shifted_k, shifted_x)
+    # The `fftshift` convention for every length: k-space index `p` holds frequency
+    # `p - 1 - N ÷ 2` and image voxel `j` sits at `j - 1 - N ÷ 2`.
+    axis_dft(N) = [cispi(-2 * (p - 1 - N ÷ 2) * (j - 1 - N ÷ 2) / N) for p in 1:N, j in 1:N]
+    function dft_matrix(sz)
         M = ones(ComplexF64, 1, 1)
         for d in reverse(eachindex(sz))
-            M = kron(M, axis_dft(sz[d], d in shifted_k, d in shifted_x))
+            M = kron(M, axis_dft(sz[d]))
         end
         return M
     end
 
-    cases = (
-        ((16, 16), (), ()), ((15, 16), (), ()), ((15, 17), (), ()),
-        ((15, 17), (1,), ()), ((15, 17), (), (2,)), ((15, 17), (1, 2), (1, 2)),
-        ((7, 8, 9), (), ()), ((7, 8, 9), (2,), (1, 3)),
-    )
-    for (sz, shifted_k, shifted_x) in cases
+    for sz in ((16, 16), (15, 16), (15, 17), (14, 18), (7, 8, 9), (5, 7, 9))
         nbatch = 2
         x = randn(ComplexF64, sz..., nbatch)
-        ℱ = get_fourier_operator(
-            x; is3D = length(sz) == 3, shifted_kspace_dims = shifted_k, shifted_image_dims = shifted_x,
-            fft_planning = :estimate,
-        )
-        D = dft_matrix(sz, shifted_k, shifted_x)
+        ℱ = get_fourier_operator(x; is3D = length(sz) == 3, fft_planning = :estimate)
+        D = dft_matrix(sz)
         apply(M, v) = reshape(M * reshape(v, :, nbatch), size(v))
         y = ℱ * x
         @test y ≈ apply(D, x)
@@ -1125,12 +1115,11 @@ end
     @test_throws "needs a mask of size (12, 16)" to_displayable_mask((mask_xy, kz), (ny, nx, nz))
 end
 
-@testitem "Image convention: centered by default, FFT order along shifted_image_dims" tags = [:encoding, :operators, :acquisition, :nfft, :gpu] setup = [GpuEnvSetup, GpuHelpers] begin
+@testitem "Image convention: centered for Cartesian and non-Cartesian data" tags = [:encoding, :operators, :acquisition, :nfft, :gpu] setup = [GpuEnvSetup, GpuHelpers] begin
     using Test
     using Ristretto
     using Ristretto: get_encoding_operator, get_fourier_operator
     using NamedDims
-    using FFTW: fftshift, ifftshift
     using Random: Xoshiro
 
     for n in ((16, 16), (15, 13))
@@ -1139,61 +1128,25 @@ end
         point = zeros(ComplexF64, n...)
         point[(n .÷ 2 .+ 1)...] = 1
         @test all(z -> abs(angle(z)) < 1.0e-10, get_fourier_operator(point; is3D = false) * point)
-
-        x = randn(rng, ComplexF64, n...)
-        ksp = randn(rng, ComplexF64, n...)
-        for listed in ((:x, :y), (1,), (:y,))
-            axes = Tuple(d isa Symbol ? findfirst(==(d), (:x, :y)) : d for d in listed)
-            named = NamedDimsArray{(:kx, :ky)}(ksp)
-            ℱ0 = get_fourier_operator(AcquisitionInfo(named))
-            ℱ1 = get_fourier_operator(AcquisitionInfo(named; shifted_image_dims = listed))
-            # Listed axes are stored in FFT order: a half-FOV circular shift of the centered image.
-            @test unname(ℱ1 * NamedDimsArray{(:x, :y)}(ifftshift(x, axes))) ≈ unname(ℱ0 * NamedDimsArray{(:x, :y)}(x))
-            @test unname(ℱ1' * named) ≈ ifftshift(unname(ℱ0' * named), axes)
-        end
-
-        # Non-Cartesian: the same convention, with maps on the image's grid.
         traj = NamedDimsArray{(:coord, :sample, :spoke)}((rand(rng, 2, 24, 10) .- 0.5) .* 0.98)
-        k = NamedDimsArray{(:sample, :spoke, :coil)}(randn(rng, ComplexF64, 24, 10, 3))
-        smaps = randn(rng, ComplexF64, n..., 3)
-        named_maps(m) = NamedDimsArray{(:x, :y, :coil)}(m)
-        𝒜0 = get_encoding_operator(AcquisitionInfo(k; trajectory = traj, image_size = n, sensitivity_maps = named_maps(smaps)); threaded = false)
-        for listed in ((:x, :y), (2,))
-            axes = Tuple(d isa Symbol ? findfirst(==(d), (:x, :y)) : d for d in listed)
-            acq = AcquisitionInfo(
-                k; trajectory = traj, image_size = n, shifted_image_dims = listed,
-                sensitivity_maps = named_maps(ifftshift(smaps, axes)),
-            )
-            𝒜1 = get_encoding_operator(acq; threaded = false)
-            @test unname(𝒜1 * NamedDimsArray{(:x, :y)}(ifftshift(x, axes))) ≈ unname(𝒜0 * NamedDimsArray{(:x, :y)}(x))
-            @test unname(𝒜1' * k) ≈ ifftshift(unname(𝒜0' * k), axes)
-        end
-        # Estimated maps follow the image's grid.
-        method = SelfCalibrating(calib_size = 8)
-        m0 = unname(estimate_sensitivities(AcquisitionInfo(k; trajectory = traj, image_size = n); method).sensitivity_maps)
-        m1 = unname(estimate_sensitivities(AcquisitionInfo(k; trajectory = traj, image_size = n, shifted_image_dims = (:x, :y)); method).sensitivity_maps)
-        @test m1 ≈ ifftshift(m0, (1, 2))
-        shown = sprint(show, AcquisitionInfo(k; trajectory = traj, image_size = n, shifted_image_dims = (:x, :y)))
-        @test occursin("shifted_image_dims=(x,y)", shown)
+        k = NamedDimsArray{(:sample, :spoke)}(randn(rng, ComplexF64, 24, 10))
+        𝒩 = get_fourier_operator(AcquisitionInfo(k; trajectory = traj, image_size = n); threaded = false)
+        @test all(z -> abs(angle(z)) < 1.0e-3, unname(𝒩 * NamedDimsArray{(:x, :y)}(point)))
 
-        # A per-frame trajectory: one NFFT per frame, each behind the same shift.
-        trajf = NamedDimsArray{(:coord, :sample, :spoke, :time)}((rand(rng, 2, 24, 10, 4) .- 0.5) .* 0.98)
-        kf = NamedDimsArray{(:sample, :spoke, :coil, :time)}(randn(rng, ComplexF64, 24, 10, 3, 4))
-        xf = randn(rng, ComplexF64, n..., 4)
-        F0 = get_encoding_operator(AcquisitionInfo(kf; trajectory = trajf, image_size = n, sensitivity_maps = named_maps(smaps)); threaded = false)
-        F1 = get_encoding_operator(
-            AcquisitionInfo(
-                kf; trajectory = trajf, image_size = n, shifted_image_dims = (:x, :y),
-                sensitivity_maps = named_maps(ifftshift(smaps, (1, 2))),
-            ); threaded = false,
-        )
-        @test unname(F1 * NamedDimsArray{(:x, :y, :time)}(ifftshift(xf, (1, 2)))) ≈ unname(F0 * NamedDimsArray{(:x, :y, :time)}(xf))
+        # Samples on the Cartesian grid: the non-Cartesian operator gives the Cartesian k-space.
+        x = randn(rng, ComplexF64, n...)
+        f(N) = (0:(N - 1)) .- N ÷ 2
+        grid = NamedDimsArray{(:coord, :sample, :spoke)}(stack(((p / n[1], q / n[2]) for p in f(n[1]), q in f(n[2]))))
+        kg = NamedDimsArray{(:sample, :spoke)}(zeros(ComplexF64, n...))
+        𝒩g = get_fourier_operator(AcquisitionInfo(kg; trajectory = grid, image_size = n); threaded = false)
+        ℱ = get_fourier_operator(x; is3D = false)
+        @test unname(𝒩g * NamedDimsArray{(:x, :y)}(x)) ≈ ℱ * x rtol = 1.0e-3
     end
 
     traj32 = NamedDimsArray{(:coord, :sample, :spoke)}(Float32.((rand(Xoshiro(5), 2, 24, 10) .- 0.5) .* 0.98))
     k32 = NamedDimsArray{(:sample, :spoke, :coil)}(randn(Xoshiro(6), ComplexF32, 24, 10, 3))
     s32 = NamedDimsArray{(:x, :y, :coil)}(randn(Xoshiro(7), ComplexF32, 16, 16, 3))
-    acq32 = AcquisitionInfo(k32; trajectory = traj32, image_size = (16, 16), sensitivity_maps = s32, shifted_image_dims = (:x, :y))
+    acq32 = AcquisitionInfo(k32; trajectory = traj32, image_size = (16, 16), sensitivity_maps = s32)
     x32 = NamedDimsArray{(:x, :y)}(randn(Xoshiro(8), ComplexF32, 16, 16))
     test_on_devices(acq32, x32) do a, x
         A = get_encoding_operator(a; threaded = false)

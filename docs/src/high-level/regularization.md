@@ -446,7 +446,7 @@ StructuredLowRank(0.02; window = (5, 5), structure = :s)
 ```
 
 The reflection about DC uses Ristretto's centered k-space convention by default; pass `kspace_center`
-when DC sits elsewhere (an acquisition with `shifted_kspace_dims` has it at index 1). ALOHA's
+when DC sits elsewhere. ALOHA's
 `weights` apply to `:c` only. To impose support *and* phase structure at once, as LORAKS does,
 add two terms — one `:c`, one `:s` — each with its own `λ`.
 

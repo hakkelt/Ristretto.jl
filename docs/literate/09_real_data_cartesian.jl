@@ -78,7 +78,7 @@ println("field strength: ", raw.params["systemFieldStrength_T"], " T")
 #   `head.center_sample` — neither is necessarily the middle of the array. The constructor places
 #   each sample at `raw_index - center + N ÷ 2`, so DC really does land at `N ÷ 2 + 1`.
 # * **Image centering.** A scanner images an object centered in the FOV, which is Ristretto's
-#   default convention too, so `shifted_image_dims` stays empty.
+#   convention too.
 #
 # Together those mean **no `fftshift` anywhere in this tutorial**. Get either wrong and the
 # reconstruction comes out shifted — by half the FOV for an image-domain mismatch, which is the
@@ -90,7 +90,6 @@ println(acq_all)
 println()
 println("dimensions:         ", dimnames(acq_all.kspace_data), " = ", size(acq_all.kspace_data))
 println("image size:         ", acq_all.image_size)
-println("shifted image dims: ", acq_all.shifted_image_dims)
 
 # The 18 slices came back as a `:z` batch dimension (a multi-slice 2D scan is *not* a 3D encoding,
 # and the constructor keeps them apart). Every `AcquisitionInfo` also acts as a copy constructor,

@@ -7,8 +7,7 @@ Source: `src/acquisition_data/*.jl`.
 
 ```julia
 AcquisitionInfo(kspace_data = nothing; trajectory = nothing, is3D = nothing, sensitivity_maps = nothing,
-    image_size = nothing, subsampling = nothing, dcf = nothing,
-    shifted_kspace_dims = (), shifted_image_dims = (), header = nothing)
+    image_size = nothing, subsampling = nothing, dcf = nothing, header = nothing)
 ```
 
 (`src/acquisition_data/acquisition_info.jl`). Without a `trajectory` it builds a
@@ -48,25 +47,22 @@ which is how maps are attached or a DCF removed. Copies share the header unless 
 
 ## FFT-shift conventions
 
-By default (since 2026-11-20, commit 314659f54) both domains are centered, as scanners and BART store
-them: the k-space DC sits at the center of each axis and the image origin at voxel `N ÷ 2 + 1`, for
-Cartesian and non-Cartesian data alike. A point source at that voxel has flat k-space phase, and the
-forward model to simulate data by hand is `fftshift(fft(ifftshift(img, dims), dims), dims)`.
-Declare deviations instead of shifting the data yourself, as indices or names:
+Both domains are always centered, as scanners and BART store them: the k-space DC sits at index
+`N ÷ 2 + 1` of each axis and the image origin at voxel `N ÷ 2 + 1`, for Cartesian and non-Cartesian
+data alike. A point source at that voxel has flat k-space phase, and the forward model to simulate data
+by hand is `fftshift(fft(ifftshift(img, dims), dims), dims)`. There is no keyword for another
+convention (passing `shifted_kspace_dims` or `shifted_image_dims` throws): `fftshift`
+k-space stored with DC at index 1 along its spatial axes before building the acquisition, and pass
+centered maps, initial guesses and prior images. To move the reconstructed image by half a FOV or any
+other amount, use `shift_fov(acq, shift)` (`preprocessing.md`).
 
-- `shifted_kspace_dims`: k-space axes stored in FFT order (DC at index 1). Cartesian only.
-- `shifted_image_dims`: image axes stored in FFT order (origin at voxel 1, half a FOV away). Accepted for
-  non-Cartesian data too (spatial axes only), where it is a circular shift of the image before the NFFT.
-
-Before 2026-11-20 the image default was FFT order and `shifted_image_dims` meant the opposite (listed axes
-centered); code or notes from before then that pass `shifted_image_dims = (:x, :y)` now get an image rolled
-by half a FOV. `AcquisitionInfo(raw::RawAcquisitionData)` (after `using MRIBase`, which MRIFiles and MRITestData load) recenters the samples
-by `encoding_limits.center` and leaves `shifted_image_dims` empty. It keeps noise, calibration-only and
+`AcquisitionInfo(raw::RawAcquisitionData)` (after `using MRIBase`, which MRIFiles and MRITestData load) recenters the samples
+by `encoding_limits.center`. It keeps noise, calibration-only and
 other non-image profiles as `extra_profiles(acq)` (`ProfileGroup`s by kind and readout shape: `:noise`,
 `:calibration`, `:phase_correction`, ...; `_AND_IMAGING` calibration lines stay in the k-space and are copied into `:calibration`), throws when two
 Cartesian image profiles fill one k-space line, and keeps a non-Cartesian trajectory that changes between batches as
 `(:coord, :sample, :readout, frame axes...)`. `estimate_sensitivities` returns
-centered maps (also the bare-array method); the acquisition method `ifftshift`s them along listed axes.
+centered maps (also the bare-array method).
 Centered k-space has its DC at `N ÷ 2 + 1` for odd and even N, as `fftshift`, numpy and BART place it.
 
 ## Non-Cartesian

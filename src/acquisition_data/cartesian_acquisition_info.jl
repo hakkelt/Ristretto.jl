@@ -5,8 +5,6 @@
             sensitivity_maps=nothing,
             image_size=nothing,
             subsampling=nothing,
-            shifted_kspace_dims::Tuple=(),
-            shifted_image_dims::Tuple=(),
             header=nothing,
             extra_profiles=ProfileGroup[],
     )
@@ -14,9 +12,9 @@
 Configuration container for Cartesian MRI acquisition and encoding settings.
 
 The image is centered in the field of view (origin at voxel `N ÷ 2 + 1` of `N`) and the k-space DC
-sits at the center (index `N ÷ 2 + 1`, where `fftshift` puts it), along each spatial axis. `shifted_image_dims` lists the image axes stored in
-FFT order instead (origin at voxel 1), `shifted_kspace_dims` the k-space axes whose DC is at
-index 1.
+sits at the center (index `N ÷ 2 + 1`, where `fftshift` puts it), along each spatial axis.
+Data stored in FFT order (DC at index 1) has to be `fftshift`ed along its spatial k-space axes
+first; sensitivity maps, initial guesses and prior images are centered images too.
 
 `header` is the metadata: a [`Header`](@ref), stored as given, or keywords for one as a
 `NamedTuple` or another dictionary. An empty header is created when none is given.
@@ -29,18 +27,16 @@ one per batch element (a different ky mask per frame). In the latter case `kspac
 array as long as every frame selects the same number of samples; when the counts differ it is a
 [`PartitionedArray`](@ref) instead, holding one array per frame.
 """
-struct CartesianAcquisitionInfo{K, I, S, Sub, SD, ID} <: AcquisitionInfo
+struct CartesianAcquisitionInfo{K, I, S, Sub} <: AcquisitionInfo
     kspace_data::K
     is3D::Bool
     image_size::I
     sensitivity_maps::S
     subsampling::Sub
-    shifted_kspace_dims::SD
-    shifted_image_dims::ID
     header::Header
     extra_profiles::Vector{ProfileGroup}
 
-    function CartesianAcquisitionInfo(ksp, is3D, img_size, smaps, subs, sK, sI, hdr = nothing, extra = nothing)
+    function CartesianAcquisitionInfo(ksp, is3D, img_size, smaps, subs, hdr = nothing, extra = nothing)
         _check_one_based("kspace_data", ksp)
         _check_one_based("sensitivity_maps", smaps)
         _check_one_based("subsampling", subs)
@@ -91,36 +87,6 @@ struct CartesianAcquisitionInfo{K, I, S, Sub, SD, ID} <: AcquisitionInfo
             _check_same_storage(ksp, smaps, "sensitivity maps")
         end
 
-        if sK != ()
-            if sK isa Integer || sK isa Symbol
-                sK = (sK,)
-            end
-            for d in sK
-                @argcheck d isa Integer || d isa Symbol "shifted_kspace_dims must be Integer, Symbol, or Tuple of those"
-                if d isa Integer
-                    @argcheck d ∈ 1:(isnothing(ksp) ? length(img_size) : ndims(ksp)) "shifted_kspace_dims out of range"
-                else
-                    @argcheck _has_dimnames(ksp) "shifted_kspace_dims as Symbol requires NamedDimsArray k-space"
-                    @argcheck d ∈ dimnames(ksp) "shifted_kspace_dims Symbol not found in k-space dimnames"
-                end
-            end
-        end
-        if sI != ()
-            if sI isa Integer || sI isa Symbol
-                sI = (sI,)
-            end
-            for d in sI
-                @argcheck d isa Integer || d isa Symbol "shifted_image_dims must be Integer, Symbol, or Tuple of those"
-                if d isa Integer
-                    @argcheck d ∈ 1:length(img_size) "shifted_image_dims out of range"
-                else
-                    @argcheck _has_dimnames(ksp) "shifted_image_dims as Symbol requires NamedDimsArray k-space"
-                    img_dimnames = (:x, :y, (is3D ? :z : ()), dimnames(ksp)[(is3D ? 4 : 3):end]...) |> filter(!=(()))
-                    @argcheck d ∈ img_dimnames "shifted_image_dims Symbol not found in image dimnames"
-                end
-            end
-        end
-
         extra = _to_extra_profiles(extra)
         if !isempty(extra)
             position = (isnothing(subs) ? length(img_size) : _get_subsampled_dims_count(subs)) + 1
@@ -131,8 +97,8 @@ struct CartesianAcquisitionInfo{K, I, S, Sub, SD, ID} <: AcquisitionInfo
 
         hdr = _to_header(hdr)
         _complete_geometry!(hdr, img_size)
-        return new{typeof(ksp), typeof(img_size), typeof(smaps), typeof(subs), typeof(sK), typeof(sI)}(
-            ksp, is3D, img_size, smaps, subs, sK, sI, hdr, extra
+        return new{typeof(ksp), typeof(img_size), typeof(smaps), typeof(subs)}(
+            ksp, is3D, img_size, smaps, subs, hdr, extra
         )
     end
 end
@@ -161,11 +127,9 @@ CartesianAcquisitionInfo(
     image_size = nothing,
     sensitivity_maps = nothing,
     subsampling = nothing,
-    shifted_kspace_dims::Union{Tuple, Integer, Symbol} = (),
-    shifted_image_dims::Union{Tuple, Integer, Symbol} = (),
     header = nothing,
     extra_profiles = nothing,
-) = CartesianAcquisitionInfo(kspace_data, is3D, image_size, sensitivity_maps, subsampling, shifted_kspace_dims, shifted_image_dims, header, extra_profiles)
+) = CartesianAcquisitionInfo(kspace_data, is3D, image_size, sensitivity_maps, subsampling, header, extra_profiles)
 
 CartesianAcquisitionInfo(;
     kspace_data = nothing,
@@ -173,11 +137,9 @@ CartesianAcquisitionInfo(;
     image_size = nothing,
     sensitivity_maps = nothing,
     subsampling = nothing,
-    shifted_kspace_dims::Union{Tuple, Integer, Symbol} = (),
-    shifted_image_dims::Union{Tuple, Integer, Symbol} = (),
     header = nothing,
     extra_profiles = nothing,
-) = CartesianAcquisitionInfo(kspace_data, is3D, image_size, sensitivity_maps, subsampling, shifted_kspace_dims, shifted_image_dims, header, extra_profiles)
+) = CartesianAcquisitionInfo(kspace_data, is3D, image_size, sensitivity_maps, subsampling, header, extra_profiles)
 
 
 function _check_smaps(smaps, ksp, subs, is3D, img_size)
@@ -273,22 +235,6 @@ function _get_acq_info_meta(info::CartesianAcquisitionInfo)
     end
     if !isnothing(info.subsampling)
         push!(meta, "subsampling=$(_subsampling_to_str(info.subsampling))")
-    end
-    if !isempty(info.shifted_kspace_dims)
-        if length(info.shifted_kspace_dims) == 1
-            shifted_kspace_dims = string(info.shifted_kspace_dims[1])
-        else
-            shifted_kspace_dims = "($(join(info.shifted_kspace_dims, ",")))"
-        end
-        push!(meta, "shifted_kspace_dims=$shifted_kspace_dims")
-    end
-    if !isempty(info.shifted_image_dims)
-        if length(info.shifted_image_dims) == 1
-            shifted_image_dims = string(info.shifted_image_dims[1])
-        else
-            shifted_image_dims = "($(join(info.shifted_image_dims, ",")))"
-        end
-        push!(meta, "shifted_image_dims=$shifted_image_dims")
     end
     append!(meta, _extra_profiles_meta(info.extra_profiles))
     return meta
