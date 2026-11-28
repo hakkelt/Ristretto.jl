@@ -51,8 +51,8 @@ dimnames `(:sample, :spoke, :coil, :time)`, trajectory parts `(:coord, :sample, 
 dimnames `(:coord, :sample, :spoke, :time)`, dcf parts `(:sample, :spoke)`. The partition axis is
 the one frame axis (`frame_dims` is 1); each frame is encoded with its own NFFT, and the encoding
 operator's codomain is an `ArrayPartition`, one block per frame. Density compensation, sensitivity
-estimation, simulation and reconstruction work on this layout; prewhitening, coil compression,
-gradient delay estimation and the default Chambolle-Pock preconditioning of a joint solve throw.
+estimation, simulation, reconstruction, prewhitening, coil compression, gradient delay estimation
+and `pseudo_replica` work on this layout, in host memory.
 
 `dcf` is forwarded to `NFFTOp` unchanged and follows its contract: `nothing` (the default)
 applies **no** density compensation, so the encoding operator's adjoint is the true adjoint; an

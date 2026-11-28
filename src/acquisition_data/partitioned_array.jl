@@ -180,6 +180,10 @@ function _reject_partitioned(ksp, what::AbstractString)
     return nothing
 end
 
+# The parts as one dense array, concatenated along the ragged dimension, with the part names.
+_concatenate_parts(p::PartitionedArray) =
+    _rewrap_like(first(parts(p)), cat(map(unname, parts(p))...; dims = ragged_dim(p)))
+
 # `ksp ./ scale`, in either layout.
 _scale_kspace(ksp, scale) = ksp ./ scale
 _scale_kspace(p::PartitionedArray, scale) =

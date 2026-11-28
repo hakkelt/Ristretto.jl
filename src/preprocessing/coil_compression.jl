@@ -47,12 +47,12 @@ function _maps_coil_dim(acq::AcquisitionInfo)
     return _layout_coil_dim(maps, position, ndims(maps) >= position, "sensitivity maps")
 end
 
-function _layout_coil_dim(data::AbstractArray, position::Int, has_axis::Bool, what::AbstractString)
-    if data isa NamedDimsArray
+function _layout_coil_dim(data, position::Int, has_axis::Bool, what::AbstractString)
+    if _has_dimnames(data)
         @argcheck :coil ∈ dimnames(data) "the acquisition's $what $(dimnames(data)) have no :coil dimension"
         return :coil
     end
-    @argcheck has_axis "the acquisition's $what (size $(size(data))) have no coil axis: it would be dimension $position"
+    @argcheck has_axis "the acquisition's $what (size $(_ksp_plan_size(data))) have no coil axis: it would be dimension $position"
     return position
 end
 
@@ -158,12 +158,15 @@ dimension 3 otherwise.
 
 `GeometricCompression` is defined for Cartesian k-space only, whose first axis is a fully sampled
 readout; a non-Cartesian acquisition, or named data with a `:sample` axis, throws.
+
+For frames holding different numbers of samples (a [`PartitionedArray`](@ref), as `data` or as
+the acquisition's k-space) the matrix is computed from all frames, concatenated along their ragged
+axis.
 """
 function coil_compression_matrix(
         acq::AcquisitionInfo, n_virtual::Integer;
         method::CoilCompression = SVDCompression(),
     )
-    _reject_partitioned(acq.kspace_data, "coil compression")
     _reject_noncartesian_gcc(acq, method)
     return coil_compression_matrix(acq.kspace_data, n_virtual; method, coil_dim = _kspace_coil_dim(acq))
 end
@@ -231,6 +234,9 @@ Compress multi-coil k-space data to fewer virtual channels and return the compre
 (or array). An acquisition's sensitivity maps, if it has any, and its [`extra_profiles`](@ref) are compressed
 with the same matrix.
 
+Frames holding different numbers of samples (a [`PartitionedArray`](@ref), as `data` or as the
+acquisition's k-space) are compressed frame by frame with one matrix for all of them.
+
 With a channel count `n_virtual` the compression matrix is computed from the data by `method`
 ([`SVDCompression`](@ref) or [`GeometricCompression`](@ref)). With a matrix `C`, as returned by
 [`coil_compression_matrix`](@ref), that matrix is applied: `(n_virtual, n_coils)` for one matrix for
@@ -273,7 +279,7 @@ end
 
 # The matrix is computed from k-space, so the data it is applied to here is k-space.
 function compress_coils(
-        data::AbstractArray, n_virtual::Integer;
+        data::Union{AbstractArray, PartitionedArray}, n_virtual::Integer;
         method::CoilCompression = SVDCompression(), coil_dim = nothing,
     )
     C = coil_compression_matrix(data, n_virtual; method, coil_dim)
@@ -281,7 +287,6 @@ function compress_coils(
 end
 
 function compress_coils(acq::AcquisitionInfo, C::AbstractArray)
-    _reject_partitioned(acq.kspace_data, "coil compression")
     per_readout = ndims(C) == 3
     per_readout && _reject_noncartesian_gcc(acq, GeometricCompression())
     compressed_ksp = compress_coils(acq.kspace_data, C; coil_dim = _kspace_coil_dim(acq), image_space = false)
@@ -403,3 +408,18 @@ function _is_image_space(data, image_space)
     end
     throw(ArgumentError("a per-readout compression matrix acts on k-space and on image-space data differently, and an unnamed array does not say which it is; pass `image_space = true` (sensitivity maps) or `image_space = false` (k-space)"))
 end
+
+# Frames holding different numbers of samples (a `PartitionedArray`) are compressed with one matrix,
+# computed from the frames concatenated along their ragged axis and applied to each frame.
+function coil_compression_matrix(
+        data::PartitionedArray, n_virtual::Integer;
+        method::CoilCompression = SVDCompression(), coil_dim = nothing,
+    )
+    method isa GeometricCompression && ragged_dim(data) == 1 && throw(
+        ArgumentError("GeometricCompression compresses along a fully sampled readout, the first k-space axis, which differs in length between the frames of this partitioned k-space; use SVDCompression")
+    )
+    return coil_compression_matrix(_concatenate_parts(data), n_virtual; method, coil_dim)
+end
+
+compress_coils(data::PartitionedArray, C::AbstractArray; coil_dim = nothing, image_space = nothing) =
+    PartitionedArray(map(part -> compress_coils(part, C; coil_dim, image_space), parts(data)), ragged_dim(data), data.dimnames)

@@ -131,13 +131,17 @@ function correct_gradient_delays(
         method::GradientDelay = RING(),
     )
     delays = estimate_gradient_delays(acq; method)
-    # A per-frame trajectory is corrected spoke by spoke, whatever frame each spoke belongs to.
-    traj = acq.trajectory
+    return NonCartesianAcquisitionInfo(acq; trajectory = _delay_corrected(acq.trajectory, delays))
+end
+
+# A per-frame trajectory is corrected spoke by spoke, whatever frame each spoke belongs to.
+function _delay_corrected(traj, delays)
     raw = unname(traj)
     corr = reshape(_apply_gradient_delays(reshape(raw, size(raw, 1), size(raw, 2), :), delays), size(raw))
-    traj_corr = _rewrap_like(traj, corr)
-    return NonCartesianAcquisitionInfo(acq; trajectory = traj_corr)
+    return _rewrap_like(traj, corr)
 end
+_delay_corrected(traj::PartitionedArray, delays) =
+    PartitionedArray(map(part -> _delay_corrected(part, delays), parts(traj)), ragged_dim(traj), traj.dimnames)
 
 function correct_gradient_delays(acq::CartesianAcquisitionInfo; kwargs...)
     throw(ArgumentError("Gradient delay correction is only applicable to non-Cartesian acquisitions (got CartesianAcquisitionInfo)."))
@@ -152,7 +156,9 @@ actually sampled ``S\\mathbf n`` away from its nominal position.
 
 The spokes must be straight with uniformly spaced samples and pass through k = 0 (not center-out);
 only the first two trajectory
-coordinates (the in-plane ones) are used. Coils and any other k-space dimension are combined.
+coordinates (the in-plane ones) are used. Coils and any other k-space dimension are combined, and
+the spokes of every frame are pooled, also when the frames hold different numbers of spokes (a
+[`PartitionedArray`](@ref)).
 
 A k-space on a device (GPU) is not copied to the host: the readouts are projected onto the
 object window there, and only the projections come to the host for the search.
@@ -161,9 +167,8 @@ function estimate_gradient_delays(
         acq::NonCartesianAcquisitionInfo;
         method::GradientDelay = RING(),
     )
-    _reject_partitioned(acq.kspace_data, "gradient delay estimation")
     # A device array stays on the device (see `_project_readouts`); the trajectory is on the host.
-    kspace = acq.kspace_data isa AbstractArray ? acq.kspace_data : _adapt_any(Array, acq.kspace_data)
+    kspace = acq.kspace_data isa Union{AbstractArray, PartitionedArray} ? acq.kspace_data : _adapt_any(Array, acq.kspace_data)
     traj, ksp = _pooled_spokes(acq.trajectory, kspace, _frame_dims(acq))
     @argcheck size(traj, 1) >= 2 "Trajectory must have at least 2 spatial dimensions (got $(size(traj, 1)))"
     return _estimate_delays_core(traj, ksp, method, acq.image_size[1])
@@ -181,6 +186,12 @@ function _pooled_spokes(trajectory, kspace, nframe::Int)
     middle = 3:(ndims(ksp) - nframe)
     pooled = permutedims(ksp, (1, 2, frames..., middle...))
     return reshape(traj, size(traj, 1), size(traj, 2), :), reshape(pooled, size(ksp, 1), :, size(ksp)[middle]...)
+end
+
+# Frames holding different numbers of spokes: the frames' spokes are concatenated.
+function _pooled_spokes(trajectory::PartitionedArray, kspace::PartitionedArray, ::Int)
+    @argcheck ndims(first(parts(trajectory))) == 3 && ragged_dim(trajectory) == 3 "gradient delay estimation needs a (coord, sample, spoke) trajectory per frame, the frames differing in their number of spokes"
+    return unname(_concatenate_parts(trajectory)), unname(_concatenate_parts(kspace))
 end
 
 """

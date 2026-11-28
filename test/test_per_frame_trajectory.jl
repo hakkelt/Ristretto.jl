@@ -229,7 +229,7 @@ end
 @testitem "Per-frame trajectory: frames with different spoke counts" tags = [:acquisition, :nfft, :reconstruction] setup = [PerFrameTrajectory] begin
     using Ristretto
     using Ristretto: NonCartesianAcquisitionInfo, get_encoding_operator, parts, nparts, is_partitioned,
-        to_array_partition
+        to_array_partition, _concatenate_parts
     using NamedDims, LinearAlgebra
 
     # A golden-angle radial series whose frames hold 5 and 7 spokes: the k-space, the trajectory and
@@ -316,14 +316,53 @@ end
     @test size(est.sensitivity_maps) == (n, n, nc)
     @test all(isfinite, unname(est.sensitivity_maps))
 
-    # What does not support the partitioned layout says so.
-    @test_throws "give `ChambollePock` its own `tau` and `sigma`" reconstruct(
-        acq, IterativeReconstruction(L1TemporalFourier(1.0f-3; time_dim = :time); algorithm = ChambollePock(maxit = 2));
-        verbosity = Silent()
+    # Prewhitening and coil compression act frame by frame, with one matrix for all frames;
+    # compression computes it from the frames' spokes together.
+    Ψ = ComplexF32[2 0.5im 0; -0.5im 1 0.2; 0 0.2 1.5]
+    white = prewhiten(acq, Ψ)
+    @test is_partitioned(white.kspace_data)
+    @test dimnames(white.kspace_data) == dimnames(ksp)
+    for t in 1:nt
+        @test unname(parts(white.kspace_data)[t]) ≈ unname(prewhiten(frame_acq(acq, t), Ψ).kspace_data)
+    end
+    all_spokes = NonCartesianAcquisitionInfo(
+        cat(unname.(parts(ksp))...; dims = 2); trajectory = cat(unname.(traj_parts)...; dims = 3), image_size = (n, n),
     )
-    @test_throws "gradient delay estimation is not supported for partitioned k-space" estimate_gradient_delays(acq)
-    @test_throws "prewhitening is not supported for partitioned k-space" prewhiten(acq, Matrix{ComplexF32}(I, nc, nc))
-    @test_throws "coil compression is not supported for partitioned k-space" compress_coils(acq, 2)
+    C = coil_compression_matrix(acq, 2)
+    @test C ≈ coil_compression_matrix(all_spokes, 2)
+    compressed = compress_coils(acq, 2)
+    @test size(compressed.kspace_data, 3) == 2
+    @test size(compressed.sensitivity_maps, 3) == 2
+    for t in 1:nt
+        @test unname(parts(compressed.kspace_data)[t]) ≈ unname(compress_coils(frame_acq(acq, t), C).kspace_data)
+    end
+    @test_throws "GeometricCompression compresses along a fully sampled Cartesian readout" compress_coils(acq, 2; method = GeometricCompression())
+
+    # Gradient delays pool the spokes of every frame, as for one frame holding them all.
+    for method in (RING(), OpposingSpokes(; tolerance = 20.0))
+        d = estimate_gradient_delays(acq; method)
+        d_all = estimate_gradient_delays(all_spokes; method)
+        @test all(isapprox.(values(d), values(d_all); atol = 1.0e-6))
+    end
+    corrected = correct_gradient_delays(acq)
+    @test is_partitioned(corrected.trajectory)
+    @test unname(_concatenate_parts(corrected.trajectory)) ≈ unname(correct_gradient_delays(all_spokes).trajectory)
+
+    # A solve that couples the frames runs with FISTA and POGM, and refuses ChambollePock, with or
+    # without its default step sizes.
+    coupled(alg) = IterativeReconstruction(L1TemporalFourier(1.0f-3; time_dim = :time); algorithm = alg)
+    fista = reconstruct(acq, coupled(FISTA(maxit = 300)); verbosity = Silent())
+    pogm = reconstruct(acq, coupled(POGM(maxit = 300)); verbosity = Silent())
+    @test norm(unname(pogm) - unname(fista)) / norm(unname(fista)) < 0.05
+    for alg in (ChambollePock(maxit = 2), ChambollePock(maxit = 2, tau = 0.1f0, sigma = 0.1f0))
+        @test_throws "use FISTA, POGM or ADMM" reconstruct(acq, coupled(alg); verbosity = Silent())
+    end
+
+    # Pseudo-replicas add noise to every frame; without a reference a non-Cartesian g-factor is not defined.
+    pr = pseudo_replica(acq; replicas = 3, noise_std = 1.0e-2)
+    @test size(pr.std) == (n, n, nt)
+    @test all(>(0), unname(pr.std))
+    @test isnothing(pr.g_factor)
 
     # The trajectory and the dcf must be partitioned like the k-space.
     @test_throws "partitioned k-space needs a partitioned trajectory" NonCartesianAcquisitionInfo(

@@ -974,19 +974,45 @@ end
     @test unname(x_cs) isa Array{ComplexF32, 3}
     @test all(isfinite, unname(x_cs))
 
-    # Noise is well defined per frame, so `add_noise` works; the paths that need a dense grid say
-    # so instead of returning a plausible wrong answer.
+    # Noise is well defined per frame, so `add_noise` works.
     noisy = add_noise(acq; noise_std = 1.0f-3)
     @test is_partitioned(noisy.kspace_data)
     @test map(p -> size(p, 2), parts(noisy.kspace_data)) == counts
-    @test_throws ArgumentError prewhiten(acq, [1.0f0 + 0im;;])
+
+    # Prewhitening and coil compression act frame by frame with one matrix for all frames, which
+    # compression computes from the frames concatenated along their ragged axis.
+    Ψ = ComplexF32[2 0.5im 0; -0.5im 1 0.2; 0 0.2 1.5]
+    white = prewhiten(acq, Ψ)
+    for t in 1:nframes
+        @test unname(parts(white.kspace_data)[t]) ≈ unname(prewhiten(parts(ksp)[t], Ψ))
+    end
+    @test unname(white.sensitivity_maps) ≈ unname(prewhiten(smaps, Ψ))
+    concatenated = NamedDimsArray{(:kx, :ky, :coil)}(cat(unname.(parts(ksp))...; dims = 2))
+    for method in (SVDCompression(), GeometricCompression())
+        C = coil_compression_matrix(acq, 2; method)
+        @test C ≈ coil_compression_matrix(concatenated, 2; method)
+        compressed = compress_coils(acq, 2; method)
+        @test map(p -> size(p, 2), parts(compressed.kspace_data)) == counts
+        for t in 1:nframes
+            @test unname(parts(compressed.kspace_data)[t]) ≈ unname(compress_coils(parts(ksp)[t], C))
+        end
+    end
+
+    # Pseudo-replicas: the acceleration in the g-factor is counted per frame.
+    pr = pseudo_replica(acq, DirectReconstruction(); replicas = 3, noise_std = 1.0e-2)
+    @test size(pr.g_factor) == (nkx, nky, nframes)
+    N = nkx * nky
+    for t in 1:nframes
+        σ_ref = 1.0e-2 / sqrt(N)
+        @test unname(pr.g_factor)[:, :, t] ≈ unname(pr.std)[:, :, t] ./ (σ_ref * sqrt(N / (nkx * counts[t]))) rtol = 1.0e-5
+    end
+
+    # The paths that need a dense grid say so instead of returning a plausible wrong answer: the
+    # `_reject_partitioned` guards, so that dropping one fails here rather than returning an image
+    # built from the wrong samples. Every entry point that indexes k-space as a rectangle belongs in
+    # this list.
     @test_throws ArgumentError estimate_sensitivities(acq)
-    @test_throws ArgumentError compress_coils(acq, 2)
     @test_throws ArgumentError partial_fourier_band(acq)
-    # The remaining `_reject_partitioned` guards, so that dropping one fails here rather than
-    # returning a plausible image built from the wrong samples. Every entry point that indexes
-    # k-space as a rectangle belongs in this list.
-    @test_throws "not supported for partitioned k-space" pseudo_replica(acq, DirectReconstruction(); replicas = 2)
     @test_throws ArgumentError reconstruct(
         acq,
         IterativeReconstruction(

@@ -37,13 +37,15 @@ which is how maps are attached or a DCF removed. Copies share the header unless 
   `(:, mask)` and `(:kxy,)` for a 2D Bool mask (`src/encoding/subsampling_operators.jl`). `image_size` is
   inferred from Bool masks and `:`, and must be given otherwise.
 - Ragged frames (a different number of samples per frame) use `PartitionedArray`, which is not an
-  `AbstractArray`: use `parts` and `size(ksp, d)` away from the ragged dimension. Prewhitening, coil
-  compression, sensitivity estimation, pseudo-replica, the partial-Fourier band, GRAPPA, SPIRiT and
-  `KSpaceToImage` reject it; `add_noise` accepts it. A non-Cartesian series with different spoke
+  `AbstractArray`: use `parts` and `size(ksp, d)` away from the ragged dimension. `add_noise`,
+  prewhitening, coil compression (one matrix from all frames) and pseudo-replica (per-frame
+  acceleration) accept it; Cartesian sensitivity estimation, the partial-Fourier band, GRAPPA, SPIRiT
+  and `KSpaceToImage` reject it. A non-Cartesian series with different spoke
   counts per frame holds its `trajectory` and `dcf` as `PartitionedArray`s too (one part per frame,
   ragged along the same sample axis); `AcquisitionInfo(raw)` builds it when the last batch axis has
-  differing profile counts. There, sensitivity estimation and density compensation work, gradient
-  delays and the default Chambolle-Pock preconditioning of a joint solve throw.
+  differing profile counts. There, sensitivity estimation, density compensation and gradient delays
+  (spokes pooled over frames) work, in host memory. `ChambollePock` refuses a solve that
+  couples such frames (use FISTA, POGM or ADMM).
 - `create_sampling_pattern` returns `(:, mask)` by default (`subsample_freq_encoding = false`).
 
 ## FFT-shift conventions

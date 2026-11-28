@@ -129,6 +129,14 @@ The preconditioner for `method`'s reconstruction of `acq`, or `nothing` when `me
 function _chambolle_pock_preconditioner(method::IterativeReconstruction, acq; density_weights = _density_weights)
     alg = method.algorithm
     alg isa ProximalAlgorithms.IterativeAlgorithm{<:ProximalAlgorithms.ChambollePockIteration} || return nothing
+    # A joint solve of frames with different sample counts stacks a data block of one part per
+    # frame over the regularization, which the primal-dual problem setup does not pair with its
+    # functions. A task-split solve reaches here one dense frame at a time.
+    is_partitioned(acq.kspace_data) && throw(
+        ArgumentError(
+            "ChambollePock cannot solve frames with different numbers of samples (a partitioned acquisition) jointly; use FISTA, POGM or ADMM, or a regularization that keeps the frames separable so that each frame is solved on its own"
+        )
+    )
     method.fidelity isa L2Loss || return nothing
     any(k -> haskey(alg.kwargs, k), (:tau, :sigma, :ratio, :normL)) && return nothing
     return _ChambollePockPreconditioner(density_weights(acq), nothing)
