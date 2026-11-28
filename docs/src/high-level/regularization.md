@@ -320,12 +320,14 @@ nothing # hide
 |---|---|---|---|
 | `:none` (default) | fixed at the first voxel | stationary | any algorithm |
 | `:fixed` | one random origin, drawn once | stationary | any algorithm |
-| `:random` | redrawn before every prox | changes per iteration | `ISTA`, `FISTA`, `ADMM` only |
+| `:random` | redrawn before every prox | changes per iteration | `ISTA`, `FISTA`, `ADMM` only; pass `algorithm` |
 
 `:random` is the standard remedy for block artifacts in the literature. The grid wraps circularly, so the
 tiling remains a permutation of the voxels and the prox stays exact — but only when every spatial extent is
 divisible by the block edge, which is checked. Because the objective is no longer the same function at every
-iteration, the line-search algorithms (`PANOC`, `PANOCplus`, `ZeroFPR`) must not be used with it.
+iteration, the algorithms that compare objective values across iterations must not be used with it: the
+line searches (`PANOC`, `PANOCplus`, `ZeroFPR`) and the default `POGM`, whose adaptive restart does. Pass
+`algorithm` explicitly.
 
 ```@example reg
 img = reconstruct(acq_dynamic, IterativeReconstruction(LocallyLowRank(5e-2; block_size = 8, time_dim = 3, shift = :random); algorithm = FISTA()))

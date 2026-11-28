@@ -1,5 +1,5 @@
 """
-	HankelLowRankProx(λ, max_rank, H, invmult, nbatch, threaded)
+	HankelLowRankProx{RANK, R, H, A, W, K}(λ, max_rank, H, invmult, nbatch, threaded, w, keep)
 
 Proximable function behind [`StructuredLowRank`](@ref). It is applied to the multi-channel
 k-space variable directly (identity operator), the way `BlockNuclearNorm` is applied to the

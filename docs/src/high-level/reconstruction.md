@@ -105,7 +105,7 @@ covers what they mean and how they interact with the algorithm's own settings.
 `verbosity` takes one of three modes: `Silent()` (the default), `ProgressBar()`, or
 `Verbose(; freq, printfunc)`, a log line every `freq` iterations written through `printfunc`
 (`println` by default; pass a function that collects the lines to capture them). It also accepts
-`true`/`false` and the symbols `:verbose`, `:progress`, `:silent`.
+the symbols `:verbose`, `:progress` and `:silent`; a `Bool` is an `ArgumentError`.
 
 ```@docs
 Verbosity

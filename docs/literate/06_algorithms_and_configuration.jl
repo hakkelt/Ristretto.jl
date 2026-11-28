@@ -939,7 +939,7 @@ plot!(
 # | `disable_inverse_scale_output` | `false` | §5 |
 # | `threaded` | `Threads.nthreads() > 1` | §8 |
 # | `task_executor` | `nothing` (chosen from the problem size) | §8 |
-# | `disable_task_splitting` | `false` | §8 |
+# | `disable_task_splitting` | `nothing` (split on the host, not on a device) | §8 |
 # | `fft_planning` | `:auto` (`:measure` pays off when the same acquisition is reconstructed many times) | §8 |
 #
 # The method-owned parameters stay on the method and are deliberately *rejected* here rather

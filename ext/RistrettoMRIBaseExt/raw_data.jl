@@ -159,24 +159,22 @@ Not derivable, so it must be passed explicitly if needed:
 
 ## FFT-shift convention
 
-`AcquisitionInfo` expects k-space with the DC component at the geometric centre of each Fourier
-axis — index `N ÷ 2 + 1` for an axis of length `N` — which is what `fftshift` produces and what
-[`get_fourier_operator`](@ref)'s internal `ifftshift`/`fftshift` pair assumes (see "FFT Shift
-Conventions" in `docs/src/high-level/acquisition_info.md`). A profile's `kspace_encode_step_1`
-(and, if 3D, `kspace_encode_step_2`) is an index into the *encoded* matrix starting at 0, with the
-true k=0 line at `encoding_limits.center` — not necessarily `encodedSize ÷ 2` (partial-Fourier /
-asymmetric acquisitions in particular need not centre their limits). Likewise a profile's readout
-samples are indexed from 0 with the true k=0 sample at `head.center_sample`, again not necessarily
-the middle of the acquired samples (asymmetric echo). This constructor places every sample at
+`AcquisitionInfo` expects k-space with the DC component at index `N ÷ 2 + 1` of each Fourier axis
+of length `N`, odd and even `N` alike (see "FFT Shift Conventions" in
+`docs/src/high-level/acquisition_info.md`). A profile's `kspace_encode_step_1` (and, if 3D,
+`kspace_encode_step_2`) is an index into the *encoded* matrix starting at 0, with the true k=0 line
+at `encoding_limits.center` — not necessarily `encodedSize ÷ 2` (partial-Fourier / asymmetric
+acquisitions in particular need not center their limits). Likewise a profile's readout samples are
+indexed from 0 with the true k=0 sample at `head.center_sample`, again not necessarily the middle
+of the acquired samples (asymmetric echo). This constructor places every sample at
 `raw_index - center + N ÷ 2` (1-based: `+1`) along its axis before handing anything to
-`CartesianAcquisitionInfo`, so the result is already centred: no `fftshift` call is needed in user
-code afterwards. Ignoring these offsets — placing sample/line `i` at raw position `i + 1` — is
-exactly the bug this constructor exists to avoid: it silently shifts the reconstructed image by
+`CartesianAcquisitionInfo`, so the result already follows that convention and needs no `fftshift`.
+Placing sample/line `i` at raw position `i + 1` instead would shift the reconstructed image by
 `center - N ÷ 2` samples along the affected axis.
 
-The image domain follows Ristretto's default convention, which is also the scanner's: the object
-is centered in the FOV, so `reconstruct` returns it centered in the frame, and no image-domain
-`fftshift` is needed either.
+The image is centered in the field of view, as on the scanner, so `reconstruct` returns it
+centered in the frame. The slice or slab `position` in the header is recorded but never applied:
+anatomy that lies off center is moved with [`shift_fov`](@ref Ristretto.shift_fov).
 """
 function Ristretto.AcquisitionInfo(raw::RawAcquisitionData; sensitivity_maps = nothing)
     trajectory_name = lowercase(String(get(raw.params, "trajectory", "cartesian")))

@@ -83,11 +83,15 @@ The `signal_model` keyword sets how the optimization variable maps to the image:
 
 #### Solver Selection and Configuration
 
-- `algorithm`: Solver algorithm (e.g., `FISTA()`, `ADMM()`, `DouglasRachford()`, `CG()`, `CGNR()`) or candidate tuple. Defaults to `DEFAULT_ALGORITHMS` (`(CG(), CGNR(), POGM(), ADMM(), DouglasRachford())`), where the appropriate solver is selected based on model convexity and smoothness.
-- `exact_opnorm`: Compute $\|\mathcal{A}\|$ with a fully converged power iteration instead of
-  `estimate_opnorm`. The estimate returns the upper end of a certified interval — a power
-  iteration, which converges from below, paired with a closed-form upper bound — so it is a slight
-  *over*-estimate, which costs convergence rate but never the safety of the step size.
+- `algorithm`: Solver algorithm (e.g., `FISTA()`, `ADMM()`, `DouglasRachford()`, `CG()`, `CGNR()`) or candidate tuple. Defaults to `DEFAULT_ALGORITHMS` (`(CG(), CGNR(), LBFGS(), POGM(), ADMM(), DouglasRachford())`), where the appropriate solver is selected based on model convexity and smoothness.
+- `exact_opnorm`: Compute $\|\mathcal{A}\|$ with a fully converged iteration (`opnorm`) instead
+  of `estimate_opnorm`. The estimate errs upwards: on a Cartesian operator it is the upper end of
+  a certified interval (an iteration, which converges from below, paired with a closed-form upper
+  bound); on a non-Cartesian one it is the iteration's value plus a margin, and FISTA and POGM keep
+  a safeguard that shortens the step should it still come out low. The
+  converged iteration stops just short of the true norm, a slight *under*-estimate: the unsafe
+  direction for a step size (`POGM` has been seen to diverge on a 1.2 % low value). Use it when
+  the number itself is wanted.
 - A step constant set on the algorithm (`FISTA(; Lf)`, `POGM(; Lf)`, `DouglasRachford(; gamma)`,
   `VuCondat(; beta_f)`) is used as given, and the $\|\mathcal{A}\|$ estimate is skipped. This
   reuses a norm computed once, e.g. across a sweep over `λ` on one operator.

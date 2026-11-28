@@ -9,8 +9,8 @@ compute a DCF, and finally estimate sensitivities.
 ## Noise prewhitening
 
 ```julia
-Ψ   = estimate_noise_covariance(noise; coil_dim = nothing)   # Nc × Nc; coil dim :coil, else 3 (2D) / 4 (3D)
-acq = prewhiten(acq, Ψ; coil_dim = nothing)                  # also whitens attached maps; applies L⁻¹ with Ψ = LLᴴ
+Ψ   = estimate_noise_covariance(noise; coil_dim = nothing)   # Nc × Nc; coil dim :coil, else 2 (2-D array), 3 (3-D), 4 (≥ 4-D)
+acq = prewhiten(acq, Ψ)                                       # also whitens attached maps; applies L⁻¹ with Ψ = LLᴴ
 acq = prewhiten(acq)                                         # Ψ from the acquisition's :noise extra profiles
 ```
 
@@ -39,9 +39,9 @@ header positions are never applied automatically.
 ## Coil compression
 
 ```julia
-acq_cc = compress_coils(acq, n_virtual; method = SVDCompression(), coil_dim = nothing)    # the acquisition only
-C      = coil_compression_matrix(acq, n_virtual; method = SVDCompression(), coil_dim = nothing)
-acq_cc = compress_coils(acq, C; coil_dim = nothing)                                       # apply a given matrix
+acq_cc = compress_coils(acq, n_virtual; method = SVDCompression())                        # the acquisition only
+C      = coil_compression_matrix(acq, n_virtual; method = SVDCompression())
+acq_cc = compress_coils(acq, C)                                                          # apply a given matrix
 ksp_cc = compress_coils(ksp, C; coil_dim = nothing, image_space = false)                  # bare array
 ```
 
@@ -64,7 +64,7 @@ acq  = estimate_sensitivities(acq_nc; method = AdaptiveCombine(; kernel_size = 5
            average_dims = (:time,), threaded = true)    # non-Cartesian
 maps = estimate_sensitivities(kspace; method, is3D = false, coil_dim = nothing, image_size = nothing)
 acq  = estimate_sensitivities(acq; calibration = :extra_profiles)   # maps from :calibration extra profiles (Cartesian)
-acq  = normalize_sensitivity_maps(acq; threshold = 1e-4, coil_dim = nothing)
+acq  = normalize_sensitivity_maps(acq; threshold = 1e-4)
 ```
 
 - An acquisition carrying `:calibration` extra profiles throws unless `calibration = :kspace` or

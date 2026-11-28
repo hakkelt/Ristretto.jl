@@ -25,14 +25,13 @@ more regularizations.
 
 # Example
 ```julia
-julia> using Ristretto, Ristretto.StructuredOptimization
-julia> x = rand(8, 8)
-julia> 𝒜 = Eye(x)
-julia> y = 𝒜 * x .+ 0.01 .* rand
-julia> reg = L1Image(0.2)
-julia> terms, x̂, _ = build_model(𝒜, y, reg; threaded=false)
-julia> solve(terms, FISTA(maxit = 50))
-julia> ~x̂
+using Ristretto, Ristretto.AbstractOperators, Ristretto.StructuredOptimization
+x = rand(8, 8)
+𝒜 = Eye(x)
+y = 𝒜 * x .+ 0.01 .* rand(8, 8)
+terms, x̂, _ = build_model(𝒜, y, L1Image(0.2); threaded = false)
+solve(terms, FISTA(maxit = 50))
+~x̂   # the solution
 ```
 """
 function build_model(
