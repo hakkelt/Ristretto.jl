@@ -524,6 +524,7 @@ end
     cases = Dict(
         "D*F" => D * F, "F*D" => F * D, "G*F" => G * F, "F'*G'" => F' * G',
         "D*G'" => D * G', "W*Z" => W * Z, "Z'*W'" => Z' * W', "2(D*F)" => 2 * (D * F), "FFTShift*F*D" => FFTShift(ComplexF64, n) * F * D,
+        "U*F*U" => DiagOp(cispi.(rand(n...))) * F * DiagOp(cispi.(rand(n...))),
     )
     # Whatever the traits claim must hold: AAᴴy = diag_AAc .* y, AᴴAx = diag_AcA .* x.
     for (name, L) in cases
@@ -539,6 +540,9 @@ end
     # A non-scalar inner Gram product followed by a non-diagonal factor is not diagonal.
     @test !is_AAc_diagonal(cases["F*D"])
     @test !is_AAc_diagonal(cases["W*Z"])
+    # A unit-modulus diagonal has Gram product I, which any factor after it keeps diagonal.
+    @test is_AAc_diagonal(cases["U*F*U"])
+    @test is_AcA_diagonal(cases["U*F*U"])
     @test !is_AcA_diagonal(cases["D*F"])
     @test_throws ErrorException diag_AAc(cases["W*Z"])
     @test_throws ErrorException diag_AcA(cases["D*F"])

@@ -468,6 +468,54 @@ end
     @test T * x ≈ F * fftshift(x)
 end
 
+@testitem "A shift moves past the ramp an earlier shift left beside a DFT" tags = [:fftw, :FFTShift, :CombinationRules] setup = [TestUtils] begin
+    using AbstractOperators, FFTW, FFTWOperators, LinearAlgebra, Random
+    Random.seed!(4)
+    has_shift(op) = op isa FFTWOperators.ShiftOp ||
+        (op isa AbstractOperators.Compose && any(has_shift, AbstractOperators.get_operators(op)))
+    # A centered transform built in two steps, as `ifftshift` on the input and then `fftshift` on
+    # the output (or the reverse): with an odd length the first step leaves a ramp on the side the
+    # second shift lands on.
+    for dims in ((15,), (7, 9), (15, 16), (5, 6, 7)),
+            make in (d -> DFT(ComplexF64, d), d -> IDFT(ComplexF64, d))
+        F = make(dims)
+        all_dims = Tuple(1:length(dims))
+        T = fftshift_op(ifftshift_op(F; domain_shifts = all_dims); codomain_shifts = all_dims)
+        x, y = randn(ComplexF64, dims), randn(ComplexF64, dims)
+        @test T * x ≈ fftshift(F * ifftshift(x))
+        @test T' * y ≈ fftshift(F' * ifftshift(y))
+        @test !has_shift(T)
+        T = ifftshift_op(fftshift_op(F; codomain_shifts = all_dims); domain_shifts = all_dims)
+        @test T * x ≈ fftshift(F * ifftshift(x))
+        @test T' * y ≈ fftshift(F' * ifftshift(y))
+        @test !has_shift(T)
+    end
+
+    # A centered odd-length DFT keeps a diagonal AAᴴ, and its normal operator through a sampling
+    # mask loses the k-space ramp pair.
+    n = (15, 15)
+    F = DFT(ComplexF64, n)
+    C = fftshift_op(ifftshift_op(F; domain_shifts = (1, 2)); codomain_shifts = (1, 2))
+    G = GetIndex(ComplexF64, n, (:, 1:2:15))
+    A = G * C
+    @test is_AAc_diagonal(A)
+    y = randn(ComplexF64, size(A, 1))
+    @test A * (A' * y) ≈ diag_AAc(A) .* y
+    N = A' * A
+    @test count(op -> op isa DiagOp || op isa AdjointOperator{<:DiagOp}, AbstractOperators.get_operators(N)) == 2
+    x = randn(ComplexF64, n)
+
+    # Only a unit-modulus diagonal cancels around a diagonal: |d|² ≠ 1 stays.
+    has_diag(op) = op isa DiagOp || op isa AdjointOperator{<:DiagOp} ||
+        (op isa AbstractOperators.Compose && any(has_diag, AbstractOperators.get_operators(op)))
+    M = G' * G
+    for (d, cancels) in ((cispi.(rand(n...)), true), (2 .* cispi.(rand(n...)), false))
+        L = DiagOp(d)' * (M * DiagOp(d))
+        @test has_diag(L) != cancels
+        @test L * x ≈ conj.(d) .* (M * (d .* x))
+    end
+end
+
 @testitem "Even-length shifts on both sides of a DFT" tags = [:fftw, :FFTShift, :CombinationRules] setup = [TestUtils] begin
     using AbstractOperators, FFTW, FFTWOperators, Random
     Random.seed!(4)
