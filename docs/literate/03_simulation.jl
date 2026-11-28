@@ -282,8 +282,7 @@ jim(
 )
 
 #-
-## 3D acquisition. (The variable-density weights need a reasonably long kz axis; a very short
-## one — 16 partitions, say — makes the polynomial density go negative and throws.)
+## 3D acquisition.
 x3 = create_shepp_logan_phantom(64, 64, 32; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
 acq3 = AcquisitionInfo(;
     image_size = (64, 64, 32),

@@ -466,7 +466,9 @@ println("δ from the 15th percentile of |∇x_direct|: ", round(δ, digits = 5))
 ## the data term in `f` rather than becoming a proximal term `g`, and the default algorithm list
 ## picks `LBFGS` for it. Its line search needs no Lipschitz constant, which matters here: the
 ## Huber term's curvature grows as `λ/δ`, and a fixed proximal-gradient step `1/Lf` (`FISTA`,
-## `POGM`) has to shrink with it.
+## `POGM`) has to shrink with it. The problem stays badly conditioned at a small `δ` all the same,
+## hence the larger iteration budget than the other terms in this tutorial get: on this phantom
+## L-BFGS is still 6 % from its limit after 150 iterations, and `FISTA` 23 % after 300.
 ##
 ## A natural question at this point is whether a smooth term could go to CG or CGNR instead, since
 ## those need no step size at all. It cannot: CG and CGNR minimize a *quadratic*, where the

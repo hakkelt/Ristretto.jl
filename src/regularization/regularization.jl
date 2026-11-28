@@ -36,14 +36,14 @@ The `threaded` argument indicates whether to use multi-threading for operations 
 
 # Example
 ```julia
-julia> using Ristretto, StructuredOptimization
+julia> using Ristretto, Ristretto.StructuredOptimization
 
 julia> x = Variable(8, 8);
 
 julia> reg = L1Image(0.1);
 
-julia> term = materialize(reg, x; threaded=false)
-Term{Float64}(1, NormL1{Float64}(0.1), (Variable(Float64, (8, 8), :x)), "0.1 ⋅ ‖x‖₁")
+julia> term = Ristretto.materialize(reg, x; threaded = false)
+0.1 ⋅ ‖x‖₁
 ```
 """
 function materialize(reg::Regularization, ::Variable; threaded::Bool)
