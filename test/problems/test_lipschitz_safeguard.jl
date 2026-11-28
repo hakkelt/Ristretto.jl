@@ -52,6 +52,41 @@ using RecursiveArrayTools: ArrayPartition
     end
 end
 
+# POGM's restart reads gradients only, so a value of f that is rounding noise near the solution
+# (as a least-squares value recovered from a normal operator is in Float32) cannot fool it: with
+# an `Lf` 15% low and the restart doing all the work, the run still converges.
+struct NoisyValue{F}
+    f::F
+    jitter::Base.RefValue{Int}
+end
+function ProximalAlgorithms.value_and_gradient(h::NoisyValue, x)
+    grad = similar(x)
+    return ProximalAlgorithms.value_and_gradient!(grad, h, x), grad
+end
+function ProximalAlgorithms.value_and_gradient!(grad, h::NoisyValue, x)
+    v = ProximalAlgorithms.value_and_gradient!(grad, h.f, x)
+    h.jitter[] += 1
+    return v + oftype(v, iseven(h.jitter[]) ? 1.0e-2 : -1.0e-2)
+end
+
+@testset "POGM restart ignores noise in the value of f ($T)" for T in [Float32, ComplexF64]
+    R = real(T)
+    rng = Xoshiro(5)
+    A = randn(rng, T, 60, 40)
+    b = A * (randn(rng, T, 40) .* (rand(rng, 40) .< 0.3))
+    f = ProximalAlgorithms.AutoDifferentiable(x -> (norm(A * x - b)^2) / 2, AutoZygote())
+    g = NormL1(R(1.0e-3))
+    Lf = opnorm(A)^2
+    x_star, _ = ProximalAlgorithms.FastForwardBackward(maxit = 20_000, tol = 1.0e-10)(
+        x0 = zeros(T, 40), f = f, g = g, Lf = Lf,
+    )
+    noisy = NoisyValue(f, Ref(0))
+    x, _ = ProximalAlgorithms.POGM(maxit = 3000, tol = 1.0e-10)(
+        x0 = zeros(T, 40), f = noisy, g = g, Lf = R(0.85) * Lf, lipschitz_safeguard = false,
+    )
+    @test norm(x - x_star) <= (T <: Float32 ? 1.0e-3 : 1.0e-6) * norm(x_star)
+end
+
 # Partitioned iterates of device arrays (JLArrays refuse scalar indexing), as the components of a
 # decomposition solved on a GPU: the sums go part by part (in the package extension, Julia 1.9 and
 # later) and agree with those of the whole arrays.

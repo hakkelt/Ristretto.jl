@@ -8,6 +8,10 @@ using RecursiveArrayTools: ArrayPartition
 # indexes the elements of every part one by one, which a device array refuses.
 ProximalAlgorithms._pogm_restart_sum(w::ArrayPartition, z::ArrayPartition, x::ArrayPartition) =
     sum(map(ProximalAlgorithms._pogm_restart_sum, w.x, z.x, x.x))
+function ProximalAlgorithms._pogm_descent_sums(g::ArrayPartition, w::ArrayPartition, z::ArrayPartition, x::ArrayPartition, zeta)
+    parts = map((gi, wi, zi, xi) -> ProximalAlgorithms._pogm_descent_sums(gi, wi, zi, xi, zeta), g.x, w.x, z.x, x.x)
+    return reduce((a, b) -> map(+, a, b), parts)
+end
 
 # The six squared norms of the Lipschitz safeguard, added over the parts.
 function ProximalAlgorithms._safeguard_sums_in(

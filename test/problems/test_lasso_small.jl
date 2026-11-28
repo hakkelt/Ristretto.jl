@@ -160,6 +160,20 @@ using ProximalAlgorithms:
                 @test ProximalAlgorithms._pogm_restart(split2(a), split2(b), split2(c)) == ProximalAlgorithms._pogm_restart(a, b, c)
             end
         end
+        # The objective test: `real(dot(zeta * g + (w - z), z - x))` and its rounding scale, on every
+        # storage.
+        gr, zeta = randn(T, n), real(T)(0.3)
+        expected = (
+            real(dot(zeta .* gr .+ (w .- z), z .- x)),
+            sum((zeta .* abs.(gr) .+ abs.(w) .+ abs.(z)) .* abs.(z .- x)),
+        )
+        @test all(ProximalAlgorithms._pogm_descent_sums(gr, w, z, x, zeta) .≈ expected)
+        @test all(ProximalAlgorithms._pogm_descent_sums(view(gr, :), view(w, :), view(z, :), view(x, :), zeta) .≈ expected)
+        if isdefined(Base, :get_extension)
+            @test all(ProximalAlgorithms._pogm_descent_sums(split2(gr), split2(w), split2(z), split2(x), zeta) .≈ expected)
+        end
+        # A step along which the objective rises fires the test; one along which it falls does not.
+        @test ProximalAlgorithms._pogm_rose(gr, z, z, x, zeta) == (real(dot(gr, z .- x)) > 0)
     end
 
     @testset "FastForwardBackward (custom extrapolation)" begin
