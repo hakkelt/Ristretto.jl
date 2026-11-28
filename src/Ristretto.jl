@@ -108,6 +108,7 @@ export compress_coils, coil_compression_matrix, SVDCompression, GeometricCompres
 export estimate_sensitivities, SelfCalibrating, AdaptiveCombine, ESPIRiT
 export normalize_sensitivity_maps
 export correct_gradient_delays, estimate_gradient_delays, OpposingSpokes, RING
+export shift_fov, FOV
 
 # Analysis and simulation
 export pseudo_replica, estimate_snr, snr_masks
@@ -195,6 +196,7 @@ include("regularization/reference_prior_reg.jl")
 include("regularization/plug_and_play_reg.jl")
 
 include("reconstruction/recon_image.jl")
+include("preprocessing/fov_shift.jl")
 include("export/export.jl")
 include("reconstruction/components.jl")
 include("reconstruction/methods/coil_combination.jl")

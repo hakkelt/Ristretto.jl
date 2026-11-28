@@ -166,6 +166,34 @@ AcquisitionInfo(ksp; is3D = false, shifted_kspace_dims = (1, 2))
 AcquisitionInfo(ksp_named; shifted_image_dims = (:x, :y))  # image in FFT order
 ```
 
+### Shifting the field of view
+
+[`shift_fov`](@ref) translates the image an acquisition reconstructs to, by a phase ramp on its
+k-space samples, without touching the encoding operator. Each entry of the shift is a number of
+voxels (fractions allowed) or a multiple of [`FOV`](@ref), and a positive entry moves the content
+toward higher indices. It is for data whose anatomy is off center, for instance a non-Cartesian
+acquisition whose in-plane offset was not applied on the scanner, or a Cartesian image whose
+readout is shifted by an off-resonant center frequency; the header positions are never applied
+automatically, so the shift is always given by hand.
+
+```julia
+acq = shift_fov(acq, (0, 20))            # 20 voxels along y
+acq = shift_fov(acq, (0.25FOV, -3.5))    # a quarter of the field of view along x
+x0 = shift_fov(x0, (0, 20))              # an image-shaped array moved the same way
+```
+
+On a Cartesian grid the shift is circular, as `circshift` is for whole voxels. Non-Cartesian
+samples off the grid are translated instead: content moved past the edge of the field of view
+leaves it rather than coming back on the other side. Sensitivity maps move with the image (shift
+before estimating maps from the same data, since a sub-voxel shift of masked maps rings), and the
+`extra_profiles` other than `:noise` get the ramp too. The header is unchanged unless
+`update_offset = true`, which moves its `offset` so that the anatomy keeps its patient coordinates.
+
+```@docs
+shift_fov
+FOV
+```
+
 ### Building from raw ISMRMRD data (`MRIBase.RawAcquisitionData`)
 
 An `MRIBase.RawAcquisitionData`, as `MRIFiles` reads it from an ISMRMRD file (`RawAcquisitionData(ISMRMRDFile(path))`, or `MRITestData.load_raw`),

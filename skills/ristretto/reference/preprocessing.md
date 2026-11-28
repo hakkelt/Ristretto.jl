@@ -21,6 +21,21 @@ with `AcquisitionInfo(acq; extra_profiles = filter(...))`.
 
 `prewhiten(data::AbstractArray, Ψ; coil_dim)` works on a bare array too.
 
+## Shifting the field of view
+
+```julia
+acq = shift_fov(acq, (0, 20))                           # voxels, one entry per spatial axis; + moves content to higher indices
+acq = shift_fov(acq, (0.5FOV, -2.5))                    # f * FOV = f·N voxels, not rounded (odd N: Fourier interpolation)
+acq = shift_fov(acq, Δ; update_offset = true)           # also move header offset so anatomy keeps patient coordinates
+x0  = shift_fov(x0, (0, 20))                            # bare image-shaped array (leading axes), always circular
+```
+
+A phase ramp on the k-space samples; the encoding operator, trajectory, DCF and sampling pattern are
+unchanged. Circular on a Cartesian grid; a true translation (no wrap) for off-grid non-Cartesian samples.
+Maps are translated (circshift / Fourier interpolation — estimate maps after shifting rather than shifting
+masked ESPIRiT maps), non-`:noise` extra profiles are ramped. Header offset unchanged by default; raw-data
+header positions are never applied automatically.
+
 ## Coil compression
 
 ```julia

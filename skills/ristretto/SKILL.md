@@ -61,7 +61,7 @@ The signature is `reconstruct(acq, method = DirectReconstruction(); x₀ = nothi
 - A per-frame non-Cartesian trajectory whose frame count cannot be read unambiguously from the axis
   names or sizes needs `frame_dims` (see `reference/dynamic-noncartesian.md`).
 - `simulate_acquisition` drops the sensitivity maps unless `keep_sensitivity_maps = true`.
-- `compress_coils(acq, n)`, `estimate_sensitivities`, `density_compensation` and `prewhiten` each return
+- `compress_coils(acq, n)`, `estimate_sensitivities`, `density_compensation`, `prewhiten` and `shift_fov` each return
   a new `AcquisitionInfo`. The compression matrix itself comes from `coil_compression_matrix`.
 - Invalid input throws `ArgumentError` or `DimensionMismatch` with a message naming the offending
   argument or term.
@@ -77,7 +77,7 @@ The signature is `reconstruct(acq, method = DirectReconstruction(); x₀ = nothi
 | Real-time or per-frame radial, time dimensions, task splitting of dynamic data | `reference/dynamic-noncartesian.md` |
 | Pick or tune a regularizer, λ start values, signatures, the `dims` keyword | `reference/regularizers.md` |
 | Methods (direct, GRAPPA, SPIRiT, partial Fourier, L+S), algorithms, configuration, scaling, threading | `reference/solvers-and-config.md` |
-| DCF, prewhitening, coil compression, sensitivities, gradient delays | `reference/preprocessing.md` |
+| DCF, prewhitening, coil compression, sensitivities, gradient delays, FOV shifts | `reference/preprocessing.md` |
 | Running on a GPU, and what falls back to the host | `reference/gpu.md` |
 | Phantoms, sampling patterns, trajectories, noise, pseudo-replica and SNR, NIfTI/DICOM/MRD | `reference/simulation-analysis-export.md` |
 | Encoding operators, `build_model`, `@minimize`, custom regularizers, signal models and scalings | `reference/low-level.md` |
