@@ -113,9 +113,9 @@ VariableDensity
 ```
 
 ```@example simulation
-phantom_image = create_shepp_logan_phantom(256, 256, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32) # hide
+phantom_image = create_shepp_logan_phantom(202, 202, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32, supersample = 4) # hide
 traj = radial_trajectory(128, 96; ordering = GoldenAngle())
-acq_radial = AcquisitionInfo(; trajectory = traj, image_size = (256, 256))
+acq_radial = AcquisitionInfo(; trajectory = traj, image_size = (128, 128))
 data_radial = simulate_acquisition(phantom_image, acq_radial)
 ```
 

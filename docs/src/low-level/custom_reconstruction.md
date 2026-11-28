@@ -65,7 +65,10 @@ partial-Fourier method and an unregularized CG solve share the one entry point.
 - **Configuration axes are types.** Every choice that selects code — data fidelity
   ([`L2Loss`](@ref), [`HardConsistency`](@ref), [`NoFidelity`](@ref)), coil combination, signal
   model, partial-Fourier filter, scaling, verbosity — is a type and a type parameter of its owner,
-  never a `Symbol`, so it is resolved by dispatch and can be extended downstream.
+  so it is resolved by dispatch and can be extended downstream. `verbosity` also accepts
+  `:verbose`, `:progress` and `:silent`, converted to its types. Options inside one component that
+  are not meant to be extended stay symbols (`fft_planning = :auto`,
+  `LocallyLowRank(; shift = :random)`).
 - **What the variable is, is a signal model.** `signal_model = nothing` optimizes the image;
   [`TemporalBasis`](@ref) optimizes subspace coefficients through $\mathcal{A}\Phi$;
   [`KSpaceToImage`](@ref) optimizes the multi-channel k-space with $\mathcal{P}$ as the encoding

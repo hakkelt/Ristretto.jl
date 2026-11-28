@@ -262,13 +262,14 @@ report("MultiScaleLowRank, per-scale λ", x_mslr_per_scale)
 #-
 ## `shift = :random` redraws the block grid before every proximal step, which averages out the
 ## block boundaries a fixed grid can leave at large λ. It changes the objective from iteration to
-## iteration, so it must not be combined with a line-search algorithm — hence the explicit
-## `POGM()`, whose step size is fixed by `Lf` (tutorial 06 §7).
+## iteration, so it should not be combined with an algorithm that compares objective values across
+## iterations: the line searches, and the default `POGM`, whose adaptive restart does. Hence the
+## explicit `FISTA()`, whose step size is fixed by `Lf` (tutorial 06 §7).
 x_llr_shift = reconstruct(
     data_dyn,
     IterativeReconstruction(
         LocallyLowRank(5.0f-2; block_size = 8, time_dim = :time, shift = :random);
-        algorithm = POGM(), maxit = 60
+        algorithm = FISTA(), maxit = 60
     )
 )
 report("LocallyLowRank, random", x_llr_shift)

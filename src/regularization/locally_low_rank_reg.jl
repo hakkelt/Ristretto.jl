@@ -247,8 +247,9 @@ non-overlapping spatial blocks, and the nuclear norm of the Casorati matrix of e
   literature is to shift the grid randomly between iterations (`shift=:random`), which averages the artifacts
   out. That makes the objective change from iteration to iteration, so it is no longer the same optimization
   problem at every step: use it only with `ISTA`, `FISTA` or `ADMM`. Line-search algorithms (`PANOC`,
-  `PANOCplus`, `ZeroFPR`) compare objective values across iterations and can stall or fail on a moving
-  objective. `shift=:fixed` keeps a single grid — the objective stays stationary and every algorithm remains
+  `PANOCplus`, `ZeroFPR`) compare objective values across iterations, and so does the adaptive restart of
+  `POGM`, the default algorithm. On a moving objective the line searches can stall or fail, and POGM may
+  restart and shorten its step for no reason, so pass `algorithm` explicitly. `shift=:fixed` keeps a single grid — the objective stays stationary and every algorithm remains
   valid — but merely moves the artifacts instead of removing them; it is mostly useful for averaging over
   independent runs.
 - Coil images without sensitivity maps are the same object weighted by smooth coil sensitivities, so within

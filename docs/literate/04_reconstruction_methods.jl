@@ -15,12 +15,13 @@
 #
 # ```
 # ReconstructionMethod
-# ├── DirectMethod     → DirectReconstruction, GRAPPA, Homodyne, PhaseConstrained, …
-# └── IterativeMethod  → IterativeReconstruction, POCS, SPIRiT(iterative = true), …
+# ├── DirectMethod     → DirectReconstruction, GRAPPA, SPIRiT, Homodyne, PhaseConstrained, POCS
+# └── IterativeMethod  → IterativeReconstruction
 # ```
 #
-# Several of these methods do iterate internally, and a few of the comparisons below run
-# `IterativeReconstruction` as a reference. That is deliberately kept in the background here: how
+# Several of these methods do iterate internally (`POCS`, and `SPIRiT(iterative = true)`, which
+# `reconstruct` rewrites into an `IterativeReconstruction` before it runs), and a few of the
+# comparisons below run `IterativeReconstruction` as a reference. That is deliberately kept in the background here: how
 # the iteration is *driven* — which solver, how many iterations, what stopping tolerance, how much
 # the run prints — is the subject of the next tutorial,
 # [`06_algorithms_and_configuration`](06_algorithms_and_configuration.md). Where this tutorial
@@ -67,9 +68,9 @@ Random.seed!(0);
 # **Without sensitivity maps there is nothing to combine.** The coil axis is then not part of the
 # signal model at all: it is a batch dimension, and the reconstruction is one independent image per
 # channel. `DirectReconstruction()`'s default therefore *resolves* to `NoCoilCombination()` on such
-# an acquisition — and naming `AdjointSensitivity()` or `RootSumSquares()` explicitly raises an
-# error that says so, instead of silently handing back uncombined coils under a name that promises
-# a combined image.
+# an acquisition. `RootSumSquares()` still combines the channels, since it needs no maps, but naming
+# `AdjointSensitivity()` explicitly raises an error that says so, instead of silently handing back
+# uncombined coils under a name that promises a phase-preserving combined image.
 
 nx, ny, nc = 128, 128, 8
 x_true = NamedDimsArray{(:x, :y)}(
@@ -99,6 +100,10 @@ println("NoCoilCombination:  ", size(x_coils), " ", dimnames(x_coils))
 acq_nomaps = AcquisitionInfo(data_full.kspace_data; is3D = false)
 x_nomaps = reconstruct(acq_nomaps, DirectReconstruction())
 println("no maps, default:   ", size(x_nomaps), " ", dimnames(x_nomaps))
+
+## Root sum of squares needs no maps, so it combines the channels here too.
+x_nomaps_rss = reconstruct(acq_nomaps, DirectReconstruction(RootSumSquares()))
+println("no maps, RSS:       ", size(x_nomaps_rss), " ", dimnames(x_nomaps_rss))
 
 ## Asking for a combination that needs maps is an error, not a silently uncombined result.
 try

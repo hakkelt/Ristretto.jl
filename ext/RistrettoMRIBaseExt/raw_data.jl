@@ -104,7 +104,7 @@ Derived automatically:
   `TR`, `TI` and `flip_angle` from the sequence parameters, `field_strength` from
   `H1resonanceFrequency_Hz`, and `orientation`, `offset` and the slice spacing (`spacing[3]`) from the profiles'
   `position`, `read_dir`, `phase_dir` and `slice_dir` (LPS, as MRD stores them).
-- **Cartesian vs. non-Cartesian dispatch**, from `raw.params["trajectory"]`: `"cartesian"``
+- **Cartesian vs. non-Cartesian dispatch**, from `raw.params["trajectory"]`: `"cartesian"`
   (case-insensitive) builds a [`CartesianAcquisitionInfo`](@ref); anything else builds a
   [`NonCartesianAcquisitionInfo`](@ref) from the profiles' `traj` and `data`, one `:readout`
   per profile of a batch in acquisition order. A trajectory row beyond the encoding dimensions
@@ -128,12 +128,10 @@ Derived automatically:
 - **Slices/contrasts/repetitions/etc. as batch dimensions**: any of `slice`, `contrast`,
   `phase`, `repetition`, `set`, `average` that takes more than one distinct value across the
   profiles becomes a batch dimension, named respectively `:z`, `:contrast`, `:time`,
-  `:repetition`, `:set`, `:average` (`:z` first, matching the convention in
-  `docs/src/high-level/nameddims.md`: "Multi-slice data should include `:z` as the first batch
-  dimension"). A counter that never varies contributes no dimension. For non-Cartesian data, a
-  `repetition` counter that is distinct in every profile counts profiles, not repetitions, and
-  contributes none either. `is3D` acquisitions with
-  more than one slice (multi-slab 3D) are not supported (`:z` cannot coexist with 3D k-space) —
+  `:repetition`, `:set`, `:average`, with `:z` the first batch dimension. A counter that never
+  varies contributes no dimension. For non-Cartesian data, a `repetition` counter that is distinct
+  in every profile counts profiles, not repetitions, and contributes none either. `is3D`
+  acquisitions with more than one slice (multi-slab 3D) are not supported (`:z` cannot coexist with 3D k-space) —
   filter `raw.profiles` yourself and construct a `CartesianAcquisitionInfo` slab-by-slab instead.
 
 Profiles that are not image k-space are kept as the acquisition's [`extra_profiles`](@ref Ristretto.extra_profiles),
@@ -351,8 +349,7 @@ function _cartesian_acquisition_info(raw::RawAcquisitionData; sensitivity_maps =
         kz_sub = _positions_to_subsampling(nkz, kz_positions)
     end
 
-    # Batch dimensions, named per docs/src/high-level/nameddims.md ("Multi-slice data should
-    # include :z as the first batch dimension"). Only counters that actually vary contribute a
+    # Batch dimensions, `:z` (slices) first. Only counters that actually vary contribute a
     # dimension.
     batch_candidates = (
         (_SLICE_AXIS, p -> Int(p.head.idx.slice)),

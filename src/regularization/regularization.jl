@@ -35,15 +35,15 @@ The `threaded` argument indicates whether to use multi-threading for operations 
     Per-task state has to be indexed by the task, as `partial` is.
 
 # Example
-```juliajulia
-julia> using Ristretto, StructuredOptimization
+```julia
+julia> using Ristretto, Ristretto.StructuredOptimization
 
 julia> x = Variable(8, 8);
 
 julia> reg = L1Image(0.1);
 
-julia> term = materialize(reg, x; threaded=false)
-Term{Float64}(1, NormL1{Float64}(0.1), (Variable(Float64, (8, 8), :x)), "0.1 ⋅ ‖x‖₁")
+julia> term = Ristretto.materialize(reg, x; threaded = false)
+0.1 ⋅ ‖x‖₁
 ```
 """
 function materialize(reg::Regularization, ::Variable; threaded::Bool)
@@ -73,7 +73,7 @@ end
 	dims_of(x)
 
 The dimension identifiers of `x`: its names when it is a `NamedDimsArray`, its indices otherwise. This is
-what a `time_dim`/`dim` argument is resolved against, so that a named dimension stays a `Symbol`.
+what a `time_dim`/`group_dim` argument is resolved against, so that a named dimension stays a `Symbol`.
 """
 dims_of(x::AbstractArray) = 1:ndims(x)
 dims_of(x::NamedDimsArray) = dimnames(x)
@@ -339,7 +339,7 @@ default_spatial_dims(regs::Tuple, n::Int) = map(r -> default_spatial_dims(r, n),
 """
 	bind_dimensions(reg, image_dims)
 
-Return a copy of `reg` with any symbol-based dimension parameters (such as `time_dim=:time` or `dim=:echo`,
+Return a copy of `reg` with any symbol-based dimension parameters (such as `time_dim=:time` or `group_dim=:echo`,
 or `nothing` for inferred dimensions) resolved to 1-based integer dimension indices against `image_dims`.
 """
 bind_dimensions(reg::Regularization, image_dims) = reg

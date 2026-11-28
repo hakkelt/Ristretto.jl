@@ -9,7 +9,7 @@ passed to `reconstruct`. At least one regularization is required.
 ```julia
 julia> using Ristretto
 julia> Component(:lowrank, LowRank(0.05; time_dim = :time), L1TemporalFourier(0.01; time_dim = :time))
-Component(:lowrank, LowRank(0.05), L1TemporalFourier(0.01))
+Component(:lowrank, LowRank(0.05; time_dim = :time), L1TemporalFourier(0.01; time_dim = :time))
 ```
 """
 struct Component{R <: Tuple{Vararg{Regularization}}}
