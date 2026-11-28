@@ -135,6 +135,53 @@ end
         @test SO_M.best_formulation(dft, SqrNormL2(), 0, 1, :prox)[1] === :aac_diagonal
     end
 
+    # An exact prox is worth nothing to a caller that only takes the gradient, so `:gradient`
+    # ranks by cost alone, while `:prox` and `:any` still get the prox trick.
+    @testset "a gradient-only caller ranks by cost alone" begin
+        Random.seed!(503)
+        # subsampled Fourier encoding: AAᴴ-diagonal, and its normal operator is reused at the
+        # price of one pass although its codomain is smaller than its domain
+        sub = SO_M.operator(fft(Variable(8))[1:2:8])
+        @test SO_M.best_formulation(sub, SqrNormL2(), 0, 1, :gradient) === (:normal_op, 1.0)
+        @test SO_M.best_formulation(sub, SqrNormL2(), 0, 1, :prox) === (:aac_diagonal, 2.0)
+        @test SO_M.best_formulation(sub, SqrNormL2(), 0, 1, :any) === (:aac_diagonal, 2.0)
+        @test SO_M.best_formulation(sub, NormL1(), 0, 1, :gradient)[1] === :aac_diagonal
+        @test_throws "needs must be :any, :gradient or :prox" SO_M.best_formulation(sub, SqrNormL2(), 0, 1, :grad)
+
+        # what each assumption asks of a term
+        smooth_part, prox_part = collect(ProximalAlgorithms.get_assumptions(FastForwardBackward()))
+        @test SO_M.formulation_needs(smooth_part) === :gradient
+        @test SO_M.formulation_needs(prox_part) === :prox
+
+        # the same term under a gradient consumer and under a prox consumer
+        x = Variable(8)
+        b = randn(ComplexF64, 4)
+        p = problem(ls(fft(x)[1:2:8] - b), 0.1 * norm(x, 1))
+        fista = SO_M.parse_problem(p, FastForwardBackward())
+        @test fista !== nothing
+        @test fista[2][:f] isa SO_M.SqrNormL2WithNormalOp
+        dr = SO_M.parse_problem(p, ProximalAlgorithms.DouglasRachford())
+        @test dr !== nothing
+        @test !any(v -> v isa SO_M.SqrNormL2WithNormalOp, values(dr[2]))
+        @test any(v -> v isa ProximalOperators.Precompose, values(dr[2]))
+        # both formulations solve the same problem
+        ~x .= 0
+        solve(p, FastForwardBackward(maxit = 2000, tol = 1.0e-10))
+        x_fista = copy(~x)
+        ~x .= 0
+        solve(p, ProximalAlgorithms.DouglasRachford(gamma = 1.0, maxit = 5000, tol = 1.0e-10))
+        @test ~x ≈ x_fista rtol = 1.0e-5
+
+        # a dense matrix behind a wrapper that forwards `has_optimized_normalop` still forms
+        # the Gram matrix, so a wide one keeps the generic formulation
+        W = MatrixOp(randn(5, 20))
+        for op in (AbstractOperators.Scale(2.0, W), AbstractOperators.Reshape(W, (5, 1)))
+            @test AbstractOperators.has_optimized_normalop(op)
+            @test !SO_M.reuses_optimized_normalop(op)
+            @test SO_M.best_formulation(op, SqrNormL2(), 0, 1)[1] === :precompose
+        end
+    end
+
     # The type-level fuse predicate must agree with the constructing one wherever the
     # constructing one is consulted; it is allowed to be conservative, never optimistic.
     @testset "normal_op_fuses agrees with fused_normal_op" begin
