@@ -61,7 +61,7 @@ Set [`serial_blas_threshold_bytes`](@ref) for this process. Pass
 
 # Why this is a knob and not a constant
 
-Re-fitted on real solves on an exclusive cluster node (`IMPLEMENTATION_PLAN.md` `C6.3`), the
+Fitted on real solves on an exclusive cluster node, the
 crossover turned out to depend on the BLAS backend by more than the octave a single number
 could bracket. `serial / threaded` wall time for a whole solve, 8 threads, one node:
 

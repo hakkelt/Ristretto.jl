@@ -173,11 +173,10 @@ matches `MEASURE` at several times the planning cost. The environment variable
 `RISTRETTO_FFTW_WISDOM` turns the cache off (`off`) or moves it (a directory); the benchmark harness
 turns it off, so that every timing plans from scratch.
 
-Earlier versions narrowed every pool for the duration of any sub-16-MiB solve. That is gone: it
-was measured against a `Polyester`/`Threads.@threads` interference cost that `NestedThreading`
-has since removed, and it silently serialised every `Polyester.@batch` kernel as a side effect.
-Re-measured on a 128²×8-coil phantom at 8 threads (min of 15), opening up is worth 1.45x on an
-L1-Wavelet FISTA solve and costs 1.07x on a TV-ADMM one.
+A small solve is not narrowed to one thread as a whole: apart from BLAS (below), every kernel
+decides from its own input size whether to thread. On a 128²×8-coil phantom at 8 threads (min of
+15), leaving the other pools open is worth 1.45x on an L1-Wavelet FISTA solve and costs 1.07x on a
+TV-ADMM one.
 
 ## What you have to set yourself
 
@@ -334,10 +333,11 @@ or go back to the old high-accuracy default with `m = 5, sigma = 2.0`.
 
 ## Notes for developers
 
-- Below 16 MiB of image data Ristretto keeps BLAS serial — and, since the same size gates whether a
-  solve threads at all, a smaller problem runs on one thread. Re-fitted on real solves on an
-  exclusive node, the crossover depends on the BLAS backend: below 4 MiB the threaded and serial
-  paths are within 2% of each other on both, but at 8 MiB threading is a 1.3x *loss* on OpenBLAS
+- `serial_blas_threshold_bytes()` (16 MiB) decides how the slices of a task-split reconstruction
+  are spread: a slice smaller than that cannot keep the machine busy by itself, so several slices
+  run at once, one per thread. It does not gate BLAS, which is serial in every solve (below), nor
+  an operator's own threading. Fitted on real solves on an exclusive node, the crossover depends
+  on the BLAS backend: below 4 MiB the threaded and serial paths are within 2% of each other on both, but at 8 MiB threading is a 1.3x *loss* on OpenBLAS
   and a 1.4x *win* on MKL. 16 MiB is the value that is safe on both. Move it with the
   `RISTRETTO_SERIAL_BLAS_THRESHOLD_BYTES` environment variable, set before `using Ristretto`, if
   you know your backend and hardware.
@@ -370,8 +370,7 @@ or go back to the old high-accuracy default with `m = 5, sigma = 2.0`.
   deliberately. Don't wrap one around hand-tuned settings.
 - `--gcthreads` does not help the residual `-t 8` cost (GC growing from ~10 ms to ~35-46 ms per
   solve on an allocation-heavy serial solve): measured at `--gcthreads=1`, no change. The lever
-  for that residual is allocation, not GC thread count — see the per-iteration prox-buffer work
-  tracked as `IMPLEMENTATION_PLAN.md`'s `C7`.
+  for that residual is allocation, not GC thread count.
 
 ## API
 

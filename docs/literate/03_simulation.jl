@@ -178,7 +178,8 @@ jim(
 
 # ## 4. Patterns in 3D
 #
-# In 3D both phase-encoding directions can be undersampled, and the pattern is a 3-tuple.
+# In 3D both phase-encoding directions can be undersampled. The pattern is then `(:, mask)`: the
+# readout fully sampled, and a ky × kz mask over the two phase-encoding axes.
 
 pat3d = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(2), 4.0), (128, 128, 64))
 mask3d = zeros(Bool, 128, 128, 64)

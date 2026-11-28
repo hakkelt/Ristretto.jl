@@ -192,12 +192,12 @@ jim(
     layout = (1, 2), size = (800, 350)
 )
 
-# ### `L1Wavelet`
+# ### `L1Wavelet` over three dimensions (`dims = 3`)
 #
 # **Problem:** $\min_x \tfrac12\|\mathcal{A}x - y\|_2^2 + \lambda\|\mathcal{W}_{3D}x\|_1$
 #
-# **Description:** The same penalty as `L1Wavelet` with a three-dimensional transform, for
-# volumes and multi-slice stacks. It exploits correlation between neighbouring slices, so at the
+# **Description:** The same penalty with a three-dimensional transform, `L1Wavelet(λ; dims = 3)`,
+# for volumes and multi-slice stacks. It exploits correlation between neighbouring slices, so at the
 # same λ it is stronger than a per-slice 2D transform on a genuine volume — and worse than one on
 # a stack of unrelated slices.
 #
@@ -231,18 +231,19 @@ x3d_wav = reconstruct(data3d, IterativeReconstruction(L1Wavelet(2.0f-3; dims = 3
 println("3D NRMSE: ", round(nrmse(x3d_wav, x3d), digits = 4))
 jim(x3d_wav[:, :, 9:4:29]; title = "L1Wavelet, four slices", nrow = 1, size = (1000, 280))
 
-# > **2D and 3D regularizers are not tied to 2D and 3D encoding.** The `2D`/`3D` in a regularizer's
-# > name says how many dimensions its *transform* spans, not what kind of acquisition it may be
-# > used with. Beyond the two obvious pairings there are two useful mixed ones:
+# > **`dims` is not tied to 2D or 3D encoding.** A spatial regularizer's `dims` keyword says how
+# > many leading image dimensions its *transform* spans, not what kind of acquisition it may be
+# > used with. Left out, it takes the acquisition's own 2 or 3. Beyond the two obvious pairings
+# > there are two useful mixed ones:
 # >
-# > - a **2D regularizer on 3D-encoded data** applies the transform slice by slice. Every slice is
+# > - **`dims = 2` on 3D-encoded data** applies the transform slice by slice. Every slice is
 # >   then regularized independently, which is what lets the reconstruction split into per-slice
 # >   tasks (tutorial 06 §8) and makes it the faster of the two.
-# > - a **3D regularizer on multi-slice 2D-encoded data** couples the slices through the transform.
+# > - **`dims = 3` on multi-slice 2D-encoded data** couples the slices through the transform.
 # >   It cannot be split, so it costs more, but it exploits correlation between neighbouring slices
 # >   and usually gives the better image — provided the slices really are a contiguous volume.
 # >
-# > The same applies to every other `2D`/`3D` pair in this tutorial (`TotalVariation`,
+# > The same applies to every other spatial regularizer in this tutorial (`TotalVariation`,
 # > `AnisotropicTotalVariation`, and the rest).
 
 # ## 4. Total variation
@@ -292,13 +293,13 @@ jim(
     layout = (1, 3), size = (1050, 300)
 )
 
-# ### `TotalVariation`
+# ### `TotalVariation` over three dimensions (`dims = 3`)
 #
 # **Problem:** $\min_x \tfrac12\|\mathcal{A}x - y\|_2^2 +
 # \lambda\sum_{\text{voxels}} \|\nabla_{3D} x\|_2$
 #
-# **Description:** the same penalty as `TotalVariation` with the gradient taken over all three
-# spatial dimensions, so through-plane structure is regularized too.
+# **Description:** the same penalty with the gradient taken over all three spatial dimensions,
+# `TotalVariation(λ; dims = 3)`, so through-plane structure is regularized too.
 #
 # **References:** as `TotalVariation` above (Rudin–Osher–Fatemi 1992; Block, Uecker & Frahm
 # 2007), both cited in full in the previous section.
@@ -461,12 +462,11 @@ diffs = abs.(diff(abs.(x_direct); dims = 1))
 δ = Float32(quantile(vec(diffs), 0.15))
 println("δ from the 15th percentile of |∇x_direct|: ", round(δ, digits = 5))
 
-## A larger iteration budget than the other terms in this tutorial get, and for a reason worth
-## knowing. Huber is the only *smooth* regularizer here, so it joins the data term in `f` rather
-## than becoming a proximal term `g`. Ristretto sizes the proximal-gradient step from the encoding
-## operator alone (`Lf = n‖𝒜‖²`, tutorial 06 §7), which does not see the curvature the Huber term
-## adds, so the step is a little too long for this `f` and the solver spends iterations correcting
-## instead of descending. It converges to the same place — it just takes longer to get there.
+## Huber is the only *smooth* regularizer here, so the whole objective is smooth: the term joins
+## the data term in `f` rather than becoming a proximal term `g`, and the default algorithm list
+## picks `LBFGS` for it. Its line search needs no Lipschitz constant, which matters here: the
+## Huber term's curvature grows as `λ/δ`, and a fixed proximal-gradient step `1/Lf` (`FISTA`,
+## `POGM`) has to shrink with it.
 ##
 ## A natural question at this point is whether a smooth term could go to CG or CGNR instead, since
 ## those need no step size at all. It cannot: CG and CGNR minimize a *quadratic*, where the
@@ -476,8 +476,8 @@ println("δ from the 15th percentile of |∇x_direct|: ", round(δ, digits = 5))
 ## least-squares model, and why the parser never offers it this one. The classical way to get CG's
 ## speed here is *quadratic majorization* (Fessler's optimization transfer): replace the Huber
 ## term at each outer step by a weighted quadratic that touches it at the current iterate, and
-## solve that inner least-squares problem with CG. Ristretto has no such surrogate — it hands the term to
-## the proximal-gradient family as a smooth function and pays the iterations instead.
+## solve that inner least-squares problem with CG. Ristretto has no such surrogate; L-BFGS builds
+## its curvature model from the gradients instead.
 x_huber = show_recon(
     IterativeReconstruction(EdgePreservingRoughness(1.0f-3; δ = δ); maxit = 300, reltol = 0.0),
     "EdgePreservingRoughness"

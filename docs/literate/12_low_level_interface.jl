@@ -296,8 +296,8 @@ end
 Ristretto.get_operator(reg::MaskedL1, x::AbstractArray; threaded::Bool = true) =
     Eye(eltype(x), size(x))
 
-## The `::Nothing` slot is the dimension specification a dimension-parameterized regularizer would
-## use; an element-wise penalty couples nothing, so it returns an empty tuple.
+## `get_affected_dims` names the image dimensions the term couples, out of `image_dims`; an
+## element-wise penalty couples none, so it returns an empty tuple.
 Ristretto.get_affected_dims(::MaskedL1, image_dims) = ()
 
 ## ℓ₁ is homogeneous of degree one, so λ scales linearly with the data scaling.

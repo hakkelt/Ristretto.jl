@@ -36,12 +36,12 @@ Is your problem smooth (no L1, TV, etc.)?
 ├─ Yes → Is every term quadratic (data term, Tikhonov)?
 │   ├─ Yes → Use CGNR (Conjugate Gradient Normal Residual)
 │   └─ No → Use LBFGS (an edge-preserving roughness penalty, say)
-└─ No → Does it have a single non-smooth regularizer where the wrapped operator is symmetric* (e.g. wavelets, temporal Fourier)?
+└─ No → Does it have a single non-smooth regularizer whose operator W has a diagonal W Wᴴ* (e.g. wavelets, temporal Fourier)?
     ├─ Yes → Use POGM (Proximal Optimized Gradient Method)
     └─ No → Use ADMM (Alternating Direction Method of Multipliers)
 ```
 
-*Symmetric means the operator satisfies `E' * E = E * E'`, e.g. Fourier-based operators. But actually a more loose condition (`is_AAc_diagonal` from `OperatorCore.jl`) is used: `E' * E = diag(d)` for some `d`, i.e. the normal operator is equal to element-wise scaling.
+*The condition is that the regularizer's operator `W` satisfies `W * W' = diag(d)` for some `d` (`is_AAc_diagonal` from `OperatorCore.jl`): then the proximal map of `g(W x)` has a closed form, so the term is a proximal term `g` of the algorithm. An orthogonal wavelet transform or a Fourier transform along time qualifies; a finite-difference operator (total variation) does not.
 
 ## ProximalAlgorithms.jl Interface
 
@@ -154,7 +154,7 @@ where `f` is smooth.
 
 **Parameters:**
 - `mf=0`: convexity modulus `f` (the smooth part of the objective, usually data fidelity term)
-- `Lf=nothing`: Lipschitz constant of the gradient of `f` (usually equals to 1 because the Lipschitz contant of squared L2 norm is 1 and `get_encoding_operator` returns a normalized operator)
+- `Lf=nothing`: Lipschitz constant of the gradient of `f`. Left out, `reconstruct` sets it from an estimate of `‖𝒜‖²` plus the curvature of any smooth regularization term; pass it to use your own value.
 - `gamma=nothing`: stepsize, defaults to `1/Lf` if `Lf` is set, and `nothing` otherwise.
 - `adaptive=true`: makes `gamma` adaptively adjust during the iterations; this is by default `gamma === nothing`.
 - `minimum_gamma=1e-7`: lower bound to `gamma` in case `adaptive == true`.
@@ -215,6 +215,7 @@ convergence rate twice as tight as FISTA's is wanted.
 **Cons:**
 - ❌ Only one regularizer, same as FISTA
 - ❌ Requires Lipschitz constant (usually auto-estimated)
+- ❌ The adaptive restart compares objective values between iterations, so a term whose objective changes from one iteration to the next (`LocallyLowRank(; shift = :random)`) can trigger needless restarts and step reductions; use `FISTA` there
 
 **Example:**
 ```@example algorithms
@@ -245,8 +246,8 @@ where:
 - `P_is_inverse=false`: whether `P` is the inverse of the preconditioner
 - `eps_abs=0`: absolute tolerance for convergence
 - `eps_rel=1`: relative tolerance for convergence
-- `cg_tol=1e-6`: CG tolerance
-- `cg_maxit=100`: maximum CG iterations
+- `cg_tol`: tolerance of the inner CG solve; `ADMM()` derives it from the outer tolerance as `min(1e-2, 100 tol)`
+- `cg_maxit`: maximum CG iterations per outer iteration; `reconstruct` sets 10 unless given, since the inner CG is warm-started from the previous outer iterate (`ProximalAlgorithms`' own default is 100)
 - `y0=nothing`: initial dual variables
 - `z0=nothing`: initial auxiliary variables
 - `penalty_sequence=nothing`: penalty sequence for adaptive rho updating. The following options are available:
