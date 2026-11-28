@@ -427,6 +427,14 @@ branch = "perf/combinators-accumulate"
 parent = "feat/accumulating-mul"
 pr = "hakkelt/AbstractOperators.jl#43"
 
+# A VCAT block whose codomain is an ArrayPartition without being a VCAT (a Compose ending in a VCAT
+# or a DCAT) takes one codomain slot per part. The block numbering it fixes comes from upstream
+# master, which no branch here owns; stacked on the branch that last rewrote VCAT's mul!.
+[[AbstractOperators.stack]]
+branch = "fix/vcat-multi-codomain-blocks"
+parent = "perf/combinators-accumulate"
+pr = ""
+
 # Docs only (pruned from the vendored copy): the fork deploys its `integration` docs to its own
 # GitHub Pages, which Ristretto's documentation links to.
 [[AbstractOperators.stack]]
