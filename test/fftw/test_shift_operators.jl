@@ -504,6 +504,7 @@ end
     N = A' * A
     @test count(op -> op isa DiagOp || op isa AdjointOperator{<:DiagOp}, AbstractOperators.get_operators(N)) == 2
     x = randn(ComplexF64, n)
+    @test N * x ≈ A' * (A * x)
 
     # Only a unit-modulus diagonal cancels around a diagonal: |d|² ≠ 1 stays.
     has_diag(op) = op isa DiagOp || op isa AdjointOperator{<:DiagOp} ||
