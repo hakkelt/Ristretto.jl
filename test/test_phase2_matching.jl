@@ -317,4 +317,26 @@ end
     @test prepared[:AHA] * ones(5) ≈ As' * (As * ones(5))
     @test !haskey(Dict(SO_M.prepare(term, without_aha, vars)...), :AHA)
     @test !haskey(Dict(SO_M._dry_run(() -> SO_M.prepare(term, with_aha, vars))...), :AHA)
+
+# AFBA steps on a smooth term with its gradient's Lipschitz constant `beta_f`, which no parse
+# supplies, so auto-selection must not hand it one: `ls(x - b)` fits its `f` slot, and
+# ‖Kx‖₁ with a dense `K` its operator slot, at the same cost as ADMM and ChambollePock.
+@testset "auto-selection skips AFBA without beta_f" begin
+    Random.seed!(61)
+    K, b = randn(20, 10), randn(10)
+    λ = 0.1
+    x = Variable(10)
+    p = problem(ls(x - b), λ * norm(K * x, 1))
+    solver = SO_M.parse_problem(p)[1]
+    @test !(solver isa ProximalAlgorithms.IterativeAlgorithm{<:ProximalAlgorithms.AFBAIteration})
+    @test !SO_M.runs_unassisted(ProximalAlgorithms.VuCondat(), SO_M.parse_problem(p, ProximalAlgorithms.VuCondat())[2])
+    @test SO_M.runs_unassisted(ProximalAlgorithms.VuCondat(beta_f = 1), SO_M.parse_problem(p, ProximalAlgorithms.VuCondat())[2])
+
+    objective(v) = norm(v - b)^2 / 2 + λ * norm(K * v, 1)
+    ~x .= 0
+    solve(p, ProximalAlgorithms.VuCondat(beta_f = 1, maxit = 20_000, tol = 1.0e-10))
+    x_ref = copy(~x)
+    ~x .= 0
+    solve(p; maxit = 20_000)
+    @test objective(~x) ≤ objective(x_ref) * (1 + 2.0e-2)
 end
