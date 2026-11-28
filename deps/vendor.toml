@@ -666,6 +666,14 @@ branch = "feat/lipschitz-safeguard"
 parent = "fix/pogm-restart-device"
 pr = "hakkelt/ProximalAlgorithms.jl#8"
 
+# POGM restarts on gradients instead of comparing values of f, which a normal-operator formulation
+# of a least-squares term leaves as rounding noise near the solution in Float32. Stacked on
+# `feat/lipschitz-safeguard`, which last touched POGM.
+[[ProximalAlgorithms.stack]]
+branch = "fix/pogm-gradient-restart"
+parent = "feat/lipschitz-safeguard"
+pr = ""
+
 # `ChambollePock` gets an iteration of its own (Chambolle-Pock 2011, `g + h(Lx)`): it was AFBA with
 # a defaulted `f = Zero()`, so a smooth data term went to `f` and the run was Vu-Condat. `master`
 # owns `primal_dual.jl` and is frozen.

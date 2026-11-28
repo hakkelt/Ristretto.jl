@@ -18,13 +18,16 @@ momentum it carries is the largest a first-order method can carry, so a
 stepsize even slightly above `1/Lf` can make it diverge rather than merely
 converge more slowly. Since an `Lf` obtained from a power iteration is an
 under-estimate (the power method converges from below), `adaptive_restart`
-is on by default. It resets the extrapolation parameter to 1 on either of the
-two conditions of [1]: when `f + g` has risen from the previous iterate, and
-when the generalized gradient at the new iterate points along the direction
-just travelled — the momentum is fighting descent. Both are needed: with a
-`Zero` `g` the prox is the identity, so the generalized gradient is identically
-zero and only the function test can fire. Together they accelerate the typical
-case and keep a slightly optimistic `Lf` from diverging.
+is on by default. It resets the extrapolation parameter to 1 on either of two
+gradient conditions: when a subgradient of `f + g` at the new iterate points
+along the step just taken, so the objective rose to first order [2], and when
+the generalized gradient of [1] at the new iterate does, so the momentum is
+fighting descent. Both are needed: with a `Zero` `g` the prox is the identity,
+so the generalized gradient is identically zero and only the first test can
+fire. Neither reads a value of `f`, which a normal-operator formulation of a
+least-squares term computes with cancellation that leaves only rounding near
+the solution. Together they accelerate the typical case and keep a slightly
+optimistic `Lf` from diverging.
 
 See also: [`POGM`](@ref).
 
@@ -34,7 +37,7 @@ See also: [`POGM`](@ref).
 - `g=Zero()`: proximable objective term.
 - `Lf=nothing`: Lipschitz constant of the gradient of `f`.
 - `gamma=nothing`: stepsize to use, defaults to `1/Lf` if not set (but `Lf` is).
-- `adaptive_restart=true`: reset the extrapolation whenever the objective rises or the momentum stops pointing downhill, and back `gamma` off when it rises on consecutive iterations.
+- `adaptive_restart=true`: reset the extrapolation whenever the objective rises to first order along the last step or the momentum stops pointing downhill, and, when neither `lipschitz_safeguard` nor `adaptive` measures the stepsize, back `gamma` off when it rises on consecutive iterations.
 - `adaptive=(gamma === nothing)`: backtrack the stepsize against a descent condition every iteration, at the cost of one extra evaluation of `f`. On by default exactly when no stepsize was supplied, since the fallback `gamma` is then derived from a *lower* bound on the smoothness constant and is unsafe for POGM.
 - `reduce_gamma=0.5`: factor the stepsize is multiplied by when that backoff fires.
 - `minimum_gamma=1e-7`: floor for the stepsize backoff.
@@ -42,6 +45,7 @@ See also: [`POGM`](@ref).
 
 # References
 1. Kim, Fessler, "Adaptive Restart of the Optimized Gradient Method for Convex Optimization", Journal of Optimization Theory and Applications (2018).
+2. O'Donoghue, Candès, "Adaptive Restart for Accelerated Gradient Schemes", Foundations of Computational Mathematics (2015).
 """
 Base.@kwdef struct POGMIteration{Tx,Tf,Tg,TLf,Tgamma}
     f::Tf = Zero()
@@ -73,8 +77,7 @@ Base.@kwdef mutable struct POGMState{R,Tx}
     y_prev::Tx = copy(y)   # forward point at the previous iteration
     w_prev::Tx = copy(x)   # pre-prox composite point at the previous iteration
     zeta_prev::R = gamma   # prox stepsize at the previous iteration
-    F_prev::R = oftype(gamma, Inf)  # f + g at the previous iterate, for the function-based restart
-    bad_streak::Int = 0    # consecutive function-restart triggers, for the stepsize backoff
+    bad_streak::Int = 0    # consecutive objective-restart triggers, for the stepsize backoff
     x_prev::Union{Nothing,Tx} = nothing       # previous gradient point, for the safeguard
     grad_f_prev::Union{Nothing,Tx} = nothing  # gradient there
 end
@@ -124,8 +127,11 @@ function Base.iterate(iter::POGMIteration, state::POGMState{R,Tx}) where {R,Tx}
     # Carry the previous prox output forward as the point where the
     # gradient is evaluated: POGM has no separate momentum-on-x step,
     # the momentum is folded directly into the pre-prox point below.
+    state.f_x = value_and_gradient!(state.grad_f_x, iter.f, state.z)
+    # Restart test on the step just taken, from `state.x` (the previous gradient point) to
+    # `state.z`, read before `state.x` moves; see the restart below.
+    rose = iter.adaptive_restart && _pogm_rose(state.grad_f_x, state.w_prev, state.z, state.x, state.zeta_prev)
     state.x .= state.z
-    state.f_x = value_and_gradient!(state.grad_f_x, iter.f, state.x)
     if _uses_safeguard(iter)
         gamma = lipschitz_safeguard(state.gamma, state.x, state.x_prev, state.grad_f_x, state.grad_f_prev)
         # The momentum was built with the stepsize just found too long; drop it with the stepsize.
@@ -142,24 +148,25 @@ function Base.iterate(iter::POGMIteration, state::POGMState{R,Tx}) where {R,Tx}
             _pogm_backtrack(iter, state.x, state.f_x, state.grad_f_x, state.gamma, state.y)
     end
 
-    # Function-based restart ([1], Section 5). `state.g_z` is g at the point the previous prox
-    # produced, which is exactly `state.x`, so f + g at the previous iterate costs nothing extra.
-    # An increase means the extrapolation has overshot, and the momentum is dropped *before* this
-    # step rather than after it. This is the condition that matters when g is `Zero`: the prox is
-    # then the identity, so the gradient-based test below sees a zero generalized gradient and can
-    # never fire, while a stepsize slightly above 1/Lf still diverges.
-    F_x = state.f_x + state.g_z
-    # `!(<=)` rather than `>`, so a `NaN` — which compares false against everything and would
-    # otherwise sail past both tests — counts as a rise and triggers the backoff.
-    if iter.adaptive_restart && !(F_x <= state.F_prev)
+    # Gradient restart on the objective ([2]): `∇f(x) + (w_prev - x)/zeta_prev` is a subgradient of
+    # f + g at the new iterate `x` (the prox that produced `x` from `w_prev` certifies the g part),
+    # and a positive inner product with the step just taken means f + g rose to first order along
+    # it. The extrapolation has overshot, and the momentum is dropped *before* this step rather
+    # than after it. This is the condition that matters when g is `Zero`: the prox is then the
+    # identity, so the generalized-gradient test below can never fire, while a stepsize slightly
+    # above 1/Lf still diverges. It reads gradients only: a value of f recovered from a normal
+    # operator loses its precision near the solution, and a test on it fires on rounding.
+    if rose
         state.theta = one(R)
         state.bad_streak += 1
         # A single rise is ordinary non-monotonicity and the restart alone handles it. Rises on
-        # *consecutive* iterations mean the stepsize itself is too long — `Lf` was an
-        # under-estimate — and no amount of restarting fixes that, so back `gamma` off. A run
-        # with a valid stepsize restarts only occasionally and never twice in a row, so this
-        # settles after a few reductions instead of shrinking without bound.
-        if state.bad_streak >= 2 && state.gamma > iter.minimum_gamma
+        # *consecutive* iterations suggest the stepsize itself is too long — `Lf` was an
+        # under-estimate — which no amount of restarting fixes, so back `gamma` off. A first-order
+        # test is weaker evidence than a measured rise of f + g: it can fire twice in a row at a
+        # stepsize the secant safeguard has just shortened to a valid one, and halving it again
+        # only slows the run. So the backoff runs only when nothing else measures the stepsize,
+        # i.e. without the secant safeguard and without backtracking.
+        if state.bad_streak >= 2 && state.gamma > iter.minimum_gamma && !_uses_safeguard(iter) && !iter.adaptive
             state.gamma = max(state.gamma * iter.reduce_gamma, iter.minimum_gamma)
             state.y .= state.x .- state.gamma .* state.grad_f_x
             state.bad_streak = 0
@@ -167,7 +174,6 @@ function Base.iterate(iter::POGMIteration, state::POGMState{R,Tx}) where {R,Tx}
     elseif iter.adaptive_restart
         state.bad_streak = 0
     end
-    state.F_prev = F_x
 
     theta_new = (1 + sqrt(1 + 4 * state.theta^2)) / 2
     beta = (state.theta - 1) / theta_new
@@ -213,6 +219,35 @@ function _pogm_backtrack(iter, x, f_x, grad_f_x, gamma, y)
     return gamma, y, f_x
 end
 
+# Whether `real(dot(zeta * g + (w - z), z - x))` is positive beyond the rounding of its terms. Each
+# term carries an error of a few ulps of `(zeta|g| + |w| + |z|) |z - x|`, so near the solution,
+# where the inner product itself is of that size, its sign is noise: without the margin the test
+# fires at random there, and two random firings in a row back a valid stepsize off. `w - z` is
+# taken elementwise, so it is exactly zero where the prox is the identity, whatever the size of
+# `w`. `!(s <= margin)` rather than `s > margin`, so a `NaN` counts as a rise.
+function _pogm_rose(g, w, z, x, zeta)
+    s, m = _pogm_descent_sums(g, w, z, x, zeta)
+    return !(s <= 10 * eps(typeof(s)) * m)
+end
+
+function _pogm_descent_sums(g::Array, w::Array, z::Array, x::Array, zeta)
+    s = m = zero(real(eltype(z)))
+    @inbounds @simd for i in eachindex(g, w, z, x)
+        s += _pogm_descent_term(g[i], w[i], z[i], x[i], zeta)
+        m += _pogm_descent_scale(g[i], w[i], z[i], x[i], zeta)
+    end
+    return s, m
+end
+
+function _pogm_descent_sums(g, w, z, x, zeta)
+    term = Broadcast.instantiate(Broadcast.broadcasted(_pogm_descent_term, g, w, z, x, zeta))
+    scale = Broadcast.instantiate(Broadcast.broadcasted(_pogm_descent_scale, g, w, z, x, zeta))
+    return sum(term), sum(scale)
+end
+
+_pogm_descent_term(g, w, z, x, zeta) = real(conj(zeta * g + (w - z)) * (z - x))
+_pogm_descent_scale(g, w, z, x, zeta) = (zeta * abs(g) + abs(w) + abs(z)) * abs(z - x)
+
 # `real(dot(w - z, z - x)) > 0`, without materializing either difference.
 _pogm_restart(w, z, x) = _pogm_restart_sum(w, z, x) > 0
 
@@ -252,7 +287,7 @@ This algorithm solves convex optimization problems of the form
 where `f` is smooth. It has a worst-case rate a factor of 2 better than
 FISTA's; see [`FastForwardBackward`](@ref) for the FISTA-type accelerated
 forward-backward splitting algorithm, of which this is a momentum-update
-variant. The gradient-based adaptive restart of [1] is on by default; see
+variant. The gradient-based adaptive restart of [1, 2] is on by default; see
 [`POGMIteration`](@ref) for why.
 
 The returned object has type `IterativeAlgorithm{POGMIteration}`,
@@ -272,6 +307,7 @@ See also: [`POGMIteration`](@ref), [`FastForwardBackward`](@ref), [`IterativeAlg
 
 # References
 1. Kim, Fessler, "Adaptive Restart of the Optimized Gradient Method for Convex Optimization", Journal of Optimization Theory and Applications (2018).
+2. O'Donoghue, Candès, "Adaptive Restart for Accelerated Gradient Schemes", Foundations of Computational Mathematics (2015).
 """
 POGM(;
     maxit = nothing,

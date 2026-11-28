@@ -6,6 +6,10 @@ using RecursiveArrayTools: ArrayPartition
 # the partition itself indexes the elements of every part one by one, which a device array refuses.
 _pogm_restart_sum(w::ArrayPartition, z::ArrayPartition, x::ArrayPartition) =
     sum(map(_pogm_restart_sum, w.x, z.x, x.x))
+function _pogm_descent_sums(g::ArrayPartition, w::ArrayPartition, z::ArrayPartition, x::ArrayPartition, zeta)
+    parts = map((gi, wi, zi, xi) -> _pogm_descent_sums(gi, wi, zi, xi, zeta), g.x, w.x, z.x, x.x)
+    return reduce((a, b) -> map(+, a, b), parts)
+end
 
 # The six squared norms of the Lipschitz safeguard, added over the parts.
 function _safeguard_sums_in(
