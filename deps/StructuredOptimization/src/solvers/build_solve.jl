@@ -253,7 +253,8 @@ end
 # the formulation layer uses, with the order `get_algorithms` advertises breaking ties. The
 # two layers are scored jointly here: an algorithm that asks less of a term (a gradient
 # rather than a prox, say) may let that term take a cheaper formulation, and that shows up
-# in this total.
+# in this total. A parse the algorithm cannot run without a constant this package does not
+# supply (see `runs_unassisted`) is not a candidate.
 #
 # The ranking runs as a dry run, and only the winner is then prepared for real: the cost of a
 # parse never depends on what preparing builds, so every losing algorithm would otherwise
@@ -263,8 +264,8 @@ function parse_problem(terms::Union{Term, TermSet})
     best, best_key = nothing, nothing
     _dry_run() do
         for (position, algorithm) in enumerate(ProximalAlgorithms.get_algorithms())
-            _, remaining_terms, cost = parse_terms(terms, algorithm)
-            isempty(remaining_terms) || continue
+            kwargs, remaining_terms, cost = parse_terms(terms, algorithm)
+            (isempty(remaining_terms) && runs_unassisted(algorithm, kwargs)) || continue
             key = (cost, position)
             if best_key === nothing || key < best_key
                 best, best_key = algorithm, key
@@ -292,6 +293,16 @@ function select_solver(terms::Union{Term, TermSet}, solvers)
         end
         return nothing
     end
+end
+
+# Whether `algorithm` can run on the parse `kwargs` without a constant only the caller can
+# give. AFBA (Vũ-Condat) steps on its smooth terms `f` and `l` with the Lipschitz constants of
+# their gradients, `beta_f` and `beta_l`, which it neither estimates nor backtracks for, so a
+# parse that fills either slot needs the algorithm to carry the matching constant.
+runs_unassisted(algorithm, kwargs) = true
+function runs_unassisted(algorithm::IterativeAlgorithm{<:ProximalAlgorithms.AFBAIteration}, kwargs)
+    given = keys(algorithm.kwargs)
+    return (!haskey(kwargs, :f) || :beta_f in given) && (!haskey(kwargs, :l) || :beta_l in given)
 end
 
 """
