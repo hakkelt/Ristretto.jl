@@ -384,7 +384,7 @@ end
 # diagonals are real and nonnegative, so the spread of the real parts decides; the tolerance
 # only absorbs rounding, such as that of |dᵢ|² for a computed unit-modulus phase ramp.
 function _constant_gram_diag(d::AbstractArray)
-    lo, hi = extrema(real, d)
+    lo, hi = minimum(real, d), maximum(real, d)
     return hi - lo <= 8 * eps(float(typeof(hi))) * abs(hi) ? (lo + hi) / 2 : nothing
 end
 
