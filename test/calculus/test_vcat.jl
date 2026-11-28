@@ -284,3 +284,37 @@ end
     b = ArrayPartition(randn(size(y.x[1])...), randn(size(y.x[2])...))
     @test dot(opV * x, b) ≈ dot(x, opV' * b)
 end
+
+@testitem "VCAT: a block whose codomain is an ArrayPartition" tags = [:calculus, :VCAT] setup = [TestUtils] begin
+    using Random, AbstractOperators, LinearAlgebra
+    Random.seed!(0)
+
+    # A Compose ending in a VCAT has a two-part codomain; it is not flattened, so it takes two
+    # consecutive slots of the outer VCAT's codomain.
+    n, m1, m2, m3 = 5, 4, 7, 3
+    A1, A2, A3 = randn(m1, n), randn(m2, n), randn(m3, n)
+    W1, W2 = randn(m1, m1), randn(m2, m2)
+    block = DCAT(MatrixOp(W1), MatrixOp(W2)) * VCAT(MatrixOp(A1), MatrixOp(A2))
+    @test ndoms(block, 1) == 2
+    x = randn(n)
+    for (V, expected, sizes) in (
+            (VCAT(block, MatrixOp(A3)), ArrayPartition(W1 * A1 * x, W2 * A2 * x, A3 * x), ((m1,), (m2,), (m3,))),
+            (VCAT(MatrixOp(A3), block), ArrayPartition(A3 * x, W1 * A1 * x, W2 * A2 * x), ((m3,), (m1,), (m2,))),
+        )
+        @test ndoms(V, 1) == 3
+        @test size(V) == (sizes, (n,))
+        @test codomain_type(V) == (Float64, Float64, Float64)
+        y = test_op(V, x, ArrayPartition(map(s -> randn(s), sizes)...), verb)
+        @test y ≈ expected
+        # The accumulating forms reach every part of the multi-part block.
+        z = ArrayPartition(map(s -> randn(s), sizes)...)
+        z0 = copy(z)
+        mul!(z, V, x, 2.0, 0.5)
+        @test z ≈ 2 .* expected .+ 0.5 .* z0
+        b = ArrayPartition(map(s -> randn(s), sizes)...)
+        u = randn(n)
+        u0 = copy(u)
+        mul!(u, V', b, 2.0, 0.5)
+        @test u ≈ 2 .* (V' * b) .+ 0.5 .* u0
+    end
+end
