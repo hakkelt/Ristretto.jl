@@ -60,6 +60,8 @@ instead, one array per frame — a dense array cannot hold a ragged sample axis.
 The k-space, the sensitivity maps and `dcf` may be device (GPU) arrays, all of them or none:
 `Adapt.adapt(CuArray, acq)` moves an acquisition, and a reconstruction then runs on the device.
 The subsampling pattern and the trajectory stay host arrays. See "GPU Reconstruction" in the manual.
+
+Every array must be indexed from 1; arrays with offset axes (such as an `OffsetArray`) are refused.
 """
 function AcquisitionInfo(
         kspace_data = nothing;
@@ -119,4 +121,14 @@ function _check_same_storage(ksp, x, what::AbstractString)
                 "be in host memory or both in device memory; move them together with `Adapt.adapt`."
         )
     )
+end
+
+# Every array of an acquisition is indexed from 1: the encoding operators, the FFT plans and the
+# task splitting all index that way, so offset axes are refused where the data enters.
+_check_one_based(name, x) = nothing
+_check_one_based(name, x::Tuple) = foreach(v -> _check_one_based(name, v), x)
+_check_one_based(name, x::PartitionedArray) = foreach(v -> _check_one_based(name, v), parts(x))
+function _check_one_based(name, x::AbstractArray)
+    @argcheck !Base.has_offset_axes(x) "$name must be indexed from 1, got axes $(axes(x))"
+    return nothing
 end

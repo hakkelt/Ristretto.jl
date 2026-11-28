@@ -41,6 +41,9 @@ struct CartesianAcquisitionInfo{K, I, S, Sub, SD, ID} <: AcquisitionInfo
     extra_profiles::Vector{ProfileGroup}
 
     function CartesianAcquisitionInfo(ksp, is3D, img_size, smaps, subs, sK, sI, hdr = nothing, extra = nothing)
+        _check_one_based("kspace_data", ksp)
+        _check_one_based("sensitivity_maps", smaps)
+        _check_one_based("subsampling", subs)
         img_size = _to_image_size(img_size)
         if !isnothing(subs)
             if !isnothing(ksp)

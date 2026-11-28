@@ -76,6 +76,10 @@ struct NonCartesianAcquisitionInfo{K, T, D, S, I, SD, ID} <: AcquisitionInfo
 
     function NonCartesianAcquisitionInfo(ksp, traj, dcf, smaps, img_size, sK, sI, hdr = nothing, frame_dims = nothing, extra = nothing)
         @argcheck !isnothing(traj) "trajectory must be provided"
+        _check_one_based("kspace_data", ksp)
+        _check_one_based("trajectory", traj)
+        _check_one_based("dcf", dcf)
+        _check_one_based("sensitivity_maps", smaps)
         nd = ndims(traj)
         @argcheck nd > 1 "trajectory must have at least 2 dimensions"
         coord_dim = size(traj, 1)

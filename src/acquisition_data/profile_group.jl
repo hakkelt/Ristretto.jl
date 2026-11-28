@@ -53,6 +53,8 @@ struct ProfileGroup{S <: AbstractArray{<:Complex, 3}, T <: Union{Nothing, Abstra
             kind::Symbol, samples::AbstractArray{<:Complex, 3}; counters = (;), flags = nothing,
             center_sample = nothing, sample_time_us = nothing, trajectory = nothing,
         )
+        _check_one_based("the samples of a profile group", samples)
+        _check_one_based("the trajectory of a profile group", trajectory)
         nsample, _, nprofile = size(samples)
         unknown = setdiff(keys(counters), _PROFILE_COUNTERS)
         @argcheck isempty(unknown) "unknown profile counters $(Tuple(unknown)); the counters are $(_PROFILE_COUNTERS)"

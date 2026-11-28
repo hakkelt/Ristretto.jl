@@ -760,3 +760,26 @@ end
     @test_throws "not a spatial image axis" AcquisitionInfo(zeros(ComplexF32, 32, 8); trajectory = traj, image_size = (16, 16), shifted_image_dims = :z)
     @test_throws "not a spatial image axis" AcquisitionInfo(zeros(ComplexF32, 32, 8); trajectory = traj, image_size = (16, 16), shifted_image_dims = (3,))
 end
+
+@testitem "AcquisitionInfo refuses offset axes" tags = [:acquisition] begin
+    using Ristretto
+    using OffsetArrays
+
+    k = randn(ComplexF32, 16, 16, 4)
+    m = randn(ComplexF32, 16, 16, 4)
+    off(a) = OffsetArray(a, ntuple(_ -> -1, ndims(a)))
+    @test AcquisitionInfo(k; sensitivity_maps = m, is3D = false) isa Ristretto.CartesianAcquisitionInfo
+    @test_throws "kspace_data must be indexed from 1" AcquisitionInfo(off(k); sensitivity_maps = m, is3D = false)
+    @test_throws "sensitivity_maps must be indexed from 1" AcquisitionInfo(k; sensitivity_maps = off(m), is3D = false)
+    mask = [isodd(i) for i in 1:16]
+    @test_throws "subsampling must be indexed from 1" AcquisitionInfo(k[:, mask, :]; subsampling = (:, off(mask)), image_size = (16, 16))
+
+    traj = Float32.(rand(2, 32, 8) .- 0.5)
+    kn = randn(ComplexF32, 32, 8, 4)
+    @test AcquisitionInfo(kn; trajectory = traj, image_size = (16, 16)) isa Ristretto.NonCartesianAcquisitionInfo
+    @test_throws "kspace_data must be indexed from 1" AcquisitionInfo(off(kn); trajectory = traj, image_size = (16, 16))
+    @test_throws "trajectory must be indexed from 1" AcquisitionInfo(kn; trajectory = off(traj), image_size = (16, 16))
+    @test_throws "dcf must be indexed from 1" AcquisitionInfo(kn; trajectory = traj, dcf = off(ones(Float32, 32, 8)), image_size = (16, 16))
+
+    @test_throws "the samples of a profile group must be indexed from 1" ProfileGroup(:calibration, off(randn(ComplexF32, 16, 4, 3)))
+end
