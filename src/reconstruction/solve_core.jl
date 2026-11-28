@@ -69,8 +69,7 @@ function _iterative_reconstruct_core(
         # For n variables sharing the same operator 𝒜, the data term is ‖𝒜*(x₁+…+xₙ) - y‖², whose
         # gradient has Lipschitz constant ‖[𝒜 … 𝒜]‖² = n‖𝒜‖², since ‖[𝒜 … 𝒜]‖ = √n‖𝒜‖. A smooth
         # regularization term lands in the same smooth part, so its own constant is added on top.
-        # When the norm was not estimated (`disable_operator_normalization`), let the algorithm
-        # derive its own step size instead of overriding it.
+        # When the norm was not estimated, the algorithm carries its own constant or reads none.
         R_type = real(eltype(_first_x0(x₀_or_x₀s)))
         Lf = should_estimate_L ?
             R_type(_n_vars(vars) * L^2 + _smooth_regularization_lipschitz(model, method.fidelity)) :
@@ -314,8 +313,8 @@ handed; [`consumes_lf`](@ref) says which algorithms take one. Such a solve still
 scale, which [`_warm_start_scale_proxy`](@ref) supplies for one operator application instead of
 the twenty of `estimate_opnorm`.
 
-Reads `method.disable_operator_normalization`, which does not rescale the operator: it suppresses
-the `Lf` estimate and nothing else.
+Nor does an algorithm that already carries its step constant (`Lf`, `gamma` or `beta_f`): the
+one given wins over an estimate.
 
 `algorithm` is the algorithm that will actually run. For a tuple of candidates that is the one
 [`_select_algorithm`](@ref) resolves once the model exists; asked about the tuple itself, the
@@ -323,9 +322,6 @@ answer is `true` whenever *any* candidate takes `Lf`, which is what the default 
 says (it contains `POGM`) even when `CGNR` or `ADMM` is the one selected.
 """
 function _should_estimate_operator_norm(method::IterativeReconstruction, algorithm = method.algorithm)
-    if !isnothing(method.disable_operator_normalization)
-        return !method.disable_operator_normalization
-    end
     is_pure_cg = isempty(method.regularization) && _is_krylov_solver(algorithm)
     return !is_pure_cg && consumes_lf(algorithm)
 end
@@ -340,19 +336,6 @@ reports why.
 """
 _select_algorithm(model, algorithm) = algorithm
 _select_algorithm(model, algorithms::Tuple) = something(select_solver(model, algorithms), algorithms)
-
-"""
-    _warm_start_needs_operator_norm(method) -> Bool
-
-Whether the default warm start `𝒜'y` needs the `‖𝒜‖²` correction (`_direct_reconstruct` /
-`_direct_reconstruct_components`) to be on the image's scale. Unlike
-[`_should_estimate_operator_norm`](@ref), this does **not** auto-skip pure Krylov solvers: a
-Krylov method derives its own step size regardless of warm-start scale, but a badly-scaled warm
-start still costs it iterations before `maxit`/`reltol` are reached (the CG-SENSE case this fixes).
-Only an explicit `disable_operator_normalization = true` skips it, preserving today's behavior for
-callers who deliberately opted out of the operator-norm estimate altogether.
-"""
-_warm_start_needs_operator_norm(method::IterativeReconstruction) = method.disable_operator_normalization !== true
 
 """
 	_scale_default_warm_start(𝒜, x̂, y, method, config) -> (x̂, L_or_nothing, curvature_or_nothing)
@@ -375,7 +358,6 @@ and scales the warm start. The proxy would be cheaper, but it lands below `ρ(�
 estimate lands above, and CG-SENSE with the default tuple converges measurably slower from it.
 """
 function _scale_default_warm_start(𝒜, x̂, y, method::IterativeReconstruction, config)
-    _warm_start_needs_operator_norm(method) || return x̂, nothing, nothing
     if _should_estimate_operator_norm(method)
         L = _operator_norm_for_stepsize(𝒜, method, config)
         return _scale_x0(x̂, L^2), L, nothing
@@ -405,9 +387,10 @@ const _NO_PRIOR = (; L = nothing, curvature = nothing, warm_start_divisor = noth
 	_warm_start_scale_proxy(𝒜, x̂, config, y = nothing) -> Real
 
 A one-application stand-in for `‖𝒜‖²`, used to put the default warm start `x̂ = 𝒜'y` on the
-image's scale when **nothing else in the solve needs the operator norm** — a pure Krylov solve,
-where [`_should_estimate_operator_norm`](@ref) is `false` but
-[`_warm_start_needs_operator_norm`](@ref) is `true`.
+image's scale when **nothing else in the solve needs the operator norm**, i.e. when
+[`_should_estimate_operator_norm`](@ref) is `false`: a pure Krylov solve, ADMM, or an algorithm
+that carries its own step constant. A Krylov method is scale invariant, but a badly scaled warm
+start still costs it iterations before `maxit`/`reltol` are reached.
 
 It is the Rayleigh quotient of the normal operator at the warm start,
 `⟨x̂, 𝒜'𝒜 x̂⟩ / ⟨x̂, x̂⟩`, which estimates the same `ρ(𝒜'𝒜)` that `estimate_opnorm`'s power method
@@ -496,8 +479,7 @@ starting it from `‖𝒜‖²` measured no better on the same cases.
 `𝒜'y` ([`_warm_start_scale_proxy`](@ref)). A `curvature` the default warm start already computed
 is that quotient and is used as it is. A warm start the caller supplied is not used for it: the
 quotient is only close to `‖𝒜‖²` at a vector in the operator's dominant subspace, and the penalty
-would otherwise depend on the initial guess. An explicit `disable_operator_normalization = true`
-leaves the penalty as given.
+would otherwise depend on the initial guess.
 """
 _scale_admm_penalty(algorithm, 𝒜, acq_data, L, method, config; eltype_real, curvature = nothing) = algorithm
 
@@ -505,7 +487,6 @@ function _scale_admm_penalty(
         algorithm::ProximalAlgorithms.IterativeAlgorithm{ProximalAlgorithms.ADMMIteration},
         𝒜, acq_data, L, method::IterativeReconstruction, config; eltype_real, curvature = nothing,
     )
-    method.disable_operator_normalization === true && return algorithm
     kwargs = algorithm.kwargs
     given = haskey(kwargs, :rho) ||
         (haskey(kwargs, :penalty_sequence) && !isnothing(kwargs[:penalty_sequence].rho))

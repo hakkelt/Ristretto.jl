@@ -41,7 +41,7 @@ implements `Ristretto.get_scale(scaling, acq, x₀, 𝒜)` returning a positive 
 | Method | Constructor |
 |---|---|
 | direct | `DirectReconstruction(; coil_combination = nothing)`: `AdjointSensitivity()` with maps, `NoCoilCombination()` (one image per coil) without. `RootSumSquares()` combines a maps-less acquisition; an explicit `AdjointSensitivity()` there is an error (`src/reconstruction/direct_reconstruct_dispatch.jl`). |
-| iterative | `IterativeReconstruction(regs...; algorithm = DEFAULT_ALGORITHMS, fidelity = L2Loss(), signal_model = nothing, exact_opnorm = false, disable_operator_normalization = nothing, maxit = 100, reltol = 1e-4, on_iteration = nothing)` |
+| iterative | `IterativeReconstruction(regs...; algorithm = DEFAULT_ALGORITHMS, fidelity = L2Loss(), signal_model = nothing, exact_opnorm = false, maxit = 100, reltol = 1e-4, on_iteration = nothing)` |
 | fidelity | `L2Loss()`, `HardConsistency(; maxit = 50, tol = 1e-6)` (pair it with `DouglasRachford()`), `NoFidelity()` |
 | signal model | `TemporalBasis(Φ; time_dim = nothing)` (Φ is Nt × K), `KSpaceToImage(coil_combination = RootSumSquares())`; custom models subtype `Ristretto.SignalModel` (`low-level.md`) |
 | partial Fourier | `Homodyne(; filter = LinearRamp() \| StepRamp(), coil_combination = nothing)`, `PhaseConstrained(; coil_combination, maxit = 25, tol = 1e-6)` (relative CG tolerance), `POCS(; maxit = 20, reltol = 1e-4, coil_combination)`; `coil_combination = nothing` → AdjointSensitivity with maps, NoCoilCombination without; `partial_fourier_band(acq)`; 2D only |
@@ -75,7 +75,9 @@ term whose operator has a diagonal `AᴴA` (wavelet, temporal Fourier, identity)
 to ADMM. FISTA and ISTA are used only when asked for. A tuple of candidates is allowed.
 
 - Ristretto passes `Lf = n‖𝒜‖²` (an upper estimate) to FISTA and POGM. `exact_opnorm = true` can
-  underestimate slightly, and POGM diverged on an `Lf` that was 1.2 % too low.
+  underestimate slightly, and POGM diverged on an `Lf` that was 1.2 % too low. An `Lf` set on the
+  algorithm (`POGM(; Lf)`; `gamma` for DouglasRachford, `beta_f` for VuCondat) is used as given and
+  skips the estimate.
 - ADMM: Ristretto sets `cg_maxit = 10`. `rho`, if given, is relative to `‖𝒜‖²`, and the default penalty is
   adaptive (`SpectralRadiusApproximationPenalty`). Other keywords: `penalty_sequence`, `P`, `cg_tol`, `y0`,
   `z0`. A warm start resets `z0` to zero, and the inner CG tolerance is absolute (`known-bugs.md`). A

@@ -212,10 +212,12 @@ nothing # hide
 
 ## Advanced Method Options
 
-### Operator Scaling
+### Operator Norm and Step Size
 
-By default, the encoding operator is normalized to unit norm for stable step size selection;
-`IterativeReconstruction(reg; disable_operator_normalization = true)` turns that off.
+The encoding operator is not rescaled. For the proximal algorithms Ristretto estimates
+$\|\mathcal{A}\|$ and passes the step-size hint $L_f = \|\mathcal{A}\|^2$ to the algorithm; a
+constant set on the algorithm itself (`algorithm = FISTA(; Lf)`) is used instead, and the
+estimate is then skipped. See [Operator norm, step size and λ](@ref).
 
 ### Normal Operator Optimization
 

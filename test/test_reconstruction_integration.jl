@@ -478,6 +478,7 @@ end
 
 @testitem "Operator Options" tags = [:reconstruction, :integration] setup = [TestHelpers] begin
     using Test
+    using Random: Xoshiro
     using Ristretto
     using Ristretto: scale_regularization, Regularization, Scaling
     using LinearAlgebra
@@ -491,20 +492,21 @@ end
             smaps = coil_sensitivities((nx, ny), nc)
 
             pdf = UniformRandomSampling(3.0; center_fraction = 0.1)
-            pattern = create_sampling_pattern(pdf, (nx, ny))
+            pattern = create_sampling_pattern(pdf, (nx, ny); rng = Xoshiro(1))
 
             acq = AcquisitionInfo(is3D = false, sensitivity_maps = smaps, subsampling = pattern)
             acq_with_data = simulate_acquisition(img_true, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
 
-            # The switch only decides whether FISTA is handed the `Lf` estimated from `‖𝒜‖` or
-            # finds its own step; the problem, and so its unique minimizer, is the same.
+            # FISTA is handed `Lf = ‖𝒜‖²`, estimated by Ristretto or set on the algorithm (which
+            # skips the estimate); either way it reaches the minimizer CGNR finds.
             reference = reconstruct(acq_with_data, IterativeReconstruction(L2Image(0.01); algorithm = CGNR(maxit = 500, tol = 1.0e-12)); verbosity = Silent())
-            relerr_to_reference(maxit, disable) = norm(
-                test_type_stable(Matrix{ComplexF32}, reconstruct(acq_with_data, IterativeReconstruction(L2Image(0.01); algorithm = FISTA(; maxit, tol = 0.0), disable_operator_normalization = disable); verbosity = Silent())) - reference
+            relerr_to_reference(algorithm) = norm(
+                test_type_stable(Matrix{ComplexF32}, reconstruct(acq_with_data, IterativeReconstruction(L2Image(0.01); algorithm); verbosity = Silent())) - reference
             ) / norm(reference)
+            L = Ristretto.AbstractOperators.estimate_opnorm(Ristretto.get_encoding_operator(acq_with_data))
 
-            @test relerr_to_reference(500, false) < 1.0e-2
-            @test relerr_to_reference(100, true) < relerr_to_reference(5, true)
+            @test relerr_to_reference(FISTA(; maxit = 1000, tol = 0.0)) < 2.0e-3
+            @test relerr_to_reference(FISTA(; maxit = 1000, tol = 0.0, Lf = L^2)) < 2.0e-3
         end
 
         @testset "Task splitting control" begin

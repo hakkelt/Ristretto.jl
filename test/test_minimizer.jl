@@ -417,7 +417,9 @@ end
     # POGM's worst-case rate is tight, so a stepsize above `1/Lf` makes it diverge rather than
     # converge slowly — and `estimate_opnorm`'s power iteration, which is where Ristretto's `Lf` comes
     # from, converges from *below*. The adaptive restart of Kim & Fessler (2018) is what keeps
-    # that safe; this pins it, by handing POGM an `Lf` deliberately 15% too small.
+    # that safe; this pins it, by handing POGM an `Lf` deliberately 15% too small. The secant
+    # safeguard, which an `Lf` given on the algorithm leaves on, would shorten the step as well, so
+    # it is off here to isolate the restart.
     nx, ny = 32, 32
     x_true = zeros(ComplexF32, nx, ny)
     x_true[10:22, 10:22] .= 1
@@ -434,13 +436,13 @@ end
     )
     with_restart = reconstruct(
         acq_data,
-        IterativeReconstruction(reg; algorithm = POGM(Lf = too_small, maxit = 300), reltol = 0.0);
+        IterativeReconstruction(reg; algorithm = POGM(Lf = too_small, lipschitz_safeguard = false, maxit = 300), reltol = 0.0);
         verbosity = Silent(),
     )
     without_restart = reconstruct(
         acq_data,
         IterativeReconstruction(
-            reg; algorithm = POGM(Lf = too_small, adaptive_restart = false, maxit = 300),
+            reg; algorithm = POGM(Lf = too_small, lipschitz_safeguard = false, adaptive_restart = false, maxit = 300),
             reltol = 0.0,
         );
         verbosity = Silent(),
@@ -663,13 +665,29 @@ end
     iter = PA.ADMMIteration(; x0 = zeros(Float32, 3), A = randn(Float32, 4, 3), b = randn(Float32, 4), g, rho = kw[:rho], rho_scale = kw[:rho_scale])
     @test iter.penalty_sequence.rho ≈ [0.2f0]
     # A penalty that was not given -- the default adaptive sequence, or a sequence without an
-    # initial value -- is left to ADMM, and so are other algorithms and an explicit opt-out.
+    # initial value -- is left to ADMM, and so are other algorithms.
     @test scaled(ADMM(; maxit = 3)).kwargs == ADMM(; maxit = 3).kwargs
     alg = scaled(ADMM(; penalty_sequence = PA.ResidualBalancingPenalty()))
     @test !haskey(alg.kwargs, :rho_scale)
     @test scaled(FISTA(; maxit = 3)).kwargs == FISTA(; maxit = 3).kwargs
-    opt_out = IterativeReconstruction(; regularization = TotalVariation(0.01; dims = 2), disable_operator_normalization = true)
-    @test !haskey(scaled(ADMM(; rho = 0.05f0); m = opt_out).kwargs, :rho_scale)
+end
+
+@testitem "An algorithm's own step constant skips the operator-norm estimate" tags = [:minimizer] begin
+    using Ristretto: _should_estimate_operator_norm, consumes_lf
+    import Ristretto.ProximalAlgorithms as PA
+
+    method = IterativeReconstruction(; regularization = TotalVariation(0.01; dims = 2))
+    for alg in (FISTA(), POGM(), PA.ForwardBackward(), DouglasRachford(), PA.VuCondat())
+        @test _should_estimate_operator_norm(method, alg)
+    end
+    for alg in (FISTA(; Lf = 2.0), POGM(; Lf = 2.0), PA.ForwardBackward(; Lf = 2.0), DouglasRachford(; gamma = 0.5), PA.VuCondat(; beta_f = 2.0))
+        @test !consumes_lf(alg)
+        @test !_should_estimate_operator_norm(method, alg)
+    end
+    @test !_should_estimate_operator_norm(method, ADMM())
+    # A tuple estimates when any member still reads the estimate.
+    @test _should_estimate_operator_norm(method, (FISTA(; Lf = 2.0), POGM()))
+    @test !_should_estimate_operator_norm(method, (FISTA(; Lf = 2.0), ADMM()))
 end
 
 @testitem "Fixed-penalty ADMM does not depend on the scale of the encoding" tags = [:minimizer, :reconstruction, :nfft] begin

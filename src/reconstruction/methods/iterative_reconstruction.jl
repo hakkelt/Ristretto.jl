@@ -16,15 +16,13 @@ data fidelity, and signal modeling options.
   small — the unsafe direction, since no backtracking runs to correct it. The default estimate
   errs upwards instead. Use this when the number itself is wanted, not to make a step size safer,
   and in particular not with POGM, which has been observed to diverge on a 1.2% low `Lf`.
-- `disable_operator_normalization::Union{Nothing, Bool}`: Skip the `‖𝒜‖` estimate and let the
-  algorithm derive its own step size (default `nothing` for auto-detection: skipped for pure
-  unregularized CG/CGNR, which is scale invariant, run for proximal algorithms). `𝒜` itself is
-  never rescaled; this is a step-size switch only.
 
 `𝒜` is left at its natural norm and `Lf = n‖𝒜‖²` is passed to the algorithm instead, so the problem
 solved is `½‖𝒜x - y‖² + R(x)`: `λ` weights the regularizer in the data's own units and the result
-comes back in them. See "Operator norm, step size and λ" in `docs/src/high-level/methods.md` for
-what changed and how to migrate a `λ` tuned against the previous behaviour.
+comes back in them. See "Operator norm, step size and λ" in `docs/src/high-level/methods.md`.
+The estimate is skipped when nothing would read it: a pure unregularized CG/CGNR solve, ADMM, and
+an algorithm that already carries its step constant (`FISTA(; Lf)`, `POGM(; Lf)`,
+`DouglasRachford(; gamma)`, `VuCondat(; beta_f)`), which is how to reuse a known `‖𝒜‖`.
 - `maxit::Union{Nothing, Int}`: Maximum solver iterations (default `100`). An `algorithm` constructed
   with its own `maxit` (`algorithm = FISTA(maxit = 500)`) runs that many instead, and setting
   `maxit` on both throws an `ArgumentError`. `nothing` defers to the `algorithm`'s `maxit`, its
@@ -86,7 +84,6 @@ struct IterativeReconstruction{R <: Tuple, A, F <: DataFidelity, M <: Union{Noth
     fidelity::F
     signal_model::M
     exact_opnorm::Bool
-    disable_operator_normalization::Union{Nothing, Bool}
     maxit::Union{Nothing, Int}
     reltol::Union{Nothing, Float64}
     on_iteration::C
@@ -96,8 +93,7 @@ struct IterativeReconstruction{R <: Tuple, A, F <: DataFidelity, M <: Union{Noth
             algorithm,
             fidelity::F,
             signal_model,
-            exact_opnorm::Bool,
-            disable_operator_normalization::Union{Nothing, Bool};
+            exact_opnorm::Bool;
             maxit::Union{Nothing, Integer} = 100,
             reltol::Union{Nothing, Real} = 1.0e-4,
             on_iteration::C = nothing,
@@ -110,7 +106,6 @@ struct IterativeReconstruction{R <: Tuple, A, F <: DataFidelity, M <: Union{Noth
             fidelity,
             signal_model,
             exact_opnorm,
-            disable_operator_normalization,
             isnothing(maxit) ? nothing : Int(maxit),
             isnothing(reltol) ? nothing : Float64(reltol),
             on_iteration,
@@ -154,7 +149,6 @@ function IterativeReconstruction(;
         fidelity::DataFidelity = L2Loss(),
         signal_model = nothing,
         exact_opnorm::Bool = false,
-        disable_operator_normalization::Union{Nothing, Bool} = nothing,
         maxit::Union{Nothing, Integer, _NotGiven} = _NotGiven(),
         reltol::Union{Nothing, Real, _NotGiven} = _NotGiven(),
         on_iteration = nothing,
@@ -165,8 +159,7 @@ function IterativeReconstruction(;
         algorithm,
         fidelity,
         signal_model,
-        exact_opnorm,
-        disable_operator_normalization;
+        exact_opnorm;
         maxit = _resolve_termination(maxit, algorithm, :maxit, :maxit, 100),
         reltol = _resolve_termination(reltol, algorithm, :reltol, :tol, 1.0e-4),
         on_iteration,
@@ -181,7 +174,6 @@ function IterativeReconstruction(
         fidelity::DataFidelity = L2Loss(),
         signal_model = nothing,
         exact_opnorm::Bool = false,
-        disable_operator_normalization::Union{Nothing, Bool} = nothing,
         maxit::Union{Nothing, Integer, _NotGiven} = _NotGiven(),
         reltol::Union{Nothing, Real, _NotGiven} = _NotGiven(),
         on_iteration = nothing,
@@ -193,7 +185,6 @@ function IterativeReconstruction(
         fidelity,
         signal_model,
         exact_opnorm,
-        disable_operator_normalization,
         maxit,
         reltol,
         on_iteration,
@@ -209,8 +200,7 @@ function _with_regularization(method::IterativeReconstruction, regs::Tuple)
         method.algorithm,
         method.fidelity,
         method.signal_model,
-        method.exact_opnorm,
-        method.disable_operator_normalization;
+        method.exact_opnorm;
         maxit = method.maxit,
         reltol = method.reltol,
         on_iteration = method.on_iteration,
