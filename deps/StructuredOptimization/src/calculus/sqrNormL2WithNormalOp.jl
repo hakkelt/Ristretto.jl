@@ -332,15 +332,22 @@ gate. The predicate is trustworthy everywhere else it holds: `Eye`, `DiagOp`, `G
 in the "one shared computation instead of N identical ones" sense (see `has_optimized_normalop`
 in `AbstractOperators.HCAT.jl`) -- neither of which describes what a `MatrixOp` offers.
 
-!!! note "Known limitation"
-    The exclusion is a test on the outer type, so a `MatrixOp` behind a wrapper that forwards
-    the trait (`Scale`, `AffineAdd`, `Compose`, `Reshape`, or an `HCAT` of identical blocks)
-    still takes the bypass and still pays the dense Gram. The property actually wanted is
-    "the optimized normal operator is cheap to *form*", which is structural and recursive;
-    expressing it properly means either a second upstream trait alongside
-    `has_optimized_normalop` (which answers "cheap to *apply*") or walking the wrappers here.
+The exclusion follows the trait through the wrappers that forward it to a single inner
+operator (`Scale`, `AffineAdd`, `Reshape`, the last factor of a `Compose`), so a `MatrixOp`
+behind one of them is excluded as well. An `HCAT` of identical blocks keeps the bypass whatever
+its blocks are: its one normal operator stands in for the N² block products. A `MatrixOp` inside a
+batching operator is not looked for.
 """
-reuses_optimized_normalop(op) = AbstractOperators.has_optimized_normalop(op) && !(op isa AbstractOperators.MatrixOp)
+reuses_optimized_normalop(op) = AbstractOperators.has_optimized_normalop(op) && !_forms_dense_gram(op)
+
+# Whether the normal operator `get_normal_op` forms for `op` is a dense Gram matrix: `op` is a
+# `MatrixOp`, or a wrapper whose `has_optimized_normalop` forwards to one.
+_forms_dense_gram(op) = false
+_forms_dense_gram(::AbstractOperators.MatrixOp) = true
+_forms_dense_gram(op::AbstractOperators.Scale) = _forms_dense_gram(op.A)
+_forms_dense_gram(op::AbstractOperators.AffineAdd) = _forms_dense_gram(op.A)
+_forms_dense_gram(op::AbstractOperators.Reshape) = _forms_dense_gram(op.A)
+_forms_dense_gram(op::AbstractOperators.Compose) = _forms_dense_gram(op.A[end])
 
 # `size(op, i)` is a plain size tuple for a single-block operator and a tuple of such
 # tuples for a block operator (`HCAT`, `VCAT`), so count the elements of either shape.
