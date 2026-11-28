@@ -32,7 +32,8 @@ an algorithm that already carries its step constant (`FISTA(; Lf)`, `POGM(; Lf)`
   where `x₀` is the initial guess. `ProximalAlgorithms`' own `tol` is absolute, which is why this
   one is not called `tol`. An `algorithm` constructed with its own `tol` (or `stop`) stops by that
   criterion instead, and setting `reltol` as well throws an `ArgumentError`. `0` disables the
-  tolerance test and `nothing` defers to the `algorithm`'s own stopping criterion.
+  tolerance test (CG and CGNR still stop at an exact solution, where their recurrence would
+  divide by a zero residual) and `nothing` defers to the `algorithm`'s own stopping criterion.
 
 - `on_iteration::C`: `nothing` (default) or a callback invoked once per solver iteration; see
   "Observing the iterations" below.

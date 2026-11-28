@@ -60,10 +60,16 @@ function _iterative_reconstruct_core(
         end
         if _uses_method_reltol(method, selected_algorithm)
             # Ristretto's `reltol` is relative to the initial estimate; ProximalAlgorithms' `tol` is
-            # absolute, and this is where the one is turned into the other.
-            tol = method.reltol == 0 ? 0 : max(ϵ * 10, method.reltol * _max_abs(x₀_or_x₀s))
-            stop =
+            # absolute, and this is where the one is turned into the other. `reltol = 0` runs
+            # `maxit` iterations even past an exact fixed point, which one step reaches when
+            # `𝒜ᴴ𝒜` is a multiple of the identity. A Krylov solver is the exception: its
+            # recurrence divides by the residual norm, so it still stops at an exact solution.
+            stop = if method.reltol == 0 && !_is_krylov_solver(selected_algorithm)
+                (_, _) -> false
+            else
+                tol = method.reltol == 0 ? 0 : max(ϵ * 10, method.reltol * _max_abs(x₀_or_x₀s))
                 (iter, state) -> ProximalAlgorithms.default_stopping_criterion(tol, iter, state)
+            end
             solver_kwargs = (; solver_kwargs..., stop)
         end
         # For n variables sharing the same operator 𝒜, the data term is ‖𝒜*(x₁+…+xₙ) - y‖², whose
