@@ -48,9 +48,8 @@ end
 
 Fill in algorithm defaults that depend on the model just built. `Lf`, when not `nothing`, is the
 Lipschitz-constant hint appropriate for the (possibly multi-variable) data term against the actual
-operator used to build the model -- `nothing` when the operator was left at its natural, non-unit norm
-(`disable_operator_normalization = true`), in which case the algorithm's own estimate against that
-operator is correct and no override is applied.
+operator the model was built with. It is `nothing` when the algorithm does not read one
+([`consumes_lf`](@ref)), and a constant the algorithm already carries is never overridden.
 """
 function patch_algorithm_with_default_values(
         algorithm::ProximalAlgorithms.IterativeAlgorithm{T}, Lf::Union{Nothing, Real} = nothing;
@@ -139,8 +138,10 @@ Whether this algorithm actually reads the `Lf` hint that
 solve anything.
 
 It is deliberately a mirror of the dispatch above, and lives beside it so the two cannot drift.
-Three of those methods use `Lf`: the forward-backward family takes it as a step size, and
-Douglas-Rachford derives `gamma = 1/Lf` from it. The `ADMMIteration` method does not, and neither
+Three of those methods use `Lf`: the forward-backward family takes it as a step size,
+Douglas-Rachford derives `gamma = 1/Lf` from it, and `AFBA` (`VuCondat`) takes it as `beta_f`.
+Each reads it only when the algorithm does not already carry that parameter (`Lf`, `gamma`,
+`beta_f`): a constant the caller supplied wins, and the estimate would be discarded. The `ADMMIteration` method does not, and neither
 does the generic fallback — ADMM with a fixed or adaptive penalty and an inner CG `x`-update has
 no Lipschitz step at all (`ProximalAlgorithms`' `admm.jl` has no `Lf` field), so the power
 iteration that produced the number was pure cost.
@@ -151,16 +152,18 @@ Measured, AMD EPYC 7352, 1 thread, `OPENBLAS_NUM_THREADS=1`, 2026-09-21: `estima
 size, and an `Lf` that is too small costs convergence.
 """
 consumes_lf(
-    ::ProximalAlgorithms.IterativeAlgorithm{
+    algorithm::ProximalAlgorithms.IterativeAlgorithm{
         <:Union{
             ProximalAlgorithms.ForwardBackwardIteration,
             ProximalAlgorithms.FastForwardBackwardIteration,
             ProximalAlgorithms.POGMIteration,
-            ProximalAlgorithms.DouglasRachfordIteration,
-            ProximalAlgorithms.AFBAIteration,
         },
     }
-) = true
+) = :Lf ∉ keys(algorithm.kwargs)
+consumes_lf(algorithm::ProximalAlgorithms.IterativeAlgorithm{ProximalAlgorithms.DouglasRachfordIteration}) =
+    :gamma ∉ keys(algorithm.kwargs)
+consumes_lf(algorithm::ProximalAlgorithms.IterativeAlgorithm{ProximalAlgorithms.AFBAIteration}) =
+    :beta_f ∉ keys(algorithm.kwargs)
 consumes_lf(algorithms::Tuple) = any(consumes_lf, algorithms)
 consumes_lf(::Any) = false
 

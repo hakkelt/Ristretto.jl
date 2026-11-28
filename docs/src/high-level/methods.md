@@ -52,7 +52,6 @@ IterativeReconstruction(
     fidelity = L2Loss(),
     signal_model = nothing,
     exact_opnorm = false,
-    disable_operator_normalization = false,
     maxit = 100,
     reltol = 1e-4,
 )
@@ -89,9 +88,9 @@ The `signal_model` keyword sets how the optimization variable maps to the image:
   `estimate_opnorm`. The estimate returns the upper end of a certified interval — a power
   iteration, which converges from below, paired with a closed-form upper bound — so it is a slight
   *over*-estimate, which costs convergence rate but never the safety of the step size.
-- `disable_operator_normalization`: Skip the $\|\mathcal{A}\|$ estimate and let the algorithm derive
-  its own step size. (The name predates the change described below — it no longer rescales
-  $\mathcal{A}$, because nothing does.)
+- A step constant set on the algorithm (`FISTA(; Lf)`, `POGM(; Lf)`, `DouglasRachford(; gamma)`,
+  `VuCondat(; beta_f)`) is used as given, and the $\|\mathcal{A}\|$ estimate is skipped. This
+  reuses a norm computed once, e.g. across a sweep over `λ` on one operator.
 
 #### Operator norm, step size and λ
 
@@ -150,8 +149,8 @@ spokes), landing 0.4 % and 3.2 % under the power estimate, which takes a 30-iter
 solve from 0.448 s to 0.253 s and from 2.73 s to 1.82 s at unchanged NRMSE. A few per cent is
 immaterial for a scale correction, where an order of magnitude is what matters; a step-size hint
 that is too small is not, which is why the power method still runs wherever $L$ *is* the step size.
-Either way the correction is skipped (keeping the bare adjoint) only when
-`disable_operator_normalization = true` is passed explicitly.
+The same stand-in scales the warm start of ADMM and of an algorithm given its own step constant;
+the default warm start is always scaled one way or the other.
 
 ADMM has no step size, but its penalty $\rho$ plays the same part: the $x$-update solves
 $(\mathcal{A}^*\mathcal{A} + \rho B^*B)\,x = \dots$, so $\rho$ only means something next to
@@ -166,8 +165,7 @@ This is the same as solving the normalized problem $\mathcal{A}/L$, $y/L$ with t
 recomputed — which leaves the effective `λ` unchanged — and measured the same to four digits of
 NRMSE, radial and Cartesian, at every `λ` tried. ADMM's default adaptive penalty, used when no
 `rho` is given, starts from 1 and adapts to the problem's scale by itself; starting it from
-$\|\mathcal{A}\|^2$ measured no better, so it is left alone. `disable_operator_normalization = true`
-also leaves a given `rho` as it is.
+$\|\mathcal{A}\|^2$ measured no better, so it is left alone.
 
 #### Signal Models (`ℳ`)
 

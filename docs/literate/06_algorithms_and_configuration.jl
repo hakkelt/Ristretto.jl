@@ -554,32 +554,22 @@ println("stage 2 NRMSE ", round(nrmse1(x_stage2), digits = 4))
 # | ADMM | **no** | its step is the penalty `ρ`, chosen adaptively; `Lf` is discarded |
 # | CG / CGNR | **no** | Krylov methods are scale invariant and derive everything themselves |
 #
-# Ristretto skips the estimate where it can prove nothing needs it — a *pure, unregularized* CG/CGNR
-# solve, which instead scales its warm start with a one-application Rayleigh-quotient proxy.
-# Everything else computes it, including ADMM, and that is not the waste it looks like: $L$ is
-# used for a second purpose the table above does not list. The default warm start is one
-# Landweber step, $x_0 = \mathcal{A}^*y/L^2$, because the bare adjoint is only on the image's
-# scale when $\mathcal{A}^*\mathcal{A} \approx I$. So an ADMM run spends the estimate on the
-# starting point rather than on a step size — and switching it off makes that run *slower*, not
-# faster, because the badly-scaled warm start costs more iterations than the estimate costs
-# milliseconds. The cell below measures exactly that.
+# Ristretto skips the estimate where nothing reads it: a *pure, unregularized* CG/CGNR solve, ADMM,
+# and an algorithm that already carries its own constant (see below). $L$ has a second use the
+# table does not list. The default warm start is one Landweber step, $x_0 = \mathcal{A}^*y/L^2$,
+# because the bare adjoint is only on the image's scale when $\mathcal{A}^*\mathcal{A} \approx I$;
+# for an uncompensated radial NFFT, $\mathcal{A}^*y$ is off by orders of magnitude. Where the
+# estimate is skipped, the warm start is divided by a one-application stand-in for
+# $\|\mathcal{A}\|^2$ instead, the Rayleigh quotient of $\mathcal{A}^*\mathcal{A}$ at
+# $\mathcal{A}^*y$, so the warm start is on the image's scale in every case. The cell below times
+# the estimate.
 
 𝒜 = get_encoding_operator(data)
 estimate_opnorm(𝒜)                                                       # warm up
 t_estimate = minimum(@elapsed(estimate_opnorm(𝒜)) for _ in 1:5)
 println("the operator-norm estimate costs ", round(1000 * t_estimate, digits = 1), " ms")
 
-for kwargs in ((;), (; disable_operator_normalization = true))
-    m = IterativeReconstruction(TotalVariation(5.0f-4); algorithm = ADMM(), maxit = 30, kwargs...)
-    x̂ = reconstruct(data, m)                              # warm up
-    t = minimum(@elapsed(reconstruct(data, m)) for _ in 1:3)
-    println(
-        rpad(isempty(kwargs) ? "ADMM, default" : "ADMM, no estimate", 20),
-        " NRMSE ", round(nrmse1(x̂), digits = 5), "   ", round(t, digits = 3), " s"
-    )
-end
-
-# ### The three options
+# ### The options
 #
 # **`exact_opnorm = true`** — replace `estimate_opnorm` with `LinearAlgebra.opnorm`, run to
 # convergence.
@@ -589,23 +579,11 @@ end
 # returns the upper end of that interval, so `1/Lf` is a slightly **smaller** step than the true
 # norm would give, which costs convergence rate but never safety.
 #
-# **Supplying the constant yourself** — `disable_operator_normalization` is not the only
-# alternative to estimating. Because Ristretto fills `Lf` in only when the algorithm does not already
-# carry one, an `Lf` you pass to the algorithm wins; combine it with
-# `disable_operator_normalization = true` and the estimate is skipped as well.
+# **Supplying the constant yourself** — Ristretto fills `Lf` in only when the algorithm does not
+# already carry one, so an `Lf` you pass to the algorithm (`gamma` for Douglas–Rachford,
+# `beta_f` for Vũ–Condat) wins, and the estimate is skipped.
 # *Costs* nothing, and *reach for it* whenever you already know $\|\mathcal{A}\|$ — a parameter
 # sweep over λ on one fixed operator computes it once and reuses it.
-#
-# **`disable_operator_normalization = true`** — skip the estimate and pass no `Lf`. The
-# forward-backward iteration then switches to `adaptive = true`: it seeds `γ` from its own cheap
-# lower bound on the smoothness constant and re-checks a descent condition every iteration,
-# halving `γ` whenever the check fails.
-# *Costs* one extra evaluation of the smooth term per iteration — the descent check — rather
-# than one power iteration up front, so it trades a fixed setup cost for a per-iteration one.
-# *Reach for it* for an operator whose norm you cannot estimate cheaply, or to check that a
-# suspicious step size is not the cause of a bad reconstruction.
-# For CG, CGNR and ADMM the setting is a no-op as far as the solve is concerned — they never use
-# `Lf` — so it only saves the estimate those runs would have discarded anyway.
 #
 # **The normal-operator substitution** is not a switch at all, but it is worth knowing about
 # because it decides how much a gradient costs. The model always carries the plain least-squares
@@ -628,7 +606,9 @@ end
 # wanted to read off $\tfrac12\|\mathcal{A}x - y\|^2$ itself.
 
 ## `Lf = n‖𝒜‖²` with n = 1: computed once here (the same `𝒜` as above), then handed to the
-## algorithm.
+## algorithm. Without the estimate the default warm start is divided by the Rayleigh-quotient
+## stand-in rather than by `L²`, so the warm start `𝒜'y / L²` is passed as well to start both runs
+## from the same point.
 L = estimate_opnorm(𝒜)
 println("‖A‖ = ", round(L, digits = 6))
 
@@ -637,18 +617,18 @@ x_manual = reconstruct(
     data,
     IterativeReconstruction(
         L1Wavelet(2.0f-3);
-        algorithm = POGM(Lf = L^2), disable_operator_normalization = true, maxit = 40
-    )
+        algorithm = POGM(Lf = L^2), maxit = 40
+    );
+    x₀ = (𝒜' * data.kspace_data) ./ L^2,
 )
-println("hand-supplied Lf reproduces the default run exactly: ", x_manual ≈ x_default)
+println("hand-supplied Lf reproduces the default run: ", x_manual ≈ x_default)
 
 #-
-## The three options on the Cartesian problem this tutorial has used throughout.
+## The two settings on the Cartesian problem this tutorial has used throughout.
 function compare_options(acq_data, err; maxit = 40)
     for (label, kwargs) in (
             ("default", (;)),
             ("exact_opnorm", (; exact_opnorm = true)),
-            ("no normalization", (; disable_operator_normalization = true)),
         )
         m = IterativeReconstruction(L1Wavelet(2.0f-3); maxit, kwargs...)
         reconstruct(acq_data, m)                           # warm up
@@ -662,7 +642,7 @@ end
 println("--- Cartesian, 128², 8 coils ---")
 compare_options(data, nrmse1)
 
-# The same three options on a **non-Cartesian** acquisition — radial, 200 golden-angle spokes of
+# The same two settings on a **non-Cartesian** acquisition — radial, 200 golden-angle spokes of
 # 256 samples over the same phantom and coils (tutorial 08 is where non-Cartesian encoding is
 # covered properly). This is also where the normal-operator substitution stops being a footnote:
 # for an NFFT the normal operator is a Toeplitz embedding, one FFT pair on a padded grid, where
@@ -694,24 +674,6 @@ compare_options(data_noncart, nrmse1; maxit = 30)
 # in the cell above; running the power iteration to convergence takes roughly an order of
 # magnitude longer, while the whole 40-iteration solve is only a couple of hundred
 # milliseconds. The setup, not the solve, is what grew.
-#
-# **Why "no normalization" costs extra time too, and where it goes.** Not to a longer setup —
-# there is none — but to the loop. Without `Lf` the iteration runs in adaptive mode and performs
-# a descent check every iteration, one extra evaluation of the smooth term each time. On the
-# Cartesian problem the check always passes and `γ` never actually shrinks (it stays close to the
-# `1/Lf` the estimate would have given), so the price is paid for information Ristretto could have
-# supplied once.
-#
-# **Why "no normalization" is a catastrophe on the radial problem, and what it is really telling
-# you.** That row's NRMSE is not a typo and it is not the solver failing: `‖𝒜‖` is used for a
-# *second* purpose, the default warm start `x₀ = 𝒜*y/L²`, and switching the estimate off switches
-# that scaling off with it. For a Cartesian FFT `𝒜*y` is already roughly on the image's scale and
-# nothing much happens. For an uncompensated radial NFFT it is not: here `‖𝒜*y‖ ≈ 5.2e7` against
-# `‖x‖ ≈ 25`, six orders of magnitude out, and thirty iterations starting from there get nowhere
-# near the solution. FISTA does exactly as badly, so this is not about which solver is in the
-# slot. The lesson is that `disable_operator_normalization` is not a pure "skip an estimate"
-# switch on non-Cartesian data — it also removes the one Landweber step that makes the adjoint a
-# usable starting point — and if that is what you want, supply `x₀` yourself.
 #
 # **Why the two settings differ in NRMSE at this budget.** Neither converges to a worse image —
 # they converge to the same one, at slightly different rates. The two calls return slightly
@@ -982,7 +944,7 @@ plot!(
 #
 # The method-owned parameters stay on the method and are deliberately *rejected* here rather
 # than ignored: `maxit`, `reltol`, `algorithm`, `on_iteration` (§3, §9), and the operator-norm
-# switches `exact_opnorm` and `disable_operator_normalization` (§7), all of which are
+# switch `exact_opnorm` (§7), all of which are
 # constructor keywords of `IterativeReconstruction`.
 
 config = ReconstructionConfig(;
