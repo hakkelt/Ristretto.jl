@@ -312,6 +312,10 @@ using RecursiveArrayTools: ArrayPartition
     for p in (1, 2, 3, 0, Inf, -Inf)
         @test norm(x, p) ≈ norm(xh, p)
     end
+    @test !iszero(x)
+    @test iszero(zero(x))
+    @test all(isfinite, x)
+    @test any(>(0.5f0), x) == any(>(0.5f0), xh)
     @test all(Array.(axpy!(2.0f0, x, copy(y)).x) .≈ collect(axpy!(2.0f0, xh, copy(yh)).x))
     @test all(Array.(axpby!(2.0f0, x, 0.5f0, copy(y)).x) .≈ collect(axpby!(2.0f0, xh, 0.5f0, copy(yh)).x))
 end
