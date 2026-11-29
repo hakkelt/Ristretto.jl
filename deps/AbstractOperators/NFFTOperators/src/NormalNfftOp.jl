@@ -115,11 +115,15 @@ function _toeplitz_kernel(op::NFFTOp{T, D, N, M, P, K}, shape_ext, frames) where
     w = _nfft_adapt(storage, reshape(Complex{T}.(collect(op.dcf)), J, frames))
     λ = similar(op.ksp_buffer, (shape_ext..., frames))
     mul!(λ, adjoint(p), w)
+    _release_plan!(p, storage)
     λ = circshift(λ, (shape_ext .÷ 2..., 0))
     _fft_once!(λ, D, op.threaded)
     λ ./= T(prod(shape_ext))
     return λ
 end
+
+# The plan made for the kernel is dropped right after; a host plan holds only memory.
+_release_plan!(p, storage) = nothing
 
 _fft_once!(λ::Array, D, threaded) = (FFTL.plan_fft!(λ, 1:D; threads = _fft_threads(threaded)) * λ; λ)
 
