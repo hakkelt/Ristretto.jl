@@ -34,23 +34,29 @@ nothing # hide
 ```
 Is your problem smooth (no L1, TV, etc.)?
 ├─ Yes → Is every term quadratic (data term, Tikhonov)?
-│   ├─ Yes → Use CGNR (Conjugate Gradient Normal Residual)
+│   ├─ Yes → Is the data term's operator square?
+│   │   ├─ Yes → Use CG (Conjugate Gradient)
+│   │   └─ No → Use CGNR (Conjugate Gradient Normal Residual)
 │   └─ No → Use LBFGS (an edge-preserving roughness penalty, say)
 └─ No → Does it have a single non-smooth regularizer whose operator W has a diagonal W Wᴴ* (e.g. wavelets, temporal Fourier)?
     ├─ Yes → Use POGM (Proximal Optimized Gradient Method)
     └─ No → Use ADMM (Alternating Direction Method of Multipliers)
+             DouglasRachford, last in the list, takes two proximable terms ADMM does not take
 ```
 
 *The condition is that the regularizer's operator `W` satisfies `W * W' = diag(d)` for some `d` (`is_AAc_diagonal` from `OperatorCore.jl`): then the proximal map of `g(W x)` has a closed form, so the term is a proximal term `g` of the algorithm. An orthogonal wavelet transform or a Fourier transform along time qualifies; a finite-difference operator (total variation) does not.
 
 ## ProximalAlgorithms.jl Interface
 
-Ristretto builds on [ProximalAlgorithms.jl](https://github.com/JuliaFirstOrder/ProximalAlgorithms.jl). All algorithms from that package can be used directly. There are four recommended algorithms for MRI reconstruction used by default in `reconstruct()`:
+Ristretto builds on [ProximalAlgorithms.jl](https://github.com/JuliaFirstOrder/ProximalAlgorithms.jl). All algorithms from that package can be used directly. There are six algorithms for MRI reconstruction used by default in `reconstruct()`, tried in this order:
+- `CG`: Conjugate Gradient for quadratic problems whose data term has a square operator
 - `CGNR`: Conjugate Gradient Normal Residual for quadratic problems
 - `LBFGS`: limited-memory BFGS for smooth, non-quadratic problems (`NCG` solves the same problems)
 - `POGM`: Proximal Optimized Gradient Method for a single non-smooth regularizer (`FISTA` solves the
   same problems and is one `algorithm = FISTA()` away)
 - `ADMM`: Alternating Direction Method of Multipliers for multiple regularizers
+- `DouglasRachford`: Douglas-Rachford splitting for two proximable terms, the fallback for a
+  problem none of the others takes
 
 All algorithms from this library share a common interface with the following parameters:
 * `maxit::Int`: maximum number of iteration
