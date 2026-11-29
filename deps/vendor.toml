@@ -300,6 +300,13 @@ parent = "perf/threads-native-kernels"
 pr = "hakkelt/AbstractOperators.jl#50"
 
 # The 2-D and 3-D filter-bank wavelet transforms split each stage's lines across threads.
+# FIXED_OPERATOR lets the operator of one batch element reuse a non-thread-safe operator, as
+# the coils of a cine frame share their frame's FFT; it refuses only sharing across elements.
+[[AbstractOperators.stack]]
+branch = "fix/fixed-operator-shared-within-element"
+parent = "unified-threading"
+pr = ""
+
 [[AbstractOperators.stack]]
 branch = "perf/wavelet-threads"
 parent = "unified-threading"
