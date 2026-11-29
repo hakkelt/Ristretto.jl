@@ -29,6 +29,9 @@ Base.all(f, x::DevicePartition) = all(xi -> all(f, xi), x.x)
 Base.all(f::Function, x::DevicePartition) = all(xi -> all(f, xi), x.x)
 Base.any(f, x::DevicePartition) = any(xi -> any(f, xi), x.x)
 Base.any(f::Function, x::DevicePartition) = any(xi -> any(f, xi), x.x)
+# `all(x)` and `any(x)` of an array do not go through the two-argument form.
+Base.all(x::DevicePartition) = all(all, x.x)
+Base.any(x::DevicePartition) = any(any, x.x)
 
 LinearAlgebra.norm(x::DevicePartition) = sqrt(sum(xi -> LinearAlgebra.norm(xi)^2, x.x))
 
