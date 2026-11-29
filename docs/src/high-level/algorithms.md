@@ -434,7 +434,9 @@ nothing # hide
 
 ### Convergence Tolerance
 
-`reltol` controls early stopping; `reltol = 0` disables it.
+`reltol` controls early stopping; `reltol = 0` disables it, so the solve runs exactly `maxit`
+iterations. CG and CGNR are the exception: they still stop at an exact solution, where their
+recurrence would divide by a zero residual.
 
 Ristretto's tolerance is **relative**, which is why it is called `reltol`: the absolute threshold handed
 to the solver is `max(10*eps, reltol * maximum(abs, x₀))`. `ProximalAlgorithms`' own `tol`, on the
