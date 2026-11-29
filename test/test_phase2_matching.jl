@@ -317,6 +317,7 @@ end
     @test prepared[:AHA] * ones(5) ≈ As' * (As * ones(5))
     @test !haskey(Dict(SO_M.prepare(term, without_aha, vars)...), :AHA)
     @test !haskey(Dict(SO_M._dry_run(() -> SO_M.prepare(term, with_aha, vars))...), :AHA)
+end
 
 # AFBA steps on a smooth term with its gradient's Lipschitz constant `beta_f`, which no parse
 # supplies, so auto-selection must not hand it one: `ls(x - b)` fits its `f` slot, and
