@@ -90,7 +90,7 @@ prune = [
 [[NFFT.stack]]
 branch = "feat/frame-nodes"
 parent = ""
-pr = ""
+pr = "hakkelt/NFFT.jl#4"
 
 [AbstractOperators]
 fork = "https://github.com/hakkelt/AbstractOperators.jl.git"
@@ -197,7 +197,7 @@ pr = "hakkelt/AbstractOperators.jl#10"
 [[AbstractOperators.stack]]
 branch = "fix/compose-aac-diagonal"
 parent = "unified-threading"
-pr = ""
+pr = "hakkelt/AbstractOperators.jl#67"
 
 [[AbstractOperators.stack]]
 branch = "s2-alternate-sign-hoisted-kernel"
@@ -231,7 +231,7 @@ pr = "hakkelt/AbstractOperators.jl#21"
 [[AbstractOperators.stack]]
 branch = "chore/nested-threading-0.2"
 parent = "unified-threading"
-pr = ""
+pr = "hakkelt/AbstractOperators.jl#68"
 
 # `unified-threading` owns the FFTW size policy, and its PR is open against the real upstream, so
 # the policy's own bugfix cannot be another commit there -- hence a branch of its own, stacked on
