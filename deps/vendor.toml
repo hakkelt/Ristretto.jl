@@ -90,7 +90,7 @@ prefix = "deps/AbstractOperators"
 prune = [
     "test", "*/test", "docs", "*/docs", "benchmark", "*/benchmark",
     "ext/LinearMapsExt.jl", "ext/GpuExt/AGENTS.md", "ext/GpuExt/CLAUDE.md",
-    "FFTWOperators/ext/AcceleratedDCTsExt.jl", "DSPOperators/ext",
+    "DSPOperators/ext",
     "WaveletOperators/ext",
     ".github", ".claude", ".temp", "logo",
     "AGENTS.md", "CLAUDE.md", "Manifest.toml", "*/Manifest.toml",
@@ -475,6 +475,13 @@ pr = ""
 [[AbstractOperators.stack]]
 branch = "feat/nfft-1.0"
 parent = "perf/gpu-nfft-batched"
+pr = ""
+
+# The FFTWOperators transforms (DFT, RDFT, IRDFT, DCT, IDCT) planned with FFTL instead of FFTW,
+# which also gives the DCT a device plan. FFTL arrives with `feat/nfft-1.0`, so it is stacked there.
+[[AbstractOperators.stack]]
+branch = "feat/fftl-transforms"
+parent = "feat/nfft-1.0"
 pr = ""
 
 [ProximalOperators]
