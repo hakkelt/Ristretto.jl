@@ -63,46 +63,42 @@ index 2239a6f..6acf4b1 100644
      allocate_in_codomain,
      domain_array_type,
 diff --git a/deps/AbstractOperators/NFFTOperators/ext/NFFTOperatorsGPUArraysExt.jl b/deps/AbstractOperators/NFFTOperators/ext/NFFTOperatorsGPUArraysExt.jl
-index 3e1f4b1..c3fa432 100644
+index a19bb0e..9f23758 100644
 --- a/deps/AbstractOperators/NFFTOperators/ext/NFFTOperatorsGPUArraysExt.jl
 +++ b/deps/AbstractOperators/NFFTOperators/ext/NFFTOperatorsGPUArraysExt.jl
-@@ -1,9 +1,9 @@
+@@ -1,7 +1,7 @@
  module NFFTOperatorsGPUArraysExt
  
 -using NFFTOperators
--import NFFTOperators: _nfft_plan, _nfft_adapt, NFFTOp, _toeplitz_kernel, _nodes, _first_plan
--import NFFTOperators.NFFT: NFFT
--import NFFTOperators: FFTW
+-import NFFTOperators: _nfft_adapt, _embedding_fft_plans, _fft_once!
 +using ..NFFTOperators
-+import ..NFFTOperators: _nfft_plan, _nfft_adapt, NFFTOp, _toeplitz_kernel, _nodes, _first_plan
-+import ..NFFTOperators.NFFT: NFFT
-+import ..NFFTOperators: FFTW
++import ..NFFTOperators: _nfft_adapt, _embedding_fft_plans, _fft_once!
  using GPUArrays
  using Adapt
- using LinearAlgebra: mul!
+ using AbstractFFTs: plan_fft!, plan_bfft!
 diff --git a/deps/AbstractOperators/NFFTOperators/src/NFFTOperators.jl b/deps/AbstractOperators/NFFTOperators/src/NFFTOperators.jl
-index 50791eb..2fd5afd 100644
+index f56f8b3..03403c9 100644
 --- a/deps/AbstractOperators/NFFTOperators/src/NFFTOperators.jl
 +++ b/deps/AbstractOperators/NFFTOperators/src/NFFTOperators.jl
-@@ -3,14 +3,14 @@ module NFFTOperators
+@@ -3,13 +3,13 @@ module NFFTOperators
  export NFFTOp
  
  using LinearAlgebra
 -using AbstractOperators
 +using ..AbstractOperators
  using FastBroadcast
- using NestedThreading: with_threads_enabled, with_threads_disabled
  import LinearAlgebra: mul!
  import Base: size
 -import NFFT: NFFT
-+import ..NFFT: NFFT
- import NFFTTools: NFFTTools
+-import NFFTTools: NFFTTools
 -import AbstractOperators:
++import ..NFFT: NFFT
++import ..NFFTTools: NFFTTools
 +import ..AbstractOperators:
      domain_type,
      codomain_type,
      fun_name,
-@@ -24,6 +24,7 @@ import AbstractOperators:
+@@ -23,6 +23,7 @@ import AbstractOperators:
      supports_threading,
      _resolve_threaded,
      is_thread_safe,
