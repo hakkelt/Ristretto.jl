@@ -176,6 +176,12 @@ end
     # Loads every GPU backend the machine has (JLArrays always, a CPU OpenCL runtime when one is
     # installed, CUDA and friends where a device is present) into this test process, which makes
     # `RistrettoGPUExt` load too.
+    #
+    # KernelAbstractions runs CPU kernels (JLArrays' among them) on PoCL, whose CPU driver starts
+    # one thread per core of the machine whatever the process's CPU affinity: 96 threads per test
+    # process on a 96-core node, enough to reach a per-user task limit. It reads this cap when its
+    # first kernel runs.
+    get!(ENV, "POCL_MAX_PTHREAD_COUNT", string(Threads.nthreads()))
     using GPUEnv
     GPUEnv.activate(; include_cpu_backends = true, persist = true)
 end
