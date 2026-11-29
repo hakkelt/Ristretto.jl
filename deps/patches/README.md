@@ -27,6 +27,8 @@ Only what vendoring itself forces. Today that is:
   whose only implementation needs it, is vendored.
 - **The vendored `[sources]` paths**, pointing at the sibling copies under `deps/` rather than at
   a developer's own checkouts.
+- **A pruned precompile workload, no longer included.** NFFT's workload compiles every window
+  width and precision; in a submodule it would all be stored in Ristretto's package image.
 
 Nothing else. Three destinations exist for a change found while developing Ristretto, and the patch is
 none of them:

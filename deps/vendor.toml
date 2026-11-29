@@ -72,6 +72,10 @@ prune = [
     "test", "lib/*/test", "lib/*/ext", "docs", "benchmark", "bindings", "libnfftjl",
     ".github", ".buildkite", "NFFT.bib", "Manifest.toml", "*/Manifest.toml",
     "ext/NFFTFFTAExt.jl", "ext/NFFTFFTWExt.jl", "ext/NFFTSparseArraysExt.jl",
+    # NFFT's precompile workload covers every window width, both windows and both precisions in
+    # 1-3D; vendored, all of it would be stored in Ristretto's package image (~65 MiB of 176).
+    # Ristretto's own workload compiles the plans its reconstructions use.
+    "src/precompile.jl",
 ]
 
 # Per-frame nodes (`frames = F`): one plan for a stack whose trailing frames each have their own

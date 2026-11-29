@@ -29,7 +29,7 @@ index 110bbcd..6cc0303 100644
  using LinearAlgebra: adjoint, mul!
  
 diff --git a/deps/NFFT/src/NFFT.jl b/deps/NFFT/src/NFFT.jl
-index 73e5c13..e047ade 100644
+index 73e5c13..d9ea6fd 100644
 --- a/deps/NFFT/src/NFFT.jl
 +++ b/deps/NFFT/src/NFFT.jl
 @@ -5,7 +5,7 @@ using FFTL
@@ -41,3 +41,11 @@ index 73e5c13..e047ade 100644
  
  export NFFTBackend, NFFTPlan, NFCTPlan, NFSTPlan, RNFFTPlan, NNFFTPlan, NDFTPlan, NDCTPlan, NDSTPlan, NNDFTPlan
  export AbstractWindow, KaiserBessel, ExpSemicircle, CustomWindow
+@@ -39,7 +39,6 @@ include("plans.jl")
+ include("frames.jl")
+ include("nnfft.jl")
+ include("direct.jl")
+-include("precompile.jl")
+ 
+ function __init__()
+   activate!()
