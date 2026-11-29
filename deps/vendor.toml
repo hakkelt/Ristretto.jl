@@ -465,7 +465,7 @@ pr = "hakkelt/AbstractOperators.jl#61"
 [[AbstractOperators.stack]]
 branch = "chore/ka-0.10"
 parent = "unified-threading"
-pr = ""
+pr = "hakkelt/AbstractOperators.jl#62"
 
 # NFFTOperators on NFFT.jl 1.0: one plan per operator for the coil/frame stack (batch `dims` and
 # per-frame `frames`), `reltol` instead of the gridding parameters, FFTL for the Toeplitz
@@ -475,14 +475,14 @@ pr = ""
 [[AbstractOperators.stack]]
 branch = "feat/nfft-1.0"
 parent = "perf/gpu-nfft-batched"
-pr = ""
+pr = "hakkelt/AbstractOperators.jl#63"
 
 # The FFTWOperators transforms (DFT, RDFT, IRDFT, DCT, IDCT) planned with FFTL instead of FFTW,
 # which also gives the DCT a device plan. FFTL arrives with `feat/nfft-1.0`, so it is stacked there.
 [[AbstractOperators.stack]]
 branch = "feat/fftl-transforms"
 parent = "feat/nfft-1.0"
-pr = ""
+pr = "hakkelt/AbstractOperators.jl#64"
 
 [ProximalOperators]
 fork = "https://github.com/hakkelt/ProximalOperators.jl.git"
