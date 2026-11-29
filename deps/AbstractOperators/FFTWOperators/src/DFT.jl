@@ -21,22 +21,21 @@ Arguments:
   If `dim_in` is a type, it specifies the type of the input array.
 - `x`: An input array. If provided, the dimensions of `x` will be used as `dim_in`.
 - `dims`: The dimensions over which to perform the Fourier Transform. Defaults to all dimensions of `x`.
-- `flags`: FFTW flags for the plan. Defaults to `FFTW.ESTIMATE`.
+- `flags`, `timelimit`: accepted for compatibility with FFTW.jl's planner keywords and ignored:
+  FFTL builds the same plan whatever the flags.
 - `normalization`: The normalization scheme to use. The options are:
     - `UNNORMALIZED`: No normalization is applied (default).
     - `ORTHO`: Orthogonal normalization, scaling by `1/sqrt(N)` both forward and backward transforms.
     - `FORWARD`: Forward normalization, scaling by `1/N`.
     - `BACKWARD`: Backward normalization, scaling by `1/N`.
-- `timelimit`: The maximum time in seconds to spend on planning the FFT. Defaults to `Inf`, which means no time limit.
-  If set to a finite value, the plan will be created within that time limit, potentially resulting in a less optimal plan.
 - `num_threads`: The number of threads to use for the FFT. Defaults to the number of threads available in Julia.
   It should be set to 1 for single-threaded execution (e.g., when using within a `@threads` block).
 - `threaded`: The package-wide spelling of the same choice: `true` uses the available Julia
-  threads, `false` uses one. `num_threads` wins if both are given. FFTW is a counted thread
-  pool, so this is fixed when the plan is built and reported back by `is_threaded`.
+  threads, `false` uses one. `num_threads` wins if both are given. The thread count is part
+  of the plan, so it is fixed when the plan is built and reported back by `is_threaded`.
 
 ```jldoctest
-julia> using FFTW, FFTWOperators
+julia> using FFTL, FFTWOperators
 
 julia> DFT(Complex{Float64},(10,10))
 ℱ  ℂ^(10, 10) -> ℂ^(10, 10)
@@ -47,7 +46,7 @@ julia> DFT(10,10)
 julia> op = DFT(ones(3))
 ℱ  ℝ^3 -> ℂ^3
 
-julia> op*ones(3) ≈ FFTW.fft(ones(3))
+julia> op*ones(3) ≈ FFTL.fft(ones(3))
 true
 ```
 """
@@ -57,12 +56,11 @@ struct DFT{N, C, D, Dir, S, T1 <: AbstractFFTs.Plan, T2 <: AbstractFFTs.Plan, R}
     At::T2
     normalization::Normalization
     scale::R
-    # The thread count the FFTW plans were built with. FFTW is a *counted* pool: threading
-    # is a property of the plan, decided at construction, not of the `mul!` loop -- so it
-    # is recorded rather than switchable, and `is_threaded` reads it back.
+    # The thread count the plans were built with. Threading is a property of the plan,
+    # decided at construction, not of the `mul!` loop -- so it is recorded rather than
+    # switchable, and `is_threaded` reads it back.
     num_threads::Int
-    # Recorded so that `_copy_operator_impl`'s replanning path (storage/thread-count change)
-    # reproduces the same plan quality instead of silently falling back to FFTW.ESTIMATE.
+    # The planner keywords the operator was built with, passed on when a copy replans.
     flags::UInt32
     timelimit::Float64
 end
@@ -86,17 +84,16 @@ Arguments:
     - `ORTHO`: Orthogonal normalization, scaling by `1/sqrt(N)` both forward and backward transforms.
     - `FORWARD`: Forward normalization, scaling by `1/N`.
     - `BACKWARD`: Backward normalization, scaling by `1/N` (default).
-- `flags`: FFTW flags for the plan. Defaults to `FFTW.ESTIMATE`.
-- `timelimit`: The maximum time in seconds to spend on planning the FFT. Defaults to `Inf`, which means no time limit.
-  If set to a finite value, the plan will be created within that time limit, potentially resulting in a less optimal plan.
+- `flags`, `timelimit`: accepted for compatibility with FFTW.jl's planner keywords and ignored:
+  FFTL builds the same plan whatever the flags.
 - `num_threads`: The number of threads to use for the FFT. Defaults to the number of threads available in Julia.
   It should be set to 1 for single-threaded execution (e.g., when using within a `@threads` block).
 - `threaded`: The package-wide spelling of the same choice: `true` uses the available Julia
-  threads, `false` uses one. `num_threads` wins if both are given. FFTW is a counted thread
-  pool, so this is fixed when the plan is built and reported back by `is_threaded`.
+  threads, `false` uses one. `num_threads` wins if both are given. The thread count is part
+  of the plan, so it is fixed when the plan is built and reported back by `is_threaded`.
 
 ```jldoctest
-julia> using FFTW, FFTWOperators
+julia> using FFTL, FFTWOperators
 
 julia> IDFT(Complex{Float64},(10,10))
 ℱ⁻¹  ℂ^(10, 10) -> ℂ^(10, 10)
@@ -107,7 +104,7 @@ julia> IDFT(10,10)
 julia> op = IDFT(ones(ComplexF64, 3))
 ℱ⁻¹  ℂ^3 -> ℂ^3
 
-julia> op*ones(ComplexF64, 3) ≈ FFTW.ifft(ones(ComplexF64, 3))
+julia> op*ones(ComplexF64, 3) ≈ FFTL.ifft(ones(ComplexF64, 3))
 true
 
 ```
@@ -120,7 +117,7 @@ function DFT(
         dim_in::NTuple{N, Int},
         dims = 1:N;
         normalization::Normalization = UNNORMALIZED,
-        flags = FFTW.ESTIMATE,
+        flags = FFTL.ESTIMATE,
         timelimit = Inf,
         num_threads = nothing,
         threaded::Bool = true,
@@ -132,16 +129,15 @@ function DFT(
         x::AbstractArray{D, N},
         dims = 1:ndims(x);
         normalization::Normalization = UNNORMALIZED,
-        flags = FFTW.ESTIMATE,
+        flags = FFTL.ESTIMATE,
         timelimit = Inf,
         num_threads = nothing,
         threaded::Bool = true,
     ) where {N, D <: Real}
     x = similar(x, Complex{D})
     num_threads = _fftw_num_threads(:c2c, num_threads, threaded, x)
-    A, At = _with_fftw_threads(num_threads) do
-        plan_fft(x, dims; flags, timelimit), plan_bfft(x, dims; flags, timelimit)
-    end
+    A = plan_fft(x, dims; threads = num_threads)
+    At = plan_bfft(x, dims; threads = num_threads)
     S = typeof(x isa SubArray ? parent(x) : x).name.wrapper
     dims = tuple(dims...)
     scaling = _dft_scaling(size(x), dims, normalization)
@@ -154,18 +150,14 @@ function DFT(
         x::AbstractArray{D, N},
         dims = 1:ndims(x);
         normalization::Normalization = UNNORMALIZED,
-        flags = FFTW.ESTIMATE,
+        flags = FFTL.ESTIMATE,
         timelimit = Inf,
         num_threads = nothing,
         threaded::Bool = true,
     ) where {N, D <: Complex}
-    if flags != FFTW.ESTIMATE
-        x = similar(x) # FFTW.MEASURE and FFTW.PATIENT may cause the input array to be modified
-    end
     num_threads = _fftw_num_threads(:c2c, num_threads, threaded, x)
-    A, At = _with_fftw_threads(num_threads) do
-        plan_fft(x, dims; flags, timelimit), plan_bfft(x, dims; flags, timelimit)
-    end
+    A = plan_fft(x, dims; threads = num_threads)
+    At = plan_bfft(x, dims; threads = num_threads)
     S = typeof(x isa SubArray ? parent(x) : x).name.wrapper
     dims = tuple(dims...)
     scaling = _dft_scaling(size(x), dims, normalization)
@@ -179,7 +171,7 @@ function DFT(
         dim_in::NTuple{N, Int},
         dims = 1:N;
         normalization::Normalization = UNNORMALIZED,
-        flags = FFTW.ESTIMATE,
+        flags = FFTL.ESTIMATE,
         timelimit = Inf,
         num_threads = nothing,
         threaded::Bool = true,
@@ -189,7 +181,7 @@ end
 function DFT(
         dim_in::Vararg{Int};
         normalization::Normalization = UNNORMALIZED,
-        flags = FFTW.ESTIMATE,
+        flags = FFTL.ESTIMATE,
         timelimit = Inf,
         num_threads = nothing,
         threaded::Bool = true,
@@ -200,7 +192,7 @@ function DFT(
         T::Type,
         dim_in::Vararg{Int};
         normalization::Normalization = UNNORMALIZED,
-        flags = FFTW.ESTIMATE,
+        flags = FFTL.ESTIMATE,
         timelimit = Inf,
         num_threads = nothing,
         threaded::Bool = true,
@@ -214,7 +206,7 @@ function IDFT(
         dim_in::NTuple{N, Int},
         dims = 1:N;
         normalization::Normalization = BACKWARD,
-        flags = FFTW.ESTIMATE,
+        flags = FFTL.ESTIMATE,
         timelimit = Inf,
         num_threads = nothing,
         threaded::Bool = true,
@@ -227,7 +219,7 @@ function IDFT(
         x::AbstractArray{D, N},
         dims = 1:ndims(x);
         normalization::Normalization = BACKWARD,
-        flags = FFTW.ESTIMATE,
+        flags = FFTL.ESTIMATE,
         timelimit = Inf,
         num_threads = nothing,
         threaded::Bool = true,
@@ -240,7 +232,7 @@ function IDFT(
         dim_in::NTuple{N, Int},
         dims = 1:N;
         normalization::Normalization = BACKWARD,
-        flags = FFTW.ESTIMATE,
+        flags = FFTL.ESTIMATE,
         timelimit = Inf,
         num_threads = nothing,
         threaded::Bool = true,
@@ -250,7 +242,7 @@ end
 function IDFT(
         dim_in::Vararg{Int};
         normalization::Normalization = BACKWARD,
-        flags = FFTW.ESTIMATE,
+        flags = FFTL.ESTIMATE,
         timelimit = Inf,
         num_threads = nothing,
         threaded::Bool = true,
@@ -261,7 +253,7 @@ function IDFT(
         T::Type,
         dim_in::Vararg{Int};
         normalization::Normalization = BACKWARD,
-        flags = FFTW.ESTIMATE,
+        flags = FFTL.ESTIMATE,
         timelimit = Inf,
         num_threads = nothing,
         threaded::Bool = true,
@@ -325,7 +317,8 @@ fun_name(A::AdjointOperator{<:DFT}) = A.A.normalization == UNNORMALIZED ? "ℱ�
 
 domain_type(::DFT{N, C, D}) where {N, C, D} = D
 codomain_type(::DFT{N, C, D}) where {N, C, D} = C
-is_thread_safe(::DFT) = true
+# An FFTL plan keeps its work buffers, so two tasks must not run one plan at once.
+is_thread_safe(::DFT) = false
 
 is_AcA_diagonal(L::DFT) = true
 is_AAc_diagonal(L::DFT) = true
@@ -397,7 +390,7 @@ end
 """
 	_scale_output!(y, scale, threaded)
 
-Divide `y` by the normalization `scale` in place, on the threads the FFTW plan uses.
+Divide `y` by the normalization `scale` in place, on the threads the plan uses.
 
 The normalization is a separate memory-bound pass over the whole output. Left serial behind a
 threaded plan, it becomes the part that stops scaling. On a 128²×8×30 `ComplexF32` cine adjoint,
@@ -455,12 +448,10 @@ function _copy_operator_impl(
         op::DFT{N, C, D, Dir, S, T1, T2, R}; storage_type = nothing, threaded = nothing
     ) where {N, C, D, Dir, S, T1, T2, R}
     new_threaded = threaded === nothing ? is_threaded(op) : threaded
-    if storage_type === nothing && new_threaded == is_threaded(op)
-        # The struct is immutable and its plans hold no per-call scratch, so a copy would
-        # be `===` to `op` anyway.
-        return op
-    end
-    # Changing the storage type or thread count means replanning. The prototype must use
+    # A copy always gets plans of its own: a plan carries its work buffers, and a copy exists to
+    # run beside the original. Keeping the thread count keeps an explicit `num_threads` too.
+    num_threads = new_threaded == is_threaded(op) ? op.num_threads : nothing
+    # The prototype must use
     # the *domain* element type -- type parameter `D`, not the codomain `C`: for a
     # real-input DFT they differ (`C == Complex{D}`), and planning from `C` would silently
     # produce an operator with a complex domain. There is no persistent data to carry over
@@ -469,7 +460,7 @@ function _copy_operator_impl(
     new_storage = storage_type === nothing ? S : storage_type
     return DFT(
         similar(new_storage{D}, op.dim_in), Dir;
-        normalization = op.normalization, threaded = new_threaded,
+        normalization = op.normalization, threaded = new_threaded, num_threads,
         flags = op.flags, timelimit = op.timelimit,
     )
 end

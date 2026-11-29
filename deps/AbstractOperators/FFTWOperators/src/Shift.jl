@@ -7,7 +7,7 @@ abstract type ShiftOp <: LinearOperator end
     FFTShift([T::Type=Float64,] dim_in::Tuple, [dirs])
     FFTShift(dim_in...)
 
-Creates a `LinearOperator` that permutes the array like `FFTW.fftshift` over the given `dirs`.
+Creates a `LinearOperator` that permutes the array like `fftshift` over the given `dirs`.
 `dirs` must contain at least one dimension; each must be within `1:length(dim_in)`.
 
 ```jldoctest
@@ -40,7 +40,7 @@ end
     IFFTShift([T::Type=Float64,] dim_in::Tuple, [dirs])
     IFFTShift(dim_in...)
 
-Creates a `LinearOperator` that permutes the array like `FFTW.ifftshift` over `dirs`.
+Creates a `LinearOperator` that permutes the array like `ifftshift` over `dirs`.
 `dirs` must contain at least one dimension; each must be within `1:length(dim_in)`.
 
 ```jldoctest
@@ -242,22 +242,22 @@ end
 
 function mul!(y::AbstractArray, L::FFTShift, b::AbstractArray)
     check(y, L, b)
-    return FFTW.fftshift!(y, b, L.dirs)
+    return fftshift!(y, b, L.dirs)
 end
 
 function mul!(y::AbstractArray, L::IFFTShift, b::AbstractArray)
     check(y, L, b)
-    return FFTW.ifftshift!(y, b, L.dirs)
+    return ifftshift!(y, b, L.dirs)
 end
 
 function mul!(y::AbstractArray, L::AdjointOperator{<:FFTShift}, b::AbstractArray)
     check(y, L, b)
-    return FFTW.ifftshift!(y, b, L.A.dirs)
+    return ifftshift!(y, b, L.A.dirs)
 end
 
 function mul!(y::AbstractArray, L::AdjointOperator{<:IFFTShift}, b::AbstractArray)
     check(y, L, b)
-    return FFTW.fftshift!(y, b, L.A.dirs)
+    return fftshift!(y, b, L.A.dirs)
 end
 
 """
@@ -553,7 +553,7 @@ end
 
 # Out of place every element of `y` must be written whatever its sign, so — unlike the in-place
 # kernel — there is no half pass to be had and the loop stays contiguous, the sign coming from a
-# branchless select. Against the previous splatted-`CartesianIndex` loop this is 6.4x on the
+# branchless select. This is 6.4x as fast as a loop over splatted `CartesianIndex`es on the
 # dynamic case, serial (measured, AMD EPYC 7352, ComplexF32, 2026-09-20).
 @inline function _alt_column_linear!(
         y::AbstractArray, x::AbstractArray, ::Val{IN1}, neg::Bool,
@@ -899,26 +899,26 @@ the shift is kept.
 
 # Examples
 ```jldoctest
-julia> using FFTWOperators, FFTW
+julia> using FFTWOperators, FFTL
 
 julia> x = rand(15);
 
 julia> F = fftshift_op(DFT(15); domain_shifts=(1,)) # 15 is odd, so the shift becomes a phase ramp (╲)
 ╲*ℱ  ℝ^15 -> ℂ^15
 
-julia> F * x ≈ FFTW.fft(FFTW.fftshift(x))
+julia> F * x ≈ FFTL.fft(FFTL.fftshift(x))
 true
 
 julia> F = fftshift_op(DFT(15); codomain_shifts=(1,))
 ⇉*ℱ  ℝ^15 -> ℂ^15
 
-julia> F * x ≈ FFTW.fftshift(FFTW.fft(x))
+julia> F * x ≈ FFTL.fftshift(FFTL.fft(x))
 true
 
 julia> F = fftshift_op(DFT(15); domain_shifts=(1,), codomain_shifts=(1,))
 Π  ℝ^15 -> ℂ^15
 
-julia> F * x ≈ FFTW.fftshift(FFTW.fft(FFTW.fftshift(x)))
+julia> F * x ≈ FFTL.fftshift(FFTL.fft(FFTL.fftshift(x)))
 true
 
 julia> F = fftshift_op(DFT(16); codomain_shifts=(1,)) # note that 16 is even, so we get a SignAlternation (±)
@@ -944,26 +944,26 @@ the shift is kept.
 
 # Examples
 ```jldoctest
-julia> using FFTWOperators, FFTW
+julia> using FFTWOperators, FFTL
 
 julia> x = rand(ComplexF64, 15);
 
 julia> F = ifftshift_op(IDFT(15); domain_shifts=(1,))
 ╲*ℱ⁻¹  ℂ^15 -> ℂ^15
 
-julia> F * x ≈ FFTW.ifft(FFTW.ifftshift(x))
+julia> F * x ≈ FFTL.ifft(FFTL.ifftshift(x))
 true
 
 julia> F = ifftshift_op(IDFT(15); codomain_shifts=(1,))
 ℱ⁻¹*╲  ℂ^15 -> ℂ^15
 
-julia> F * x ≈ FFTW.ifftshift(FFTW.ifft(x))
+julia> F * x ≈ FFTL.ifftshift(FFTL.ifft(x))
 true
 
 julia> F = ifftshift_op(IDFT(15); domain_shifts=(1,), codomain_shifts=(1,))
 Π  ℂ^15 -> ℂ^15
 
-julia> F * x ≈ FFTW.ifftshift(FFTW.ifft(FFTW.ifftshift(x)))
+julia> F * x ≈ FFTL.ifftshift(FFTL.ifft(FFTL.ifftshift(x)))
 true
 
 julia> F = ifftshift_op(IDFT(16); codomain_shifts=(1,)) # note that 16 is even, so we get a SignAlternation (±)
@@ -998,15 +998,13 @@ are serial/threaded, so above 1 threading pays:
 uses. `dirs = (2,)` sets it: alternating a dimension other than the first makes whole columns
 uniform, so the kernel's per-column work is a plain scale and there is less of it to spread.
 
-The earlier revision of this table was measured on one-dimensional inputs only, and put the
-threshold at 2^14 on 4.15x at that size. A vector is the one shape that never enters the
-multi-column loop -- it takes the single-column `@batch` kernels instead -- so the sweep never
-exercised the path that carries every real array, and did not see that that path was slower
-threaded than serial at *any* size. The columns above marked `N x N x 8` are that path.
+A vector is the one shape that never enters the multi-column loop -- it takes the
+single-column `@batch` kernels instead -- so the vector column alone would put the threshold at
+2^14, where the multi-column loop that carries every real array is still slower threaded. The
+other columns are that loop.
 
-The shared `THRESHOLD_MEMORY_BOUND` this used to return is 2^18 -- four times too high -- which
-switched threading off for whole classes of real problem: MRT's dynamic encoding operator is
-2^17 elements and was running the alternation on one thread.
+The shared `THRESHOLD_MEMORY_BOUND` (2^18) is four times too high for this operator: it would
+keep a 2^17-element alternation, the size of a dynamic MRI encoding operator, on one thread.
 """
 threading_threshold(::Type{<:SignAlternation}) = 2^16
 is_threaded(::SignAlternation{T, N, M, Th}) where {T, N, M, Th} = Th
