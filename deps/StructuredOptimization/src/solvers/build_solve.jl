@@ -212,10 +212,9 @@ Why `terms` could not be parsed for `what` (a solver type name, or a phrase desc
 set of solvers), naming each unparseable term and the property that blocked it.
 
 `solve` prints the full `print_diagnostics` report before failing, but the report goes to
-stdout and is lost to a caller that catches the error. PLAN.md 2.4 asks for a *rejecting*
-ruleset, so the message itself has to carry the term's `repr` and the failed DCP-style
-property — that is the difference between a caught error a program can act on and one it
-can only re-raise.
+stdout and is lost to a caller that catches the error. The message itself therefore carries
+the term's `repr` and the failed DCP-style property — that is the difference between a
+caught error a program can act on and one it can only re-raise.
 """
 function parse_failure_message(terms::TermSet, what::AbstractString, algorithm = closest_algorithm(terms))
     lines = ["Sorry, I cannot parse this problem for $what."]

@@ -426,8 +426,18 @@ function split_affine(variables, term::Term)
     return translated_function(term), extract_operators(variables, term)
 end
 function split_affine(variables, terms::TermSet)
-    return SeparableSum(translated_function.(terms)...), extract_operators(variables, terms)
+    return separable_sum(translated_function.(terms), operator.(terms)), extract_operators(variables, terms)
 end
+
+# The separable sum of `fs`, one function per term, over the stacked codomain of `ops`. Stacking
+# flattens a term whose operator has several codomain parts (a block per frame, say) into that
+# many parts, so its function is handed all of them, grouped.
+function separable_sum(fs, ops)
+    g = SeparableSum(fs...)
+    sizes = Tuple(map(_codomain_parts, ops))
+    return all(==(1), sizes) ? g : GroupedSeparableSum(g, sizes)
+end
+_codomain_parts(op) = (s = size(op, 1); s isa Tuple{Vararg{Tuple}} ? length(s) : 1)
 function translated_function(t::Term)
     d = displacement(t)
     f = weighted_function(t)
@@ -827,10 +837,11 @@ end
 function prepare_through_normal_op(term::Term, assumption, variables::NTuple{N, Variable}) where {N}
     needs_prox(assumption) && return nothing
     does_satisfy(term, assumption.func) || return nothing
-    kind, _ = best_formulation(operator(term), term.f, displacement(term), term.lambda, :any)
+    needs = formulation_needs(assumption)
+    kind, _ = best_formulation(operator(term), term.f, displacement(term), term.lambda, needs)
     kind === :normal_op || return nothing
     op = extract_operators(variables, term)
-    f = merge_function_with_operator(op, term.f, displacement(term), term.lambda)
+    f = merge_function_with_operator(op, term.f, displacement(term), term.lambda; needs)
     example_input = length(variables) > 1 ? ArrayPartition(Tuple(~var for var in variables)) : ~variables[1]
     return (
         assumption.func.first => f,
