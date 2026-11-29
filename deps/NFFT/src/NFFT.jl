@@ -5,7 +5,7 @@ using FFTL
 using StaticArrays
 using Reexport
 
-@reexport using AbstractNFFTs
+@reexport using ..AbstractNFFTs
 
 export NFFTBackend, NFFTPlan, NFCTPlan, NFSTPlan, RNFFTPlan, NNFFTPlan, NDFTPlan, NDCTPlan, NDSTPlan, NNDFTPlan
 export AbstractWindow, KaiserBessel, ExpSemicircle, CustomWindow

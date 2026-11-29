@@ -13,8 +13,8 @@
 # helper functions that take everything as arguments.
 module NFFTGPUExt
 
-using NFFT, NFFT.AbstractNFFTs
-using NFFT: halo, gridpos, weights, mirror
+using ..NFFT, ..NFFT.AbstractNFFTs
+using ..NFFT: halo, gridpos, weights, mirror
 using AbstractFFTs: plan_fft!, plan_bfft!, plan_rfft, plan_brfft
 using LinearAlgebra: mul!
 using GPUArrays: AbstractGPUArray
