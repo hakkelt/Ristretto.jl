@@ -8,7 +8,7 @@ using FastBroadcast
 import LinearAlgebra: mul!
 import Base: size
 import ..NFFT: NFFT
-import NFFTTools: NFFTTools
+import ..NFFTTools: NFFTTools
 import ..AbstractOperators:
     domain_type,
     codomain_type,

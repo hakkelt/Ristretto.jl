@@ -1,7 +1,7 @@
 module NFFTOperatorsGPUArraysExt
 
-using NFFTOperators
-import NFFTOperators: _nfft_adapt, _embedding_fft_plans, _fft_once!
+using ..NFFTOperators
+import ..NFFTOperators: _nfft_adapt, _embedding_fft_plans, _fft_once!
 using GPUArrays
 using Adapt
 using AbstractFFTs: plan_fft!, plan_bfft!
