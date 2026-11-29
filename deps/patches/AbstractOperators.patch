@@ -18,12 +18,12 @@ index bc824fd..be6628f 100644
      codomain_type,
      check,
 diff --git a/deps/AbstractOperators/FFTWOperators/ext/GpuExt/GpuExt.jl b/deps/AbstractOperators/FFTWOperators/ext/GpuExt/GpuExt.jl
-index 87f606d..9b33d58 100644
+index 877aa4e..54591ef 100644
 --- a/deps/AbstractOperators/FFTWOperators/ext/GpuExt/GpuExt.jl
 +++ b/deps/AbstractOperators/FFTWOperators/ext/GpuExt/GpuExt.jl
-@@ -3,9 +3,9 @@ module GpuExt
+@@ -2,9 +2,9 @@ module GpuExt
+ 
  using AbstractFFTs: plan_fft, plan_bfft
- using FFTW: FFTW
  using GPUArrays
 -using AbstractOperators: check
 -using FFTWOperators
@@ -33,17 +33,17 @@ index 87f606d..9b33d58 100644
 +import ..FFTWOperators: DFT, Normalization, UNNORMALIZED, _dft_scaling, SignAlternation
  import LinearAlgebra: mul!
  
- # GPU constructor for DFT with real input — avoids FFTW-specific `flags`/`timelimit`/`num_threads` kwargs
+ # GPU constructor for DFT with real input. The plans come from the array's own FFT library
 diff --git a/deps/AbstractOperators/FFTWOperators/src/FFTWOperators.jl b/deps/AbstractOperators/FFTWOperators/src/FFTWOperators.jl
-index 2239a6f..6acf4b1 100644
+index b01410a..6193e0c 100644
 --- a/deps/AbstractOperators/FFTWOperators/src/FFTWOperators.jl
 +++ b/deps/AbstractOperators/FFTWOperators/src/FFTWOperators.jl
 @@ -1,19 +1,21 @@
  module FFTWOperators
  
--using AbstractOperators, FFTW, LinearAlgebra
+-using AbstractOperators, FFTL, LinearAlgebra
 +using ..AbstractOperators
-+using FFTW, LinearAlgebra
++using FFTL, LinearAlgebra
  using Base.Cartesian: @ncall
  using Polyester: @batch
  using FastBroadcast: @..
