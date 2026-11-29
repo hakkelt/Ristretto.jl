@@ -219,7 +219,7 @@ end
 
 # The first item of a sequential `map_items` runs outside the loop, so it must see the same
 # restricted/full scope `for_each_item!` opens around the rest, or it runs unrestricted where the
-# loop restricts every pool (or without NFFT's guarded pool where the loop enables it).
+# loop restricts every pool.
 function run_first_item(f::Function, loop_items, config, ::SequentialExecutor; threaded = config.threaded)
     return @conditionally_enable_threading threaded f()
 end

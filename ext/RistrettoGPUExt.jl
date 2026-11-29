@@ -19,7 +19,7 @@ end
 
 module NFFTGPU
     using Ristretto: NFFT
-    include(joinpath(@__DIR__, "..", "deps", "NFFT", "ext", "NFFTGPUArraysExt", "NFFTGPUArraysExt.jl"))
+    include(joinpath(@__DIR__, "..", "deps", "NFFT", "ext", "NFFTGPUExt.jl"))
 end
 
 module NFFTOperatorsGPU

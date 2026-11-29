@@ -107,15 +107,14 @@ function compute_dcf(
         method::PipeMenonDCF;
         array_type::Type = Array,
     ) where {T <: Real}
-    NFFTTools = getfield(parentmodule(NFFTOp), :NFFTTools)
-
     traj_raw = trajectory isa NamedDimsArray ? unname(trajectory) : trajectory
     coord_dim = size(traj_raw, 1)
     ksp_shape = size(traj_raw)[2:end]
     traj_flat = reshape(traj_raw, coord_dim, :)
 
-    plan = array_type <: Array ? NFFT.plan_nfft(NFFT.backend(), traj_flat, image_size) :
-        NFFT.plan_nfft(NFFT.backend(), array_type, Matrix(traj_flat), image_size)
+    # The Pipe-Menon iteration uses the plan's window as its kernel, and a narrow window gives
+    # better weights than the wider one an accuracy target would pick (NFFTTools.sdc).
+    plan = NFFT.plan_nfft(NFFT.backend(), Matrix(traj_flat), image_size; W = 4, σ = 2.0, storage = array_type)
     raw_dcf = NFFTTools.sdc(plan; iters = method.maxit)
     dcf_arr = reshape(_to_host(raw_dcf), ksp_shape)
     if method.edge_correction

@@ -37,10 +37,10 @@ Dates = "1"
 ExplicitImports = "1.15"
 FileIO = "1"
 FileWatching = "1"
-GPUEnv = "0.3.1"
+GPUEnv = "0.3.2"
 GeometricMedicalPhantoms = "1"
 JET = "0.8, 0.9, 0.10, 0.11, 0.12"
-JLArrays = "0.3"
+JLArrays = "0.5"
 JSON = "0.21, 1"
 MRIBase = "0.4"
 MRIFiles = "0.3"
@@ -55,3 +55,8 @@ Statistics = "1"
 Test = "1"
 Wavelets = "0.10"
 julia = "1"
+
+# Wavelets 0.10.2 caps KernelAbstractions at 0.9, which NFFT's FFTL dependency rules out next to
+# a GPU backend; its master branch allows 0.10 and keeps the device wavelet transform.
+[sources]
+Wavelets = {url = "https://github.com/JuliaDSP/Wavelets.jl", rev = "master"}

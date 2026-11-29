@@ -8,8 +8,8 @@ between image space and k-space (frequency domain) representations in MRI data.
 """
     get_fourier_operator(ksp; is3D, threaded = true, fft_planning = :measure)
     get_fourier_operator(info::CartesianAcquisitionInfo; threaded = true, fft_planning = :measure)
-    get_fourier_operator(info::NonCartesianAcquisitionInfo; threaded=true, m=nothing, sigma=nothing, precompute=nothing)
-    get_fourier_operator(ksp, image_size, trajectory; dcf=nothing, threaded=true, m=nothing, sigma=nothing, precompute=nothing)
+    get_fourier_operator(info::NonCartesianAcquisitionInfo; threaded = true, reltol = DEFAULT_NFFT_RELTOL)
+    get_fourier_operator(ksp, image_size, trajectory; dcf = nothing, threaded = true, reltol = DEFAULT_NFFT_RELTOL)
 
 Create the Fourier encoding operator for MRI data.
 
@@ -47,12 +47,9 @@ arguments.
   sample layout is used as given. See `NFFTOp`'s docstring for the full contract and why `:auto`
   or an explicit array makes the adjoint a density-compensated approximate inverse, not the true
   adjoint.
-- `m`, `sigma`, `precompute`: NFFT gridding operating point (kernel half-width, oversampling
-  factor, `NFFT.PrecomputeFlags`), forwarded to `NFFTOp`/NFFT.jl. Left at `nothing` (the
-  default), Ristretto's own default operating point is used (`DEFAULT_NFFT_M`, `DEFAULT_NFFT_SIGMA`,
-  `DEFAULT_NFFT_PRECOMPUTE` -- a lower-accuracy, faster point than NFFT.jl's own default). See
-  "Non-Cartesian accuracy / speed trade-off" in `docs/src/high-level/performance.md` for the
-  measured accuracy/speed table this default is picked from.
+- `reltol`: the NFFT's relative accuracy, forwarded to `NFFTOp`/NFFT.jl, which picks the window
+  and the oversampling that reach it at the least cost. The default is
+  `DEFAULT_NFFT_RELTOL`.
 
 # Returns
 - A Fourier encoding operator backed by `DFT` for Cartesian data or `NFFTOp`
@@ -115,12 +112,12 @@ function get_fourier_operator(
     return fftshift_op(ℱ; codomain_shifts = ksp_dims)
 end
 
+# `fft_planning` is accepted for symmetry with the Cartesian method and has no effect: the FFT
+# inside the NFFT is FFTL's, which plans without measuring.
 function get_fourier_operator(
         info::NonCartesianAcquisitionInfo;
         threaded::Bool = true,
-        m::Union{Nothing, Integer} = nothing,
-        sigma::Union{Nothing, Real} = nothing,
-        precompute = nothing,
+        reltol::Real = DEFAULT_NFFT_RELTOL,
         fft_planning::Symbol = :measure,
     )
     @argcheck !isnothing(info.kspace_data) "The provided NonCartesianAcquisitionInfo does not contain k-space data, which is required to build the NFFT operator."
@@ -128,8 +125,7 @@ function get_fourier_operator(
         info.kspace_data,
         info.image_size,
         info.trajectory;
-        dcf = info.dcf, frame_dims = _frame_dims(info),
-        threaded, m, sigma, precompute, fft_planning,
+        dcf = info.dcf, frame_dims = _frame_dims(info), threaded, reltol,
     )
 end
 
@@ -140,10 +136,7 @@ function get_fourier_operator(
         dcf = nothing,
         frame_dims::Union{Nothing, Integer} = nothing,
         threaded::Bool = true,
-        m::Union{Nothing, Integer} = nothing,
-        sigma::Union{Nothing, Real} = nothing,
-        precompute = nothing,
-        fft_planning::Symbol = :measure,
+        reltol::Real = DEFAULT_NFFT_RELTOL,
     )
     fourier_dims = ndims(trajectory) - 1 - something(frame_dims, _trajectory_frame_dims_count(trajectory, ksp))
     ksp_dimnames = dimnames(ksp)
@@ -160,29 +153,20 @@ function get_fourier_operator(
     # left to guess it from sizes, which can be ambiguous (a coil count equal to the frame count).
     nframe = ndims(trajectory) - 1 - fourier_dims
     𝒩 = _nfft_operator(
-        parent(ksp), image_size, parent(trajectory), nframe; dcf = raw_dcf, threaded, m, sigma, precompute, fft_planning
+        parent(ksp), image_size, parent(trajectory), nframe; dcf = raw_dcf, threaded, reltol
     )
     return NamedDimsOp{image_dimnames, ksp_dimnames}(𝒩)
 end
 
 """
     get_fourier_operator(ksp::AbstractArray, image_size::Tuple, trajectory::AbstractArray;
-                          dcf=nothing, frame_dims=nothing, threaded=true, m=nothing, sigma=nothing,
-                          precompute=nothing, fft_planning = :measure)
+                          dcf = nothing, frame_dims = nothing, threaded = true,
+                          reltol = DEFAULT_NFFT_RELTOL)
 
-Non-Cartesian (NFFT-backed) Fourier operator. `m`, `sigma` (`σ`) and `precompute` expose the
-gridding operating point: `m` is the interpolation kernel's half-width, `sigma` its oversampling
-factor, `precompute` the `NFFT.PrecomputeFlags` gridding strategy. Leaving them at `nothing` (the
-default) uses Ristretto's own default operating point (`m=3, σ=1.5, precompute=NFFT.TENSOR` —
-`DEFAULT_NFFT_M`/`DEFAULT_NFFT_SIGMA`/`DEFAULT_NFFT_PRECOMPUTE`), chosen for speed at negligible
-accuracy cost; pass explicit values for a different point on the accuracy/speed curve, e.g.
-NFFT.jl's own higher-accuracy default (`m=5, sigma=2.0`) or MRIReco's faster, less accurate one
-(`m=3, sigma=1.25, precompute=NFFT.TENSOR`). See "Non-Cartesian accuracy / speed trade-off" in
-`docs/src/high-level/performance.md` for the measured table.
-
-The FFT inside the NFFT, and the one of its Toeplitz normal operator, are planned with
-`FFTW.MEASURE`, as the Cartesian DFT is; `fft_planning = :estimate` uses `FFTW.ESTIMATE`, which plans
-faster but can pick a several times slower FFT.
+Non-Cartesian (NFFT-backed) Fourier operator. `reltol` is the relative accuracy NFFT.jl is asked
+for; it chooses the window and the oversampling that reach it at the least cost. The default,
+`DEFAULT_NFFT_RELTOL`, is far below what a reconstruction
+notices; a smaller value gives a more accurate and slower transform.
 
 `dcf` (density compensation) is forwarded to `NFFTOp` unchanged: `nothing` (the default) applies
 none, so `op'` is the *true* adjoint of `op` (required by anything that assumes the adjoint
@@ -193,16 +177,11 @@ useful for a quick direct (gridding) reconstruction, wrong as the adjoint fed to
 adjoint-assuming algorithm. See `NFFTOp`'s docstring (`deps/AbstractOperators/NFFTOperators`) for
 the full contract.
 
-A trajectory with trailing frame axes (one trajectory per frame, see
-[`NonCartesianAcquisitionInfo`](@ref); `frame_dims` gives their number, read from the layout when
-`nothing`) builds one `NFFTOp` per frame, each from its own slice of
-`trajectory` and of an array `dcf`, and applies them with a spreading `BatchOp`: frame `t` of the
-image goes through frame `t`'s NFFT, repeated over the axes between the samples and the frames
-(coils, slabs). The frames are then the parallel layer when `threaded`.
-
-For k-space in device memory the operator is one `NFFTOp` over every axis after the
-samples, with or without frame axes: each step of the transform runs once for all coils and
-frames, and its Toeplitz normal operator is built once and kept.
+The operator is one `NFFTOp` for the whole stack, in host and device memory alike: the axes
+after the samples (coils, slabs, frames) are its batch. A trajectory with trailing frame axes (one
+trajectory per frame, see [`NonCartesianAcquisitionInfo`](@ref); `frame_dims` gives their number,
+read from the layout when `nothing`) transforms frame `t` of the image with frame `t`'s nodes.
+Its Toeplitz normal operator is built once for all frames and kept.
 """
 function get_fourier_operator(
         ksp::AbstractArray,
@@ -211,62 +190,23 @@ function get_fourier_operator(
         dcf = nothing,
         frame_dims::Union{Nothing, Integer} = nothing,
         threaded::Bool = true,
-        m::Union{Nothing, Integer} = nothing,
-        sigma::Union{Nothing, Real} = nothing,
-        precompute = nothing,
-        fft_planning::Symbol = :measure,
+        reltol::Real = DEFAULT_NFFT_RELTOL,
     )
     nframe = something(frame_dims, _trajectory_frame_dims_count(trajectory, ksp))
-    return _nfft_operator(ksp, image_size, trajectory, nframe; dcf, threaded, m, sigma, precompute, fft_planning)
+    return _nfft_operator(ksp, image_size, trajectory, nframe; dcf, threaded, reltol)
 end
 
 # The NFFT operator of `trajectory` over the batch axes of `ksp`, whose last `nframe` axes are the
-# trajectory's frame axes (`0` for a shared trajectory).
-function _nfft_operator(ksp, image_size, trajectory, nframe::Int; dcf, threaded, m, sigma, precompute, fft_planning)
+# trajectory's frame axes (`0` for a shared trajectory). The trajectory (and a `dcf` array) stay on
+# the host; the operator moves what it needs to the storage of `ksp`.
+function _nfft_operator(ksp, image_size, trajectory, nframe::Int; dcf, threaded, reltol)
     fourier_dims = ndims(trajectory) - 1 - nframe
-    nfft_kwargs = _nfft_operating_point_kwargs(m, sigma, precompute, fft_planning, ksp)
-    if _is_device(ksp)
-        # One transform for the whole stack: the axes after the samples are the batch, the last
-        # `nframe` of them frames with trajectories of their own. The device plan's FFT is not
-        # FFTW's, so it takes no FFTW flags; the trajectory (and a host `dcf`) stay on the host,
-        # and the operator moves what it needs.
-        nfft_kwargs = Base.structdiff(nfft_kwargs, NamedTuple{(:fftflags,)})
-        dcf = dcf isa AbstractArray ? _adapt_any(Array, dcf) : dcf
-        dim_in = (image_size..., size(ksp)[(fourier_dims + 1):end]...)
-        return NFFTOp(
-            dim_in, _adapt_any(Array, trajectory), dcf;
-            dims = 1:length(image_size), nframe, array_type = _array_type_of(ksp), nfft_kwargs...,
-        )
-    end
-    if nframe > 0
-        return _per_frame_nfft_operator(ksp, image_size, trajectory, nframe, fourier_dims; dcf, threaded, nfft_kwargs)
-    end
-    batch_dims = size(ksp)[(fourier_dims + 1):end]
-    inner_threaded = threaded && isempty(batch_dims)
-    # `dcf` is forwarded to `NFFTOp` as-is: `nothing` (the default) means no density
-    # compensation (the true adjoint), `:auto` requests NFFTOperators' own estimator, and an
-    # array is used as given. See `NFFTOp`'s docstring for the full contract.
-    𝒩 = NFFTOp(image_size, trajectory, dcf; threaded = inner_threaded, nfft_kwargs...)
-    if isempty(batch_dims)
-        return 𝒩
-    end
-    return BatchOp(𝒩, batch_dims; threaded)
-end
-
-# One `NFFTOp` per frame, applied by a spreading `BatchOp`: the frame axes (the trailing k-space and
-# image axes) select the operator, and the axes between the samples and the frames (coils, slabs)
-# repeat it. The frames are the parallel layer when threaded, so each NFFT runs single-threaded.
-function _per_frame_nfft_operator(ksp, image_size, trajectory, nframe, fourier_dims; dcf, threaded, nfft_kwargs)
-    frame_size = size(trajectory)[(end - nframe + 1):end]
-    middle = size(ksp)[(fourier_dims + 1):(ndims(ksp) - nframe)]
-    sample_axes = ntuple(_ -> Colon(), fourier_dims)
-    ops = map(CartesianIndices(frame_size)) do I
-        traj_frame = trajectory[:, sample_axes..., Tuple(I)...]
-        dcf_frame = dcf isa AbstractArray ? dcf[sample_axes..., Tuple(I)...] : dcf
-        NFFTOp(image_size, traj_frame, dcf_frame; threaded = false, nfft_kwargs...)
-    end
-    op_mask(n) = (ntuple(_ -> :_, n)..., ntuple(_ -> :b, length(middle))..., ntuple(_ -> :s, nframe)...)
-    return BatchOp(ops, middle, op_mask(length(image_size)) => op_mask(fourier_dims); threaded)
+    dcf = dcf isa AbstractArray ? _adapt_any(Array, dcf) : dcf
+    dim_in = (image_size..., size(ksp)[(fourier_dims + 1):end]...)
+    return NFFTOp(
+        dim_in, _adapt_any(Array, trajectory), dcf;
+        dims = 1:length(image_size), nframe, threaded, array_type = _array_type_of(ksp), reltol,
+    )
 end
 
 # Frames holding different numbers of samples (see [`PartitionedArray`](@ref)): frame `t` of the
@@ -280,10 +220,7 @@ function get_fourier_operator(
         dcf = nothing,
         frame_dims::Union{Nothing, Integer} = nothing,
         threaded::Bool = true,
-        m::Union{Nothing, Integer} = nothing,
-        sigma::Union{Nothing, Real} = nothing,
-        precompute = nothing,
-        fft_planning::Symbol = :measure,
+        reltol::Real = DEFAULT_NFFT_RELTOL,
     )
     @argcheck isnothing(frame_dims) || frame_dims == 1 "a partitioned trajectory has one frame axis, its partition axis; got frame_dims = $frame_dims"
     @argcheck nparts(ksp) == nparts(trajectory) "k-space has $(nparts(ksp)) parts, the trajectory $(nparts(trajectory))"
@@ -291,14 +228,15 @@ function get_fourier_operator(
     _is_device(ksp) && throw(ArgumentError("partitioned non-Cartesian k-space (frames with different numbers of samples) is supported in host memory only"))
     nsample = ndims(trajectory) - 2
     template = unname(first(parts(ksp)))
-    nfft_kwargs = _nfft_operating_point_kwargs(m, sigma, precompute, fft_planning, template)
     middle = ntuple(i -> size(ksp, nsample + i), ndims(ksp) - nsample - 1)
     image = similar(template, (image_size..., middle..., nparts(ksp)))
     frame_axes = ntuple(_ -> Colon(), length(image_size) + length(middle))
     ops = map(1:nparts(ksp)) do t
         dcf_t = dcf isa PartitionedArray ? unname(parts(dcf)[t]) : dcf
-        𝒩 = NFFTOp(image_size, unname(parts(trajectory)[t]), dcf_t; threaded = false, nfft_kwargs...)
-        isempty(middle) || (𝒩 = BatchOp(𝒩, middle; threaded = false))
+        𝒩 = NFFTOp(
+            (image_size..., middle...), unname(parts(trajectory)[t]), dcf_t;
+            dims = 1:length(image_size), threaded = false, reltol,
+        )
         𝒩 * GetIndex(image, (frame_axes..., t))
     end
     op = VCAT(Tuple(ops), allocate_in_domain(first(ops)); threaded)
@@ -311,67 +249,19 @@ function get_fourier_operator(
 end
 
 """
-    DEFAULT_NFFT_M, DEFAULT_NFFT_SIGMA, DEFAULT_NFFT_PRECOMPUTE
+    DEFAULT_NFFT_RELTOL
 
-Ristretto's own default NFFT gridding operating point, applied whenever `m`/`sigma`/`precompute` are
-left at `nothing` on `get_fourier_operator`/`get_encoding_operator`. Measured on a 128×128 radial
-phantom (`GeometricMedicalPhantoms`'s Shepp-Logan, 256 samples × 128 spokes), single thread,
-interleaved runs (the comparison suite's methodology; a single measurement on this shared
-node can swing 30-60%, so configs were timed round-robin rather than one after another):
+Ristretto's default NFFT accuracy, the `reltol` of `get_fourier_operator`/`get_encoding_operator`
+when none is given. NFFT.jl takes it as a bound on the relative error of a transform and picks the
+cheapest window and oversampling that meet it; the error it reaches is several times below the
+bound (1.25e-4 at `reltol = 1e-3` for a 2D radial transform in `ComplexF32`).
 
-| m | σ | precompute | forward (min/median ms) | adjoint (min/median ms) | forward rel. error |
-|---|---|---|---|---|---|
-| 5 | 2.00 | POLYNOMIAL (NFFT.jl's own default) | 8.5 / 9.7 | 7.5 / 8.6 | 0 (reference) |
-| 4 | 2.00 | POLYNOMIAL | 7.0 / 8.1 | 5.5 / 6.4 | 3.8e-8 |
-| 4 | 1.50 | POLYNOMIAL (former Ristretto default) | 4.0 / 4.5 | 4.6 / 5.3 | 2.5e-7 |
-| 3 | 2.00 | POLYNOMIAL | 6.0 / 6.8 | 4.3 / 4.9 | 2.4e-6 |
-| 3 | 1.50 | POLYNOMIAL | 2.8 / 3.2 | 3.3 / 3.8 | 1.7e-5 |
-| 3 | 1.25 | TENSOR (MRIReco's point) | 2.5 / 2.9 | 2.8 / 3.1 | 7.1e-5 |
-| 2 | 1.50 | POLYNOMIAL | 2.3 / 2.6 | 2.4 / 2.8 | 7.4e-4 |
-| 2 | 1.25 | TENSOR | 2.0 / 2.3 | 1.9 / 2.2 | 2.1e-3 |
-
-`TENSOR` precomputes each sample's kernel weights once per plan instead of evaluating the
-window's polynomial fit on every apply; the two transforms agree to 4e-7. Which one is faster
-depends on the CPU. On an AMD EPYC 7763 (1 and 8 threads, interleaved runs sharing one FFTW plan;
-2D 128² radial 8 coils, 2D 256² radial 12 coils, radial cine 128²×30 frames 8 coils, 3D 128³
-kooshball 4 coils) `TENSOR` is 5-13% slower forward and up to 5% faster adjoint, 0-5% slower per
-forward/adjoint pair: 6.0 / 6.3 ms against 5.6 / 6.6 ms for the 2D 128² case and 1.13 / 2.10 s
-against 1.08 / 2.06 s for the 3D one, single-threaded. On an Intel Xeon W-2245 it is 1.25-1.7x
-faster in both directions, which is why it is the default. Its extra setup is negligible in 2D and
-about 0.15-0.2 s for the 2M-sample 3D kooshball, less than the FFTW `MEASURE` planning both share
-(0.45-0.7 s in 2D, 2 s in 3D).
-
-`m=3, σ=1.5, TENSOR` is the default. Its error against an `m=8, σ=2` transform is about 5e-5
-in `ComplexF32`, and iterative reconstructions do not notice it: on the radial Shepp-Logan case of
-`benchmark/` (CG-SENSE, L1-wavelet, TV with ADMM and with Chambolle-Pock) and on the radial torso
-cine (low rank, temporal TV), the magnitude NRMSE against the phantom moves by at most 4e-5 from
-the `m=8, σ=2` reconstruction, at most 0.13% of the NRMSE itself. Reconstruction accuracy starts to
-depend on the operating point near 1e-3 NFFT error (`m=2`): TV with ADMM is 1% worse at
-`m=2, σ=1.5` and 9% worse at `m=2, σ=1.25`. Against the former default `m=4, σ=1.5` it is
-1.5-1.6x faster per forward/adjoint pair (8 threads, EPYC 7763: 2D 256² radial 52 vs 76 ms for
-12 coils, 3D 128³ kooshball 0.77 vs 1.24 s for 4 coils).
-
-Call `get_fourier_operator`/`get_encoding_operator` with explicit `m`, `sigma`, `precompute`
-keywords to override this (e.g. `m=4, sigma=1.5` for the former default, MRIReco's `m=3, σ=1.25,
-precompute=NFFT.TENSOR`, or NFFT.jl's own `m=5, sigma=2.0`).
+Reconstruction accuracy starts to depend on the NFFT near 1e-3 transform error: on the radial
+Shepp-Logan case of `benchmark/`, TV with ADMM is 1% worse at an NFFT error of 7e-4 than with a
+near-exact transform. At an error of 5e-5 the magnitude NRMSE against the phantom of CG-SENSE,
+L1-wavelet and TV reconstructions moves by at most 0.13% of the NRMSE itself.
 """
-const DEFAULT_NFFT_M = 3
-const DEFAULT_NFFT_SIGMA = 1.5
-const DEFAULT_NFFT_PRECOMPUTE = NFFT.TENSOR
-
-# Always forward a concrete operating point: leaving `m`/`sigma`/`precompute` at `nothing`
-# substitutes Ristretto's own (lower-accuracy, faster) default rather than NFFT.jl's own default -- see
-# `DEFAULT_NFFT_M` and friends for the measured justification. The FFT inside the NFFT is planned
-# like the Cartesian DFT: `MEASURE` unless `fft_planning = :estimate`. `ESTIMATE`, NFFT.jl's own default, picks
-# a 3.3x slower plan for the 192×192 oversampled grid of a 128×128 image on an EPYC 7352.
-function _nfft_operating_point_kwargs(m, sigma, precompute, fft_planning::Symbol, ksp)
-    return (
-        m = isnothing(m) ? DEFAULT_NFFT_M : m,
-        σ = isnothing(sigma) ? DEFAULT_NFFT_SIGMA : sigma,
-        precompute = isnothing(precompute) ? DEFAULT_NFFT_PRECOMPUTE : precompute,
-        fftflags = _fftw_flags(fft_planning, ksp),
-    )
-end
+const DEFAULT_NFFT_RELTOL = 1.0e-3
 
 """
     _axis_dft_op(template, dims::Tuple; kspace_shift = false, threaded = true, fft_planning = :measure)

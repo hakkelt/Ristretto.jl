@@ -214,13 +214,13 @@ end
     end
 
     @testset "the jump at the end of each readout is removed" begin
-        for method in (VoronoiDCF, PipeMenonDCF)
+        # Voronoi's unbounded outer cell is the extreme case (tens of times the right weight);
+        # Pipe-Menon's one-sided neighbourhood is milder but still well off the ramp.
+        for (method, raw_deviation) in ((VoronoiDCF, 0.4), (PipeMenonDCF, 0.15))
             raw = unnamed(Ristretto.compute_dcf(traj, (128, 128), method(; edge_correction = false)))
             fixed = unnamed(Ristretto.compute_dcf(traj, (128, 128), method()))
 
-            # Voronoi's unbounded outer cell is the extreme case (tens of times the right weight);
-            # Pipe-Menon's one-sided neighbourhood is milder but still tens of percent off.
-            @test maximum(edge_deviation(raw)) > 0.4
+            @test maximum(edge_deviation(raw)) > raw_deviation
             @test maximum(edge_deviation(fixed)) < 0.1
             @test all(>=(0), fixed)
         end

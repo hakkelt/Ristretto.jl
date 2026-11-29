@@ -140,7 +140,7 @@ function _kspace_template(image, acq_info::CartesianAcquisitionInfo)
 end
 
 # The k-space of `image` on the reconstruction grid itself, `size(image)[1:nspatial] == image_size`.
-# `operator_kwargs` go to the encoding operator (the NFFT operating point).
+# `operator_kwargs` go to the encoding operator (the NFFT accuracy `reltol`).
 function _simulate_on_grid(image, acq_info::NonCartesianAcquisitionInfo; operator_kwargs...)
 
     # The simulated k-space is `(samples..., coil, batch...)`, the batch axes being the image's
@@ -426,9 +426,9 @@ function _simulate_on_finer_grid(phantom, acq_info::NonCartesianAcquisitionInfo,
     fine_traj = unname(traj) .* _to_storage_of(unname(traj), ratio)
     traj isa NamedDimsArray && (fine_traj = NamedDimsArray{dimnames(traj)}(fine_traj))
     fine = NonCartesianAcquisitionInfo(acq_info; image_size = grid, trajectory = fine_traj)
-    # An NFFT about 100 times more accurate than a reconstruction's, at the level of `Float32`
-    # rounding, so the data do not carry the reconstruction's gridding error.
-    K = _simulate_on_grid(phantom, fine; m = 4, sigma = 2.0)
+    # An NFFT 100 times more accurate than a reconstruction's, so the data do not carry the
+    # reconstruction's gridding error.
+    K = _simulate_on_grid(phantom, fine; reltol = DEFAULT_NFFT_RELTOL / 100)
     # The amplitude and phase that move the data to the reconstruction grid's voxel size and
     # origin, per sample: `(M / N) exp(2πi k δ)` along each axis, with `k = traj · M` in cycles
     # per FOV.

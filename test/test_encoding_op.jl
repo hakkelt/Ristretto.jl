@@ -100,12 +100,10 @@ end
     end
 end
 
-@testitem "NFFT operating point (S6)" tags = [:encoding, :operators, :nfft] begin
+@testitem "NFFT accuracy keyword" tags = [:encoding, :operators, :nfft] begin
     using Test
     using Ristretto
-    using Ristretto: get_encoding_operator, get_fourier_operator, get_sensitivity_map_operator, NonCartesianAcquisitionInfo
-    using Ristretto.NFFTOperators: NFFTOp
-    import Ristretto: NFFTOperators
+    using Ristretto: get_encoding_operator, get_fourier_operator, NonCartesianAcquisitionInfo, DEFAULT_NFFT_RELTOL
     using LinearAlgebra, Random
 
     Random.seed!(0)
@@ -115,39 +113,25 @@ end
     ksp = rand(ComplexF64, n_samples)
     x = rand(ComplexF64, image_size)
 
-    @testset "defaults are unchanged" begin
-        op_no_kwargs = get_fourier_operator(ksp, image_size, traj)
-        op_explicit_nothing = get_fourier_operator(
-            ksp, image_size, traj; m = nothing, sigma = nothing, precompute = nothing
-        )
-        @test op_no_kwargs * x ≈ op_explicit_nothing * x
-    end
+    # The exact transform the NFFT approximates: voxel `n` sits at `n - N ÷ 2 - 1`.
+    grid = [(i - 1 - image_size[1] ÷ 2, j - 1 - image_size[2] ÷ 2) for i in 1:image_size[1], j in 1:image_size[2]]
+    ndft = [sum(x[I] * cispi(-2 * (traj[1, s] * grid[I][1] + traj[2, s] * grid[I][2])) for I in eachindex(x)) for s in 1:n_samples]
+    relerr(y) = norm(y - ndft) / norm(ndft)
 
-    @testset "operating point is actually forwarded" begin
+    @testset "reltol bounds the error and is forwarded" begin
         op_default = get_fourier_operator(ksp, image_size, traj)
-        # Wider kernel, coarser grid: differs from the default in every forwarded keyword.
-        op_other = get_fourier_operator(
-            ksp, image_size, traj; m = 4, sigma = 1.25, precompute = NFFTOperators.NFFT.TENSOR
-        )
-        @test op_default.plan.params.m != op_other.plan.params.m
-        @test op_default.plan.params.σ != op_other.plan.params.σ
-
-        # Not identical (different gridding kernel/oversampling), but not a different
-        # transform either -- both approximate the same NDFT, so the two land close together
-        # on a small, well-conditioned trajectory like this one.
-        y_default = op_default * x
-        y_other = op_other * x
-        @test y_default ≈ y_other rtol = 1.0e-2
+        op_coarse = get_fourier_operator(ksp, image_size, traj; reltol = 1.0e-2)
+        op_fine = get_fourier_operator(ksp, image_size, traj; reltol = 1.0e-6)
+        @test relerr(op_default * x) <= DEFAULT_NFFT_RELTOL
+        @test relerr(op_coarse * x) <= 1.0e-2
+        @test relerr(op_fine * x) <= 1.0e-6
+        @test relerr(op_fine * x) < relerr(op_default * x) < relerr(op_coarse * x)
     end
 
-    @testset "get_encoding_operator forwards the same keywords" begin
-        info = NonCartesianAcquisitionInfo(
-            ksp; trajectory = traj, image_size,
-        )
-        𝒜_default = get_encoding_operator(info)
-        𝒜_other = get_encoding_operator(info; m = 4, sigma = 1.25, precompute = NFFTOperators.NFFT.TENSOR)
-        @test 𝒜_default.plan.params.m != 𝒜_other.plan.params.m
-        @test (𝒜_default * x) ≈ (𝒜_other * x) rtol = 1.0e-2
+    @testset "get_encoding_operator forwards reltol" begin
+        info = NonCartesianAcquisitionInfo(ksp; trajectory = traj, image_size)
+        @test relerr(get_encoding_operator(info) * x) <= DEFAULT_NFFT_RELTOL
+        @test relerr(get_encoding_operator(info; reltol = 1.0e-6) * x) <= 1.0e-6
     end
 end
 

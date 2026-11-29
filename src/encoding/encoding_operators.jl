@@ -33,11 +33,9 @@ Create the main MRI encoding operator for data acquisition modeling.
 - `threaded::Bool=true`: Whether to use multi-threading for operator construction and FFTs.
 - `fft_planning::Symbol = :measure`: how FFTW plans the transforms: `:measure` times candidate algorithms
   for a faster plan, `:estimate` plans instantly from a heuristic whose plans can run several times slower.
-- `m`, `sigma`, `precompute`: Non-Cartesian only. NFFT gridding operating point, forwarded to
-  `get_fourier_operator`/`NFFTOp`; `nothing` (the default) substitutes Ristretto's own defaults
-  (`DEFAULT_NFFT_M`, `DEFAULT_NFFT_SIGMA`, `DEFAULT_NFFT_PRECOMPUTE`),
-  which are faster than NFFT.jl's at an accuracy that is still far below the noise floor. See
-  "Non-Cartesian accuracy / speed trade-off" in `docs/src/high-level/performance.md`.
+- `reltol::Real = DEFAULT_NFFT_RELTOL`: Non-Cartesian only. The NFFT's relative accuracy, forwarded
+  to `get_fourier_operator`/`NFFTOp` (see `DEFAULT_NFFT_RELTOL`).
+  `fft_planning` has no effect on a non-Cartesian operator, whose FFTs are FFTL's.
 
 # Returns
 - Encoding operator modeling the full MRI acquisition process, including Fourier transform, sensitivity map encoding, and subsampling (if present).
@@ -279,12 +277,10 @@ function get_encoding_operator(
         info::NonCartesianAcquisitionInfo;
         threaded::Bool = true,
         fft_planning::Symbol = :measure,
-        m::Union{Nothing, Integer} = nothing,
-        sigma::Union{Nothing, Real} = nothing,
-        precompute = nothing,
+        reltol::Real = DEFAULT_NFFT_RELTOL,
     )
     @argcheck !isnothing(info.kspace_data) "The provided NonCartesianAcquisitionInfo does not contain k-space data, which is required to build the encoding operator."
-    ℱ = get_fourier_operator(info; threaded, m, sigma, precompute, fft_planning)
+    ℱ = get_fourier_operator(info; threaded, reltol)
     return _compose_with_sensitivity(ℱ, info; threaded)
 end
 

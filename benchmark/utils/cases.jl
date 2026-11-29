@@ -333,14 +333,14 @@ end
     _nfft_forward(images, traj) -> Array{ComplexF32, 3}
 
 Non-Cartesian forward transform of each `(x, y)` image in `images` (`(x, y, k)`), returned as
-`(sample, spoke, k)`. Uses Ristretto's NFFT operator at `m = 8, σ = 2.0` -- far more accurate than any
-operating point a reconstruction uses -- single-threaded, so the simulated data are the same across
+`(sample, spoke, k)`. Uses Ristretto's NFFT operator at `reltol = 1e-5` -- far more accurate than
+the accuracy a reconstruction uses -- single-threaded, so the simulated data are the same across
 thread counts and checkouts.
 """
 function _nfft_forward(images::AbstractArray{<:Complex, 3}, traj::AbstractArray{Float32, 3})
     ns, nsp = size(traj, 2), size(traj, 3)
     op = Ristretto.get_fourier_operator(
-        zeros(ComplexF32, ns, nsp), size(images)[1:2], traj; threaded = false, m = 8, sigma = 2.0,
+        zeros(ComplexF32, ns, nsp), size(images)[1:2], traj; threaded = false, reltol = 1.0e-5,
     )
     out = Array{ComplexF32}(undef, ns, nsp, size(images, 3))
     for k in axes(images, 3)

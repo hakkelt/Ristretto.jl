@@ -2,20 +2,12 @@
     using Aqua
     using Ristretto
     using Ristretto: get_encoding_operator, get_fourier_operator, get_sensitivity_map_operator, get_subsampling_operator, calculate
-    Aqua.test_all(
-        Ristretto;
-        ambiguities = false,
-        unbound_args = false,
-        undefined_exports = false,
-    )
-    # The vendored NFFT carries NFFT.jl's own unbound type parameters (`precomputation.jl`), and
-    # re-exports `ndct_transpose`, which AbstractNFFTs exports without defining. Both are those
-    # packages' defects; everything else is checked.
+    Aqua.test_all(Ristretto; ambiguities = false, unbound_args = false)
+    # The vendored NFFT's resampling kernels take `NTuple{D, SVector{W, T}}`, which leaves `W` and
+    # `T` unbound for `D = 0`; that is NFFT's own defect. Everything else is checked.
     within(m, root) = m === root || (parentmodule(m) !== m && within(parentmodule(m), root))
     unbound = Aqua.detect_unbound_args_recursively(Ristretto)
     @test isempty(filter(m -> !within(m.module, Ristretto.NFFT), unbound))
-    undefined = Aqua.undefined_exports(Ristretto)
-    @test isempty(filter(s -> !startswith(string(s), "Ristretto.NFFT."), undefined))
     # The vendored dependencies live in submodules of this package, so a recursive ambiguity
     # check would report their ambiguities as ours. They are checked -- and, where they are
     # unavoidable consequences of the operator syntax, tolerated -- by their own test suites,
