@@ -1,8 +1,7 @@
-# Phase 2.3 — deterministic assumption matching in `parse_problem`.
-# Phase 2.4 — rejecting ruleset: a solver whose convexity/smoothness assumptions the
-# term structure cannot certify must fail at solve time with a diagnostic naming the
-# unsatisfied property, instead of silently running a solver that stalls or returns
-# a wrong answer.
+# Deterministic assumption matching in `parse_problem`, and the rejecting ruleset: a
+# solver whose convexity/smoothness assumptions the term structure cannot certify must fail
+# at solve time with a diagnostic naming the unsatisfied property, instead of silently
+# running a solver that stalls or returns a wrong answer.
 
 using ProximalAlgorithms: PANOCplus, ZeroFPR, FastForwardBackward
 
@@ -182,6 +181,19 @@ end
         end
     end
 
+    # A term an operator-slot algorithm only differentiates (NCG, L-BFGS) takes its normal
+    # operator under the same cost ranking, with the identity in the operator slot.
+    @testset "an operator-slot gradient consumer takes the normal operator" begin
+        x = Variable(8)
+        t = ls(fft(x)[1:2:8] - randn(ComplexF64, 4))
+        smooth_slot = ProximalAlgorithms.RepeatedOperatorTerm(:f => (SO_M.ProximalCore.is_smooth,), :L => (AbstractOperators.is_linear,))
+        @test SO_M.formulation_needs(smooth_slot) === :gradient
+        r = SO_M.prepare_through_normal_op(t, smooth_slot, (x,))
+        @test r !== nothing
+        @test r[1].second isa SO_M.SqrNormL2WithNormalOp
+        @test r[2].second isa AbstractOperators.Eye
+    end
+
     # The type-level fuse predicate must agree with the constructing one wherever the
     # constructing one is consulted; it is allowed to be conservative, never optimistic.
     @testset "normal_op_fuses agrees with fused_normal_op" begin
@@ -199,6 +211,9 @@ end
             SO_M.extract_operators((uf, vf), ls(randn(30, 50) * uf + randn(30, 100) * vf)),
         )
         for op in ops
+            # an operator with an optimized normal operator takes that one without consulting
+            # the predicate (`fused_normal_op` and `normal_op_applicable` both shortcut it)
+            SO_M.reuses_optimized_normalop(op) && continue
             predicted = SO_M.normal_op_fuses(op) && SO_M.normal_op_worthwhile(op)
             @test predicted == (SO_M.fused_normal_op(op) !== nothing)
         end

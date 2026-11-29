@@ -411,14 +411,12 @@ Equalities constraints
 
 # IndPoint, rewritten to IndAffine at parse time where that is the better formulation.
 #
-# The syntax layer builds `λ · f(A·x + d)` triples and nothing else (PLAN.md 2.6): the
-# equality `ex == b` is the indicator of the singleton `{b}` composed with whatever affine
-# expression `ex` happens to be. Folding `A` into an `IndAffine` here would hide it from
-# every later decision — which is what used to make `DiagOp(a)*x == b` and `fft(x) == b`
-# errors, although the first is a trivial projection and the second is AAᴴ-diagonal, and
-# what used to discard every variable of `ex` after the first.
-# `merge_function_with_operator` now picks the formulation, including today's `IndAffine`
-# for a general `MatrixOp`.
+# The syntax layer builds `λ · f(A·x + d)` triples and nothing else: the equality `ex == b`
+# is the indicator of the singleton `{b}` composed with whatever affine expression `ex` is.
+# Folding `A` into an `IndAffine` here would hide it from every later decision (`DiagOp(a)*x
+# == b` is a trivial projection, `fft(x) == b` is AAᴴ-diagonal) and would keep only the first
+# variable of `ex`. `merge_function_with_operator` picks the formulation, `IndAffine` for a
+# general `MatrixOp` among them.
 (==)(ex::AbstractExpression, b::Union{Real, AbstractArray}) = Term(IndPoint(b), ex)
 
 # Transforms
