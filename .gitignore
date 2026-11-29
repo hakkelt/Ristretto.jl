@@ -1,0 +1,12 @@
+*.DS_Store
+docs/build/*
+*.h5
+*.aux
+*.log
+*.gz
+test/*.png
+Manifest.toml
+benchmark/.cache/
+benchmark/envs/*/LocalPreferences.toml
+benchmark/out/
+.venv-mlx/
