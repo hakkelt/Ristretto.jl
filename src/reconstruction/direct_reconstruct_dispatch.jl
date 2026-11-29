@@ -36,7 +36,7 @@ end
 # adjoint when a signal model sits between the variable and the image, else `x̂` and `𝒜` themselves.
 function _scale_input(𝒜, x̂, acq_data, method, config)
     method isa IterativeReconstruction && method.signal_model !== nothing || return x̂, 𝒜
-    E = get_encoding_operator(acq_data; threaded = config.threaded, fft_planning = _fft_planning(method, acq_data, config))
+    E = get_encoding_operator(acq_data; threaded = config.threaded)
     return E' * _measurement(acq_data.kspace_data), E
 end
 
@@ -281,12 +281,12 @@ non-Cartesian method below does the same from the gridding adjoint.
 `AdjointSensitivity` is `𝒜'` itself and reuses the operator it is handed. Rebuilding a
 sensitivity-free operator for it gives the same image bit for bit, but costs a second operator
 build per slice. In a task-split reconstruction (12 slices, 30 cine frames) those builds made up
-half of all allocations. At 8-16 threads the slices also queued on FFTW's global planner lock and
-spent 30-70 % of the time in GC. Measured on the torso cine adjoint (EPYC 7763), reusing `𝒜'`
-took 47.6 → 27.4 ms at 1 thread and 55.0 → 11.6 ms at 16.
+half of all allocations, and at 8-16 threads the slices spent 30-70 % of the time in GC.
+Measured on the torso cine adjoint (EPYC 7763), reusing `𝒜'` took 47.6 → 27.4 ms at 1 thread
+and 55.0 → 11.6 ms at 16.
 """
 function _direct_reconstruct_coil_combined(
-        acq_data::CartesianAcquisitionInfo, method::DirectReconstruction, 𝒜; threaded::Bool = true, fft_planning::Symbol = :estimate,
+        acq_data::CartesianAcquisitionInfo, method::DirectReconstruction, 𝒜; threaded::Bool = true,
     )
     smaps = acq_data.sensitivity_maps
     if method.coil_combination isa AdjointSensitivity
@@ -309,7 +309,7 @@ function _direct_reconstruct_coil_combined(
     # per-coil images stay correctly zero-filled/gridded even for a Cartesian-subsampled
     # acquisition, then dispatch the combination explicitly.
     ℬ = isnothing(smaps) ? 𝒜 :
-        get_encoding_operator(CartesianAcquisitionInfo(acq_data; sensitivity_maps = nothing); threaded, fft_planning)
+        get_encoding_operator(CartesianAcquisitionInfo(acq_data; sensitivity_maps = nothing); threaded)
     coil_imgs = unname(ℬ' * _measurement(acq_data.kspace_data))
     ℬ === 𝒜 || _release_device_plans!(ℬ, _storage_template(acq_data))
 
@@ -343,7 +343,7 @@ function _direct_coil_dim(acq::NonCartesianAcquisitionInfo)
 end
 
 function _direct_reconstruct_coil_combined(
-        acq_data::NonCartesianAcquisitionInfo, method::DirectReconstruction, 𝒜; threaded::Bool = true, fft_planning::Symbol = :estimate,
+        acq_data::NonCartesianAcquisitionInfo, method::DirectReconstruction, 𝒜; threaded::Bool = true,
     )
     smaps = acq_data.sensitivity_maps
     c_dim = _direct_coil_dim(acq_data)
@@ -354,7 +354,7 @@ function _direct_reconstruct_coil_combined(
     # As in the Cartesian case: `𝒜` composes the sensitivity operator in whenever maps are
     # present, so the per-coil gridded images need a freshly built, sensitivity-free operator.
     ℬ = isnothing(smaps) ? 𝒜 :
-        get_encoding_operator(AcquisitionInfo(acq_data; sensitivity_maps = nothing); threaded, fft_planning)
+        get_encoding_operator(AcquisitionInfo(acq_data; sensitivity_maps = nothing); threaded)
     coil_imgs = unname(ℬ' * _measurement(acq_data.kspace_data))
     ℬ === 𝒜 || _release_device_plans!(ℬ, _storage_template(acq_data))
     img_out, coil_reduced = if method.coil_combination isa RootSumSquares
@@ -375,15 +375,14 @@ function _direct_reconstruct(𝒜, acq_data, x₀, method::ReconstructionMethod,
     if isnothing(x₀)
         @step (direct_recon_only ? "Reconstructing image" : "Getting initial estimate") config begin
             threaded = config.threaded
-            fft_planning = _fft_planning(method, acq_data, config)
             if method isa DirectReconstruction
-                x₀ = _direct_reconstruct_coil_combined(acq_data, method, 𝒜; threaded, fft_planning)
+                x₀ = _direct_reconstruct_coil_combined(acq_data, method, 𝒜; threaded)
             elseif !(method isa DirectMethod)
                 x₀ = 𝒜' * _measurement(acq_data.kspace_data)
                 is_default_iterative_adjoint = true
             else
                 x₀ = _direct_reconstruct(
-                    acq_data, method; progress = progress_tick(config.verbosity), threaded, fft_planning
+                    acq_data, method; progress = progress_tick(config.verbosity), threaded
                 )
             end
         end

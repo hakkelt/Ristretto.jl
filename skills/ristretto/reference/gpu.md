@@ -37,7 +37,6 @@ on the device.
 - Task splitting is off by default (`DEVICE_DISABLES_TASK_SPLITTING = true`); pass
   `disable_task_splitting = false` to force it. On an A100 the split solve took 0.94 to 1.44 times as long
   as the unsplit one for multi-slice data and 4.2 times as long for a 30-frame cine CG-SENSE.
-- `fft_planning` has no effect.
 
 ## Known device problems (details in `known-bugs.md`)
 

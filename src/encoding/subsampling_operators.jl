@@ -8,7 +8,7 @@ according to various sampling strategies used in compressed sensing MRI.
 
 """
 	get_subsampled_fourier_operator(info::CartesianAcquisitionInfo)
-    get_subsampled_fourier_operator(subsampled_ksp, img_size, subsampling; threaded = true, fft_planning = :measure)
+    get_subsampled_fourier_operator(subsampled_ksp, img_size, subsampling; threaded = true)
 
 Create a combined Fourier transform and subsampling operator.
 
@@ -17,7 +17,6 @@ Create a combined Fourier transform and subsampling operator.
 - `img_size`: Size of the full image (2 or 3 element tuple)
 - `subsampling`: Subsampling pattern that selects the samples of `subsampled_ksp`
 - `threaded::Bool=true`: Whether to use multi-threading
-- `fft_planning::Symbol = :measure`: how FFTW plans the transforms, `:measure` or `:estimate` (faster to plan, slower to run)
 
 # Returns
 - Composed operator `𝒫 * ℱ` where `ℱ` is Fourier transform and `𝒫` is subsampling
@@ -37,20 +36,19 @@ The adjoint operation reconstructs an image from subsampled k-space data.
 function get_subsampled_fourier_operator(
         subsampled_ksp, img_size, subsampling;
         threaded::Bool = true,
-        fft_planning::Symbol = :measure
     )
     ksp, 𝒫 = _build_subsampling_context(subsampled_ksp, img_size, _normalize_subsampling(subsampling); threaded)
     is3D = length(img_size) == 3
     ℱ = ksp isa NamedDimsArray ?
-        get_fourier_operator(ksp; threaded, fft_planning) :
-        get_fourier_operator(ksp; is3D, threaded, fft_planning)
+        get_fourier_operator(ksp; threaded) :
+        get_fourier_operator(ksp; is3D, threaded)
     return 𝒫 * ℱ
 end
 
-function get_subsampled_fourier_operator(info::CartesianAcquisitionInfo; threaded::Bool = true, fft_planning::Symbol = :measure)
+function get_subsampled_fourier_operator(info::CartesianAcquisitionInfo; threaded::Bool = true)
     @argcheck !isnothing(info.kspace_data) "The provided CartesianAcquisitionInfo does not contain k-space data, which is required to build the subsampled Fourier operator."
     @argcheck !isnothing(info.subsampling) "CartesianAcquisitionInfo must include a subsampling pattern to build a subsampled Fourier operator."
-    return get_subsampled_fourier_operator(info.kspace_data, info.image_size, info.subsampling; threaded, fft_planning)
+    return get_subsampled_fourier_operator(info.kspace_data, info.image_size, info.subsampling; threaded)
 end
 
 

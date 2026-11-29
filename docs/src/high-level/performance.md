@@ -18,7 +18,7 @@ That is usually all you need.
 
 ## Why threading can make things slower
 
-Julia, BLAS and FFTW each have their own thread pool, and by default each one sizes itself
+Julia and BLAS each have their own thread pool, and by default each one sizes itself
 from the machine without knowing about the others. Nest them and you get more threads than cores,
 all paying synchronisation costs on work that was already busy.
 
@@ -50,128 +50,18 @@ the same way here; this is not a bug in either.
 - **Spreads slices of a task-split problem over threads when there are enough of them**, and then
   runs the work *inside* a slice sequentially, because the slice loop is already using every
   thread. With a `SequentialExecutor` the threads are free and the inside threads as usual.
-- **Chooses how carefully to plan FFTs**, from the size of the problem, the algorithm and the
-  iteration count (see [Planning FFTs](@ref) below).
-- **Remembers measured FFT plans across sessions.** What FFTW learns while measuring a plan (its
-  "wisdom") is saved to a file per machine, and later sessions load it before planning, so even
-  an `ESTIMATE` plan of a problem measured before comes out measured (see below).
-
-## Planning FFTs
-
-Before its first transform, FFTW makes a *plan*. With `ESTIMATE` it guesses one from a heuristic
-in microseconds; with `MEASURE` it times candidate algorithms on the actual arrays, which costs
-about 0.1–0.2 s per 2D transform and 1–1.5 s per 3D one, whatever the number of coils or frames.
-An operator plans about four transforms (forward, adjoint, and the normal operator's pair), so a
-cold `MEASURE` build costs 0.5–0.8 s for a 2D problem.
-
-What `MEASURE` buys back depends mostly on the grid. Single transforms, one thread, planning cost
-/ run time per batch of 8 coils:
-
-| grid | `ESTIMATE` | `MEASURE` | `ESTIMATE` is slower by |
-|------|-----------:|----------:|------------------------:|
-| 128² | 0 ms / 0.46 ms | 123 ms / 0.25 ms | 1.8× |
-| 256² | 1 ms / 13.6 ms | 185 ms / 1.5 ms  | 9× |
-| 128³ | 0 ms / 161 ms  | 910 ms / 62 ms   | 2.6× |
-
-More FFTW threads shrink the gap: at 16 threads the 128² transform runs equally fast either way.
-FFTW plans only the Cartesian operators; the FFTs of a non-Cartesian operator are FFTL's, which
-plans without measuring, so the planning choice below has no effect on them.
-
-### The automatic choice
-
-`fft_planning = :auto` (the default) adds up a score, each term the `log2` of one factor of
-"does the time saved pay for the planning":
-
-- **the transforms the reconstruction will run**: iterations × operator applications per
-  iteration × 2 (forward and adjoint). An ADMM iteration counts one application per inner CG
-  step plus one; CG, FISTA, POGM and PDHG count one. A direct reconstruction counts a single
-  transform;
-- **the batch**: coils × frames × every other axis transformed together;
-- **the grid**: a larger grid gains more from a measured plan per unit of planning time, steeply
-  so between 128² and 256²;
-- **the threads**: every doubling of FFTW's threads counts against `MEASURE`;
-- **a constant** for the four transforms each operator plans.
-
-`MEASURE` is used when the sum is not negative. Checked against whole reconstructions
-planned from scratch (2D, 3D and cine; CG-SENSE, ADMM and PDHG; 1, 4 and 16 threads), it picked
-the faster planner in every one that was not a tie:
-
-| case | `ESTIMATE` | `MEASURE` | chosen |
-|------|-----------:|----------:|--------|
-| 2D 128², 8 coils, CG-SENSE 10 it, 1 thread | 0.014 s | 0.24 s | `ESTIMATE` |
-| 3D 128³, 8 coils, TV (ADMM) 20 it, 4 threads | 31.3 s | 22.5 s | `MEASURE` |
-| cine 128², 8 coils, 30 frames, low-rank 20 it, 16 threads | 2.74 s | 2.95 s | `ESTIMATE` |
-
-The timings are from one node; FFTW's heuristic differs between CPUs, so the margins will too.
-
-### Choosing yourself: `fft_planning`
-
-The automatic choice looks at one reconstruction in a fresh process. It cannot know that you are
-about to run the same acquisition again — a λ sweep, several regularizers, a direct
-reconstruction for a preview followed by an iterative one. Once any plan of a transform has been
-measured, every later plan of the same transform in the session reuses it, including an
-`ESTIMATE` one, and it is saved to the wisdom cache for later sessions. So for repeated work,
-measure once:
-
-```julia
-config = ReconstructionConfig(; fft_planning = :measure)
-x̂₀ = reconstruct(acq, DirectReconstruction(); config)   # pays for the measured plans
-x̂s = map((1e-4, 3e-4, 1e-3)) do λ                         # reuse them: plan in microseconds
-    reconstruct(acq, IterativeReconstruction(TotalVariation(λ)); config)
-end
-```
-
-Even a single direct reconstruction is worth measuring this way when it will be repeated: on a
-256² grid, a measured plan saves about 12 ms per transform of 8 coils, so it has paid for itself
-after about 15 transforms.
-
-`fft_planning = :estimate` does the opposite: it never measures, for a one-off script where
-start-up time matters more than the solve. `fft_planning` has no effect under FFTW.jl's `mkl`
-provider: MKL's FFTW interface ignores planner flags, keeps no wisdom, and plans quickly anyway.
-
-Planning the same transform with `MEASURE` again does not find a better plan: FFTW times the same
-candidates each time, and five fresh `MEASURE` plans of each grid above ran equally fast. A
-more thorough search is `PATIENT`, below.
-
-### The FFT wisdom cache
-
-The cache lives in Ristretto's scratch space (`~/.julia/scratchspaces/<uuid>/fftw_wisdom/`), or under
-`$XDG_CACHE_HOME` (else `~/.cache`) when that is not writable. A binary built with JuliaC (without
-`--trim`; FFTW.jl does not pass trimming) resolves the same scratch space under `~/.julia` with no
-Julia installed, so its first run on a machine creates the cache. The file is
-named after the CPU model and the FFTW version, since wisdom from one CPU does not carry over to
-another, and machines sharing a home directory keep separate files.
-
-Wisdom holds for one exact transform — grid size, coil and frame count, and the number of FFTW
-threads. Entries for different thread counts sit side by side in the file, but each session only
-benefits from the ones made with its own. That also rules out making wisdom while a package
-precompiles: precompilation runs on one thread, and timing a multithreaded plan there picks one
-for serial execution.
-
-To plan a recurring problem more carefully than Ristretto does on its own, run
-[`plan_fft_wisdom`](@ref) once per machine, with the thread count reconstructions will use and on
-an acquisition shaped like theirs:
-
-```julia
-# julia -t 16
-using Ristretto
-plan_fft_wisdom(acq; rigor = :patient)   # 10–35 s per 2D transform, minutes per 3D one
-```
-
-`PATIENT` searches more candidates than `MEASURE`, and the gain depends on the transform: at 4
-threads it found plans 10–20 % faster for 256²×8 (0.78 against 0.99 ms per transform) and 128³×8
-(35 against 40 ms), while on another node it was 15–20 % faster for 256²×8 and no faster for
-128²×8 or 128²×8×30. It pays only for long solves and for problems reconstructed many times.
-Capping its planning time (FFTW's `timelimit`) does not help: with 0.1 s it falls back to plans
-as slow as `ESTIMATE`'s, with 0.5 s it matches `MEASURE` in 2D but not in 3D, and with 2 s it
-matches `MEASURE` at several times the planning cost. The environment variable
-`RISTRETTO_FFTW_WISDOM` turns the cache off (`off`) or moves it (a directory); the benchmark harness
-turns it off, so that every timing plans from scratch.
 
 A small solve is not narrowed to one thread as a whole: apart from BLAS (below), every kernel
 decides from its own input size whether to thread. On a 128²×8-coil phantom at 8 threads (min of
 15), leaving the other pools open is worth 1.45x on an L1-Wavelet FISTA solve and costs 1.07x on a
 TV-ADMM one.
+
+## Planning FFTs
+
+The FFTs of both the Cartesian and the non-Cartesian encoding operators (including those inside
+the NFFT and its Toeplitz normal operator) are planned by [FFTL.jl](https://github.com/JuliaMath/FFTL.jl). Planning a transform takes
+milliseconds, FFTW's planner flags (`ESTIMATE`, `MEASURE`, ...) have no effect on it, and it keeps
+no wisdom, so there is no planning choice to make and nothing to cache between sessions.
 
 ## What you have to set yourself
 
@@ -255,8 +145,8 @@ around.
 Otherwise, check what is actually configured:
 
 ```julia
-using LinearAlgebra, FFTW
-@show Threads.nthreads() BLAS.get_num_threads() FFTW.get_num_threads()
+using LinearAlgebra
+@show Threads.nthreads() BLAS.get_num_threads()
 @show get(ENV, "KMP_BLOCKTIME", "unset")
 ```
 
@@ -296,9 +186,6 @@ Ask for a different point on the curve explicitly:
 𝒜 = get_encoding_operator(info; reltol = 1e-2)   # faster, less accurate
 𝒜 = get_encoding_operator(info; reltol = 1e-5)   # slower, more accurate
 ```
-
-The FFTs inside the NFFT and its Toeplitz normal operator are FFTL's, which plans without
-measuring, so `fft_planning` does not apply to a non-Cartesian operator.
 
 ## Notes for developers
 
@@ -340,10 +227,3 @@ measuring, so `fft_planning` does not apply to a non-Cartesian operator.
 - `--gcthreads` does not help the residual `-t 8` cost (GC growing from ~10 ms to ~35-46 ms per
   solve on an allocation-heavy serial solve): measured at `--gcthreads=1`, no change. The lever
   for that residual is allocation, not GC thread count.
-
-## API
-
-```@docs
-plan_fft_wisdom
-Ristretto.fftw_wisdom_path
-```

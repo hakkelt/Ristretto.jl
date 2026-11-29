@@ -54,13 +54,7 @@ function reconstruct(
     t_start = time()
     method = default_spatial_dims(lower(method, acq_data), acq_data)
     check_applicable(method, acq_data)
-    # What the measured plans learned is saved once per reconstruction, not only at exit, so a
-    # session that is killed does not plan them again next time.
-    x = try
-        _reconstruct_dispatch(acq_data, method, x₀, config)
-    finally
-        _save_fftw_wisdom()
-    end
+    x = _reconstruct_dispatch(acq_data, method, x₀, config)
     t_end = time()
     log_message(config.verbosity, "Total time: ", format_time(t_end - t_start))
     return _with_header(x, acq_data)
@@ -150,7 +144,6 @@ function _reconstruct_dispatch_plain(acq_data, method::ReconstructionMethod, x�
                     𝒜 = build_encoding_operator(
                         local_acq, method;
                         threaded = local_conf.threaded,
-                        fft_planning = _fft_planning(method, local_acq, local_conf),
                     )
                     slice_result = _reconstruct(local_acq, method, local_x₀, local_conf; 𝒜)
                     AbstractOperators.recycle!(pool, 𝒜)
@@ -177,12 +170,11 @@ function _reconstruct(
         acq_data, method::ReconstructionMethod, x₀, config;
         scale_override = nothing, 𝒜 = nothing, prior = nothing, density_weights = _density_weights,
     )
-    fft_planning = _fft_planning(method, acq_data, config)
     built_here = isnothing(𝒜) && _uses_encoding_operator(method)
     if built_here
         @step "Constructing encoding operator" config begin
             𝒜 = build_encoding_operator(
-                acq_data, method; threaded = config.threaded, fft_planning
+                acq_data, method; threaded = config.threaded
             )
         end
     end
@@ -267,7 +259,7 @@ function _reconstruct_components(
     if built_here
         @step "Constructing encoding operator" config begin
             𝒜 = build_encoding_operator(
-                acq_data, method; threaded = config.threaded, fft_planning = _fft_planning(method, acq_data, config)
+                acq_data, method; threaded = config.threaded
             )
         end
     end

@@ -38,8 +38,6 @@ using .FFTWOperators: FFTWOperators, DFT, fftshift_op, ifftshift_op
 using RecursiveArrayTools: ArrayPartition
 using FFTW: FFTW, fft, ifft, fftshift, ifftshift
 using FastBroadcast: @..
-import Scratch
-using FileWatching.Pidfile: trymkpidlock
 import PrecompileTools
 using ArgCheck: @argcheck
 import Adapt
@@ -77,7 +75,6 @@ export Tikhonov, LLR
 
 # Top-level entry points and configuration
 export build_model, reconstruct, ReconstructionConfig, SequentialExecutor, MultiThreadingExecutor
-export plan_fft_wisdom
 export Silent, ProgressBar, Verbose
 export IterationTrace
 export BartScaling, FixedScaling, KSpaceNormScaling, MaxScaling, MeasurementBasedScaling, NoiseLevelScaling
@@ -142,7 +139,6 @@ public get_affected_dims, scale_regularization, bind_dimensions, calculate
 public default_spatial_dims, resolve_spatial_dims, check_spatial_dims
 public check_applicable
 public spirit_kernel
-public fftw_wisdom_path
 public get_encoding_operator, get_fourier_operator, get_sensitivity_map_operator, get_subsampling_operator
 public get_subsampled_fourier_operator, model_encoding_operator
 public BlockNuclearNorm, DenoiserProx
@@ -171,7 +167,6 @@ include("utils.jl")
 include("threading_utils.jl")
 
 include("encoding/named_dims_op.jl")
-include("encoding/fftw_wisdom.jl")
 include("encoding/fourier_operators.jl")
 include("encoding/sensitivity_map_operators.jl")
 include("encoding/subsampling_operators.jl")
@@ -243,7 +238,6 @@ include("simulation/trajectories.jl")
 
 function __init__()
     _init_serial_blas_threshold!()
-    atexit(_save_fftw_wisdom)
     return nothing
 end
 

@@ -7,16 +7,15 @@ Documentation: `docs/src/high-level/methods.md`, `reconstruction.md`, `algorithm
 ## reconstruct and ReconstructionConfig
 
 ```julia
-reconstruct(acq, method = DirectReconstruction(); x₀ = nothing, kwargs...)   # reconstruct.jl:39
+reconstruct(acq, method = DirectReconstruction(); x₀ = nothing, kwargs...)   # reconstruct.jl:41
 ReconstructionConfig(; scaling = QuantileScaling(), verbosity = Silent(), threaded = Threads.nthreads() > 1,
-    task_executor = nothing, disable_inverse_scale_output = false, disable_task_splitting = nothing,
-    fft_planning = :auto)                                                     # config.jl:77
+    task_executor = nothing, disable_inverse_scale_output = false, disable_task_splitting = nothing)  # config.jl:63
 ReconstructionConfig(conf; disable_task_splitting = true)                    # extend an existing one
 reconstruct(acq, m; config = conf, verbosity = Verbose())                    # keywords override config
 ```
 
 - Unknown keywords throw. `maxit`, `tol`, `reltol`, `algorithm`, `on_iteration`, `verbose`, `freq` and
-  `printfunc` throw with a message saying where they belong (`_METHOD_OWNED_KWARGS`, `config.jl:183`).
+  `printfunc` throw with a message saying where they belong (`_METHOD_OWNED_KWARGS`, `config.jl:166`).
 - `verbosity`: `Silent()`, `ProgressBar(; output = stderr, dt = 0.1)`,
   `Verbose(; printfunc = println, freq = nothing, timing = true)`, or one of `:silent`, `:progress`,
   `:verbose`.
@@ -24,8 +23,6 @@ reconstruct(acq, m; config = conf, verbosity = Verbose())                    # k
   picks threads when the tasks are small or at least as many as the threads.
 - `disable_task_splitting = nothing` splits on the host but not on a device
   (`DEVICE_DISABLES_TASK_SPLITTING`), and not for a non-Cartesian direct or unregularized solve.
-- `fft_planning`: `:auto`, `:measure` (0.1–0.3 s per 2D plan, kept in the on-disk wisdom) or `:estimate`.
-  `plan_fft_wisdom(acq; rigor = :patient, threaded = true)` plans ahead of time.
 - `x₀` must live where the k-space lives and have the full variable size (`Ristretto.variable_size(method, acq)`),
   split or not. Only an iterative method takes one; a direct method throws `ArgumentError`.
 

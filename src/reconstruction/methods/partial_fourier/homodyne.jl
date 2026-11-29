@@ -26,10 +26,10 @@ lower(method::Homodyne{<:Any, Nothing}, acq::AcquisitionInfo) =
 
 function _direct_reconstruct(
         acq::CartesianAcquisitionInfo, method::Homodyne;
-        progress = nothing, threaded::Bool = true, fft_planning::Symbol = :estimate,
+        progress = nothing, threaded::Bool = true,
     )
     ksp = _get_full_kspace(acq)
-    ℱ = _cartesian_fourier_op(acq, ksp; threaded, fft_planning)
+    ℱ = _cartesian_fourier_op(acq, ksp; threaded)
 
     band = partial_fourier_band(acq)
     dim = band.dim

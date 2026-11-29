@@ -64,7 +64,6 @@
 - A quick single-coil reference reconstruction: no maps,
   `IterativeReconstruction(L2Image(λ); algorithm = CGNR(), maxit = 20)`.
 - Do not set BLAS threads yourself; with several workers per node set `OPENBLAS_NUM_THREADS=1`.
-- `fft_planning = :measure` pays off for repeated reconstructions of one geometry.
 - B0 maps (through a user-built Toeplitz operator) multiplied the time per iteration by 6 to 17.
 
 ## Things Ristretto lacks

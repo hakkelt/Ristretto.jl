@@ -1,5 +1,5 @@
 """
-    _cartesian_fourier_op(acq::CartesianAcquisitionInfo, template::AbstractArray; threaded = true, fft_planning = :estimate)
+    _cartesian_fourier_op(acq::CartesianAcquisitionInfo, template::AbstractArray; threaded = true)
 
 Bare Cartesian Fourier operator (image → k-space) for `acq`, planned for an array shaped like
 `template`, with the centered image and k-space of `acq`; `op * x` is the forward transform,
@@ -9,9 +9,9 @@ Bare Cartesian Fourier operator (image → k-space) for `acq`, planned for an ar
 outputs stay plain; the direct methods re-attach dimension names themselves.
 """
 function _cartesian_fourier_op(
-        acq::CartesianAcquisitionInfo, template::AbstractArray; threaded::Bool = true, fft_planning::Symbol = :estimate
+        acq::CartesianAcquisitionInfo, template::AbstractArray; threaded::Bool = true
     )
-    return get_fourier_operator(template; is3D = acq.is3D, threaded, fft_planning)
+    return get_fourier_operator(template; is3D = acq.is3D, threaded)
 end
 
 # Thin direction-named aliases over a `_cartesian_fourier_op` result.
@@ -19,7 +19,7 @@ _direct_fft(op, x::AbstractArray) = op * x       # image → k-space
 _direct_ifft(op, k::AbstractArray) = op' * k     # k-space → image
 
 """
-    _kspace_to_image(ksp, coil_combine, sens, acq::CartesianAcquisitionInfo; threaded = true, fft_planning = :estimate)
+    _kspace_to_image(ksp, coil_combine, sens, acq::CartesianAcquisitionInfo; threaded = true)
 
 Transform a completed multi-coil Cartesian k-space `ksp` (laid out as the image grid followed by the
 k-space's trailing axes) to an image, applying `coil_combine` (`AdjointSensitivity` with `sens`,
@@ -32,13 +32,12 @@ function _kspace_to_image(
         sens::Union{Nothing, AbstractArray},
         acq::CartesianAcquisitionInfo;
         threaded::Bool = true,
-        fft_planning::Symbol = :estimate,
     )
     # GRAPPA/SPIRiT fill a dense k-space grid and read the acquisition's layout back off `acq`;
     # neither step has a meaning when the frames hold different numbers of samples.
     _reject_partitioned(acq.kspace_data, "GRAPPA/SPIRiT k-space-to-image reconstruction")
     kplain = unname(ksp)
-    op = _cartesian_fourier_op(acq, kplain; threaded, fft_planning)
+    op = _cartesian_fourier_op(acq, kplain; threaded)
     # `op` is `BACKWARD`-normalized (forward = plain fft, adjoint = fully N-normalized ifft), so
     # `op' * kplain` already matches DirectReconstruction's `𝒜' * kspace_data` convention with no
     # further scaling needed.

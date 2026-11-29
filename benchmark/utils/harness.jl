@@ -1,10 +1,5 @@
 # Timing and provenance for the Ristretto harness and the comparison suite.
 
-# Ristretto keeps FFTW wisdom on disk between sessions (`Ristretto.fftw_wisdom_path`); a
-# timed run would then reuse plans an earlier run measured, which none of the other toolkits do.
-# Every timing here plans from scratch (see `time_run`), so the cache is off.
-ENV["RISTRETTO_FFTW_WISDOM"] = "off"
-
 """
     time_run(f; warmup = 1, runs = 3, cold_fft = true) -> (min_s, median_s, result)
 
@@ -16,7 +11,8 @@ its FFTs from scratch as a fresh process would. FFTW keeps what a `MEASURE` plan
 lifetime of the process and answers a later plan of the same size from it in microseconds, which
 would otherwise take a 128³ × 8-coil `MEASURE` plan from about 1 s in the warm-up to 0.1 ms in
 every timed run, and would also hand an `ESTIMATE` plan the measured one. The wisdom is
-process-wide, so this covers every in-process toolkit on FFTW.jl (Ristretto, MIRT, MRIReco).
+process-wide, so this covers every in-process toolkit on FFTW.jl (MIRT, MRIReco). Ristretto's FFTs
+are planned by FFTL, which keeps no wisdom.
 
 BenchmarkTools' sampling is built for microsecond kernels; these are reconstructions of seconds to
 minutes, where a handful of runs and their minimum is the robust estimate (noise on a shared node

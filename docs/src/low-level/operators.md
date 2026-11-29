@@ -64,8 +64,7 @@ nothing # hide
 ```
 
 Keywords: `sensitivity_maps`, `image_size` (required with a subsampling pattern), `subsampling`,
-`threaded = true`, and `fft_planning = :measure`: the FFTs are planned with `FFTW.MEASURE`, or with
-the quicker `FFTW.ESTIMATE` when `fft_planning = :estimate`. With named k-space, the operator maps the dimension names: its domain is named
+and `threaded = true`. With named k-space, the operator maps the dimension names: its domain is named
 `:x`, `:y`, `:z`, its codomain `:kx`, `:ky`, `:kz`, and batch names pass through.
 
 ## Fourier Operators

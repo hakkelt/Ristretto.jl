@@ -240,7 +240,7 @@ end
 
 function _direct_reconstruct(
         acq::CartesianAcquisitionInfo, method::GRAPPA;
-        progress = nothing, threaded::Bool = true, fft_planning::Symbol = :estimate,
+        progress = nothing, threaded::Bool = true,
     )
     raw_ksp = _get_full_kspace(acq)
     # Same pattern analysis `check_applicable` validates against, so synthesis and validation can
@@ -253,5 +253,5 @@ function _direct_reconstruct(
     for f in axes(frames, 4)
         _grappa_frame!(view(out, :, :, :, f), view(frames, :, :, :, f), method, acquired, R, rx, ry, progress)
     end
-    return _kspace_to_image(ksp_recon, method.coil_combination, acq.sensitivity_maps, acq; threaded, fft_planning)
+    return _kspace_to_image(ksp_recon, method.coil_combination, acq.sensitivity_maps, acq; threaded)
 end

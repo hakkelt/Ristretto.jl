@@ -828,9 +828,8 @@ end
 #
 # Ristretto parallelizes *across* slices and keeps each slice's work single-threaded, because a 128²
 # slice is small enough that splitting it costs more than it saves; a low-rank prox, whose SVDs
-# are level-3 BLAS, is the documented exception and keeps its threaded budget. The library-level
-# thread pools underneath (BLAS, FFTW, NFFT) are managed for you during the solve — do not call
-# `BLAS.set_num_threads` yourself.
+# are level-3 BLAS, is the documented exception and keeps its threaded budget. BLAS's thread pool
+# is managed for you during the solve — do not call `BLAS.set_num_threads` yourself.
 #
 # Two things are yours to set:
 #
@@ -839,18 +838,12 @@ end
 # - `export KMP_BLOCKTIME=0` **before** starting Julia, if you use MKL. It cannot be set from
 #   inside Julia, and without it MKL's spinning worker threads crowd out the reconstruction.
 #
-# FFTW plans each transform before its first use, either instantly from a heuristic or by timing
-# candidate algorithms (0.1–0.2 s per 2D transform), whose plans run up to several times faster.
-# Ristretto picks one from the problem size, algorithm and iteration count; when you will reconstruct
-# the same acquisition many times — this tutorial does — `fft_planning = :measure` pays the
-# timing once and every later reconstruction reuses the plans.
+# The FFTs are planned by FFTL.jl in milliseconds, so there is no FFT planning setting.
 
 using LinearAlgebra: BLAS
-using FFTW
 
 @show Threads.nthreads()
 @show BLAS.get_num_threads()
-@show FFTW.get_num_threads()
 @show get(ENV, "KMP_BLOCKTIME", "unset")
 @show get(ENV, "RISTRETTO_SERIAL_BLAS_THRESHOLD_BYTES", "unset")
 
@@ -940,7 +933,6 @@ plot!(
 # | `threaded` | `Threads.nthreads() > 1` | §8 |
 # | `task_executor` | `nothing` (chosen from the problem size) | §8 |
 # | `disable_task_splitting` | `nothing` (split on the host, not on a device) | §8 |
-# | `fft_planning` | `:auto` (`:measure` pays off when the same acquisition is reconstructed many times) | §8 |
 #
 # The method-owned parameters stay on the method and are deliberately *rejected* here rather
 # than ignored: `maxit`, `reltol`, `algorithm`, `on_iteration` (§3, §9), and the operator-norm

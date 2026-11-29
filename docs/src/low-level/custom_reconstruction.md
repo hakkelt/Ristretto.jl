@@ -67,8 +67,7 @@ partial-Fourier method and an unregularized CG solve share the one entry point.
   model, partial-Fourier filter, scaling, verbosity — is a type and a type parameter of its owner,
   so it is resolved by dispatch and can be extended downstream. `verbosity` also accepts
   `:verbose`, `:progress` and `:silent`, converted to its types. Options inside one component that
-  are not meant to be extended stay symbols (`fft_planning = :auto`,
-  `LocallyLowRank(; shift = :random)`).
+  are not meant to be extended stay symbols (`LocallyLowRank(; shift = :random)`).
 - **What the variable is, is a signal model.** `signal_model = nothing` optimizes the image;
   [`TemporalBasis`](@ref) optimizes subspace coefficients through $\mathcal{A}\Phi$;
   [`KSpaceToImage`](@ref) optimizes the multi-channel k-space with $\mathcal{P}$ as the encoding

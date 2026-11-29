@@ -21,8 +21,8 @@ explicitly (`using Ristretto.AbstractOperators: Sum`).
 
 ## Operators
 
-- `get_encoding_operator(acq; threaded = true, fft_planning = :measure)` (`:estimate` plans faster, runs slower; `:auto` exists only on `reconstruct`); a non-Cartesian acquisition also
-  takes `reltol` (default `Ristretto.DEFAULT_NFFT_RELTOL = 1e-3`; `fft_planning` has no effect on its FFTL FFTs). There are also
+- `get_encoding_operator(acq; threaded = true)`; a non-Cartesian acquisition also
+  takes `reltol` (default `Ristretto.DEFAULT_NFFT_RELTOL = 1e-3`). All FFTs are FFTL's, planned in milliseconds. There are also
   `get_encoding_operator(ksp; is3D, sensitivity_maps, image_size, subsampling, …)` (`is3D` a required keyword; likewise
   `get_fourier_operator(ksp; is3D)` and `get_sensitivity_map_operator(smaps; is3D)`) and a `NamedDimsArray`
   method.
@@ -30,7 +30,7 @@ explicitly (`using Ristretto.AbstractOperators: Sum`).
   and other dimensions the maps do not cover), `ℱ = get_fourier_operator(acq)` and
   `𝒫 = get_subsampling_operator(acq)` (Cartesian only), with `𝒫 * ℱ * 𝒮 ≈ 𝒜`; for Cartesian data the
   encoding operator may be a fused operator. A per-frame trajectory gets one NFFT per frame.
-- Named data give `NamedDimsOp`s. `Ristretto.build_encoding_operator(acq, method; threaded, fft_planning)` is
+- Named data give `NamedDimsOp`s. `Ristretto.build_encoding_operator(acq, method; threaded)` is
   what `reconstruct` uses; it includes the signal model.
 - `reshape(op, …)` returns a `Reshape`. With a DCF the adjoint is not the true adjoint, so a dot test fails.
 
@@ -83,7 +83,7 @@ A signal model relates the optimization variable to the returned image. A new on
 abstract `Ristretto.SignalModel` and implements (docstring in
 `src/reconstruction/methods/coil_combination.jl`):
 
-- `Ristretto.model_encoding_operator(::M, acq; threaded, fft_planning)`, the operator from the variable to
+- `Ristretto.model_encoding_operator(::M, acq; threaded)`, the operator from the variable to
   the measured k-space;
 - `Ristretto.apply_signal_model(::M, x̂, acq; threaded)`, the image a solved variable stands for;
 - `Ristretto.variable_size(::M, acq)` and `Ristretto.variable_dims(::M, acq)`;

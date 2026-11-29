@@ -28,9 +28,8 @@ end
         # Base: wrapper types dispatched on, and the pieces of `@time`'s report
         :RefValue, :ReinterpretArray, :ReshapedArray, :format_bytes, :gc_alloc_count, :structdiff,
         :typename,
-        # FFTW: planner flags and wisdom
-        :ESTIMATE, :MEASURE, :PATIENT, :EXHAUSTIVE, :export_wisdom, :import_wisdom, :fftw_provider,
-        :version,
+        # FFTW: planner flags
+        :ESTIMATE,
         # ProximalCore: the function interface a regularizer's proximal map implements
         :is_convex, :is_positively_homogeneous, :is_separable, :is_smooth, :prox!,
         # Wavelets: the wavelet family constants

@@ -38,10 +38,10 @@ progress_total(method::PhaseConstrained, acq_data) = method.maxit
 # otherwise each coil is solved independently and the coil images combined afterwards.
 function _direct_reconstruct(
         acq::CartesianAcquisitionInfo, method::PhaseConstrained;
-        progress = nothing, threaded::Bool = true, fft_planning::Symbol = :estimate,
+        progress = nothing, threaded::Bool = true,
     )
     ksp = _get_full_kspace(acq)
-    ℱ = _cartesian_fourier_op(acq, ksp; threaded, fft_planning)
+    ℱ = _cartesian_fourier_op(acq, ksp; threaded)
     img_sz = get_image_size(acq)
     spatial_sz = (img_sz[1], img_sz[2])
     R = real(eltype(ksp))

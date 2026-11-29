@@ -49,8 +49,8 @@ using TestItems
         IterativeReconstruction(LowRank(0.1); signal_model = TemporalBasis(zeros(ComplexF32, 12, 3))) =>
             "IterativeReconstruction(LowRank(0.1); signal_model = TemporalBasis(12×3 Matrix{ComplexF32}))",
         ReconstructionConfig() => "ReconstructionConfig()",
-        ReconstructionConfig(; scaling = BartScaling(), verbosity = Verbose(), fft_planning = :measure) =>
-            "ReconstructionConfig(; scaling = BartScaling(), verbosity = Verbose(), fft_planning = :measure)",
+        ReconstructionConfig(; scaling = BartScaling(), verbosity = Verbose()) =>
+            "ReconstructionConfig(; scaling = BartScaling(), verbosity = Verbose())",
         QuantileScaling(0.9) => "QuantileScaling(0.9)",
         FixedScaling(2.5) => "FixedScaling(2.5)",
         NoScaling() => "NoScaling()",
@@ -74,7 +74,7 @@ using TestItems
             LocallyLowRank(0.05; block_size = 8, shift = :random), StructuredLowRank(; max_rank = 4, window = (5, 5), structure = :s),
             BoxConstraint(0.0, 1.0), GRAPPA(kernel_size = (3, 2)), SPIRiT(; iterative = true, maxit = 10),
             IterativeReconstruction(L1Wavelet(0.01), TotalVariation(1.0e-3); maxit = 50),
-            ReconstructionConfig(; scaling = BartScaling(), verbosity = Verbose(), fft_planning = :measure),
+            ReconstructionConfig(; scaling = BartScaling(), verbosity = Verbose()),
             Component(:lowrank, LowRank(0.1), L1Image(0.01)),
         )
         @test repr(eval(Meta.parse(repr(x)))) == repr(x)

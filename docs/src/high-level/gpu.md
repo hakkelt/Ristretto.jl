@@ -54,7 +54,6 @@ A `PlugAndPlay` denoiser receives device arrays and has to handle them.
 - `task_executor = MultiThreadingExecutor()` is rejected for the same reason.
 - `disable_task_splitting` defaults to [`DEVICE_DISABLES_TASK_SPLITTING`](@ref Ristretto.DEVICE_DISABLES_TASK_SPLITTING)
   (see below). Pass `false` to split anyway.
-- `fft_planning` has no effect: the device FFT is not FFTW.
 
 ### [Task splitting](@id gpu-task-splitting)
 

@@ -64,7 +64,7 @@ couple `:time`; `LowRank`, `LocallyLowRank` and `MultiScaleLowRank` couple every
 (`slice_frames`, `src/reconstruction/task_splitting/slicing.jl:38`). Split and unsplit solves differ
 slightly because each task stops on its own, unless `reltol = 0`. On a GPU splitting is off by default. A
 non-Cartesian direct or unregularized solve is not split on the host either (`_splitting_buys_nothing`,
-`src/reconstruction/config.jl:164-166`).
+`src/reconstruction/config.jl:148-150`).
 
 ## L+S and subspace models
 

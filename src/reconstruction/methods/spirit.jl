@@ -314,7 +314,7 @@ _runs_on_host(::SPIRiT) = true
 
 function _direct_reconstruct(
         acq::CartesianAcquisitionInfo, method::SPIRiT;
-        progress = nothing, threaded::Bool = true, fft_planning::Symbol = :estimate,
+        progress = nothing, threaded::Bool = true,
     )
     raw_ksp = _get_full_kspace(acq)
     Nx, Ny = size(raw_ksp, 1), size(raw_ksp, 2)
@@ -345,5 +345,5 @@ function _direct_reconstruct(
         out[:, :, :, f] = x_ksp
     end
 
-    return _kspace_to_image(ksp_recon, method.coil_combination, acq.sensitivity_maps, acq; threaded, fft_planning)
+    return _kspace_to_image(ksp_recon, method.coil_combination, acq.sensitivity_maps, acq; threaded)
 end

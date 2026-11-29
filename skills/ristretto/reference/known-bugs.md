@@ -46,11 +46,14 @@ fixed. Unverified on a device. Workaround: put the weights into a diagonal opera
 
 ## Limitations and unconfirmed reports
 
-**Threaded NFFT/FFTW segfault.** Intermittent segfaults in threaded FFTW plans inside FFTW.jl's task
-callback (`spawn_apply`), with a threefold slowdown as well. Seen with hand-built
-`NFFTOp`s under user code's own frame threading, not through `reconstruct`. Workaround:
-`NFFTOp(...; threaded = false)` and threads over frames. Repro: many threads, `Threads.@threads` over
-frames, each applying a threaded `NFFTOp`.
+**Threaded FFTW segfault.** Intermittent segfaults in threaded FFTW plans inside FFTW.jl's task
+callback (`spawn_apply`), with a threefold slowdown as well, when a threaded FFTW plan is applied
+from inside user code's own `Threads.@threads` loop. The encoding operators (`DFT`, `NFFTOp`) plan
+with FFTL and are not affected. FFTW still runs in the preprocessing helpers (sensitivity
+estimation, coil compression, FOV shift, gradient delays), in simulation (`simulate_acquisition`,
+the sampling-pattern PSF, the SPARKLING mesh FFTs) and in DSPOperators' `Conv`/`Xcorr`. Workaround:
+`FFTW.set_num_threads(1)` (or `num_threads = 1` / `threaded = false` where offered) before calling
+those from a threaded loop.
 
 **Chambolle–Pock NFFT pair on the host (low confidence).** A user report gives 0.8 s / 1.4 s
 per NFFT pair "through Ristretto defaults" in a GPU run, against 13 / 39 ms for a device `NFFTOp`. This

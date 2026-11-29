@@ -141,19 +141,19 @@ output_dims(::TemporalBasis, acq::AcquisitionInfo) = get_image_dims(acq)
 output_dims(model::KSpaceToImage, acq::AcquisitionInfo) = _coil_output(model.coil_combination, acq, get_image_dims(acq), :coil)
 
 """
-    model_encoding_operator(model, acq::AcquisitionInfo; threaded::Bool, fft_planning::Symbol)
+    model_encoding_operator(model, acq::AcquisitionInfo; threaded::Bool)
 
 Encoding operator mapping the reconstruction optimization variable to the measured k-space:
 - `nothing` — the physical encoding operator `𝒜`.
 - `TemporalBasis` — `𝒜 * ℳ`, with `ℳ` expanding subspace coefficients to the image series.
 - `KSpaceToImage` — just the subsampling operator `𝒫` (the variable *is* k-space).
 """
-function model_encoding_operator(::Nothing, acq::AcquisitionInfo; threaded::Bool, fft_planning::Symbol)
-    return get_encoding_operator(acq; threaded, fft_planning)
+function model_encoding_operator(::Nothing, acq::AcquisitionInfo; threaded::Bool)
+    return get_encoding_operator(acq; threaded)
 end
 
-function model_encoding_operator(model::TemporalBasis, acq::AcquisitionInfo; threaded::Bool, fft_planning::Symbol)
-    𝒜 = get_encoding_operator(acq; threaded, fft_planning)
+function model_encoding_operator(model::TemporalBasis, acq::AcquisitionInfo; threaded::Bool)
+    𝒜 = get_encoding_operator(acq; threaded)
     ℳ = signal_model_operator(model, acq; threaded)
     if 𝒜 isa NamedDimsOp && ℳ isa NamedDimsOp
         @argcheck dimnames(𝒜, 2) == dimnames(ℳ, 1) "signal model codomain does not match encoding operator domain"
@@ -161,7 +161,7 @@ function model_encoding_operator(model::TemporalBasis, acq::AcquisitionInfo; thr
     return 𝒜 * ℳ
 end
 
-function model_encoding_operator(::KSpaceToImage, acq::AcquisitionInfo; threaded::Bool, fft_planning::Symbol)
+function model_encoding_operator(::KSpaceToImage, acq::AcquisitionInfo; threaded::Bool)
     isnothing(acq.subsampling) || return get_subsampling_operator(acq; threaded)
     raw = unname(acq.kspace_data)
     P = Eye(eltype(raw), size(raw)...; array_type = _array_type_of(raw))
@@ -184,7 +184,7 @@ function apply_signal_model(model::KSpaceToImage, x̂, acq::AcquisitionInfo; thr
 end
 
 """
-    build_encoding_operator(acq::AcquisitionInfo, method::ReconstructionMethod; threaded::Bool = true, fft_planning::Symbol = :measure)
+    build_encoding_operator(acq::AcquisitionInfo, method::ReconstructionMethod; threaded::Bool = true)
 
 Builds the encoding operator mapping the reconstruction optimization variable to the measured
 k-space, dispatching on the method's signal model (via [`model_encoding_operator`](@ref)).
@@ -193,115 +193,11 @@ function build_encoding_operator(
         acq::AcquisitionInfo,
         method::ReconstructionMethod;
         threaded::Bool = true,
-        fft_planning::Symbol = :measure,
     )
     model = method isa IterativeReconstruction ? method.signal_model : nothing
-    return model_encoding_operator(model, acq; threaded, fft_planning)
-end
-
-"""
-    _fft_planning(method, acq, config; threaded = config.threaded) -> Symbol
-
-How `method`'s encoding operator plans its FFTs, `:estimate` or `:measure`, as
-`config.fft_planning` asks: `:estimate` and `:measure` force the choice, `:auto` takes `:measure`
-when [`_measure_score`](@ref) is not negative. Under a provider other than FFTW itself (MKL) the
-planner flags do nothing, and `:estimate` is returned.
-"""
-function _fft_planning(method::ReconstructionMethod, acq::AcquisitionInfo, config; threaded::Bool = config.threaded)
-    config.fft_planning === :auto || return config.fft_planning
-    FFTW.fftw_provider == "fftw" || return :estimate
-    return _measure_score(method, acq; threaded) < 0 ? :estimate : :measure
-end
-
-"""
-    _measure_score(method, acq; threaded) -> Float64
-
-Whether planning the encoding's FFTs with `FFTW.MEASURE` pays for itself, as a sum of `log2`
-scores; `MEASURE` is chosen when the sum is not negative. `MEASURE` times candidate algorithms
-on the real arrays, which costs about 0.1–0.2 s per 2D transform and 1–1.5 s per 3D one, whatever
-the batch, and pays back at every later transform by running faster than the plan `ESTIMATE`
-guesses. It pays when
-
-    transforms × batch × gain(grid, threads) ≥ plans × cost(grid)
-
-and the score is that inequality taken in `log2`, one term per factor:
-
-- `log2` of the transforms the reconstruction runs per batch member ([`_fft_transforms`](@ref):
-  iterations × operator applications per iteration × 2 for an iterative method, 1 for a direct
-  one);
-- `log2` of the batch, every axis after the sample axes (coils, frames, …);
-- the grid's score, `log2(gain / cost)` for one transform of the grid on one thread, which rises
-  steeply with the grid: `ESTIMATE` is within 2× of `MEASURE` below about 2¹⁴ points, and 7–9×
-  slower from 2¹⁶ on, a 256² grid (the 2× oversampled grid of a 128² non-Cartesian image)
-  included;
-- the thread score: every doubling of FFTW's threads shrinks the gap between the two plans;
-- a constant for the transforms planned per operator (forward, adjoint, and the normal
-  operator's pair).
-
-The grid and thread scores were fitted to single FFT timings, and checked against whole
-reconstructions planned from scratch (1, 4 and 16 threads, 2D, radial, 3D and cine, CG-SENSE,
-ADMM and PDHG): of those 36, the score picks the faster planner in all 35 that are not a tie; see "Performance & Threading" in
-the manual.
-"""
-function _measure_score(method::ReconstructionMethod, acq::AcquisitionInfo; threaded::Bool)
-    points, batch = _fft_grid_and_batch(acq)
-    nthreads = threaded ? Threads.nthreads() : 1
-    return log2(_fft_transforms(method)) + log2(batch) + _grid_score(points) -
-        MEASURE_THREAD_SCORE * log2(nthreads) - MEASURE_PLANS_SCORE
-end
-
-# Per doubling of FFTW's threads; see `_measure_score`.
-const MEASURE_THREAD_SCORE = 1.25
-# `log2` of the transforms one operator plans, less the one for the two transforms an operator
-# application runs.
-const MEASURE_PLANS_SCORE = 1.0
-
-# `log2(gain / cost)` of one transform of a `points`-point grid on one thread: the time `MEASURE`'s
-# plan saves over `ESTIMATE`'s per transform, over what planning it costs. -12 up to 2¹⁴ points,
-# -7 at 2¹⁶, linear in `log2(points)` between, and rising slowly beyond (-6.25 at a 128³ grid).
-_grid_score(points::Real) = max(-12.0, min(-12 + 2.5 * (log2(points) - 14), -7 + 0.15 * (log2(points) - 16)))
-
-# The transform size and the batch of the encoding's FFTs: the image grid (oversampled twice per
-# axis for a non-uniform transform, as its Toeplitz normal operator is) and the product of every
-# axis after the sample axes.
-function _fft_grid_and_batch(acq::AcquisitionInfo)
-    grid = prod(acq.image_size)
-    acq isa NonCartesianAcquisitionInfo && (grid *= 2^length(acq.image_size))
-    batch = prod(_ksp_trailing_size(acq.kspace_data, _get_sample_dims_count(acq) + 1); init = 1)
-    return grid, batch
-end
-
-"""
-    _fft_transforms(method) -> Int
-
-How many times a reconstruction with `method` transforms each batch member: once for a direct
-reconstruction, and for an iterative one twice (forward and adjoint) per operator application,
-times the applications per iteration ([`_applications_per_iteration`](@ref)), times the
-iterations, `method.maxit` or else the algorithm's own.
-"""
-_fft_transforms(::ReconstructionMethod) = 1
-function _fft_transforms(method::IterativeReconstruction)
-    maxit = _iteration_limit(method, method.algorithm)
-    return 2 * max(1, maxit) * _applications_per_iteration(method.algorithm)
+    return model_encoding_operator(model, acq; threaded)
 end
 
 _algorithm_maxit(alg::ProximalAlgorithms.IterativeAlgorithm) = alg.maxit
 _algorithm_maxit(algs::Tuple) = minimum(_algorithm_maxit, algs)
 _algorithm_maxit(_) = 100
-
-"""
-    _applications_per_iteration(algorithm) -> Int
-
-Operator applications (forward and adjoint pairs) per iteration of `algorithm`: one for CG, the
-forward-backward family and the primal-dual family, and one per inner CG step plus the right-hand
-side for ADMM, whose inner CG is counted up to `ADMM_COUNTED_CG_STEPS` steps, since it stops at
-its tolerance long before a large `cg_maxit`. A tuple of candidates, resolved only once the model
-is built, counts as its cheapest member.
-"""
-_applications_per_iteration(_) = 1
-_applications_per_iteration(algs::Tuple) = minimum(_applications_per_iteration, algs)
-function _applications_per_iteration(alg::ProximalAlgorithms.IterativeAlgorithm{<:ProximalAlgorithms.ADMMIteration})
-    return min(get(alg.kwargs, :cg_maxit, ADMM_COUNTED_CG_STEPS), ADMM_COUNTED_CG_STEPS) + 1
-end
-
-const ADMM_COUNTED_CG_STEPS = 20

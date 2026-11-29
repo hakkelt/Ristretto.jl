@@ -131,7 +131,7 @@ supertype.
 `get_subsampling_operator`. Do not use `get_` for a plain field access.
 
 **Rule 5.3 — A Symbol names a member of a closed option set; a type names a strategy users can
-extend.** `structure = :s`, `shift = :random`, `complex_handling = :magnitude`, `fft_planning = :measure`
+extend.** `structure = :s`, `shift = :random`, `complex_handling = :magnitude`
 are Symbols because the package fixes the list. `Scaling`, `Verbosity`, `Subsampling`,
 `GradientDelay` are types because a user can add a member. Every Symbol option is validated
 where it enters — in the constructor of the type that stores it, or at the top of the function

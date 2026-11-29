@@ -39,8 +39,8 @@ img = unname(x)                            # x is a ReconImage (an AbstractArray
 ```
 
 The signature is `reconstruct(acq, method = DirectReconstruction(); x₀ = nothing, kwargs...)`
-(`src/reconstruction/reconstruct.jl:39`). Run settings are keywords (`scaling`, `verbosity`,
-`threaded`, `task_executor`, `disable_task_splitting`, `fft_planning`,
+(`src/reconstruction/reconstruct.jl:41`). Run settings are keywords (`scaling`, `verbosity`,
+`threaded`, `task_executor`, `disable_task_splitting`,
 `disable_inverse_scale_output`) or a `config = ReconstructionConfig(...)`, and keywords given next to
 `config` override its fields.
 
