@@ -395,17 +395,21 @@ function create_threaded_SpreadingBatchOp(
                 operators, sizes..., CartesianIndices(batch_size), locks
             )
         elseif threading_strategy == ThreadingStrategy.FIXED_OPERATOR
-            # TODO recurse into each operator and check if all non-threadsafe sub-operators are unique
-            non_threadsafe_ops = []
-            for op in operators
-                get_nested_ops(op, non_threadsafe_ops)
-            end
-            if length(unique(non_threadsafe_ops)) < length(non_threadsafe_ops)
-                throw(
-                    ArgumentError(
-                        "A reused (potentially nested) non-thread-safe operator was detected. ThreadingStrategy.FIXED_OPERATOR requires all non-thread-safe operators to be unique.",
+            # Each operator runs on one task at a time, so a non-thread-safe operator may appear
+            # several times inside one of them (the coils of a frame sharing one transform, say);
+            # what must not happen is two operators, which run concurrently, holding the same one.
+            owner = IdDict{Any, Int}()
+            for (i, op) in enumerate(operators)
+                nested = Any[]
+                is_thread_safe(op) || push!(nested, op)
+                get_nested_ops(op, nested)
+                for sub_op in nested
+                    get!(owner, sub_op, i) == i || throw(
+                        ArgumentError(
+                            "A reused (potentially nested) non-thread-safe operator was detected. ThreadingStrategy.FIXED_OPERATOR requires the operators of different batch elements not to share a non-thread-safe operator.",
+                        )
                     )
-                )
+                end
             end
             D = length(batch_size)
             batch_indices = CartesianIndices(
