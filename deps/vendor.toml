@@ -305,7 +305,7 @@ pr = "hakkelt/AbstractOperators.jl#50"
 [[AbstractOperators.stack]]
 branch = "fix/fixed-operator-shared-within-element"
 parent = "unified-threading"
-pr = ""
+pr = "hakkelt/AbstractOperators.jl#65"
 
 [[AbstractOperators.stack]]
 branch = "perf/wavelet-threads"
