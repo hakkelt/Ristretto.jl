@@ -91,7 +91,18 @@ end
 
 # soft-thresholding, the one kernel this whole file is made of
 @inline soft_threshold(xi::Real, gl) = xi + (xi <= -gl ? gl : (xi >= gl ? -gl : -xi))
-@inline soft_threshold(xi::Complex, gl) = sign(xi) * (abs(xi) <= gl ? zero(abs(xi)) : abs(xi) - gl)
+@inline function soft_threshold(xi::Complex, gl)
+    a = magnitude(xi)
+    return a <= gl ? zero(xi) : xi * (1 - gl / a)
+end
+
+# `abs` of a complex number, as `sqrt(abs2(z))`: `abs` goes through `hypot`, which guards against
+# overflow at several times the cost, and dominated the complex kernels. Where `abs2` overflows or
+# underflows to zero, `abs` is taken after all.
+@inline function magnitude(z::Complex)
+    a2 = abs2(z)
+    return (isfinite(a2) && (a2 > 0 || iszero(z))) ? sqrt(a2) : abs(z)
+end
 
 function prox!(y, f::NormL1{<:AbstractArray}, x::AbstractArray{<:Real}, gamma)
     @assert length(y) == length(x) == length(f.lambda)
@@ -117,7 +128,7 @@ end
 function prox!(y, f::NormL1, x::AbstractArray{<:Complex}, gamma)
     @assert length(y) == length(x)
     gl = gamma * f.lambda
-    n1y = map_reduce_prox!(f, y, xi -> soft_threshold(xi, gl), abs, x)
+    n1y = map_reduce_prox!(f, y, xi -> soft_threshold(xi, gl), magnitude, x)
     return f.lambda * n1y
 end
 
@@ -146,7 +157,7 @@ end
 function prox!(y, f::NormL1, x::AbstractArray{<:Complex}, gamma::AbstractArray)
     @assert length(y) == length(x) == length(gamma)
     n1y = map_reduce_prox_idx!(
-        f, y, (i, xi) -> soft_threshold(xi, gamma[i] * f.lambda), (i, yi) -> abs(yi), x
+        f, y, (i, xi) -> soft_threshold(xi, gamma[i] * f.lambda), (i, yi) -> magnitude(yi), x
     )
     return f.lambda * n1y
 end
