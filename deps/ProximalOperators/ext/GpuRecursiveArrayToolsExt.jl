@@ -22,6 +22,14 @@ function LinearAlgebra.axpby!(α::Number, x::DevicePartition, β::Number, y::Dev
     return y
 end
 
+# RecursiveArrayTools reduces `all` and `any` over an `ArrayPartition` element by element, which a
+# device array refuses as well; `iszero` goes through `all`. The `f::Function` methods resolve the
+# ambiguity with RecursiveArrayTools' own `all(f::Function, ::ArrayPartition)`.
+Base.all(f, x::DevicePartition) = all(xi -> all(f, xi), x.x)
+Base.all(f::Function, x::DevicePartition) = all(xi -> all(f, xi), x.x)
+Base.any(f, x::DevicePartition) = any(xi -> any(f, xi), x.x)
+Base.any(f::Function, x::DevicePartition) = any(xi -> any(f, xi), x.x)
+
 LinearAlgebra.norm(x::DevicePartition) = sqrt(sum(xi -> LinearAlgebra.norm(xi)^2, x.x))
 
 # Any other `p`, as solvers' stopping criteria ask for `Inf`: the `p`-norm of the blocks' `p`-norms.
