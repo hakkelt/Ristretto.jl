@@ -6,7 +6,6 @@ The main exceptions are:
 
 - `NFFTOperators.jl`, which currently supports GPU execution only with CUDA.jl
 - `WaveletOperators.jl`, which currently works on CPU only
-- `DCT` and `IDCT` (in FFTWOperators.jl) needs explicit loading of `AcceleratedDCTs` to activate GPU support
 
 ## Using GPU Arrays
 
@@ -117,13 +116,13 @@ img_rec = op_gpu' * y_gpu      # adjoint: k-space → image (on GPU)
 
 The trajectory `k` is kept on CPU (as required by NFFT.jl's GPU plan); only the computation buffers (`ksp_buffer`, `dcf`) and input/output arrays are on GPU.
 
-### FFTWOperators DCT/IDCT (AcceleratedDCTs)
+### FFTWOperators DCT/IDCT
 
-`DCT` and `IDCT` are CPU-only unless `AcceleratedDCTs` is loaded. When `AcceleratedDCTs` is available and imported, the package activates GPU support for those operators through its extension:
+`DCT` and `IDCT` plan device transforms with FFTL's KernelAbstractions kernels, so they accept GPU
+arrays from any backend:
 
 ```julia
 using AbstractOperators, FFTWOperators, CUDA
-import AcceleratedDCTs # explicitly import to activate GPU support for DCT/IDCT
 
 x_gpu = CUDA.randn(Float32, 64)
 dct_op = DCT(x_gpu)
@@ -133,20 +132,9 @@ idct_op = IDCT(x_gpu)
 x_rec_gpu = idct_op * y_gpu
 ```
 
-If `AcceleratedDCTs` is not imported, `DCT` and `IDCT` continue to use the CPU FFTW implementation,
-and will not work with GPU arrays. In that case, wrap them with `CpuOperatorWrapper` to use in GPU pipelines:
-
-```julia
-using AbstractOperators, FFTWOperators, CUDA
-
-x_gpu = CUDA.randn(Float32, 64)
-dct_op = CpuOperatorWrapper(DCT(Float32, (64,)); array_type = CuArray{Float32})  # CPU operator wrapped for GPU use
-y_gpu = dct_op * x_gpu  # GPU in → CPU DCT → GPU out
-```
-
 ## CpuOperatorWrapper
 
-For operators that do not natively support GPU arrays (e.g., FFTWOperators DCT, custom CPU-only operators), use `CpuOperatorWrapper`. This wrapper preallocates CPU buffers for the operator's domain and codomain, allowing GPU arrays to be passed in and out while the computation happens on CPU.
+For operators that do not natively support GPU arrays (e.g., custom CPU-only operators), use `CpuOperatorWrapper`. This wrapper preallocates CPU buffers for the operator's domain and codomain, allowing GPU arrays to be passed in and out while the computation happens on CPU.
 
 ```@docs
 OperatorWrapper

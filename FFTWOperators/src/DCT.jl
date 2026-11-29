@@ -34,8 +34,7 @@ struct DCT{N, C, T1 <: AbstractFFTs.Plan, T2 <: AbstractFFTs.Plan, B} <: CosineT
     A::T1
     At::T2
     buf::B
-    # Plan-time FFTW thread count. FFTW threads r2r transforms (measured 2.25x forward,
-    # 1.91x inverse at n=2^22), so this is a real choice, fixed when the plan is built.
+    # Plan-time thread count of both plans.
     num_threads::Int
 end
 
@@ -71,7 +70,7 @@ struct IDCT{N, C, T1 <: AbstractFFTs.Plan, T2 <: AbstractFFTs.Plan, B} <: Cosine
     A::T1
     At::T2
     buf::B
-    # Plan-time FFTW thread count; see the note on DCT.
+    # Plan-time thread count of both plans.
     num_threads::Int
 end
 
@@ -86,9 +85,8 @@ DCT(T::Type, dim_in::Vararg{Int64}; kwargs...) = DCT(T, dim_in; kwargs...)
 
 function DCT(x::AbstractArray{C, N}; num_threads = nothing, threaded::Bool = true) where {N, C}
     nthr = _fftw_num_threads(:r2r, num_threads, threaded, x)
-    A, At = _with_fftw_threads(nthr) do
-        plan_dct(x), plan_idct(x)
-    end
+    A = FFTL.plan_r2r(x, FFTL.REDFT10; threads = nthr)
+    At = FFTL.plan_r2r(x, FFTL.REDFT01; threads = nthr)
     buf = similar(x)
     return DCT{N, C, typeof(A), typeof(At), typeof(buf)}(size(x), A, At, buf, nthr)
 end
@@ -103,41 +101,67 @@ IDCT(T::Type, dim_in::Vararg{Int64}; kwargs...) = IDCT(T, dim_in; kwargs...)
 
 function IDCT(x::AbstractArray{C, N}; num_threads = nothing, threaded::Bool = true) where {N, C}
     nthr = _fftw_num_threads(:r2r, num_threads, threaded, x)
-    A, At = _with_fftw_threads(nthr) do
-        plan_idct(x), plan_dct(x)
-    end
+    A = FFTL.plan_r2r(x, FFTL.REDFT01; threads = nthr)
+    At = FFTL.plan_r2r(x, FFTL.REDFT10; threads = nthr)
     buf = similar(x)
     return IDCT{N, C, typeof(A), typeof(At), typeof(buf)}(size(x), A, At, buf, nthr)
 end
 
 # Mappings
+#
+# The plans are the unnormalized REDFT10 (DCT-II) and REDFT01 (DCT-III). The orthonormal DCT-II is
+# REDFT10 divided by sqrt(2n) along each transformed dimension, with the first element of each
+# dimension divided by sqrt(2) once more; its inverse multiplies the first element by sqrt(2),
+# divides by sqrt(2n), and applies REDFT01. Both scalings are broadcasts, so they run on any
+# storage, device arrays included.
+
+function _dct_scale(y::AbstractArray)
+    R = real(eltype(y))
+    return inv(sqrt(prod(R(2) .* R.(size(y)))))
+end
+
+# REDFT10 output -> orthonormal DCT-II, in place.
+function _dct_normalize_output!(y::AbstractArray)
+    R = real(eltype(y))
+    y .*= _dct_scale(y)
+    for d in 1:ndims(y)
+        selectdim(y, d, 1) ./= sqrt(R(2))
+    end
+    return y
+end
+
+# Orthonormal DCT-II coefficients -> REDFT01 input, into `buf`.
+function _idct_prepare_input!(buf::AbstractArray, b::AbstractArray)
+    R = real(eltype(buf))
+    buf .= b .* _dct_scale(buf)
+    for d in 1:ndims(buf)
+        selectdim(buf, d, 1) .*= sqrt(R(2))
+    end
+    return buf
+end
 
 function mul!(y::AbstractArray, A::DCT, b::AbstractArray)
     check(y, A, b)
-    mul!(y, A.A, b)  # DCT plan (REDFT10): non-destructive to input
-    return y
+    mul!(y, A.A, b)
+    return _dct_normalize_output!(y)
 end
 
 function mul!(y::AbstractArray, A::AdjointOperator{<:DCT}, b::AbstractArray)
     check(y, A, b)
-    # IDCT plan (REDFT01) modifies its input in-place; use scratch buffer
-    copyto!(A.A.buf, b)
-    mul!(y, A.A.At, A.A.buf)
+    mul!(y, A.A.At, _idct_prepare_input!(A.A.buf, b))
     return y
 end
 
 function mul!(y::AbstractArray, A::IDCT, b::AbstractArray)
     check(y, A, b)
-    # IDCT plan (REDFT01) modifies its input in-place; use scratch buffer
-    copyto!(A.buf, b)
-    mul!(y, A.A, A.buf)
+    mul!(y, A.A, _idct_prepare_input!(A.buf, b))
     return y
 end
 
 function mul!(y::AbstractArray, A::AdjointOperator{<:IDCT}, b::AbstractArray)
     check(y, A, b)
-    mul!(y, A.A.At, b)  # DCT plan (REDFT10): non-destructive to input
-    return y
+    mul!(y, A.A.At, b)
+    return _dct_normalize_output!(y)
 end
 
 # Properties
@@ -173,9 +197,8 @@ LinearAlgebra.opnorm(L::CosineTransform) = one(real(domain_type(L)))
 
 # ─── Threading ────────────────────────────────────────────────────────────────
 #
-# FFTW is a counted thread pool and it does thread r2r transforms: measured 2.25x (DCT) and
-# 1.91x (IDCT) at n = 2^22 with 8 threads. The count is baked into the plan, so `threaded`
-# is a construction-time choice that `is_threaded` reads back rather than a switchable loop.
+# The thread count is baked into the plans, so `threaded` is a construction-time choice that
+# `is_threaded` reads back rather than a switchable loop.
 is_threaded(op::CosineTransform) = op.num_threads > 1
 supports_threading(::CosineTransform) = true
 
@@ -193,14 +216,10 @@ end
 
 function _copy_cosine_transform(ctor, op, ::Type{C}, storage_type, threaded) where {C}
     new_threaded = threaded === nothing ? is_threaded(op) : threaded
-    # `buf` is per-call scratch, so a copy always needs its own -- sharing it is what makes
-    # these operators unsafe to run from two threads. Replanning is only needed when the
-    # storage type or thread count actually changes.
-    if storage_type === nothing && new_threaded == is_threaded(op)
-        return typeof(op)(op.dim_in, op.A, op.At, similar(op.buf), op.num_threads)
-    end
-    # No persistent data to carry over (a cosine transform holds only plans and scratch),
-    # so the prototype can be uninitialized.
+    # `buf` is per-call scratch and the plans carry work buffers, so a copy replans and owns
+    # all of them. No persistent data to carry over (a cosine transform holds only plans and
+    # scratch), so the prototype can be uninitialized.
+    num_threads = new_threaded == is_threaded(op) ? op.num_threads : nothing
     new_storage = storage_type === nothing ? _array_wrapper_type(typeof(op.buf)) : storage_type
-    return ctor(similar(new_storage{C}, op.dim_in); threaded = new_threaded)
+    return ctor(similar(new_storage{C}, op.dim_in); threaded = new_threaded, num_threads)
 end

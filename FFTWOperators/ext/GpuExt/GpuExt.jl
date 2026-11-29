@@ -1,20 +1,20 @@
 module GpuExt
 
 using AbstractFFTs: plan_fft, plan_bfft
-using FFTW: FFTW
 using GPUArrays
 using AbstractOperators: check
 using FFTWOperators
 import FFTWOperators: DFT, Normalization, UNNORMALIZED, _dft_scaling, SignAlternation
 import LinearAlgebra: mul!
 
-# GPU constructor for DFT with real input — avoids FFTW-specific `flags`/`timelimit`/`num_threads` kwargs
-# that are not accepted by GPU FFT backends (e.g. CUDA.CUFFT, AMDGPU.rocFFT).
+# GPU constructor for DFT with real input. The plans come from the array's own FFT library
+# (e.g. CUDA.CUFFT, AMDGPU.rocFFT) through AbstractFFTs, which takes none of the CPU planner
+# keywords.
 function FFTWOperators.DFT(
         x::AbstractGPUArray{D, N},
         dims = 1:ndims(x);
         normalization::Normalization = UNNORMALIZED,
-        kwargs...,  # silently ignore FFTW-specific kwargs (flags, timelimit, num_threads)
+        kwargs...,  # the CPU planner keywords (flags, timelimit, num_threads) do not apply
     ) where {N, D <: Real}
     xc = similar(x, Complex{D})
     A = plan_fft(xc, dims)
@@ -25,7 +25,7 @@ function FFTWOperators.DFT(
     # `num_threads = 1`: a GPU FFT plan has no CPU thread count, and the device kernel is
     # already parallel, so `is_threaded` correctly reports false for GPU-backed DFTs.
     return DFT{N, Complex{D}, D, dims_t, S, typeof(A), typeof(At), D}(
-        size(x), A, At, normalization, scaling, 1, FFTW.ESTIMATE, Inf,
+        size(x), A, At, normalization, scaling, 1, FFTWOperators.FFTL.ESTIMATE, Inf,
     )
 end
 
@@ -42,7 +42,7 @@ function FFTWOperators.DFT(
     dims_t = tuple(dims...)
     scaling = _dft_scaling(size(x), dims_t, normalization)
     return DFT{N, D, D, dims_t, S, typeof(A), typeof(At), real(D)}(
-        size(x), A, At, normalization, scaling, 1, FFTW.ESTIMATE, Inf,
+        size(x), A, At, normalization, scaling, 1, FFTWOperators.FFTL.ESTIMATE, Inf,
     )
 end
 

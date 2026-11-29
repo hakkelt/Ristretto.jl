@@ -163,8 +163,8 @@ end
     using LinearAlgebra: mul!
     Random.seed!(5)
 
-    # The per-column sign vector and the trailing-dimension mask used to be heap `Vector`s built
-    # on every call, in a kernel that runs once per FFT-shift per operator application. `N` is a
+    # The kernel runs once per FFT-shift per operator application, so its per-column sign vector
+    # and trailing-dimension mask must not be heap `Vector`s built on every call. `N` is a
     # static type parameter, so neither needs to allocate.
     #
     # Measured from inside a function, not at test-item top level: `@allocated` on a call whose

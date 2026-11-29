@@ -515,8 +515,8 @@ end
     using LinearAlgebra, Random
     Random.seed!(0)
 
-    # FFTW is a *counted* thread pool: `threaded` picks a plan-time thread count, so it is
-    # fixed at construction and `is_threaded` reads it back rather than switching a loop.
+    # `threaded` picks a plan-time thread count, so it is fixed at construction and
+    # `is_threaded` reads it back rather than switching a loop.
     # At the measured c2c crossover (2^16), so `threaded = true` is granted; below it the
     # policy declines and `is_threaded` would correctly report false.
     serial_dft = DFT(Float64, (1 << 16,); threaded = false)
@@ -528,7 +528,7 @@ end
     x = randn(1 << 16)
     @test serial_dft * x ≈ threaded_dft * x
 
-    # `num_threads`, FFTW's own spelling, still works and still wins.
+    # `num_threads`, FFTW.jl's spelling, still works and still wins.
     @test is_threaded(DFT(Float64, (1 << 16,); num_threads = 1)) == false
 
     # Switching the flag has to replan, and must preserve the *domain* element type --
@@ -658,18 +658,18 @@ end
     using AbstractOperators, FFTWOperators, Random
     Random.seed!(0)
 
-    # FFTW threads these transform kinds -- measured at n = 2^22 with 8 threads:
-    # r2c (RDFT) 3.08x, r2r forward (DCT) 2.25x, r2r inverse (IDCT) 1.91x. That is why they
-    # carry a plan-time thread count rather than being declared unthreaded.
-    # Above every FFTW crossover measured for these kinds (r2r 2^16, r2c 2^18; IRDFT gates on
-    # its n ÷ 2 + 1 complex input), so `threaded = true` is a permission the policy grants.
+    # These transform kinds carry a plan-time thread count rather than being declared
+    # unthreaded. The sizes are above the 2^16 crossover (IRDFT gates on its n ÷ 2 + 1 complex
+    # input), so `threaded = true` is a permission the policy grants. The DCTs are 2D: a 1D
+    # one is always planned serial.
     n = 1 << 19
     x = randn(n)
+    x2 = randn(512, 1024)
     z = randn(ComplexF64, n ÷ 2 + 1)
 
     for (serial, threaded, inp) in (
-            (DCT(Float64, (n,); threaded = false), DCT(Float64, (n,); threaded = true), x),
-            (IDCT(Float64, (n,); threaded = false), IDCT(Float64, (n,); threaded = true), x),
+            (DCT(Float64, size(x2); threaded = false), DCT(Float64, size(x2); threaded = true), x2),
+            (IDCT(Float64, size(x2); threaded = false), IDCT(Float64, size(x2); threaded = true), x2),
             (RDFT(Float64, (n,); threaded = false), RDFT(Float64, (n,); threaded = true), x),
             (
                 IRDFT(ComplexF64, (n ÷ 2 + 1,), n; threaded = false),
@@ -680,8 +680,8 @@ end
         @test is_threaded(serial) == false
         @test is_threaded(threaded) == (Threads.nthreads() > 1)
 
-        # Threading an FFT changes the schedule inside FFTW, not the transform, but FFTW is
-        # free to reassociate, so `≈` rather than `==`.
+        # Threading an FFT changes the schedule, not the transform, but the threaded plan may
+        # reassociate, so `≈` rather than `==`.
         @test serial * inp ≈ threaded * inp
 
         # Round-tripping the flag replans and stays numerically equivalent.
@@ -984,4 +984,3 @@ end
     X = JLArray(randn(Float32, 2, 3))
     @test collect(L * X) ≈ collect(X) * collect(L.b)
 end
-

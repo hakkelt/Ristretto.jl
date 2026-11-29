@@ -131,7 +131,6 @@ Subpackage-specific exceptions are:
 
 - `NFFTOperators.jl` supports GPU execution only with CUDA.jl
 - `WaveletOperators.jl` currently works on CPU only
-- `DCT` and `IDCT` (in FFTWOperators.jl) use CPU FFTW plans by default, but load `AcceleratedDCTs` to activate GPU support for those operators
 
 ## Credits
 

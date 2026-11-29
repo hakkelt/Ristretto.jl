@@ -7,7 +7,7 @@ Fast Fourier Transform operators for the AbstractOperators.jl framework.
 
 ## Overview
 
-FFTWOperators.jl is a specialized extension package for [AbstractOperators.jl](../README.md) that provides linear operators for efficient Fourier and frequency-domain transforms. It wraps the high-performance FFTW library to offer Discrete Fourier Transforms (DFT), Real FFTs (RDFT), Inverse Real FFTs (IRDFT), and Discrete Cosine Transforms (DCT) as seamlessly integrated `LinearOperator` instances.
+FFTWOperators.jl is a specialized extension package for [AbstractOperators.jl](../README.md) that provides linear operators for efficient Fourier and frequency-domain transforms. It builds on [FFTL.jl](https://github.com/JuliaMath/FFTL.jl), a pure-Julia FFT, to offer Discrete Fourier Transforms (DFT), Real FFTs (RDFT), Inverse Real FFTs (IRDFT), and Discrete Cosine Transforms (DCT) as seamlessly integrated `LinearOperator` instances.
 
 ## Relationship to AbstractOperators.jl
 
@@ -21,10 +21,8 @@ pkg> add FFTWOperators
 
 ## GPU Support
 
-FFTWOperators.jl has mixed GPU support:
-
-- All operators except `DCT` and `IDCT` work with GPU arrays on CUDA.jl, AMDGPU.jl, oneAPI.jl, and OpenCL.jl.
-- `DCT` and `IDCT` use FFTW CPU plans by default, but loading `AcceleratedDCTs` activates GPU support for those operators. If `AcceleratedDCTs` is not imported, these operators will not work with GPU arrays and should be wrapped with `CpuOperatorWrapper` for use in GPU pipelines.
+All operators work with GPU arrays on CUDA.jl, AMDGPU.jl, oneAPI.jl, and OpenCL.jl. `DFT` uses the
+GPU package's own FFT library; `DCT` and `IDCT` use FFTL's KernelAbstractions kernels.
 
 ## Usage Example
 
@@ -47,12 +45,11 @@ X_fft = dft_op * x
 ## Main Features
 
 ### 1. **DFT** - Discrete Fourier Transform
-Computes the N-dimensional Discrete Fourier Transform using FFTW's optimized algorithms.
+Computes the N-dimensional Discrete Fourier Transform.
 
 - **Multi-dimensional support**: Works on arbitrary-dimensional arrays
 - **Selective dimensions**: Transform over specified dimensions of a multi-dimensional array
 - **Multiple normalizations**: UNNORMALIZED, ORTHO, FORWARD, and BACKWARD schemes
-- **Customizable planning**: Control FFTW planning flags and time limits
 - **Orthogonal properties**: Supports orthogonal DFT operations for optimization algorithms
 
 ```julia
@@ -130,11 +127,10 @@ idct_op = IDCT(Float64, (10, 10))
 
 #### GPU Support for DCT/IDCT
 
-To use `DCT` and `IDCT` on GPU arrays, load `AcceleratedDCTs` before constructing the operator:
+`DCT` and `IDCT` accept GPU arrays directly:
 
 ```julia
 using FFTWOperators, CUDA
-import AcceleratedDCTs # explicitly import to activate GPU support for DCT/IDCT
 
 x_gpu = CUDA.randn(Float32, 10, 10)
 dct_gpu = DCT(x_gpu)
@@ -142,16 +138,6 @@ y_gpu = dct_gpu * x_gpu
 
 idct_gpu = IDCT(x_gpu)
 x_rec_gpu = idct_gpu * y_gpu
-```
-
-If `AcceleratedDCTs` is not imported, `DCT` and `IDCT` will use CPU FFTW plans and will not work with GPU arrays. In that case, wrap them with `CpuOperatorWrapper` for use in GPU pipelines:
-
-```julia
-using FFTWOperators, CUDA
-
-x_gpu = CUDA.randn(Float32, 10, 10)
-dct_gpu = CpuOperatorWrapper(DCT(Float32, (10, 10)); array_type = CuArray{Float32})  # CPU operator wrapped for GPU use
-y_gpu = dct_gpu * x_gpu  # GPU in → CPU DCT → GPU out
 ```
 
 ### 5. **Shift** - Frequency Shift Operator

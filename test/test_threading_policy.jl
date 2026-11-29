@@ -219,9 +219,9 @@ end
             (; threaded) -> FiniteDiff(Float64, (1 << 20,); threaded),
             (; threaded) -> DiagOp(randn(1 << 20); threaded),
             (; threaded) -> DFT(Float64, (1 << 16,); threaded),
-            (; threaded) -> DCT(Float64, (1 << 16,); threaded),
-            # r2c transforms gate at 2^18, not 2^16 (`fftw_threading_threshold`).
-            (; threaded) -> RDFT(Float64, (1 << 18,); threaded),
+            # A one-dimensional DCT is always serial (`fftw_threading_threshold`).
+            (; threaded) -> DCT(Float64, (256, 256); threaded),
+            (; threaded) -> RDFT(Float64, (1 << 16,); threaded),
             (; threaded) -> BatchOp(FiniteDiff(Float64, (1 << 20,); threaded = false), (8,); threaded),
         )
         for build in big_builders
@@ -231,7 +231,7 @@ end
         end
     end
 
-    # FFTW's own `num_threads` remains an explicit *command* rather than a permission: it is
+    # FFTW.jl's `num_threads` remains an explicit *command* rather than a permission: it is
     # the escape hatch for callers who know their workload better than the policy does.
     @test is_threaded(DFT(Float64, (256,); num_threads = 8)) == (Threads.nthreads() >= 1)
 end
