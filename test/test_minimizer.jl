@@ -633,14 +633,18 @@ end
         @test truth * (1 - 1.0e-5) <= _encoding_opnorm(E; residual_margin = LF_REL_MARGIN) <= truth * (1 + LF_REL_MARGIN)
     end
 
-    # FISTA's and POGM's secant safeguard runs only on the residual estimate: a closed-form bound or
-    # the exact norm cannot come out low. A setting the caller gave is kept either way.
+    # FISTA's and POGM's secant safeguard is turned off only for a closed-form bound, which cannot
+    # come out low; the residual estimate and the converged `opnorm` of `exact_opnorm`, which
+    # approaches the norm from below, keep it. A setting the caller gave is kept either way.
     using Ristretto: _certified_opnorm, _without_lipschitz_safeguard
+    using Ristretto.AbstractOperators: has_fast_opnorm
     method = IterativeReconstruction(; regularization = L1Wavelet(0.01; dims = 2))
     E_radial = encoding(Float32, radial_trajectory(64, 40), false)
     @test _certified_opnorm(E64, method)
     @test !_certified_opnorm(E_radial, method)
-    @test _certified_opnorm(E_radial, IterativeReconstruction(; regularization = L1Wavelet(0.01; dims = 2), exact_opnorm = true))
+    exact = IterativeReconstruction(; regularization = L1Wavelet(0.01; dims = 2), exact_opnorm = true)
+    @test !_certified_opnorm(E_radial, exact)
+    @test _certified_opnorm(E64, exact) == has_fast_opnorm(E64)
     for alg in (FISTA(), POGM())
         @test _without_lipschitz_safeguard(alg).kwargs[:lipschitz_safeguard] == false
     end

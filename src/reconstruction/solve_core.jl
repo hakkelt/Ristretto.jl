@@ -558,10 +558,12 @@ function _encoding_opnorm(𝒜; residual_margin = OPNORM_REL_MARGIN)
 end
 
 # Whether the `‖𝒜‖` of `_operator_norm_for_stepsize` is at or above the norm by construction: the
-# converged `opnorm`, or a finite closed-form `opnorm_bound` (every Cartesian encoding operator).
-# Only the residual estimate of a non-Cartesian `𝒜` can come out low.
+# estimate of an `𝒜` with a finite closed-form `opnorm_bound` (every Cartesian encoding operator).
+# The residual estimate of a non-Cartesian `𝒜` can come out low, and so can the converged `opnorm`
+# of `exact_opnorm`, a Krylov iteration that approaches the norm from below, unless the operator
+# has its norm in closed form.
 _certified_opnorm(𝒜, method::IterativeReconstruction) =
-    method.exact_opnorm || isfinite(AbstractOperators.opnorm_bound(𝒜))
+    method.exact_opnorm ? AbstractOperators.has_fast_opnorm(𝒜) : isfinite(AbstractOperators.opnorm_bound(𝒜))
 
 # FISTA's and POGM's secant safeguard guards a fixed step against an `Lf` that came out low, at the
 # cost of a reduction over four arrays per iteration, and on a GPU each reduction waits for the
