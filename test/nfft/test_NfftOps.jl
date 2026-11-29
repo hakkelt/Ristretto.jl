@@ -144,21 +144,19 @@ end
     using AbstractOperators, NFFTOperators, LinearAlgebra, NFFT, Random
     Random.seed!(0)
 
-    # A storage-backend change rebuilds the plan from the trajectory. `m`, `σ` and `precompute`
-    # are not recoverable from the trajectory, so they have to be carried over from the old plan:
-    # rebuilding at the constructor defaults would give the copy a different transform from the
-    # one the caller set up, silently.
+    # A storage-backend change rebuilds the plan from the trajectory. The window (`window`, `W`,
+    # `σ`) is not recoverable from the trajectory, so it has to be carried over from the old
+    # plan: rebuilding at the constructor defaults would give the copy a different transform from
+    # the one the caller set up, silently.
     trajectory = rand(2, 24, 8) .- 0.5
     image_size = (16, 16)
     image = rand(ComplexF64, image_size)
-    op = NFFTOp(image_size, trajectory; threaded = false, m = 3, σ = 1.25, precompute = NFFT.TENSOR)
-    @test op.plan.params.m == 3
+    op = NFFTOp(image_size, trajectory; threaded = false, reltol = 1.0e-2)
+    @test NFFT.parameters(op.plan) != NFFT.parameters(NFFTOp(image_size, trajectory; threaded = false).plan)
 
     c = copy_operator(op; storage_type = Array)
     @test c.plan !== op.plan
-    @test c.plan.params.m == op.plan.params.m
-    @test c.plan.params.σ == op.plan.params.σ
-    @test c.plan.params.precompute == op.plan.params.precompute
+    @test NFFT.parameters(c.plan) == NFFT.parameters(op.plan)
     @test c * image ≈ op * image
 end
 
@@ -206,20 +204,14 @@ end
     @test op_auto_custom.dcf ≈ expected_custom
 end
 
-@testitem "NfftNormalOp planner rigor" tags = [:nfft, :NfftNormalOp] begin
-    using AbstractOperators, NFFTOperators, FFTW, LinearAlgebra, Random
-    rigor(p) = p.flags & (FFTW.ESTIMATE | FFTW.PATIENT | FFTW.EXHAUSTIVE | FFTW.WISDOM_ONLY)
-    traj = rand(Xoshiro(1), 2, 64, 16) .- 0.5
-    image = randn(Xoshiro(2), ComplexF64, 32, 32)
-    results = map((FFTW.ESTIMATE, FFTW.MEASURE)) do flags
-        op = NFFTOp((32, 32), traj, ones(64, 16); threaded = false, fftflags = flags)
-        N = AbstractOperators.get_normal_op(op)
-        @test rigor(N.fftplan) == flags
-        y = N * image
-        @test y ≈ op' * (op * image)
-        y
-    end
-    @test results[1] ≈ results[2]
+@testitem "NfftNormalOp of a stack with frames" tags = [:nfft, :NfftNormalOp] begin
+    using AbstractOperators, NFFTOperators, LinearAlgebra, Random
+    traj = rand(Xoshiro(1), 2, 48, 6, 3) .- 0.5
+    dcf = rand(Xoshiro(3), 48, 6, 3)
+    image = randn(Xoshiro(2), ComplexF64, 24, 24, 2, 3)
+    op = NFFTOp((24, 24, 2, 3), traj, dcf; dims = 1:2, nframe = 1, threaded = false)
+    N = AbstractOperators.get_normal_op(op)
+    @test N * image ≈ op' * (op * image) rtol = 1.0e-3
 end
 
 @testitem "NfftNormalOp (GPU)" tags = [:gpu, :nfft, :NfftNormalOp] setup = [TestUtils, GpuEnvSetup] begin

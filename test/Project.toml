@@ -28,6 +28,9 @@ TestItems = "1c621080-faea-4a02-84b6-bbd5e436b8fe"
 WaveletOperators = "f3582904-6f60-4bbd-985d-55eab799bc9d"
 Wavelets = "29a6e085-ba6d-5f35-a997-948ac2efa89a"
 
+[extras]
+AbstractNFFTs = "7f219486-4aa7-41d6-80a7-e08ef20ceed7"
+
 [compat]
 Aqua = "0.8"
 BenchmarkTools = "1"
@@ -36,11 +39,19 @@ GPUEnv = "0.3"
 JET = "0.8, 0.9, 0.10, 0.11, 0.12, 0.13"
 LinearAlgebra = "1"
 LinearMaps = "3.11.4"
-NestedThreading = "0.2"
+NestedThreading = "0.2, 0.3"
 Pkg = "1.10.0"
 Printf = "1"
 Random = "1.10.0"
-RecursiveArrayTools = "2, 3"
+RecursiveArrayTools = "2, 3, 4"
 SparseArrays = "1"
 Test = "1"
 julia = "1.10"
+
+# Wavelets 0.10.2 caps KernelAbstractions at 0.9, which NFFT's FFTL dependency rules out next to
+# a GPU backend; its master branch allows 0.10 and keeps the device wavelet transform.
+[sources]
+AbstractNFFTs = {url = "https://github.com/hakkelt/NFFT.jl", rev = "feat/frame-nodes", subdir = "lib/AbstractNFFTs"}
+NFFT = {url = "https://github.com/hakkelt/NFFT.jl", rev = "feat/frame-nodes"}
+NFFTTools = {url = "https://github.com/hakkelt/NFFT.jl", rev = "feat/frame-nodes", subdir = "lib/NFFTTools"}
+Wavelets = {url = "https://github.com/JuliaDSP/Wavelets.jl", rev = "master"}
