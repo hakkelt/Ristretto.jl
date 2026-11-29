@@ -94,7 +94,7 @@ files included.
 
 | Script | Dataset | Why it is here |
 | --- | --- | --- |
-| `cine_lax.jl` | `TrainingSet/P003/cine_lax` | 30 channels, 48 of 132 ky lines, coil compression |
+| `cine_lax.jl` | `TrainingSet/P001/cine_lax` | 30 channels, 48 of 132 ky lines, coil compression |
 | `t2map.jl` | `TestSet/P111/t2map` | the cheap smoke test for Synapse credentials |
 | `t1map_calibration_lines.jl` | `TestSet/P111/t1map` | calibration profiles mixed into the imaging k-space: zero maps until they are split off |
 
