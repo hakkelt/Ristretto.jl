@@ -217,7 +217,6 @@ function get_fourier_operator(
     @argcheck isnothing(frame_dims) || frame_dims == 1 "a partitioned trajectory has one frame axis, its partition axis; got frame_dims = $frame_dims"
     @argcheck nparts(ksp) == nparts(trajectory) "k-space has $(nparts(ksp)) parts, the trajectory $(nparts(trajectory))"
     @argcheck isnothing(dcf) || dcf isa Symbol || dcf isa PartitionedArray "the dcf of a partitioned trajectory must be partitioned too, one part per frame"
-    _is_device(ksp) && throw(ArgumentError("partitioned non-Cartesian k-space (frames with different numbers of samples) is supported in host memory only"))
     nsample = ndims(trajectory) - 2
     template = unname(first(parts(ksp)))
     middle = ntuple(i -> size(ksp, nsample + i), ndims(ksp) - nsample - 1)
@@ -226,8 +225,9 @@ function get_fourier_operator(
     ops = map(1:nparts(ksp)) do t
         dcf_t = dcf isa PartitionedArray ? unname(parts(dcf)[t]) : dcf
         𝒩 = NFFTOp(
-            (image_size..., middle...), unname(parts(trajectory)[t]), dcf_t;
-            dims = 1:length(image_size), threaded = false, reltol,
+            (image_size..., middle...), _adapt_any(Array, unname(parts(trajectory)[t])),
+            dcf_t isa AbstractArray ? _adapt_any(Array, dcf_t) : dcf_t;
+            dims = 1:length(image_size), threaded = false, array_type = _array_type_of(template), reltol,
         )
         𝒩 * GetIndex(image, (frame_axes..., t))
     end

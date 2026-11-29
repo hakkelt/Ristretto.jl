@@ -80,27 +80,38 @@ function _broadcast_weights(y, w, nframe::Int = _frame_dims_count(size(w), size(
     return _to_storage_of(unname(y), reshape(w, shape))
 end
 
-# `w` expanded to the size of `y`, for the operators that need one weight per entry.
-function _storage_like(y, w)
+# `w` expanded to the size of `y`, for the operators that need one weight per entry. Frames held
+# separately (a partitioned acquisition) have one weight array per frame, without a frame axis.
+function _storage_like(y, w, nframe::Int = _frame_dims_count(size(w), size(y)))
     wf = similar(y, real(eltype(y)))
-    wf .= _broadcast_weights(y, w)
+    wf .= _broadcast_weights(y, w, nframe)
     return wf
 end
+_storage_like(y::ArrayPartition, w::Tuple) = ArrayPartition(map((yt, wt) -> _storage_like(yt, wt, 0), y.x, w)...)
+
+# `f` applied to every weight, of one array or of one array per frame.
+_map_weights(f, w::Tuple) = map(wt -> f.(wt), w)
+_map_weights(f, w) = f.(w)
+
+# Multiplication by `w` (expanded with `_storage_like`) as an operator on `y`'s storage: a diagonal,
+# or one diagonal per frame.
+_weight_op(y, w) = DiagOp(eltype(y), size(y), _storage_like(y, w))
+_weight_op(y::ArrayPartition, w::Tuple) = DCAT(map((yt, wt) -> DiagOp(eltype(yt), size(yt), wt), y.x, _storage_like(y, w).x)...)
 
 # The density weights of `acq`, normalised to a largest weight of 1: `nothing` on a Cartesian grid,
 # where every sample has the same weight. A weight of zero (a ramp's k-space centre) would take its
 # sample out of the data term, so every weight is at least the smallest positive one.
 _density_weights(::CartesianAcquisitionInfo) = nothing
+# Frames held separately (a partitioned acquisition) get one weight array per frame, normalised
+# together.
 function _density_weights(acq::NonCartesianAcquisitionInfo)
-    acq.trajectory isa PartitionedArray && throw(
-        ArgumentError(
-            "the density-weighted Chambolle-Pock preconditioning does not support a joint solve of frames with different numbers of samples (a partitioned acquisition); give `ChambollePock` its own `tau` and `sigma` to run without it"
-        )
-    )
     dcf = isnothing(acq.dcf) ? density_compensation(acq).dcf : acq.dcf
-    w = Array(unname(dcf))
-    w = max.(w, minimum(filter(>(0), w)))
-    return w ./ maximum(w)
+    partitioned = dcf isa PartitionedArray
+    ws = partitioned ? map(p -> Array(unname(p)), Tuple(parts(dcf))) : (Array(unname(dcf)),)
+    smallest = minimum(w -> minimum(filter(>(0), w)), ws)
+    largest = maximum(maximum, ws)
+    ws = map(w -> max.(w, smallest) ./ largest, ws)
+    return partitioned ? ws : only(ws)
 end
 
 # `_density_weights` for the slices of one acquisition, estimated once per trajectory: a shared
@@ -129,14 +140,6 @@ The preconditioner for `method`'s reconstruction of `acq`, or `nothing` when `me
 function _chambolle_pock_preconditioner(method::IterativeReconstruction, acq; density_weights = _density_weights)
     alg = method.algorithm
     alg isa ProximalAlgorithms.IterativeAlgorithm{<:ProximalAlgorithms.ChambollePockIteration} || return nothing
-    # A joint solve of frames with different sample counts stacks a data block of one part per
-    # frame over the regularization, which the primal-dual problem setup does not pair with its
-    # functions. A task-split solve reaches here one dense frame at a time.
-    is_partitioned(acq.kspace_data) && throw(
-        ArgumentError(
-            "ChambollePock cannot solve frames with different numbers of samples (a partitioned acquisition) jointly; use FISTA, POGM or ADMM, or a regularization that keeps the frames separable so that each frame is solved on its own"
-        )
-    )
     method.fidelity isa L2Loss || return nothing
     any(k -> haskey(alg.kwargs, k), (:tau, :sigma, :ratio, :normL)) && return nothing
     return _ChambollePockPreconditioner(density_weights(acq), nothing)
@@ -166,15 +169,22 @@ function _preconditioned_data_term(𝒜, y, x, reg_terms, p::_ChambollePockPreco
     # `‖W^{1/2}𝒜‖` from above, since the step budget `τσ‖K‖² < 1` must hold: the closed-form bound
     # of the SENSE operator on a Cartesian grid, the Lanczos residual estimate otherwise (see
     # `_encoding_opnorm`).
-    W½𝒜 = isnothing(p.weights) ? 𝒜 : DiagOp(codomain_type(𝒜), size(y), _storage_like(y, sqrt.(p.weights))) * 𝒜
+    W½𝒜 = isnothing(p.weights) ? 𝒜 : _weight_op(y, _map_weights(sqrt, p.weights)) * 𝒜
     nA2 = Float64(with_serial_blas(() -> _encoding_opnorm(W½𝒜)))^2
     c = sqrt(nD2 / nA2)
     a = CHAMBOLLE_POCK_DATA_STEP
     p.steps = (; tau = R(0.99 / (2 * a * nA2)), sigma = R(a * nA2 / nD2), normL = R(sqrt(2 * nD2)))
-    sw, λ = if isnothing(p.weights)
-        R(c), R(1 / c^2)
-    else
-        _storage_like(y, c .* sqrt.(p.weights)), _broadcast_weights(y, R.(1 / c^2 ./ p.weights))
+    if isnothing(p.weights)
+        sw, λ = R(c), R(1 / c^2)
+        return StructuredOptimization.Term(1, SqrNormL2(λ), sw .* (𝒜 * x) - sw .* y, "ls(𝒜x - y)")
     end
+    if y isa ArrayPartition
+        # One weighted norm per frame, so each frame's weights stay one array in the frame's storage.
+        λ = _storage_like(y, _map_weights(w -> R(1 / c^2 / w), p.weights))
+        S = _weight_op(y, _map_weights(w -> R(c * sqrt(w)), p.weights))
+        f = SeparableSum(map(SqrNormL2, λ.x)...)
+        return StructuredOptimization.Term(1, f, S * (𝒜 * x) - S * y, "ls(𝒜x - y)")
+    end
+    sw, λ = _storage_like(y, c .* sqrt.(p.weights)), _broadcast_weights(y, R.(1 / c^2 ./ p.weights))
     return StructuredOptimization.Term(1, SqrNormL2(λ), sw .* (𝒜 * x) - sw .* y, "ls(𝒜x - y)")
 end

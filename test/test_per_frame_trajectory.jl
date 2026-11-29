@@ -226,7 +226,7 @@ end
     @test align_nrmse(xt[:, :, 1, :], img) < 0.15
 end
 
-@testitem "Per-frame trajectory: frames with different spoke counts" tags = [:acquisition, :nfft, :reconstruction] setup = [PerFrameTrajectory] begin
+@testitem "Per-frame trajectory: frames with different spoke counts" tags = [:acquisition, :nfft, :reconstruction, :gpu] setup = [PerFrameTrajectory, GpuEnvSetup, GpuHelpers] begin
     using Ristretto
     using Ristretto: NonCartesianAcquisitionInfo, get_encoding_operator, parts, nparts, is_partitioned,
         to_array_partition, _concatenate_parts
@@ -348,14 +348,22 @@ end
     @test is_partitioned(corrected.trajectory)
     @test unname(_concatenate_parts(corrected.trajectory)) ≈ unname(correct_gradient_delays(all_spokes).trajectory)
 
-    # A solve that couples the frames runs with FISTA and POGM, and refuses ChambollePock, with or
-    # without its default step sizes.
+    # A solve that couples the frames runs with FISTA, POGM and ChambollePock. ChambollePock's
+    # default steps come with density weights per frame; with steps of its own the data term is
+    # one function of all the frames' blocks.
     coupled(alg) = IterativeReconstruction(L1TemporalFourier(1.0f-3; time_dim = :time); algorithm = alg)
     fista = reconstruct(acq, coupled(FISTA(maxit = 300)); verbosity = Silent())
     pogm = reconstruct(acq, coupled(POGM(maxit = 300)); verbosity = Silent())
     @test norm(unname(pogm) - unname(fista)) / norm(unname(fista)) < 0.05
-    for alg in (ChambollePock(maxit = 2), ChambollePock(maxit = 2, tau = 0.1f0, sigma = 0.1f0))
-        @test_throws "use FISTA, POGM or ADMM" reconstruct(acq, coupled(alg); verbosity = Silent())
+    cp = reconstruct(acq, coupled(ChambollePock(maxit = 300)); verbosity = Silent())
+    @test norm(unname(cp) - unname(fista)) / norm(unname(fista)) < 0.05
+    cp_steps = reconstruct(acq, coupled(ChambollePock(maxit = 20, tau = 1.0f-3, sigma = 1.0f-3)); verbosity = Silent())
+    @test all(isfinite, unname(cp_steps))
+
+    # In device memory: one NFFT per frame on the device, the adjoint and both coupled solves.
+    test_on_devices(a -> reconstruct(a; verbosity = Silent()), acq)
+    for alg in (FISTA(maxit = 20), ChambollePock(maxit = 20))
+        test_on_devices(a -> reconstruct(a, coupled(alg); verbosity = Silent()), acq; rtol = 1.0e-3)
     end
 
     # Pseudo-replicas add noise to every frame; without a reference a non-Cartesian g-factor is not defined.
