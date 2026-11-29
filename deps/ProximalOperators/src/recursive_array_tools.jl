@@ -52,4 +52,3 @@ function gradient(h::GroupedSeparableSum, xs::ArrayPartition)
     fx = gradient!(grads, h, xs)
     return grads, fx
 end
-
