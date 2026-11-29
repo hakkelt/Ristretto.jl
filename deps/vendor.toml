@@ -58,6 +58,12 @@ branch = "feat/is-affine"
 parent = ""
 pr = "hakkelt/OperatorCore.jl#2"
 
+# Docstrings of the Gram-diagonal traits that describe the product their names spell.
+[[OperatorCore.stack]]
+branch = "docs/gram-diagonal-docstrings"
+parent = ""
+pr = "hakkelt/OperatorCore.jl#3"
+
 # NFFT.jl is a monorepo: AbstractNFFTs, NFFTTools and the wrappers are packages of their own and
 # stay registered dependencies, so only the `NFFT` package at its root is vendored, with its GPU
 # extension, which Ristretto's `RistrettoGPUExt` includes.
@@ -435,7 +441,7 @@ pr = "hakkelt/AbstractOperators.jl#43"
 [[AbstractOperators.stack]]
 branch = "fix/vcat-multi-codomain-blocks"
 parent = "perf/combinators-accumulate"
-pr = ""
+pr = "hakkelt/AbstractOperators.jl#66"
 
 # Docs only (pruned from the vendored copy): the fork deploys its `integration` docs to its own
 # GitHub Pages, which Ristretto's documentation links to.
@@ -574,6 +580,13 @@ branch = "feat/gpu-array-partition-linalg"
 parent = "threaded-kernels"
 pr = "hakkelt/ProximalOperators.jl#17"
 
+# `GroupedSeparableSum`: a separable sum whose functions each take several consecutive blocks of a
+# flat partition, for a term set in which a term's operator has several codomain parts.
+[[ProximalOperators.stack]]
+branch = "feat/grouped-separable-sum"
+parent = "threaded-kernels"
+pr = "hakkelt/ProximalOperators.jl#23"
+
 # A weighted `NormL1` proximal step on a device: one broadcast with the weights as an argument,
 # since the indexed kernel's closure cannot capture them there.
 [[ProximalOperators.stack]]
@@ -699,7 +712,7 @@ pr = "hakkelt/ProximalAlgorithms.jl#8"
 [[ProximalAlgorithms.stack]]
 branch = "fix/pogm-gradient-restart"
 parent = "feat/lipschitz-safeguard"
-pr = ""
+pr = "hakkelt/ProximalAlgorithms.jl#21"
 
 # `ChambollePock` gets an iteration of its own (Chambolle-Pock 2011, `g + h(Lx)`): it was AFBA with
 # a defaulted `f = Zero()`, so a smooth data term went to `f` and the run was Vu-Condat. `master`
