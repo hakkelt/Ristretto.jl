@@ -93,6 +93,6 @@ to ADMM. FISTA and ISTA are used only when asked for. A tuple of candidates is a
 
 Give Julia physical-core threads (`-t N`) and never call `BLAS.set_num_threads` yourself; solves run inside
 `Ristretto.with_serial_blas`. For several workers per node set `OPENBLAS_NUM_THREADS=1`; with MKL set
-`KMP_BLOCKTIME=0` before starting Julia. The NFFT operating point cannot be set through `reconstruct`, only
-through `get_encoding_operator(acq; m, sigma, precompute)`, whose defaults are m = 3, σ = 1.5 and
-`Ristretto.NFFT.TENSOR` (`DEFAULT_NFFT_*` in `src/encoding/fourier_operators.jl:339-341`).
+`KMP_BLOCKTIME=0` before starting Julia. The NFFT accuracy cannot be set through `reconstruct`, only
+through `get_encoding_operator(acq; reltol)`, whose default is `Ristretto.DEFAULT_NFFT_RELTOL = 1e-3`
+(a bound; the measured error is about 1.25e-4).

@@ -22,7 +22,7 @@ explicitly (`using Ristretto.AbstractOperators: Sum`).
 ## Operators
 
 - `get_encoding_operator(acq; threaded = true, fft_planning = :measure)` (`:estimate` plans faster, runs slower; `:auto` exists only on `reconstruct`); a non-Cartesian acquisition also
-  takes `m`, `sigma` and `precompute` (defaults m = 3, σ = 1.5, `Ristretto.NFFT.TENSOR`). There are also
+  takes `reltol` (default `Ristretto.DEFAULT_NFFT_RELTOL = 1e-3`; `fft_planning` has no effect on its FFTL FFTs). There are also
   `get_encoding_operator(ksp; is3D, sensitivity_maps, image_size, subsampling, …)` (`is3D` a required keyword; likewise
   `get_fourier_operator(ksp; is3D)` and `get_sensitivity_map_operator(smaps; is3D)`) and a `NamedDimsArray`
   method.

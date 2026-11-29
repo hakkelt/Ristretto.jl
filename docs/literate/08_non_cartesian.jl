@@ -193,7 +193,7 @@ plot(
 # To keep the comparisons below honest the data avoid the *inverse crime* (see the Simulation
 # tutorial): the object is rasterized area-sampled on a grid about 1.6 times finer than the
 # reconstruction, the coil maps act on that finer grid, and the returned acquisition carries no
-# maps — §4 estimates them from the data. Images are scored against the same object area-sampled
+# maps — section 4 estimates them from the data. Images are scored against the same object area-sampled
 # at the reconstruction size.
 
 nx, ny = 96, 96
@@ -231,14 +231,14 @@ jim(
 # Density compensation is **opt-in**, and it is opt-in the same way at both levels of the API:
 #
 # - **High level.** An acquisition carries its weights in `acq.dcf`, which is empty until
-#   `density_compensation(acq; method)` (§4) fills it. `reconstruct` uses whatever is there, so
+#   `density_compensation(acq; method)` (section 4) fills it. `reconstruct` uses whatever is there, so
 #   "with DCF" versus "without DCF" is a property of the acquisition, not an argument of the call.
 # - **Low level.** `get_encoding_operator(acq)` forwards `acq.dcf` to the NFFT operator; the
 #   `dcf` keyword overrides it, with `dcf = :auto` running the Pipe–Menon estimator inline.
 #
 # The default is no weighting, and that default is a mathematical statement: with no DCF, `𝒜'` is
 # the *true* adjoint of `𝒜`, which is what an iterative solver needs. A DCF turns `𝒜'` into an
-# approximate *inverse* instead — what a one-shot gridding reconstruction needs, and what §4 is
+# approximate *inverse* instead — what a one-shot gridding reconstruction needs, and what section 4 is
 # about.
 
 𝒜_nodcf = get_encoding_operator(data_radial)
@@ -311,11 +311,11 @@ plot(
 # samples are not — but `estimate_sensitivities` takes the non-Cartesian acquisition directly and
 # does the gridding itself: a density-compensated NFFT adjoint, back to Cartesian k-space, then
 # the estimator. It uses `acq.dcf` when the acquisition carries one (as `acq_pipe` does now) and
-# `:auto` otherwise, so the maps do not inherit the blur the unweighted adjoint of §3 has.
+# `:auto` otherwise, so the maps do not inherit the blur the unweighted adjoint of section 3 has.
 #
 # The maps come back on the same centered image grid the non-Cartesian reconstruction uses, so
 # they can be attached and used without any `fftshift` of your own. A series with a `:time` axis
-# is averaged over that axis before calibrating (`average_dims`); see `10_real_data_dynamic` §10,
+# is averaged over that axis before calibrating (`average_dims`); see `10_real_data_dynamic` section 10,
 # which does this on a real spiral scan.
 
 acq_pipe = estimate_sensitivities(acq_pipe; method = ESPIRiT(calib_size = 24, kernel_size = 6))
@@ -356,7 +356,7 @@ println("adjoint, no DCF   ", round(aligned_nrmse(x_nodcf), digits = 4))
 println("adjoint, Pipe     ", round(aligned_nrmse(x_pipe), digits = 4))
 println("adjoint, Voronoi  ", round(aligned_nrmse(x_voronoi), digits = 4))
 
-## The no-DCF adjoint is ~10^5x the scale of the DCF-corrected ones (§3), so every panel gets its
+## The no-DCF adjoint is ~10^5x the scale of the DCF-corrected ones (section 3), so every panel gets its
 ## own color scale (`clim = :each`): on a shared one the corrected panels would be solid black,
 ## and the comparison here is about structure, not units.
 side_by_side(
@@ -365,7 +365,7 @@ side_by_side(
 )
 
 # The plain (no-DCF) adjoint is badly blurred by the oversampled k-space center, exactly as in
-# §3. Both DCF methods correct for this. With the bounding-box clipping and the edge correction,
+# section 3. Both DCF methods correct for this. With the bounding-box clipping and the edge correction,
 # `VoronoiDCF` gives a result close to `PipeMenonDCF` on this golden-angle trajectory rather than
 # the "edge samples blow up" failure an unclipped Voronoi diagram would show.
 
@@ -530,47 +530,36 @@ end
 
 # ## 7. Accuracy vs. speed of the gridding
 #
-# `get_encoding_operator` (and `get_fourier_operator`) forward `m`, `sigma` and `precompute`
-# straight to NFFT.jl. Left at `nothing`, Ristretto uses its own default operating point
-# (`DEFAULT_NFFT_M = 3`, `DEFAULT_NFFT_SIGMA = 1.5`, `DEFAULT_NFFT_PRECOMPUTE = NFFT.TENSOR`),
-# a lower-accuracy, faster point than NFFT.jl's own default (`m = 5`, `σ = 2.0`), chosen because
-# the accuracy loss is negligible for iterative reconstruction while the speed gain compounds
-# over many forward/adjoint applications per solve. The
+# `get_encoding_operator` (and `get_fourier_operator`) take `reltol`, the relative accuracy
+# NFFT.jl is asked for; it picks the window and the oversampling that reach it at the least cost.
+# The default, `Ristretto.DEFAULT_NFFT_RELTOL = 1e-3`, is a bound: the transform's error is several
+# times below it, and far below what an iterative reconstruction notices. The
 # [Performance page](https://hakkelt.github.io/Ristretto.jl/dev/high-level/performance/#Non-Cartesian-accuracy-/-speed-trade-off)
 # has the measurements behind that choice, including its effect on iterative reconstructions.
 #
 # The table below reports `BenchmarkTools`' minimum time over a short sample, and the *ratios*
-# between the three configurations are the reproducible part rather than the absolute
-# milliseconds.
+# between the configurations are the reproducible part rather than the absolute milliseconds.
 
-using NFFT
 using BenchmarkTools: @belapsed
 
-configs = (
-    ("NFFT.jl default (m=5, σ=2.0, polynomial)", (m = 5, sigma = 2.0, precompute = NFFT.POLYNOMIAL)),
-    ("Ristretto default (m=3, σ=1.5, tensor)", (m = nothing, sigma = nothing, precompute = nothing)),
-    ("fast (m=3, σ=1.25, tensor)", (m = 3, sigma = 1.25, precompute = NFFT.TENSOR)),
-)
-
-𝒜_reference = get_encoding_operator(data_radial; m = 5, sigma = 2.0, precompute = NFFT.POLYNOMIAL)
+𝒜_reference = get_encoding_operator(data_radial; reltol = 1.0e-5)
 y_reference = 𝒜_reference * x_true
 
-results = map(configs) do (name, c)
-    𝒜 = get_encoding_operator(data_radial; m = c.m, sigma = c.sigma, precompute = c.precompute)
+results = map((1.0e-2, Ristretto.DEFAULT_NFFT_RELTOL, 1.0e-4)) do reltol
+    𝒜 = get_encoding_operator(data_radial; reltol)
     y = 𝒜 * x_true
     best_ms = 1000 * @belapsed $𝒜 * $x_true seconds = 0.5
     rel_err = norm(y - y_reference) / norm(y_reference)
-    (name = name, ms = round(best_ms, digits = 2), rel_err = round(rel_err, digits = 6))
+    (reltol = reltol, ms = round(best_ms, digits = 2), rel_err = round(rel_err, sigdigits = 2))
 end
 
-println(rpad("configuration", 42), rpad("minimum time (ms)", 20), "rel. error vs. NFFT.jl default")
+println(rpad("reltol", 12), rpad("minimum time (ms)", 20), "rel. error vs. reltol = 1e-5")
 for r in results
-    println(rpad(r.name, 42), rpad(r.ms, 20), r.rel_err)
+    println(rpad(r.reltol, 12), rpad(r.ms, 20), r.rel_err)
 end
 
-# Both Ristretto's default and the fast operating point stay within a fraction of a percent of NFFT.jl's
-# most accurate default, at a fraction of the cost; the ordering (accurate ≥ Ristretto default ≥ fast)
-# is what to take away.
+# Each error stays below its `reltol`, and a tenfold tighter bound costs a moderate amount of
+# time; the default sits where the reconstruction no longer depends on the transform.
 
 # ## References
 #
@@ -610,14 +599,14 @@ end
 #   and what gridding and density compensation are for.
 # - [Spiral and radial artifacts](https://mriquestions.com/spiralradial-artifacts.html) — the
 #   streaks, blurring and off-resonance swirls these trajectories fail with, including the
-#   gradient-delay artefacts §4 corrects.
+#   gradient-delay artefacts section 4 corrects.
 #
 # Lectures and tutorials elsewhere:
 #
 # - Stanford EE369C lecture notes on [non-uniform reconstruction](https://web.stanford.edu/class/ee369c/Lectures/L3_Gridding_Intro.pdf),
 #   [gridding and density estimation](https://web.stanford.edu/class/ee369c/Lectures/L4_Gridding_and_Density.pdf) and
 #   [gridding kernel design](https://web.stanford.edu/class/ee369c/Lectures/L5_Gridding_Kernel.pdf) — the NFFT and the density
-#   compensation of §3–4, and the kernel-width/oversampling trade-off of §7.
+#   compensation of sections 3–4, and the accuracy trade-off of section 7.
 
 # ## Environment
 

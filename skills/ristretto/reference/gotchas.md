@@ -34,7 +34,7 @@
   `NamedDimsArray`, `dimnames`, `unname`, `WT` and `wavelet` are.
 - `RING(; init = :bad)` throws an `ArgumentError` at construction, not when the estimate runs.
 - MRD export is `save(ISMRMRDFile(path), img)`; a `.nii.gz` file needs `File{format"NIfTI"}`.
-- The NFFT operating point (`m`, `sigma`, `precompute`) is only reachable through
+- The NFFT accuracy (`reltol`) is only reachable through
   `get_encoding_operator`, not through `reconstruct`.
 
 ## Data

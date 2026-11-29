@@ -57,10 +57,11 @@ They are inlined as **submodules** of `Ristretto` (see the `include`s at the top
 `src/Ristretto.jl`), which has two consequences worth knowing before editing them:
 
 - Every cross-package `using`/`import` inside `deps/` must be relative (`using ..AbstractOperators`).
-- NFFT.jl may be loaded next to the vendored `NFFT` (MRIReco does), and both register an
-  AbstractNFFTs backend. The vendored copy activates itself only when no backend is active, so
-  Ristretto code names its backend explicitly: `NFFT.plan_nfft(NFFT.backend(), ...)`. Its thread switch
-  is registered with NestedThreading as the pool `:ristretto_nfft` (`src/threading_utils.jl`).
+- NFFT.jl may be loaded next to the vendored `NFFT` (MRIReco does). AbstractNFFTs and NFFTTools are
+  vendored with it (from NFFT.jl's `lib/`), so the vendored copy registers its backend in its own
+  AbstractNFFTs and never sees NFFT.jl's; Ristretto code still names its backend explicitly:
+  `NFFT.plan_nfft(NFFT.backend(), ...)`. A plan takes its thread count when it is built
+  (`nthreads`), so NFFT has no NestedThreading pool.
 - A method that extends another package's function must have that function on an `import` list, or
   it silently defines a *new* function of the same name in the submodule and the extension is never
   seen. `FFTWOperators.has_optimized_normalop`, `NFFTOperators.is_symmetric` and
@@ -72,7 +73,7 @@ They are inlined as **submodules** of `Ristretto` (see the `include`s at the top
   when Ristretto does not need it — OSQP, and with it `IndPolyhedral`, is not vendored for that reason.
   The GPU extensions (AbstractOperators', FFTWOperators' and ProximalOperators' `ext/GpuExt`,
   ProximalOperators' `GpuRecursiveArrayToolsExt`, NFFTOperators' `NFFTOperatorsGPUArraysExt`, NFFT's
-  `NFFTGPUArraysExt`) are the third case: they stay under `deps/` and
+  `NFFTGPUExt`) are the third case: they stay under `deps/` and
   `ext/RistrettoGPUExt.jl` `include`s each one, into a module of its own where it
   imports relatively. ProximalOperators' `ProximalOperatorsCUDAExt` is included the same way by
   `ext/RistrettoCUDAExt.jl`.
