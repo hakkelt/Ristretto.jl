@@ -459,6 +459,24 @@ branch = "feat/odd-fftshift-phase-ramp"
 parent = "unified-threading"
 pr = "hakkelt/AbstractOperators.jl#61"
 
+# KernelAbstractions 0.10, GPUArrays 12 and RecursiveArrayTools 4, which every current device
+# backend (CUDA.jl 6.5, JLArrays 0.5) needs. The compat lines belong to `unified-threading`, which
+# is frozen, so this is a branch of its own on it.
+[[AbstractOperators.stack]]
+branch = "chore/ka-0.10"
+parent = "unified-threading"
+pr = ""
+
+# NFFTOperators on NFFT.jl 1.0: one plan per operator for the coil/frame stack (batch `dims` and
+# per-frame `frames`), `reltol` instead of the gridding parameters, FFTL for the Toeplitz
+# embedding. It merges the other branches that change NFFTOp (`nfftop-copy-own-plan`,
+# `fix/nfftop-dcf-contract`, `chore/nested-threading-0.2`, `perf/nfft-planner-flags`,
+# `chore/fastbroadcast-1`) and `chore/ka-0.10`, since FFTL needs KernelAbstractions 0.10.
+[[AbstractOperators.stack]]
+branch = "feat/nfft-1.0"
+parent = "perf/gpu-nfft-batched"
+pr = ""
+
 [ProximalOperators]
 fork = "https://github.com/hakkelt/ProximalOperators.jl.git"
 upstream = "https://github.com/JuliaFirstOrder/ProximalOperators.jl.git"
