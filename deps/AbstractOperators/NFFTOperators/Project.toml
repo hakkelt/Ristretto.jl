@@ -1,31 +1,41 @@
 name = "NFFTOperators"
 uuid = "35a93202-2abf-4a13-bc94-0aee2f861ee0"
-version = "0.1.1"
+version = "0.2.0"
 
 [deps]
 AbstractOperators = "d9c5613a-d543-52d8-9afd-8f241a8c3f1c"
-FFTW = "7a1cc6ca-52ef-59f5-83cd-3a7055c09341"
+FFTL = "b53ef638-a7f0-46a4-97a9-16ee08a896af"
 FastBroadcast = "7034ab61-46d4-4ed7-9d0f-46aef9175898"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 NFFT = "efe261a4-0d2b-5849-be55-fc731d526b0d"
 NFFTTools = "7424e34d-94f7-41d6-98a0-85abaf1b6c91"
-NestedThreading = "e10243f7-6390-482b-b557-80f41d32665c"
 
 [weakdeps]
+AbstractFFTs = "621f4979-c628-5d54-868e-fcf4e3e8185c"
 Adapt = "79e6a3ab-5dfb-504d-930d-738a2a938a0e"
 GPUArrays = "0c68f7d7-f131-5f86-a1c3-88cf8149b2d7"
 
 [extensions]
-NFFTOperatorsGPUArraysExt = ["Adapt", "GPUArrays"]
+NFFTOperatorsGPUArraysExt = ["AbstractFFTs", "Adapt", "GPUArrays"]
+
+[extras]
+AbstractNFFTs = "7f219486-4aa7-41d6-80a7-e08ef20ceed7"
 
 [compat]
+AbstractFFTs = "1"
+AbstractNFFTs = "1"
 AbstractOperators = "0.4"
 Adapt = "4"
-FFTW = "1.8.1"
+FFTL = "0.3"
 FastBroadcast = "1"
-GPUArrays = "11"
+GPUArrays = "11, 12"
 LinearAlgebra = "1.10.0"
-NFFT = "0.13.7, 0.14"
-NFFTTools = "0.2.6"
-NestedThreading = "0.2"
+NFFT = "1"
+NFFTTools = "0.4"
 julia = "1.10"
+
+# NFFT.jl 1.0 (with NFFTTools 0.4 and AbstractNFFTs 1.0 in its lib/) is not registered yet.
+[sources]
+AbstractNFFTs = {url = "https://github.com/hakkelt/NFFT.jl", rev = "feat/frame-nodes", subdir = "lib/AbstractNFFTs"}
+NFFT = {url = "https://github.com/hakkelt/NFFT.jl", rev = "feat/frame-nodes"}
+NFFTTools = {url = "https://github.com/hakkelt/NFFT.jl", rev = "feat/frame-nodes", subdir = "lib/NFFTTools"}
