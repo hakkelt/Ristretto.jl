@@ -76,6 +76,24 @@
         return @test_throws ArgumentError BatchOp(ops, n, (:b, :s, :_) => (:b, :s, :_, :_); threaded = true, threading_strategy = ThreadingStrategy.FIXED_OPERATOR)
     end
 
+    function test_nonthreadsafe_operator_shared_within_element()
+        # Each element reuses its own non-thread-safe `f` (`f' * f`), which is safe, as an element
+        # runs on one task; the same operator in two elements is not, and must still be refused.
+        n, m = 10, 4096
+        num_ops = Threads.nthreads() + 5
+        fs = [DiagOp(rand(m - 1)) * FiniteDiff((m,)) for _ in 1:num_ops]
+        ops = [f' * f for f in fs]
+        batch_op = BatchOp(ops, n, (:b, :s, :_); threaded = true, threading_strategy = ThreadingStrategy.FIXED_OPERATOR)
+        x = rand(n, num_ops, m)
+        y = similar(x)
+        for i in 1:n, j in 1:num_ops
+            mul!(@view(y[i, j, :]), ops[j], @view(x[i, j, :]))
+        end
+        @test batch_op * x ≈ y
+        shared = [fs[1]' * fs[1] for _ in 1:num_ops]
+        return @test_throws ArgumentError BatchOp(shared, n, (:b, :s, :_); threaded = true, threading_strategy = ThreadingStrategy.FIXED_OPERATOR)
+    end
+
     # Minimum over repetitions, and enough per-operator work (m) for the parallel gain to
     # dominate the COPYING strategy's copy overhead -- see the longer note on
     # SimpleBatchOp's `benchmark_threading` for why the margin needed widening. `m` must
@@ -199,6 +217,7 @@ end
     if Threads.nthreads() > 1
         SpreadingBatchOpHelpers.test_nonthreadsafe_spreading_batch_op(true, ThreadingStrategy.FIXED_OPERATOR)
         SpreadingBatchOpHelpers.test_failing_nonthreadsafe_spreading_batch_op()
+        SpreadingBatchOpHelpers.test_nonthreadsafe_operator_shared_within_element()
     end
 end
 
