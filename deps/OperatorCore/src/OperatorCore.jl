@@ -55,34 +55,34 @@ is_diagonal(L) = is_eye(L)
 """
 	is_AcA_diagonal(A)
 
-Returns true if `A*A'` is diagonal, where `A'` is the adjoint of `A`.
-Compounds `A*A'` is diagonal if `((A*A') * x)[i] = (A*A') * eᵢ)[i]` for all `x` in the domain of `A` and all `i`, where `eᵢ` is the `i`-th canonical basis vector.
-In other words, `((A*A') * x)[i]` depends only on `x[i]`.
+Returns true if `A'*A` is diagonal, where `A'` is the adjoint of `A`.
+`A'*A` is diagonal if `((A'*A) * x)[i] = ((A'*A) * eᵢ)[i] x[i]` for all `x` in the domain of `A` and all `i`, where `eᵢ` is the `i`-th canonical basis vector.
+In other words, `((A'*A) * x)[i]` depends only on `x[i]`.
 """
 is_AcA_diagonal(L) = is_diagonal(L)
 
 """
 	is_AAc_diagonal(A)
 
-Returns true if `A'*A` is diagonal, where `A'` is the adjoint of `A`.
-Compounds `A'*A` is diagonal if `((A'*A) * x)[i] = (A'*A) * eᵢ)[i]` for all `x` in the domain of `A` and all `i`, where `eᵢ` is the `i`-th canonical basis vector.
-In other words, `((A'*A) * x)[i]` depends only on `x[i]`.
+Returns true if `A*A'` is diagonal, where `A'` is the adjoint of `A`.
+`A*A'` is diagonal if `((A*A') * y)[i] = ((A*A') * eᵢ)[i] y[i]` for all `y` in the codomain of `A` and all `i`, where `eᵢ` is the `i`-th canonical basis vector.
+In other words, `((A*A') * y)[i]` depends only on `y[i]`.
 """
 is_AAc_diagonal(L) = is_diagonal(L)
 
 """
 	diag_AcA(A)
 
-Returns the diagonal of `A*A'`, where `A'` is the adjoint of `A`.
-If `A*A'` is not diagonal, an error is thrown.
+Returns the diagonal of `A'*A`, where `A'` is the adjoint of `A`.
+If `A'*A` is not diagonal, an error is thrown.
 """
 diag_AcA(L) = error("is_AcA_diagonal($L) == false")
 
 """
 	diag_AAc(A)
 
-Returns the diagonal of `A'*A`, where `A'` is the adjoint of `A`.
-If `A'*A` is not diagonal, an error is thrown.
+Returns the diagonal of `A*A'`, where `A'` is the adjoint of `A`.
+If `A*A'` is not diagonal, an error is thrown.
 """
 diag_AAc(L) = error("is_AAc_diagonal($L) == false")
 
