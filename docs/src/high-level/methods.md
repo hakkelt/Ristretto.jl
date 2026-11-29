@@ -90,8 +90,8 @@ The `signal_model` keyword sets how the optimization variable maps to the image:
   bound); on a non-Cartesian one it is the iteration's value plus a margin, and FISTA and POGM keep
   a safeguard that shortens the step should it still come out low. The
   converged iteration stops just short of the true norm, a slight *under*-estimate: the unsafe
-  direction for a step size (`POGM` has been seen to diverge on a 1.2 % low value). Use it when
-  the number itself is wanted.
+  direction for a step size, so FISTA and POGM keep their safeguard on with it too (unless the
+  operator's norm has a closed form). Use it when the number itself is wanted.
 - A step constant set on the algorithm (`FISTA(; Lf)`, `POGM(; Lf)`, `DouglasRachford(; gamma)`,
   `VuCondat(; beta_f)`) is used as given, and the $\|\mathcal{A}\|$ estimate is skipped. This
   reuses a norm computed once, e.g. across a sweep over `λ` on one operator.

@@ -13,9 +13,10 @@ data fidelity, and signal modeling options.
 - `exact_opnorm::Bool`: Compute `‖𝒜‖` with a fully converged iteration (`opnorm`) rather than with
   `AbstractOperators.estimate_opnorm` (default `false`). That iteration converges from below
   and stops short, so the result is a slight *under*-estimate and `Lf` comes out slightly too
-  small — the unsafe direction, since no backtracking runs to correct it. The default estimate
-  errs upwards instead. Use this when the number itself is wanted, not to make a step size safer,
-  and in particular not with POGM, which has been observed to diverge on a 1.2% low `Lf`.
+  small, the unsafe direction for a step size; FISTA and POGM therefore keep their secant
+  safeguard (`lipschitz_safeguard`), which shortens a step that turns out too long, unless the
+  operator's norm has a closed form. The default estimate errs upwards instead. Use this when the
+  number itself is wanted, not to make a step size safer.
 
 `𝒜` is left at its natural norm and `Lf = n‖𝒜‖²` is passed to the algorithm instead, so the problem
 solved is `½‖𝒜x - y‖² + R(x)`: `λ` weights the regularizer in the data's own units and the result

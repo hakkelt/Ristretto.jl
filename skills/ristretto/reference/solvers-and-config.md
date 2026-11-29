@@ -72,7 +72,8 @@ term whose operator has a diagonal `AᴴA` (wavelet, temporal Fourier, identity)
 to ADMM. FISTA and ISTA are used only when asked for. A tuple of candidates is allowed.
 
 - Ristretto passes `Lf = n‖𝒜‖²` (an upper estimate) to FISTA and POGM. `exact_opnorm = true` can
-  underestimate slightly, and POGM diverged on an `Lf` that was 1.2 % too low. An `Lf` set on the
+  underestimate slightly; FISTA and POGM then keep their secant safeguard on, which shortens a step
+  that turns out too long. An `Lf` set on the
   algorithm (`POGM(; Lf)`; `gamma` for DouglasRachford, `beta_f` for VuCondat) is used as given and
   skips the estimate.
 - ADMM: Ristretto sets `cg_maxit = 10`. `rho`, if given, is relative to `‖𝒜‖²`, and the default penalty is
