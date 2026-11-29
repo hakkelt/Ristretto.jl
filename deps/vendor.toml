@@ -64,32 +64,23 @@ pr = "hakkelt/OperatorCore.jl#2"
 [NFFT]
 fork = "https://github.com/hakkelt/NFFT.jl.git"
 upstream = "https://github.com/JuliaMath/NFFT.jl.git"
-base = "upstream/master"
+base = "upstream/main"
 prefix = "deps/NFFT"
+# AbstractNFFTs and NFFTTools live in the repository's `lib/` and are vendored with it (neither
+# version is registered). `data/` holds the window table NFFT reads when it loads.
 prune = [
-    "AbstractNFFTs", "NFFTTools", "CuNFFT", "Wrappers",
-    "test", "docs", "benchmark", ".github", "NFFT.bib", "Manifest.toml",
+    "test", "lib/*/test", "lib/*/ext", "docs", "benchmark", "bindings", "libnfftjl",
+    ".github", ".buildkite", "NFFT.bib", "Manifest.toml", "*/Manifest.toml",
+    "ext/NFFTFFTAExt.jl", "ext/NFFTFFTWExt.jl", "ext/NFFTSparseArraysExt.jl",
 ]
 
-# GPU plans that transform a stack of arrays (coils x frames) at once, with interpolation tables
-# built on the device and no host synchronization per transform.
+# Per-frame nodes (`frames = F`): one plan for a stack whose trailing frames each have their own
+# trajectory, on the CPU (frame x batch units spread over the tasks) and on the GPU (every
+# resampling kernel offsets into its frame's nodes).
 [[NFFT.stack]]
-branch = "perf/gpu-batched-plan"
+branch = "feat/frame-nodes"
 parent = ""
-pr = "hakkelt/NFFT.jl#1"
-
-# NFFT3.jl no longer precompiles on current Julia; the test target, the wrapper and the benchmarks
-# stop depending on it.
-[[NFFT.stack]]
-branch = "chore/drop-nfft3"
-parent = ""
-pr = "hakkelt/NFFT.jl#2"
-
-# Nothing in the package uses Distributed; loading it costs every dependent about 400 ms.
-[[NFFT.stack]]
-branch = "chore/drop-distributed"
-parent = ""
-pr = "hakkelt/NFFT.jl#3"
+pr = ""
 
 [AbstractOperators]
 fork = "https://github.com/hakkelt/AbstractOperators.jl.git"
