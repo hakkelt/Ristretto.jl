@@ -45,7 +45,11 @@ end
     @test isempty([x.name for x in imports if !(x.importing_from_owns_name || x.importing_from_submodule_owns_name)])
     @test isempty([x.name for x in imports if !x.public_import && x.name ∉ internal])
 
-    accesses = improper_qualified_accesses_nonrecursive(Ristretto, file)
+    # The generated precompile statements spell out every type by its full path, internal ones too.
+    accesses = filter(
+        x -> !occursin("precompile_statements.jl", x.location),
+        improper_qualified_accesses_nonrecursive(Ristretto, file),
+    )
     @test isempty([x.name for x in accesses if x.self_qualified])
     @test isempty([x.name for x in accesses if !(x.accessing_from_owns_name || x.accessing_from_submodule_owns_name)])
     @test isempty([x.name for x in accesses if !x.public_access && x.name ∉ internal])

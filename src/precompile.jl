@@ -27,3 +27,5 @@ PrecompileTools.@setup_workload begin
         reconstruct(data_cine, IterativeReconstruction(LowRank(0.01f0; time_dim = :time); maxit = 2); verbosity = Silent())
     end
 end
+
+include("precompile_statements.jl")
