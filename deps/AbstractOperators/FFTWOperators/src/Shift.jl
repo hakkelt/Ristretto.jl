@@ -771,9 +771,10 @@ _ramp_vector(n, s, σ, offset) = [cispi(2 * σ * mod(s * (k - offset), n) / n) f
 
 # The phase ramp along `dirs` as a `DiagOp` on an array like `like` (allocated with its type and
 # size). `amount(n)` is the shift along a dimension of length `n`, `offsets[i]` an index offset
-# along `dirs[i]`. A ramp standing in for a shift threads exactly when the operator it sits
-# next to does (`threaded`), so a transform built with `threaded = false` stays serial.
-function _phase_ramp_op(like::AbstractArray, dirs, amount, σ, offsets = map(_ -> 0, dirs); threaded::Bool)
+# along `dirs[i]`. The ramp is always serial: it sits next to an FFT, which costs far more than
+# one elementwise pass, and a Polyester-threaded diagonal right before or after a threaded FFTW
+# plan delays that plan by about 5 ms (511², 8 threads), while the serial ramp costs 0.09 ms.
+function _phase_ramp_op(like::AbstractArray, dirs, amount, σ, offsets = map(_ -> 0, dirs))
     host = ones(eltype(like), size(like))
     for (dir, offset) in zip(dirs, offsets)
         n = size(like, dir)
@@ -781,7 +782,7 @@ function _phase_ramp_op(like::AbstractArray, dirs, amount, σ, offsets = map(_ -
         host .*= reshape(v, ntuple(i -> i == dir ? n : 1, ndims(like)))
     end
     d = copyto!(like, host)
-    return DiagOp(eltype(like), size(like), d; threaded)
+    return DiagOp(eltype(like), size(like), d; threaded = false)
 end
 
 # Whether a shift by `dirs` on `side` of the DFT-like `F` can become a ramp on its other side.
@@ -800,10 +801,39 @@ function _shift_both_sides(shift_op_type, F, domain_shifts, codomain_shifts)
     σ = _dft_sign(F)
     amount = n -> _shift_amount(shift_op_type, n)
     offsets = map(d -> d in codomain_shifts ? amount(size(F, 1)[d]) : 0, domain_shifts)
-    threaded = is_threaded(F)
-    D = _phase_ramp_op(allocate_in_codomain(F), domain_shifts, amount, σ, offsets; threaded)
-    M = _phase_ramp_op(allocate_in_domain(F), codomain_shifts, amount, -σ; threaded)
+    D = _phase_ramp_op(allocate_in_codomain(F), domain_shifts, amount, σ, offsets)
+    M = _phase_ramp_op(allocate_in_domain(F), codomain_shifts, amount, -σ)
     return D * F * M
+end
+
+function _is_diag_wrapped_dft_op(op, side)
+    op isa Compose || return false
+    subops = AbstractOperators.get_operators(op)
+    dft, diags = side == :domain ? (last(subops), subops[1:(end - 1)]) : (first(subops), subops[2:end])
+    (dft isa DFT || dft isa AdjointOperator{<:DFT}) || return false
+    return all(D -> D isa DiagOp && diag(D) isa AbstractArray, diags)
+end
+
+# A shift S moves past a diagonal: S ∘ diag(d) = diag(S d) ∘ S and diag(d) ∘ S = S ∘ diag(Sᴴ d).
+# The shift on `side` of `D ∘ F` (or `F ∘ D` on the domain side) thus reaches the DFT `F` and
+# becomes a ramp on F's far side, while each `D` keeps its threading with its diagonal moved:
+# odd lengths need no circular shift even when the other side already holds a ramp.
+function _shift_past_diagonals(shift_op_type, op, shifts, side)
+    subops = AbstractOperators.get_operators(op)
+    amount = n -> _shift_amount(shift_op_type, n)
+    if side == :codomain
+        F, diags = first(subops), subops[2:end]
+        S = shift_op_type(codomain_type(F), size(F, 1), shifts; array_type = codomain_array_type(F))
+        moved = map(D -> DiagOp(domain_type(D), size(D, 2), S * diag(D); threaded = is_threaded(D)), diags)
+        ramp = _phase_ramp_op(allocate_in_domain(F), shifts, amount, -_dft_sign(F))
+        return foldl((acc, D) -> D * acc, moved; init = F * ramp)
+    else
+        F, diags = last(subops), subops[1:(end - 1)]
+        S = shift_op_type(domain_type(F), size(F, 2), shifts; array_type = domain_array_type(F))
+        moved = map(D -> DiagOp(domain_type(D), size(D, 2), S' * diag(D); threaded = is_threaded(D)), diags)
+        ramp = _phase_ramp_op(allocate_in_codomain(F), shifts, amount, _dft_sign(F))
+        return foldr((D, acc) -> acc * D, moved; init = ramp * F)
+    end
 end
 
 # A sign alternation or phase ramp standing in for a shift threads exactly when the operator it
@@ -830,7 +860,9 @@ function _shift_op(
             op = domain_op * op
         elseif _is_dft_op(op, :domain) && _ramp_absorbs(_dft_part(op, :domain), domain_shifts, :domain)
             σ = _dft_sign(_dft_part(op, :domain))
-            op = _phase_ramp_op(allocate_in_codomain(op), domain_shifts, n -> _shift_amount(shift_op_type, n), σ; threaded) * op
+            op = _phase_ramp_op(allocate_in_codomain(op), domain_shifts, n -> _shift_amount(shift_op_type, n), σ) * op
+        elseif _is_diag_wrapped_dft_op(op, :domain) && _ramp_absorbs(last(AbstractOperators.get_operators(op)), domain_shifts, :domain)
+            op = _shift_past_diagonals(shift_op_type, op, domain_shifts, :domain)
         else
             domain_op = shift_op_type(domain_type(op), size(op, 2), domain_shifts; array_type = domain_array_type(op))
             op = op * domain_op
@@ -845,7 +877,9 @@ function _shift_op(
             op = op * codomain_op
         elseif _is_dft_op(op, :codomain) && _ramp_absorbs(_dft_part(op, :codomain), codomain_shifts, :codomain)
             σ = _dft_sign(_dft_part(op, :codomain))
-            op = op * _phase_ramp_op(allocate_in_domain(op), codomain_shifts, n -> _shift_amount(shift_op_type, n), -σ; threaded)
+            op = op * _phase_ramp_op(allocate_in_domain(op), codomain_shifts, n -> _shift_amount(shift_op_type, n), -σ)
+        elseif _is_diag_wrapped_dft_op(op, :codomain) && _ramp_absorbs(first(AbstractOperators.get_operators(op)), codomain_shifts, :codomain)
+            op = _shift_past_diagonals(shift_op_type, op, codomain_shifts, :codomain)
         else
             codomain_op = shift_op_type(codomain_type(op), size(op, 1), codomain_shifts; array_type = codomain_array_type(op))
             op = codomain_op * op

@@ -773,6 +773,11 @@ end
         # BACKWARD normalization: the adjoint is the inverse, `D' / N`.
         @test ℱ' * y ≈ apply(D', y) ./ prod(sz)
         @test ℱ' * y ≈ x
+        # Odd lengths too are centered by diagonals alone: no circular shift, and AAᴴ stays
+        # diagonal.
+        factors = ℱ isa Ristretto.AbstractOperators.Compose ? Ristretto.AbstractOperators.get_operators(ℱ) : (ℱ,)
+        @test !any(op -> op isa Ristretto.FFTWOperators.ShiftOp, factors)
+        @test Ristretto.is_AAc_diagonal(ℱ)
     end
 end
 
