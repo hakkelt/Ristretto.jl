@@ -714,6 +714,13 @@ branch = "fix/pogm-gradient-restart"
 parent = "feat/lipschitz-safeguard"
 pr = "hakkelt/ProximalAlgorithms.jl#21"
 
+# Compat only: RecursiveArrayTools 4, which a stack with KernelAbstractions 0.10 resolves to.
+# `master` owns the line and is frozen.
+[[ProximalAlgorithms.stack]]
+branch = "chore/compat-rat-4"
+parent = "master"
+pr = "hakkelt/ProximalAlgorithms.jl#22"
+
 # `ChambollePock` gets an iteration of its own (Chambolle-Pock 2011, `g + h(Lx)`): it was AFBA with
 # a defaulted `f = Zero()`, so a smooth data term went to `f` and the run was Vu-Condat. `master`
 # owns `primal_dual.jl` and is frozen.
