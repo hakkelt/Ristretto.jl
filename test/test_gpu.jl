@@ -316,9 +316,11 @@ using RecursiveArrayTools: ArrayPartition
     @test iszero(zero(x))
     @test all(isfinite, x)
     @test any(>(0.5f0), x) == any(>(0.5f0), xh)
-    @test all(x .> -Inf32)
-    @test all(x .> 0.5f0) == all(xh .> 0.5f0)
-    @test any(x .> 0.5f0) == any(xh .> 0.5f0)
+    rh = ArrayPartition(randn(Float32, 5), randn(Float32, 3, 2))
+    r = ArrayPartition(map(JLArray, rh.x)...)
+    @test all(r .> -Inf32)
+    @test all(r .> 0.5f0) == all(rh .> 0.5f0)
+    @test any(r .> 0.5f0) == any(rh .> 0.5f0)
     # a weight held as a device ArrayPartition, as in a data term over several blocks
     @test SqrNormL2(ArrayPartition(map(JLArray, (rand(Float32, 5) .+ 1, rand(Float32, 3, 2) .+ 1))...)) isa SqrNormL2
     @test all(Array.(axpy!(2.0f0, x, copy(y)).x) .≈ collect(axpy!(2.0f0, xh, copy(yh)).x))
