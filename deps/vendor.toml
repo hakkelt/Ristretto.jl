@@ -587,6 +587,13 @@ branch = "feat/grouped-separable-sum"
 parent = "threaded-kernels"
 pr = "hakkelt/ProximalOperators.jl#23"
 
+# KernelAbstractions 0.10, GPUArrays 12 and RecursiveArrayTools 4: compat, and the kernels that
+# need an isbits closure or host LAPACK under them.
+[[ProximalOperators.stack]]
+branch = "chore/ka-0.10"
+parent = "threaded-kernels"
+pr = "hakkelt/ProximalOperators.jl#24"
+
 # A weighted `NormL1` proximal step on a device: one broadcast with the weights as an argument,
 # since the indexed kernel's closure cannot capture them there.
 [[ProximalOperators.stack]]
