@@ -84,7 +84,9 @@ end
         method = IterativeReconstruction(
             L2Image(0.01); algorithm = FISTA(), maxit = 5, reltol = 0, on_iteration = trace,
         )
-        reconstruct(acq, method; task_executor = executor, verbosity = Silent())
+        img = reconstruct(acq, method; task_executor = executor, verbosity = Silent())
+        @test typeof(img) == ReconImage{ComplexF32, 3, Array{ComplexF32, 3}, Nothing}
+        @test size(img) == (16, 16, 4)
 
         # 4 slabs x 5 iterations, each entry naming the slab it came from. Order is up to the
         # executor, so only the per-slice counts are asserted.

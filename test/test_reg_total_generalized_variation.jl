@@ -1,13 +1,7 @@
 using TestItems
 
-@testitem "TotalGeneralizedVariation regularization" tags = [:regularization] begin
-    using Test
+@testitem "TotalGeneralizedVariation regularization" tags = [:regularization] setup = [RegTestSetup] begin
     using LinearAlgebra
-    using Ristretto
-    using Ristretto: get_operator, get_encoding_operator, materialize, get_affected_dims, scale_regularization
-    using Ristretto.StructuredOptimization
-    using Ristretto.AbstractOperators
-    using NamedDims
 
 
     @testset "Constructor" begin
@@ -57,10 +51,6 @@ using TestItems
         # and it is still a correct adjoint pair after all the reshaping and permuting
         y = randn(8 * 8 * 3, 3)
         @test dot(batched * w, y) ≈ dot(w, batched' * y)
-    end
-
-    @testset "get_affected_dims" begin
-        @test Ristretto.get_affected_dims(TotalGeneralizedVariation(0.1f0; dims = 2), 1:3) == 1:2
     end
 
     @testset "scale_regularization" begin
@@ -212,13 +202,8 @@ end
     @test SO.with_normal_op(ls_term.f, ls_op, SO.displacement(ls_term), ls_term.lambda) isa
         SO.SqrNormL2WithNormalOp
 end
-@testitem "TotalGeneralizedVariation regularization, 3D" tags = [:regularization] begin
-    using Test
+@testitem "TotalGeneralizedVariation regularization, 3D" tags = [:regularization] setup = [RegTestSetup] begin
     using LinearAlgebra
-    using Ristretto
-    using Ristretto: get_operator, materialize, get_affected_dims, scale_regularization
-    using Ristretto.StructuredOptimization
-    using Ristretto.AbstractOperators
 
 
     @testset "Constructor" begin
@@ -263,10 +248,6 @@ end
         end
         y = randn(64 * 2, 6)
         @test dot(batched * w, y) ≈ dot(w, batched' * y)
-    end
-
-    @testset "get_affected_dims" begin
-        @test Ristretto.get_affected_dims(TotalGeneralizedVariation(0.1f0; dims = 3), 1:4) == 1:3
     end
 
     @testset "scale_regularization" begin

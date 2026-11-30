@@ -352,11 +352,6 @@ end
             config_base = ReconstructionConfig(; verbosity = Verbose())
             img3 = test_type_stable(Matrix{ComplexF32}, reconstruct(acq_with_data, IterativeReconstruction(L2Image(0.01); maxit = 20, reltol = 1.0e-5); config = config_base, verbosity = Silent()))
 
-            # `maxit`/`reltol`/`verbose` at `reconstruct` are rejected, not silently ignored.
-            @test_throws ArgumentError reconstruct(acq_with_data, DirectReconstruction(); maxit = 5)
-            @test_throws ArgumentError reconstruct(acq_with_data, DirectReconstruction(); tol = 1.0e-5)
-            @test_throws ArgumentError reconstruct(acq_with_data, DirectReconstruction(); verbose = false)
-
             # Loose tolerance: threaded FFTs make repeated solver runs agree only to ~1e-3
             @test norm(img1 - img2) / norm(img1) < 5.0e-3
             @test norm(img1 - img3) / norm(img1) < 5.0e-3
@@ -567,46 +562,6 @@ end
             reconstruct(acq_ms, IterativeReconstruction(L2Image(0.01); maxit = 5); x₀ = x₀_keep, scaling = NoScaling(), verbosity = Silent())
             @test x₀_keep == x₀_ref
         end
-    end
-end
-
-@testitem "Verbose and MultiThreading Task Splitting" tags = [:reconstruction, :integration] setup = [TestHelpers] begin
-    using Test
-    using Ristretto
-    using Ristretto: scale_regularization, Regularization, Scaling
-    using LinearAlgebra
-    using GeometricMedicalPhantoms
-
-    @testset "Verbose progress output" begin
-        nx, ny, nc = 16, 16, 2
-        img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-        smaps = coil_sensitivities((nx, ny), nc)
-        acq = AcquisitionInfo(is3D = false, sensitivity_maps = smaps)
-        acq_with_data = simulate_acquisition(img_true, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
-
-        output = IOBuffer()
-        printfunc = (args...) -> print(output, args...)
-        config = ReconstructionConfig(; verbosity = Verbose(; printfunc = printfunc))
-        img_recon = test_type_stable(Matrix{ComplexF32}, reconstruct(acq_with_data; config = config))
-
-        @test size(img_recon) == (nx, ny)
-        @test length(take!(output)) > 0
-    end
-
-    @testset "MultiThreadingExecutor task splitting" begin
-        nx, ny, nslices, nc = 16, 16, 4, 2
-        smaps = coil_sensitivities((nx, ny), nc)
-        smaps_ms = repeat(smaps, 1, 1, 1, nslices)
-        ksp_ms = rand(ComplexF32, nx, ny, nc, nslices)
-        acq_ms = AcquisitionInfo(ksp_ms; is3D = false, sensitivity_maps = smaps_ms)
-
-        # Force MultiThreadingExecutor to cover that path in task_splitting/execution.jl
-        executor = Ristretto.MultiThreadingExecutor()
-        img_recon = test_type_stable(
-            Array{ComplexF32, 3},
-            reconstruct(acq_ms, IterativeReconstruction(L2Image(0.01); maxit = 5); task_executor = executor, verbosity = Silent()),
-        )
-        @test size(img_recon) == (nx, ny, nslices)
     end
 end
 

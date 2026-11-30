@@ -31,6 +31,12 @@ using TestItems
         @test_throws ArgumentError get_operator(reg, x; threaded)
     end
 
+    @testset "get_operator - 2×2 input" begin
+        x = rand(2, 2)
+        op = get_operator(TotalVariation(0.1; dims = 2), x; threaded = false)
+        @test length(op * x) == 2 * length(x)
+    end
+
     @testset "materialize" for threaded in [false, true]
         x = rand(8, 8)
         λ = 0.3
@@ -255,13 +261,6 @@ end
         @test_throws ArgumentError get_operator(SecondOrderTotalVariation(0.1; dims = 3), randn(6, 6); threaded = false)
     end
 
-    @testset "get_affected_dims" begin
-        @test Ristretto.get_affected_dims(SecondOrderTotalVariation(0.1f0; dims = 2), 1:3) == 1:2
-        @test Ristretto.get_affected_dims(
-            SecondOrderTotalVariation(0.1f0; dims = 3), (:x, :y, :z, :time)
-        ) == (:x, :y, :z)
-    end
-
     @testset "scale_regularization" begin
         @test Ristretto.scale_regularization(SecondOrderTotalVariation(0.2; dims = 2), 2.5).λ ≈ 0.5
         @test Ristretto.scale_regularization(SecondOrderTotalVariation(0.2; dims = 3), 2.5).λ ≈ 0.5
@@ -366,6 +365,7 @@ end
         @test_throws "an image with a `:z` dimension does not tell a 2D from a 3D transform" get_affected_dims(F(0.1), volume)
         @test get_affected_dims(F(0.1; dims = (:x, :y)), volume) == (:x, :y)
         @test get_affected_dims(F(0.1; dims = (:x, :y, :slice)), multislice) == multislice
+        @test get_affected_dims(F(0.1; dims = 2), 1:3) == 1:2
         @test get_affected_dims(F(0.1; dims = 3), 1:4) == 1:3
         @test bind_dimensions(F(0.1; dims = (:x, :y, :z)), volume).dims == 3
         @test bind_dimensions(F(0.1), multislice).dims == 2

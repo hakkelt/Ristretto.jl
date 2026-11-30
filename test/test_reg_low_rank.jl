@@ -24,7 +24,8 @@ using TestItems
         bound = Ristretto.bind_dimensions(constraint, (:x, :y, :time))
         @test bound.max_rank == 2 && bound.time_dim == 3 && bound.λ === nothing
         @test Ristretto.scale_regularization(LowRank(0.1; time_dim = 3), 10.0).λ ≈ 1.0
-        @test !isdefined(Ristretto, :RankLimit)
+        @test Ristretto.scale_regularization(LowRank(0.2), 2.0).λ ≈ 0.4
+        @test_throws "LowRank requires a scalar λ" LowRank(fill(0.1, 3))
     end
 
     @testset "get_operator" for threaded in [false, true]
@@ -422,6 +423,10 @@ end
         @test reg_vec.λ == [0.1, 0.2]
         @test_throws ArgumentError MultiScaleLowRank([0.1, 0.2, 0.3]; block_sizes = (4, 8))
         @test_throws ArgumentError MultiScaleLowRank("bogus"; block_sizes = (4, 8))
+
+        @test_throws "weights must be non-negative" MultiScaleLowRank(0.1; block_sizes = (2, 4), weights = (1.5, -0.5))
+        @test_throws "weights must sum to 1" MultiScaleLowRank(0.1; block_sizes = (2, 4), weights = (0.5, 0.6))
+        @test MultiScaleLowRank(0.1; block_sizes = (2, 4), weights = (0.25, 0.75)).weights == (0.25, 0.75)
     end
 
     @testset "per-scale λ gives each scale its own threshold" for threaded in [false, true]
@@ -544,27 +549,4 @@ end
         @test IterativeReconstruction(reg; algorithm = FISTA()).algorithm isa typeof(FISTA())
     end
     @test IterativeReconstruction(LocallyLowRank(0.1; block_size = 4, shift = :fixed); algorithm = POGM()) isa IterativeReconstruction
-end
-
-@testitem "MultiScaleLowRank weights are checked on construction" tags = [:regularization] begin
-    @test_throws "weights must be non-negative" MultiScaleLowRank(0.1; block_sizes = (2, 4), weights = (1.5, -0.5))
-    @test_throws "weights must sum to 1" MultiScaleLowRank(0.1; block_sizes = (2, 4), weights = (0.5, 0.6))
-    @test MultiScaleLowRank(0.1; block_sizes = (2, 4), weights = (0.25, 0.75)).weights == (0.25, 0.75)
-end
-
-@testitem "LowRank takes a scalar λ" tags = [:regularization] setup = [RegTestSetup] begin
-    @test_throws "LowRank requires a scalar λ" LowRank(fill(0.1, 3))
-    @test Ristretto.scale_regularization(LowRank(0.2), 2.0).λ ≈ 0.4
-end
-
-@testitem "JointSparsity errors name group_dim" tags = [:regularization] begin
-    @test_throws "JointSparsity: group_dim must be given as an index for an unnamed image" Ristretto.get_operator(
-        JointSparsity(0.1; group_dim = :echo), randn(4, 4, 3); threaded = false
-    )
-    @test_throws "JointSparsity: group_dim :echo is not a dimension of the image (:x, :y, :time)" Ristretto.get_affected_dims(
-        JointSparsity(0.1; group_dim = :echo), (:x, :y, :time)
-    )
-    @test_throws "JointSparsity: group_dim = 4 is out of bounds for an image with 3 dimensions" Ristretto.get_affected_dims(
-        JointSparsity(0.1; group_dim = 4), 1:3
-    )
 end

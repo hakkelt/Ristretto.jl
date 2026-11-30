@@ -58,4 +58,16 @@ using TestItems
         @test reg.λ ≈ 0.5
         @test reg.group_dim == 3
     end
+
+    @testset "errors name group_dim" begin
+        @test_throws "JointSparsity: group_dim must be given as an index for an unnamed image" Ristretto.get_operator(
+            JointSparsity(0.1; group_dim = :echo), randn(4, 4, 3); threaded = false
+        )
+        @test_throws "JointSparsity: group_dim :echo is not a dimension of the image (:x, :y, :time)" Ristretto.get_affected_dims(
+            JointSparsity(0.1; group_dim = :echo), (:x, :y, :time)
+        )
+        @test_throws "JointSparsity: group_dim = 4 is out of bounds for an image with 3 dimensions" Ristretto.get_affected_dims(
+            JointSparsity(0.1; group_dim = 4), 1:3
+        )
+    end
 end

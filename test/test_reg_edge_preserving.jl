@@ -1,12 +1,7 @@
 using TestItems
 
 @testitem "EdgePreservingRoughness regularization" tags = [:regularization] setup = [RegTestSetup, ProxOf] begin
-    using Test
     using LinearAlgebra
-    using Ristretto
-    using Ristretto: get_operator, calculate, materialize, get_affected_dims, scale_regularization
-    using Ristretto.AbstractOperators
-    using NamedDims
 
     huber(t, λ, δ) = abs(t) <= δ ? λ * abs(t)^2 / (2δ) : λ * (abs(t) - δ / 2)
 
@@ -83,13 +78,6 @@ using TestItems
         @test get_operator(reg, x; threaded = false) isa Ristretto.NamedDimsOp
         @test Ristretto.calculate(reg, x; threaded = false) ≈
             Ristretto.calculate(reg, unname(x); threaded = false)
-    end
-
-    @testset "get_affected_dims" begin
-        @test Ristretto.get_affected_dims(EdgePreservingRoughness(0.1f0; dims = 2), 1:3) == 1:2
-        @test Ristretto.get_affected_dims(
-            EdgePreservingRoughness(0.1f0; dims = 3), (:x, :y, :z, :time)
-        ) == (:x, :y, :z)
     end
 
     @testset "scale_regularization rescales the intensity threshold too" begin
@@ -183,6 +171,8 @@ end
         @test get_affected_dims(F(0.1; dims = 3), volume) == (:x, :y, :z)
         @test get_affected_dims(F(0.1; dims = (:x, :y)), volume) == (:x, :y)
         @test get_affected_dims(F(0.1; dims = (:x, :y, :slice)), multislice) == multislice
+        @test get_affected_dims(F(0.1; dims = 2), 1:3) == 1:2
+        @test get_affected_dims(F(0.1; dims = 3), 1:4) == 1:3
         @test bind_dimensions(F(0.1; dims = (:x, :y, :z)), volume).dims == 3
         @test scale_regularization(F(0.1; dims = 3), 2.0).dims == 3
         @test Ristretto.default_spatial_dims(F(0.1), 3).dims == 3
@@ -210,7 +200,8 @@ end
         x = rand(ComplexF32, 16, 16, 4)
         acq3 = simulate_acquisition(x, AcquisitionInfo(; is3D = true, image_size = (16, 16, 4)); inverse_crime_check = false)
         with_dims(dims) = IterativeReconstruction(EdgePreservingRoughness(1.0f-2; dims); maxit = 5)
-        @test unname(reconstruct(acq3, with_dims(nothing))) ≈ unname(reconstruct(acq3, with_dims(3)))
-        @test !(unname(reconstruct(acq3, with_dims(nothing))) ≈ unname(reconstruct(acq3, with_dims(2))))
+        default = unname(reconstruct(acq3, with_dims(nothing)))
+        @test default ≈ unname(reconstruct(acq3, with_dims(3)))
+        @test !(default ≈ unname(reconstruct(acq3, with_dims(2))))
     end
 end

@@ -29,6 +29,15 @@ using TestItems
         manual_result = sum(abs2, λ_matrix .* x)
         @test result ≈ manual_result
     end
+
+    @testset "Float32 input gives a Float32 value" begin
+        result = Ristretto.calculate(L2Image(0.1f0), randn(Float32, 8, 8); threaded = false)
+        @test typeof(result) == Float32
+    end
+
+    @testset "zero λ gives a zero value" begin
+        @test Ristretto.calculate(L2Image(0.0), rand(5, 5); threaded = false) ≈ 0.0 atol = 1.0e-15
+    end
 end
 
 @testitem "L1Image Regularization" tags = [:regularization] setup = [RegTestSetup] begin
@@ -57,6 +66,7 @@ end
         λ = 0.5
         reg = L1Image(λ)
         result = Ristretto.calculate(reg, x; threaded)
+        @test result isa Real
         manual_result = λ * norm(x, 1)
         @test result ≈ manual_result
     end

@@ -213,57 +213,6 @@ end
     end
 end
 
-@testitem "Direct methods: trailing time batch dimension is preserved" tags = [:reconstruction, :acquisition, :encoding] begin
-    using Ristretto: CartesianAcquisitionInfo
-    using Test
-    using Ristretto
-    using Ristretto: Verbosity
-    using Ristretto: Homodyne, POCS, PhaseConstrained
-    using NamedDims
-    using FFTW
-
-    Nx, Ny, Nc, Nt = 32, 32, 4, 3
-    sens = zeros(ComplexF64, Nx, Ny, Nc)
-    for c in 1:Nc
-        sens[:, :, c] .= cis(2π * c / Nc) / sqrt(Nc)
-    end
-    imgs = zeros(ComplexF64, Nx, Ny, Nt)
-    for t in 1:Nt
-        imgs[8:24, 8:24, t] .= 1.0 + 0.1t
-    end
-    full = zeros(ComplexF64, Nx, Ny, Nc, Nt)
-    for c in 1:Nc, t in 1:Nt
-        full[:, :, c, t] = fftshift(fft(ifftshift(imgs[:, :, t] .* sens[:, :, c])))
-    end
-    mask_y = falses(Ny)
-    mask_y[1:22] .= true                       # partial Fourier band
-    acq_pf = CartesianAcquisitionInfo(
-        NamedDimsArray{(:kx, :ky, :coil, :time)}(full[:, 1:22, :, :]);
-        is3D = false, image_size = (Nx, Ny), subsampling = (:, mask_y),
-        sensitivity_maps = NamedDimsArray{(:x, :y, :coil)}(sens),
-    )
-    for M in (Homodyne(), POCS(maxit = 4), PhaseConstrained())
-        rec = reconstruct(acq_pf, M; verbosity = Silent())
-        @test size(rec) == (Nx, Ny, Nt)
-        @test dimnames(rec) == (:x, :y, :time)
-    end
-
-    mask_r = falses(Ny)
-    mask_r[1:2:Ny] .= true
-    c0 = Ny ÷ 2 + 1
-    mask_r[(c0 - 6):(c0 + 5)] .= true
-    acq_r = CartesianAcquisitionInfo(
-        NamedDimsArray{(:kx, :ky, :coil, :time)}(full[:, mask_r, :, :]);
-        is3D = false, image_size = (Nx, Ny), subsampling = (:, mask_r),
-        sensitivity_maps = NamedDimsArray{(:x, :y, :coil)}(sens),
-    )
-    for M in (GRAPPA(calib_size = (32, 12)), SPIRiT(calib_size = (32, 12), maxit = 6))
-        rec = reconstruct(acq_r, M; verbosity = Silent())
-        @test size(rec) == (Nx, Ny, Nt)
-        @test dimnames(rec) == (:x, :y, :time)
-    end
-end
-
 @testitem "SPIRiTConsistency: operator adjoint test and KSpaceToImage reconstruction" tags = [:reconstruction, :regularization] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
@@ -312,48 +261,6 @@ end
     )
     rec_kspace = reconstruct(acq_full, IterativeReconstruction(; signal_model = KSpaceToImage(AdjointSensitivity()), algorithm = CGNR(maxit = 5), fidelity = L2Loss()); verbosity = Silent())
     @test isapprox(abs.(unname(rec_kspace)), abs.(img); atol = 1.0e-5)
-end
-
-@testitem "Iterative SPIRiT reconstruction (lowering)" tags = [:reconstruction, :acquisition] setup = [SyntheticCoils] begin
-    using Ristretto: CartesianAcquisitionInfo
-    using Test
-    using Ristretto
-    using Ristretto: Verbosity
-    using NamedDims
-    using LinearAlgebra
-    using FFTW
-
-    Nx, Ny, Nc = 32, 32, 4
-    img = zeros(Float32, Nx, Ny)
-    img[8:24, 8:24] .= 1.0f0
-
-    sens_true = synthetic_sensitivities(ComplexF32, Nx, Ny, Nc)
-
-    ksp_full = zeros(ComplexF32, Nx, Ny, Nc)
-    for c in 1:Nc
-        ksp_full[:, :, c] = fftshift(fft(ifftshift(img .* sens_true[:, :, c])))
-    end
-
-    R_acc = 2
-    cal_range = 11:22
-    mask_y = falses(Ny)
-    mask_y[1:R_acc:Ny] .= true
-    mask_y[cal_range] .= true
-    subs = (:, mask_y)
-
-    acq = CartesianAcquisitionInfo(
-        NamedDimsArray{(:kx, :ky, :coil)}(ksp_full[:, mask_y, :]);
-        is3D = false,
-        image_size = (Nx, Ny),
-        subsampling = subs,
-        sensitivity_maps = NamedDimsArray{(:x, :y, :coil)}(sens_true),
-    )
-
-    rec_iter = reconstruct(acq, SPIRiT(kernel_size = (5, 5), calib_size = (32, 12), maxit = 20, iterative = true); verbosity = Silent())
-    @test parent(rec_iter) isa NamedDimsArray
-    @test dimnames(rec_iter) == (:x, :y)
-    mask_obj = img .> 0.5
-    @test norm(abs.(unname(rec_iter))[mask_obj] .- img[mask_obj]) / norm(img[mask_obj]) < 0.2
 end
 
 @testitem "Direct FFT methods on k-space stored in FFT order" tags = [:reconstruction, :acquisition] begin
@@ -509,7 +416,7 @@ end
     @test size(rec_adj) == (Nx, Ny)
     @test size(rec_rss) == (Nx, Ny)
     @test size(rec_none) == (Nx, Ny, Nc)
-    # Genuinely different results, not the old bug where all three collapsed to 𝒜' * kspace_data.
+    # The combinations differ: the adjoint keeps the phase of the image, root-sum-of-squares drops it.
     @test !isapprox(unname(rec_adj), unname(rec_rss))
     @test isapprox(unname(rec_adj), img_true; rtol = 0.05)
     @test isapprox(unname(rec_rss), abs.(img_true); rtol = 0.05)
@@ -616,6 +523,12 @@ end
 
         lines = String[]
         reconstruct(acq, method; verbosity = Verbose(; printfunc = (s...) -> push!(lines, string(s...))))
+        @test !isempty(lines)
+
+        # A direct method prints its steps too, with the verbosity given through the config.
+        lines = String[]
+        config = ReconstructionConfig(; verbosity = Verbose(; printfunc = (s...) -> push!(lines, string(s...))))
+        @test size(reconstruct(acq, DirectReconstruction(); config)) == (Nx, Ny)
         @test !isempty(lines)
     end
 

@@ -20,7 +20,7 @@
             @test dimnames(img) == (:x, :y)
         end
 
-        ksp = rand(ComplexF32, 64, 64, 64)
+        ksp = rand(ComplexF32, 16, 16, 16)
         wrapped_ksp = NamedDimsArray{(:kx, :ky, :kz)}(ksp)
         @testset "simple 3D" for threaded in (true, false)
             ℱ = get_fourier_operator(ksp; is3D = true, threaded)
@@ -46,56 +46,6 @@
             img = ℱ' * wrapped_ksp
             @test unname(img) ≈ fftshift(ifft(fftshift(ksp, (1, 2)), (1, 2)), (1, 2))
             @test dimnames(img) == (:x, :y, :z)
-        end
-    end
-end
-
-@testitem "AcquisitionInfo API" tags = [:encoding, :operators, :acquisition_info] begin
-    using Test
-    using Ristretto
-    using Ristretto: get_encoding_operator, get_fourier_operator, get_sensitivity_map_operator
-    using FFTW
-    using NamedDims
-
-    @testset "AcquisitionInfo API" begin
-        ksp = rand(ComplexF32, 32, 32)
-        info = Ristretto.AcquisitionInfo(ksp; is3D = false)
-        @testset "2D Array fully-sampled" for threaded in (true, false)
-            ℱ = get_fourier_operator(info; threaded)
-            img = ℱ' * ksp
-            @test img ≈ fftshift(ifft(fftshift(ksp)))
-            𝒜 = get_encoding_operator(info; threaded)
-            @test 𝒜' * ksp ≈ fftshift(ifft(fftshift(ksp)))
-            @test 𝒜 * img ≈ ksp
-        end
-
-        ksp = rand(ComplexF32, 32, 32, 4)
-        smaps = rand(ComplexF32, 32, 32, 4)
-        wrapped_ksp = NamedDimsArray{(:kx, :ky, :coil)}(ksp)
-        wrapped_smaps = NamedDimsArray{(:x, :y, :coil)}(smaps)
-        info = Ristretto.AcquisitionInfo(wrapped_ksp; sensitivity_maps = wrapped_smaps)
-        @testset "2D NamedDims with smaps" for threaded in (true, false)
-            𝒜 = get_encoding_operator(info; threaded)
-            img = 𝒜' * wrapped_ksp
-            @test unname(img) ≈ unname(dropdims(sum(conj.(wrapped_smaps) .* fftshift(ifft(fftshift(ksp, (1, 2)), (1, 2)), (1, 2)), dims = :coil), dims = :coil))
-            @test dimnames(img) == (:x, :y)
-            ksp2 = 𝒜 * img
-            @test unname(ksp2) ≈ unname(fftshift(fft(ifftshift(reshape(img, 32, 32, 1) .* wrapped_smaps, (1, 2)), (1, 2)), (1, 2)))
-            @test dimnames(ksp2) == (:kx, :ky, :coil)
-        end
-
-        full_ksp = rand(ComplexF32, 32, 32)
-        mask = rand(Bool, 32, 32)
-        subs_ksp = full_ksp[mask]
-        info = Ristretto.AcquisitionInfo(subs_ksp; image_size = (32, 32), subsampling = mask)
-        @testset "2D Array subsampled mask" for threaded in (true, false)
-            𝒜 = get_encoding_operator(info; threaded)
-            img = 𝒜' * subs_ksp
-            masked_ksp = similar(full_ksp)
-            masked_ksp .= 0
-            masked_ksp[mask] .= subs_ksp
-            @test img ≈ fftshift(ifft(fftshift(masked_ksp)))
-            @test 𝒜 * img ≈ fftshift(fft(ifftshift(img)))[mask]
         end
     end
 end
@@ -166,21 +116,21 @@ end
         end
 
         @testset "3D sensitivity maps" for threaded in (true, false)
-            img = rand(ComplexF32, 64, 64, 64)
-            smaps = rand(ComplexF32, 64, 64, 64, 8)
+            img = rand(ComplexF32, 16, 16, 16)
+            smaps = rand(ComplexF32, 16, 16, 16, 8)
             wrapped_smaps = NamedDimsArray{(:x, :y, :z, :coil)}(smaps)
 
             𝒮 = get_sensitivity_map_operator(smaps; is3D = true, threaded)
             @test 𝒮 isa Compose
             img2 = 𝒮 * img
-            @test img2 ≈ reshape(img, 64, 64, 64, 1) .* smaps
+            @test img2 ≈ reshape(img, 16, 16, 16, 1) .* smaps
             img3 = 𝒮' * img2
             @test img3 ≈ dropdims(sum(conj.(smaps) .* img2, dims = 4), dims = 4)
 
             𝒮 = get_sensitivity_map_operator(wrapped_smaps; threaded)
             @test 𝒮 isa Ristretto.NamedDimsOp
             img2 = 𝒮 * img
-            @test unname(img2) ≈ unname(reshape(img, 64, 64, 64, 1) .* wrapped_smaps)
+            @test unname(img2) ≈ unname(reshape(img, 16, 16, 16, 1) .* wrapped_smaps)
             @test dimnames(img2) == (:x, :y, :z, :coil)
             img3 = 𝒮' * img2
             @test unname(img3) ≈ unname(dropdims(sum(conj.(wrapped_smaps) .* img2, dims = :coil), dims = :coil))
@@ -189,7 +139,7 @@ end
     end
 end
 
-@testitem "Full Encoding Operator" tags = [:encoding, :operators, :nfft] begin
+@testitem "Full Encoding Operator" tags = [:encoding, :operators, :nfft, :acquisition_info] begin
     using Test
     using Ristretto
     using Ristretto: get_encoding_operator, get_fourier_operator, get_sensitivity_map_operator, NonCartesianAcquisitionInfo
@@ -324,13 +274,13 @@ end
         end
 
         @testset "3D Cartesian PI" begin
-            ksp = rand(ComplexF32, 64, 64, 64, 8)
-            smaps = rand(ComplexF32, 64, 64, 64, 8)
+            ksp = rand(ComplexF32, 16, 16, 16, 8)
+            smaps = rand(ComplexF32, 16, 16, 16, 8)
             ℱ = get_encoding_operator(ksp; is3D = true, sensitivity_maps = smaps)
             img = ℱ' * ksp
             @test img ≈ dropdims(sum(conj.(smaps) .* fftshift(ifft(fftshift(ksp, (1, 2, 3)), (1, 2, 3)), (1, 2, 3)), dims = 4), dims = 4)
             ksp2 = ℱ * img
-            @test ksp2 ≈ fftshift(fft(ifftshift(reshape(img, 64, 64, 64, 1) .* smaps, (1, 2, 3)), (1, 2, 3)), (1, 2, 3))
+            @test ksp2 ≈ fftshift(fft(ifftshift(reshape(img, 16, 16, 16, 1) .* smaps, (1, 2, 3)), (1, 2, 3)), (1, 2, 3))
 
             wrapped_ksp = NamedDimsArray{(:kx, :ky, :kz, :coil)}(ksp)
             wrapped_smaps = NamedDimsArray{(:x, :y, :z, :coil)}(smaps)
@@ -339,7 +289,7 @@ end
             @test unname(img2) ≈ dropdims(sum(conj.(smaps) .* fftshift(ifft(fftshift(ksp, (1, 2, 3)), (1, 2, 3)), (1, 2, 3)), dims = 4), dims = 4)
             @test dimnames(img2) == (:x, :y, :z)
             wrapped_ksp2 = ℱ * img2
-            @test unname(wrapped_ksp2) ≈ unname(fftshift(fft(ifftshift(reshape(img2, 64, 64, 64, 1) .* smaps, (1, 2, 3)), (1, 2, 3)), (1, 2, 3)))
+            @test unname(wrapped_ksp2) ≈ unname(fftshift(fft(ifftshift(reshape(img2, 16, 16, 16, 1) .* smaps, (1, 2, 3)), (1, 2, 3)), (1, 2, 3)))
             @test dimnames(wrapped_ksp2) == (:kx, :ky, :kz, :coil)
         end
 
@@ -419,12 +369,12 @@ end
         end
 
         @testset "3D Cartesian undersampling with mask" begin
-            ksp = rand(ComplexF32, 64, 64, 64)
-            mask = rand(Bool, 64, 64, 64)
+            ksp = rand(ComplexF32, 16, 16, 16)
+            mask = rand(Bool, 16, 16, 16)
             ksp_subsampled = fftshift(ksp, (1, 2, 3))[mask]
             ℱ = get_encoding_operator(ksp_subsampled; is3D = true, subsampling = (mask,))
             img = ℱ' * ksp_subsampled
-            temp = zeros(ComplexF32, 64, 64, 64)
+            temp = zeros(ComplexF32, 16, 16, 16)
             temp[mask] .= ksp_subsampled
             @test img ≈ fftshift(ifft(fftshift(temp, (1, 2, 3)), (1, 2, 3)), (1, 2, 3))
             ksp2 = ℱ * img
@@ -443,19 +393,19 @@ end
         end
 
         @testset "3D Cartesian undersampling with colon + Cartesian indices" begin
-            ksp = rand(ComplexF32, 64, 64, 64)
-            idx = CartesianIndices((64, 64))[1:5:(64 * 64)]
+            ksp = rand(ComplexF32, 16, 16, 16)
+            idx = CartesianIndices((16, 16))[1:5:(16 * 16)]
             ksp_subsampled = fftshift(ksp, (1, 2, 3))[:, idx]
-            ℱ = get_encoding_operator(ksp_subsampled; is3D = true, image_size = (64, 64, 64), subsampling = (:, idx))
+            ℱ = get_encoding_operator(ksp_subsampled; is3D = true, image_size = (16, 16, 16), subsampling = (:, idx))
             img = ℱ' * ksp_subsampled
-            temp = zeros(ComplexF32, 64, 64, 64)
+            temp = zeros(ComplexF32, 16, 16, 16)
             temp[:, idx] .= ksp_subsampled
             @test img ≈ fftshift(ifft(fftshift(temp, (1, 2, 3)), (1, 2, 3)), (1, 2, 3))
             ksp2 = ℱ * img
             @test ksp2 ≈ ksp_subsampled
 
             wrapped_ksp_subsampled = NamedDimsArray{(:kx, :kyz)}(ksp_subsampled)
-            ℱ = get_encoding_operator(wrapped_ksp_subsampled; image_size = (64, 64, 64), subsampling = (:, idx))
+            ℱ = get_encoding_operator(wrapped_ksp_subsampled; image_size = (16, 16, 16), subsampling = (:, idx))
             img2 = ℱ' * wrapped_ksp_subsampled
             temp .= 0
             temp[:, idx] .= wrapped_ksp_subsampled
@@ -566,6 +516,48 @@ end
 
             @test dimnames(ksp2) == (:sample, :shot)
             @test dimnames(img2) == (:x, :y)
+        end
+    end
+
+    @testset "AcquisitionInfo API" begin
+        ksp = rand(ComplexF32, 32, 32)
+        info = Ristretto.AcquisitionInfo(ksp; is3D = false)
+        @testset "2D Array fully-sampled" for threaded in (true, false)
+            ℱ = get_fourier_operator(info; threaded)
+            img = ℱ' * ksp
+            @test img ≈ fftshift(ifft(fftshift(ksp)))
+            𝒜 = get_encoding_operator(info; threaded)
+            @test 𝒜' * ksp ≈ fftshift(ifft(fftshift(ksp)))
+            @test 𝒜 * img ≈ ksp
+        end
+
+        ksp = rand(ComplexF32, 32, 32, 4)
+        smaps = rand(ComplexF32, 32, 32, 4)
+        wrapped_ksp = NamedDimsArray{(:kx, :ky, :coil)}(ksp)
+        wrapped_smaps = NamedDimsArray{(:x, :y, :coil)}(smaps)
+        info = Ristretto.AcquisitionInfo(wrapped_ksp; sensitivity_maps = wrapped_smaps)
+        @testset "2D NamedDims with smaps" for threaded in (true, false)
+            𝒜 = get_encoding_operator(info; threaded)
+            img = 𝒜' * wrapped_ksp
+            @test unname(img) ≈ unname(dropdims(sum(conj.(wrapped_smaps) .* fftshift(ifft(fftshift(ksp, (1, 2)), (1, 2)), (1, 2)), dims = :coil), dims = :coil))
+            @test dimnames(img) == (:x, :y)
+            ksp2 = 𝒜 * img
+            @test unname(ksp2) ≈ unname(fftshift(fft(ifftshift(reshape(img, 32, 32, 1) .* wrapped_smaps, (1, 2)), (1, 2)), (1, 2)))
+            @test dimnames(ksp2) == (:kx, :ky, :coil)
+        end
+
+        full_ksp = rand(ComplexF32, 32, 32)
+        mask = rand(Bool, 32, 32)
+        subs_ksp = full_ksp[mask]
+        info = Ristretto.AcquisitionInfo(subs_ksp; image_size = (32, 32), subsampling = mask)
+        @testset "2D Array subsampled mask" for threaded in (true, false)
+            𝒜 = get_encoding_operator(info; threaded)
+            img = 𝒜' * subs_ksp
+            masked_ksp = similar(full_ksp)
+            masked_ksp .= 0
+            masked_ksp[mask] .= subs_ksp
+            @test img ≈ fftshift(ifft(fftshift(masked_ksp)))
+            @test 𝒜 * img ≈ fftshift(fft(ifftshift(img)))[mask]
         end
     end
 end

@@ -105,6 +105,19 @@ end
     @test Ristretto.output_dims(KSpaceToImage(NoCoilCombination()), direct_acq(full[:, :, :, 1], mask_r; maps = sens)) ==
         (:x, :y, :coil)
 
+    # With maps, the default combination of every method leaves the frames as the only extra axis.
+    for (acq, M) in (
+            (acq_pf_maps, Homodyne()),
+            (acq_pf_maps, POCS(maxit = 4)),
+            (acq_pf_maps, PhaseConstrained()),
+            (acq_r_maps, GRAPPA(calib_size = (32, 12))),
+            (acq_r_maps, SPIRiT(calib_size = (32, 12), maxit = 6)),
+        )
+        rec = reconstruct(acq, M; verbosity = Silent())
+        @test size(rec) == (Nx, Ny, Nt)
+        @test dimnames(rec) == (:x, :y, :time)
+    end
+
     # A direct reconstruction is not scaled, so asking for the output in scaled units changes
     # nothing, whether or not the task is split.
     plain = reconstruct(acq_r_maps, DirectReconstruction(); verbosity = Silent())
@@ -150,6 +163,13 @@ end
 
     # Fewer calibration patches than kernel weights: the fit is underdetermined.
     @test_throws "calibration" check_applicable(GRAPPA(kernel_size = (8, 3), calib_size = (10, 12)), acq)
+
+    # Iterative SPIRiT on single-precision data with maps combines the channels with them.
+    acq_maps = direct_acq(ComplexF32.(full), regular_mask(Ny, 2, 11:22); maps = ComplexF32.(sens))
+    x_it = reconstruct(acq_maps, SPIRiT(kernel_size = (5, 5), calib_size = (32, 12), maxit = 20, iterative = true); verbosity = Silent())
+    @test parent(x_it) isa NamedDimsArray
+    @test dimnames(x_it) == (:x, :y)
+    @test err(x_it) < 0.2
 end
 
 @testitem "GRAPPA and SPIRiT: calibration on calibration profiles" tags = [:reconstruction, :acquisition] setup = [SyntheticCoils, DirectMethodPhantom] begin

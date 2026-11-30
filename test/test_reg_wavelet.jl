@@ -99,6 +99,18 @@ using TestItems
         manual_result = λ * sum(abs, dwt(x, wavelet(WT.haar), 3))
         @test result ≈ manual_result
     end
+
+    @testset "get_operator - Float32 input keeps Float32" begin
+        x = randn(Float32, 8, 8)
+        op = get_operator(L1Wavelet(0.1f0; dims = 2), x; threaded = false)
+        @test eltype(op * x) == Float32
+    end
+
+    @testset "get_operator - four levels" begin
+        x = rand(32, 32)
+        op = get_operator(L1Wavelet(0.1; levels = 4, dims = 2), x; threaded = false)
+        @test length(op * x) == length(x)
+    end
 end
 
 @testitem "L1Wavelet Regularization, 3D transform" tags = [:regularization] setup = [RegTestSetup, WaveletHelpers] begin
