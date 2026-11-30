@@ -179,6 +179,17 @@ end
             @test !SO_M.reuses_optimized_normalop(op)
             @test SO_M.best_formulation(op, SqrNormL2(), 0, 1)[1] === :precompose
         end
+
+        # a MatrixOp before a DFT: the DFT's normal operator is a multiple of the identity, so
+        # the chain's normal operator collapses to the MatrixOp's Gram matrix, which is taken
+        # when the shape test passes and refused for a wide matrix
+        for (m, n, folded) in ((100, 20, true), (20, 100, false))
+            op = SO_M.operator(fft(MatrixOp(randn(m, n)) * Variable(n)))
+            @test AbstractOperators.has_optimized_normalop(op)
+            @test !SO_M.reuses_optimized_normalop(op)
+            @test (SO_M.fused_normal_op(op) isa MatrixOp) == folded
+            @test (SO_M.best_formulation(op, SqrNormL2(), 0, 1)[1] === :normal_op) == folded
+        end
     end
 
     # A term an operator-slot algorithm only differentiates (NCG, L-BFGS) takes its normal
@@ -194,8 +205,8 @@ end
         @test r[2].second isa AbstractOperators.Eye
     end
 
-    # The type-level fuse predicate must agree with the constructing one wherever the
-    # constructing one is consulted; it is allowed to be conservative, never optimistic.
+    # The parser's predicate must agree with the constructing one wherever the constructing one
+    # is consulted.
     @testset "normal_op_fuses agrees with fused_normal_op" begin
         Random.seed!(501)
         xf, yf = Variable(10), Variable(7)
@@ -214,7 +225,7 @@ end
             # an operator with an optimized normal operator takes that one without consulting
             # the predicate (`fused_normal_op` and `normal_op_applicable` both shortcut it)
             SO_M.reuses_optimized_normalop(op) && continue
-            predicted = SO_M.normal_op_fuses(op) && SO_M.normal_op_worthwhile(op)
+            predicted = SO_M.normal_op_applicable(SqrNormL2(), op, 0, 1)
             @test predicted == (SO_M.fused_normal_op(op) !== nothing)
         end
     end
