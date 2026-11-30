@@ -8,7 +8,7 @@ description: >-
 
 Ristretto (GitHub `hakkelt/Ristretto.jl`, MIT license) is an MRI reconstruction
 package for Julia ≥ 1.11. It is not registered, so a project uses it by `Pkg.develop(path = …)` or a
-`[sources] Ristretto = {path = "…"}` entry. The package vendors its author's forks of AbstractOperators,
+`[sources] Ristretto = {path = "…"}` entry. The package vendors its author's forks of OperatorCore, AbstractOperators,
 NFFT, ProximalOperators, ProximalAlgorithms and StructuredOptimization under `deps/` and includes
 them as submodules. Reach them as `Ristretto.AbstractOperators`, `Ristretto.StructuredOptimization`,
 `Ristretto.NFFT` and so on; never `Pkg.add` the upstream packages.
@@ -63,6 +63,8 @@ The signature is `reconstruct(acq, method = DirectReconstruction(); x₀ = nothi
 - `simulate_acquisition` drops the sensitivity maps unless `keep_sensitivity_maps = true`.
 - `compress_coils(acq, n)`, `estimate_sensitivities`, `density_compensation`, `prewhiten` and `shift_fov` each return
   a new `AcquisitionInfo`. The compression matrix itself comes from `coil_compression_matrix`.
+- An acquisition carrying `:calibration` extra profiles (MRD imports often do) needs `calibration = :kspace`
+  or `:extra_profiles` in `estimate_sensitivities`, `GRAPPA`, `SPIRiT` and `spirit_kernel`.
 - Invalid input throws `ArgumentError` or `DimensionMismatch` with a message naming the offending
   argument or term.
 - Work in one persistent Julia session (a REPL, or a Julia MCP server if the agent has one): the first

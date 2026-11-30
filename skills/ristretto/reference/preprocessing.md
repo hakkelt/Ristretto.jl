@@ -16,7 +16,7 @@ acq = prewhiten(acq)                                         # Ψ from the acqui
 
 Every coil transform (`prewhiten`, `compress_coils`, `Adapt.adapt`) also transforms `extra_profiles(acq)`;
 the whitened noise stays attached. `GeometricCompression` throws for a group not on the k-space readout
-(other sample count, centre sample or dwell time, e.g. a longer noise scan): use `SVDCompression` or drop it
+(other sample count, center sample or dwell time, e.g. a longer noise scan): use `SVDCompression` or drop it
 with `AcquisitionInfo(acq; extra_profiles = filter(...))`.
 
 `prewhiten(data::AbstractArray, Ψ; coil_dim)` works on a bare array too.
@@ -46,7 +46,11 @@ ksp_cc = compress_coils(ksp, C; coil_dim = nothing, image_space = false)        
 ```
 
 - `SVDCompression()` gives a `(n_virtual, Nc)` matrix. `GeometricCompression()` computes one SVD per readout
-  position, aligned along x, and gives a `(n_virtual, Nc, Nx)` matrix.
+  position, aligned along x, and gives a `(n_virtual, Nc, Nx)` matrix, `Nx` the encoded readout
+  (`image_size[1]`). A readout stored as one contiguous range of the encoded one (an asymmetric echo)
+  gets matrices for every encoded position, fitted with the positions outside the range zero, and
+  `compress_coils` returns k-space cut back to the stored range. Any other first-axis subsampling throws;
+  use `SVDCompression` there.
 - Attached maps are compressed with the same matrix.
 - `coil_compression_matrix` and `compress_coils` also accept bare arrays. A per-readout (3-D) matrix acts
   differently on k-space and on image-space data, so for an unnamed array pass `image_space = false`
@@ -59,7 +63,7 @@ ksp_cc = compress_coils(ksp, C; coil_dim = nothing, image_space = false)        
 ```julia
 acq  = estimate_sensitivities(acq; method = SelfCalibrating(; calib_size = 24))        # Cartesian
 acq  = estimate_sensitivities(acq; method = ESPIRiT(; calib_size = 24, kernel_size = 6,
-           eigenvalue_threshold = 0.02, subspace_threshold = 0.05))
+           eigenvalue_threshold = 0.8, subspace_threshold = 0.05))     # the defaults; 0 keeps every pixel
 acq  = estimate_sensitivities(acq_nc; method = AdaptiveCombine(; kernel_size = 5),
            average_dims = (:time,), threaded = true)    # non-Cartesian
 maps = estimate_sensitivities(kspace; method, is3D = false, coil_dim = nothing, image_size = nothing)
@@ -68,7 +72,8 @@ acq  = normalize_sensitivity_maps(acq; threshold = 1e-4)
 ```
 
 - An acquisition carrying `:calibration` extra profiles throws unless `calibration = :kspace` or
-  `calibration = :extra_profiles` is passed.
+  `calibration = :extra_profiles` is passed. GRAPPA, SPIRiT and `spirit_kernel` follow the same rule
+  (`solvers-and-config.md`).
 - It returns a new acquisition with maps of size `acq.image_size` (the k-space is zero-padded if it covers
   less).
 - Every batch axis (`:z`, `:time`, …) gets its own set of maps, except the axes named in `average_dims`

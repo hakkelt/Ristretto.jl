@@ -111,8 +111,8 @@ encoded with its own NFFT. `AcquisitionInfo(raw)` builds this layout from ISMRMR
 frames hold different profile counts, the last batch axis being the frames. `density_compensation`,
 `estimate_sensitivities`, `simulate_acquisition`, prewhitening, coil compression and
 `pseudo_replica` work on it, in host memory; gradient delay estimation pools the spokes
-of all frames. `ChambollePock` refuses a solve that couples frames with different sample counts;
-FISTA, POGM and ADMM solve it, and a regularization that keeps the frames separable lets task
+of all frames. A solve that couples frames with different sample counts runs with FISTA, POGM,
+ADMM and `ChambollePock`, and a regularization that keeps the frames separable lets task
 splitting solve each frame on its own.
 
 ```@docs

@@ -22,7 +22,9 @@ reconstruct(acq, m; config = conf, verbosity = Verbose())                    # k
 - `task_executor`: `SequentialExecutor()` or `MultiThreadingExecutor()` (rejected on a device). The default
   picks threads when the tasks are small or at least as many as the threads.
 - `disable_task_splitting = nothing` splits on the host but not on a device
-  (`DEVICE_DISABLES_TASK_SPLITTING`), and not for a non-Cartesian direct or unregularized solve.
+  (`DEVICE_DISABLES_TASK_SPLITTING`), and not for a non-Cartesian direct or unregularized solve. GRAPPA
+  and SPIRiT with `calibration = :extra_profiles` are never split (`_calibrates_on_profiles`,
+  `src/reconstruction/task_splitting/plan.jl:18`).
 - `x₀` must live where the k-space lives and have the full variable size (`Ristretto.variable_size(method, acq)`),
   split or not. Only an iterative method takes one; a direct method throws `ArgumentError`.
 
@@ -42,9 +44,16 @@ implements `Ristretto.get_scale(scaling, acq, x₀, 𝒜)` returning a positive 
 | fidelity | `L2Loss()`, `HardConsistency(; maxit = 50, tol = 1e-6)` (pair it with `DouglasRachford()`), `NoFidelity()` |
 | signal model | `TemporalBasis(Φ; time_dim = nothing)` (Φ is Nt × K), `KSpaceToImage(coil_combination = RootSumSquares())`; custom models subtype `Ristretto.SignalModel` (`low-level.md`) |
 | partial Fourier | `Homodyne(; filter = LinearRamp() \| StepRamp(), coil_combination = nothing)`, `PhaseConstrained(; coil_combination, maxit = 25, tol = 1e-6)` (relative CG tolerance), `POCS(; maxit = 20, reltol = 1e-4, coil_combination)`; `coil_combination = nothing` → AdjointSensitivity with maps, NoCoilCombination without; `partial_fourier_band(acq)`; 2D only |
-| GRAPPA | `GRAPPA(; kernel_size = (4, 3), calib_size = (24, 24), calib_λ = 1e-4, coil_combination = RootSumSquares())`: regular stride, full kx, contiguous ACS around the center (calibrates on the fully sampled part of the `calib_size` window); 2D, frames reconstructed one at a time; runs on the host |
-| SPIRiT | `SPIRiT(; kernel_size = (5, 5), calib_size = (24, 24), maxit = 25, calib_λ = 1e-4, coil_combination, iterative = false)`; the term `SPIRiTConsistency(kernel, λ = 1.0)` with `kernel = Ristretto.spirit_kernel(acq; kernel_size, calib_size, calib_λ)` (public, not exported); `iterative = true` takes one frame |
+| GRAPPA | `GRAPPA(; kernel_size = (4, 3), calib_size = (24, 24), calibration = nothing, calib_λ = 1e-4, coil_combination = RootSumSquares())`: regular stride, full kx, contiguous ACS around the center (calibrates on the fully sampled part of the `calib_size` window); 2D, frames reconstructed one at a time; runs on the host |
+| SPIRiT | `SPIRiT(; kernel_size = (5, 5), calib_size = (24, 24), calibration = nothing, maxit = 25, calib_λ = 1e-4, coil_combination, iterative = false)`; the term `SPIRiTConsistency(kernel, λ = 1.0)` with `kernel = Ristretto.spirit_kernel(acq; kernel_size, calib_size, calib_λ, calibration)` (public, not exported); `iterative = true` takes one frame |
 | L+S | `IterativeReconstruction(Component(:L, LowRank(…)), Component(:S, …); …)`; `x₀` as a Tuple or NamedTuple |
+
+GRAPPA, SPIRiT and `spirit_kernel` take `calibration` by the rule of `estimate_sensitivities`: `nothing`
+means `:kspace` (the fully sampled block around the k-space center), but an acquisition that carries
+`:calibration` extra profiles must name one, or an `ArgumentError` asks to "say which to calibrate the
+GRAPPA kernel on". `:extra_profiles` fits the kernel on the calibration profiles placed on the k-space
+grid, one block per slice (each frame calibrates on its slice's block); the profiles are only fitted on,
+never used as data (`_kernel_calibration`, `src/reconstruction/direct_reconstruct_dispatch.jl`).
 
 ### Iteration limit and tolerance
 
@@ -63,7 +72,7 @@ records `trace.iterations`, `.times` and `.values`.
 
 ## Algorithms
 
-Aliases of the vendored ProximalAlgorithms (`src/Ristretto.jl:50-61`): `ISTA`, `FISTA`, `POGM`, `ADMM`,
+Aliases of the vendored ProximalAlgorithms (`src/Ristretto.jl:49-60`): `ISTA`, `FISTA`, `POGM`, `ADMM`,
 `DouglasRachford`, `CG`, `CGNR`, `ChambollePock` (also `PDHG`), `VuCondat`, `NCG` and `LBFGS`.
 `DEFAULT_ALGORITHMS = (CG(), CGNR(), LBFGS(), POGM(), ADMM(), DouglasRachford())`
 (`src/reconstruction/methods/reconstruction_method.jl:41`): the first whose assumptions the model meets is
@@ -85,7 +94,8 @@ to ADMM. FISTA and ISTA are used only when asked for. A tuple of candidates is a
 - PDHG and VuCondat derive `tau`, `sigma`, `gamma1` and `gamma2` when they are omitted; the TV examples use
   `maxit = 500`.
 - LBFGS: `memory = 5`, `eta`.
-- The per-iteration fields an `on_iteration` callback sees are listed in `docs/src/high-level/algorithms.md:481`.
+- The per-iteration fields an `on_iteration` callback sees are listed in `docs/src/high-level/algorithms.md`,
+  section "Convergence Curves: `on_iteration` and `IterationTrace`".
 
 ## Threading
 

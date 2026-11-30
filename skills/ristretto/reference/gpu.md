@@ -40,9 +40,10 @@ on the device.
 
 ## Known device problems (details in `known-bugs.md`)
 
-- An array λ (`L1Image(Γ)`, `L2Image`, `L1Wavelet`, `TemporalTotalVariation`, `L1TemporalFourier`) and
+- `BoxConstraint` with array bounds, and `L2Image` with an array λ under a splitting algorithm, use
+  proximal steps whose device kernels capture an array; this is unverified on a device. An array λ
+  (`L1Image(Γ)`, `L2Image`, `L1Wavelet`, `TemporalTotalVariation`, `L1TemporalFourier`) and
   `ReferencePrior`'s reference may be host arrays: `materialize` moves them to the variable's device.
-  Versions before 2026-11-17 fail on CUDA there; keep λ scalar on those.
 - An unconfirmed report has a Chambolle–Pock solve "through Ristretto defaults" applying the NFFT pair on
   the host (0.8 s / 1.4 s per application), while a device `NFFTOp` built by hand ran in 13 / 39 ms.
   Check `typeof` of the operator's storage before trusting a GPU timing.

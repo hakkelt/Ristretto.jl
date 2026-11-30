@@ -24,7 +24,9 @@ layouts are ambiguous and are read as shared by default:
 - plain arrays whose coil count equals the frame count, or plain arrays without a coil axis.
 
 Pass `frame_dims = 1` for these. The count is stored in the acquisition and kept through task splitting
-and through the preprocessing functions, so a sliced or preprocessed copy keeps its per-frame meaning.
+and the preprocessing functions, so a sliced or preprocessed copy keeps its per-frame meaning. A copy
+made with `AcquisitionInfo(acq; trajectory = new)` infers the count again from the new trajectory unless
+`frame_dims` is passed as well.
 
 ## Recipe (multi-coil, with maps)
 
@@ -57,11 +59,11 @@ k-space is named), removes the coil axis from the image instead; this route has 
 ## Task splitting with time
 
 The split dimensions are the image's batch dimensions minus everything `get_affected_dims` reports for the
-regularizers and the signal model (`src/reconstruction/task_splitting/plan.jl:26-31`). Temporal terms
+regularizers and the signal model (`src/reconstruction/task_splitting/plan.jl:24-33`). Temporal terms
 couple `:time`; `LowRank`, `LocallyLowRank` and `MultiScaleLowRank` couple every axis up to and including
-`time_dim`; `L1Image`, `L2Image`, `L1TemporalFourier`,
+`time_dim`; `L1Image`, `L2Image`, `L1Wavelet`, `L1TemporalFourier`,
 `TemporalTotalVariation` and `ReferencePrior` with an array λ couple everything. Per-frame trajectories are sliced along with the task
-(`slice_frames`, `src/reconstruction/task_splitting/slicing.jl:38`). Split and unsplit solves differ
+(`slice_frames`, `src/reconstruction/task_splitting/slicing.jl:44`). Split and unsplit solves differ
 slightly because each task stops on its own, unless `reltol = 0`. On a GPU splitting is off by default. A
 non-Cartesian direct or unregularized solve is not split on the host either (`_splitting_buys_nothing`,
 `src/reconstruction/config.jl:148-150`).

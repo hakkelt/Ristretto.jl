@@ -78,8 +78,8 @@ sig, noise = snr_masks(img; signal_box, noise_box, corners = :all)
 ```
 
 `pseudo_replica` returns a NamedTuple `(; mean, std, snr, g_factor)`, forwards other keywords to
-`reconstruct`, requires `NoScaling` or `FixedScaling` (it uses `NoScaling` by default) and rejects a
-`PartitionedArray`. `R` comes from sample counts. Without `reference` the g-factor uses the analytic noise
+`reconstruct`, requires `NoScaling` or `FixedScaling` (it uses `NoScaling` by default), adds noise to every
+frame of a `PartitionedArray` k-space, and rejects a partitioned `reference`. `R` comes from sample counts. Without `reference` the g-factor uses the analytic noise
 level (exact for one coil or maps with Σ|S|² = 1) and is `nothing` for non-Cartesian data; with
 `reference` (a fully sampled acquisition of the same grid and coils, reconstructed the same way) it is
 measured, for non-Cartesian data too.

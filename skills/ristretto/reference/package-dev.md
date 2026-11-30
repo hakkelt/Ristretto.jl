@@ -1,7 +1,7 @@
 # Working on the package
 
-Rules: `AGENTS.md` (architecture, vendoring, testing, docs, formatting, commits), `NAMING.md` (exports and
-naming) and `ROADMAP.md`. Load the `julia-tests`, `julia-docs`, `julia-package-dev` and `github-cli` skills
+Rules: `AGENTS.md` (architecture, vendoring, testing, docs, formatting, commits) and `NAMING.md` (exports
+and naming). Load the `julia-tests`, `julia-docs`, `julia-package-dev` and `github-cli` skills
 as relevant.
 
 ## Where to work

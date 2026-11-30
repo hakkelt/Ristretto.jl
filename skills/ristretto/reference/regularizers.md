@@ -1,7 +1,7 @@
 # Regularizers
 
 Documentation: `docs/src/high-level/regularization.md` (one section per term, the λ table under
-"Starting Values for λ" at line 650, and the "Choosing a Regularizer" table after it); tutorials
+"Starting Values for λ" at line 624, and the "Choosing a Regularizer" table after it); tutorials
 `docs/literate/05_regularization.jl`, `07_dynamic_and_decomposition.jl` and
 `11_advanced_reconstruction.jl`. Source: `src/regularization/*_reg.jl`.
 
@@ -66,11 +66,11 @@ A third-party spatial regularizer joins the same protocol through three public f
 ## Array λ
 
 `L1Image`, `L2Image`, `L1TemporalFourier` and `ReferencePrior` accept an array λ of the size of the whole
-image, and `TemporalTotalVariation` one of the size of its temporal differences δₜx. Such a term reports
-every image dimension as coupled, so the reconstruction is not split into tasks, and a λ of the wrong
-size throws an `ArgumentError` naming the term. `L1Wavelet` accepts an array λ of the size of all the
-wavelet coefficients (`size(get_operator(reg, x), 1)`) and checks it the same way, but it does not stop
-task splitting; see `known-bugs.md`. On a GPU, an array λ is a known problem (`known-bugs.md`).
+image, `TemporalTotalVariation` one of the size of its temporal differences δₜx, and `L1Wavelet` one of
+the size of all the wavelet coefficients (`size(get_operator(reg, x), 1)`). Such a term reports every
+image dimension as coupled, so the reconstruction is not split into tasks, and a λ of the wrong size
+throws an `ArgumentError` naming the term. On a GPU, `L2Image` with an array λ under a splitting
+algorithm is unverified (`known-bugs.md`).
 
 ## λ scale
 
@@ -107,8 +107,8 @@ same λ means the same thing whether or not the reconstruction is split.
 Element-wise terms with a scalar λ couple nothing. Spatial terms couple the dimensions `dims` resolves
 to (`:x`, `:y` for a 2D acquisition, so every batch dimension is split). Temporal terms couple
 `:time`. The low-rank terms couple every dimension up to and including `time_dim`. `L0Image(; count)`
-couples everything, and so do `L1Image`, `L2Image`, `L1TemporalFourier`, `TemporalTotalVariation` and
-`ReferencePrior` when λ is an array (an array λ in `L1Wavelet` does not; see above). See `docs/src/high-level/task_splitting.md`.
+couples everything, and so do `L1Image`, `L2Image`, `L1Wavelet`, `L1TemporalFourier`,
+`TemporalTotalVariation` and `ReferencePrior` when λ is an array. See `docs/src/high-level/task_splitting.md`.
 
 ## Not available
 

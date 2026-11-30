@@ -7,15 +7,18 @@ Source: `src/acquisition_data/*.jl`.
 
 ```julia
 AcquisitionInfo(kspace_data = nothing; trajectory = nothing, is3D = nothing, sensitivity_maps = nothing,
-    image_size = nothing, subsampling = nothing, dcf = nothing, header = nothing)
+    image_size = nothing, subsampling = nothing, dcf = nothing, header = nothing, frame_dims = nothing,
+    extra_profiles = nothing)
 ```
 
 (`src/acquisition_data/acquisition_info.jl`). Without a `trajectory` it builds a
 `CartesianAcquisitionInfo`, with one a `NonCartesianAcquisitionInfo` (both are `public`, not exported).
-`dcf` is accepted only with a trajectory and `subsampling` only without one; a non-Cartesian acquisition
-also takes `frame_dims` (see below). `kspace_data = nothing` sets up a template for simulation.
+`dcf` and `frame_dims` are accepted only with a trajectory and `subsampling` only without one.
+`extra_profiles` is a vector of `ProfileGroup`s carried next to the k-space (noise, calibration). `kspace_data = nothing` sets up a template for simulation.
 `AcquisitionInfo(acq; field = value)` makes a copy with some fields replaced and validates it again,
-which is how maps are attached or a DCF removed. Copies share the header unless a new one is passed.
+which is how maps are attached or a DCF removed. Copies share the header unless a new one is passed. A
+non-Cartesian copy keeps `frame_dims`, except that one given a new `trajectory` infers it again from the
+new arrays unless `frame_dims` is passed too.
 
 ## Cartesian
 
@@ -43,8 +46,8 @@ which is how maps are attached or a DCF removed. Copies share the header unless 
   counts per frame holds its `trajectory` and `dcf` as `PartitionedArray`s too (one part per frame,
   ragged along the same sample axis); `AcquisitionInfo(raw)` builds it when the last batch axis has
   differing profile counts. There, sensitivity estimation, density compensation and gradient delays
-  (spokes pooled over frames) work, in host memory. `ChambollePock` refuses a solve that
-  couples such frames (use FISTA, POGM or ADMM).
+  (spokes pooled over frames) work, in host memory. FISTA, POGM, ADMM and `ChambollePock` solve a model that couples
+  such frames (`test/test_per_frame_trajectory.jl`).
 - `create_sampling_pattern` returns `(:, mask)` by default (`subsample_freq_encoding = false`).
 
 ## FFT-shift conventions
@@ -53,7 +56,7 @@ Both domains are always centered, as scanners and BART store them: the k-space D
 `N ÷ 2 + 1` of each axis and the image origin at voxel `N ÷ 2 + 1`, for Cartesian and non-Cartesian
 data alike. A point source at that voxel has flat k-space phase, and the forward model to simulate data
 by hand is `fftshift(fft(ifftshift(img, dims), dims), dims)`. There is no keyword for another
-convention (passing `shifted_kspace_dims` or `shifted_image_dims` throws): `fftshift`
+convention: `fftshift`
 k-space stored with DC at index 1 along its spatial axes before building the acquisition, and pass
 centered maps, initial guesses and prior images. To move the reconstructed image by half a FOV or any
 other amount, use `shift_fov(acq, shift)` (`preprocessing.md`).
@@ -61,7 +64,9 @@ other amount, use `shift_fov(acq, shift)` (`preprocessing.md`).
 `AcquisitionInfo(raw::RawAcquisitionData)` (after `using MRIBase`, which MRIFiles and MRITestData load) recenters the samples
 by `encoding_limits.center`. It keeps noise, calibration-only and
 other non-image profiles as `extra_profiles(acq)` (`ProfileGroup`s by kind and readout shape: `:noise`,
-`:calibration`, `:phase_correction`, ...; `_AND_IMAGING` calibration lines stay in the k-space and are copied into `:calibration`), throws when two
+`:calibration`, `:phase_correction`, ...; a line flagged only `ACQ_IS_PARALLEL_CALIBRATION` goes to
+`:calibration` and not into the k-space, while `_AND_IMAGING` calibration lines stay in the k-space and are
+copied into `:calibration`), throws when two
 Cartesian image profiles fill one k-space line, and keeps a non-Cartesian trajectory that changes between batches as
 `(:coord, :sample, :readout, frame axes...)`. `estimate_sensitivities` returns
 centered maps (also the bare-array method).
