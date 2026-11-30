@@ -143,7 +143,7 @@ side_by_side(
 # field-map correction, flow, any k-space-domain method — is then silently wrong.
 
 x_shift_demo = create_shepp_logan_phantom(64, 64, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-acq_centred = simulate_acquisition(x_shift_demo, AcquisitionInfo(nothing; is3D = false, image_size = (64, 64)); keep_sensitivity_maps = true)
+acq_centred = simulate_acquisition(x_shift_demo, AcquisitionInfo(nothing; is3D = false, image_size = (64, 64)); inverse_crime_check = false, keep_sensitivity_maps = true)
 ksp_dc1 = ifftshift(unname(acq_centred.kspace_data))   # the centre of k-space at index (1, 1)
 
 x_shifted = reconstruct(AcquisitionInfo(fftshift(ksp_dc1); is3D = false))

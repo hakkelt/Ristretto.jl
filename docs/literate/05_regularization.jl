@@ -36,25 +36,33 @@ Random.seed!(0);
 
 # ## 1. The common test problem
 #
-# 128², eight coils, 4× variable-density undersampling, a little noise.
+# 128², eight coils, 4× variable-density undersampling, a little noise. As in
+# [Getting started](01_getting_started.md), the data are simulated from the area-sampled phantom on
+# a 202² grid, so the comparisons below are not flattered by the inverse crime (see
+# [Simulation](03_simulation.md)); the errors are measured against the same phantom on the 128²
+# reconstruction grid.
 
 nx, ny, nc = 128, 128, 8
+nfine = 202
 
-x_true = create_shepp_logan_phantom(
-    nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32
+phantom(n) = create_shepp_logan_phantom(
+    n, n, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32, supersample = 4
 )
+x_true = phantom(nx)
 ## Noise on the image itself, at a clinical SNR (tutorial 03 §7): `snr` is the mean signal in a box
 ## at the centre of the image over the noise level, the ratio `estimate_snr` measures back.
 x_noisy = add_noise(x_true; snr = 100)
-smaps = coil_sensitivities((nx, ny), nc)
 pattern = create_sampling_pattern(
     VariableDensitySampling(PolynomialDistribution(3), 4.0; center_fraction = 0.05), (nx, ny)
 )
 
+## The coil maps act on the simulation grid; `keep_sensitivity_maps = true` returns them resampled
+## to the reconstruction grid.
 acq = AcquisitionInfo(;
-    is3D = false, image_size = (nx, ny), subsampling = pattern, sensitivity_maps = smaps
+    is3D = false, image_size = (nx, ny), subsampling = pattern,
+    sensitivity_maps = coil_sensitivities((nfine, nfine), nc),
 )
-data = simulate_acquisition(x_noisy, acq; keep_sensitivity_maps = true)
+data = simulate_acquisition(add_noise(phantom(nfine); snr = 100), acq; keep_sensitivity_maps = true)
 
 nrmse1(x̂) = nrmse(x̂, x_true)
 x_direct = reconstruct(data)
@@ -225,7 +233,7 @@ pattern3d = create_sampling_pattern(
 acq3d = AcquisitionInfo(;
     image_size = (64, 64, 32), sensitivity_maps = smaps3d, subsampling = pattern3d
 )
-data3d = simulate_acquisition(x3d, acq3d; keep_sensitivity_maps = true)
+data3d = simulate_acquisition(x3d, acq3d; inverse_crime_check = false, keep_sensitivity_maps = true)
 
 x3d_wav = reconstruct(data3d, IterativeReconstruction(L1Wavelet(2.0f-3; dims = 3); maxit = 30))
 println("3D NRMSE: ", round(nrmse(x3d_wav, x3d), digits = 4))
@@ -685,7 +693,7 @@ acq_me = AcquisitionInfo(;
         VariableDensitySampling(PolynomialDistribution(3), 3.0; center_fraction = 0.05), (n, n)
     ),
 )
-data_me = simulate_acquisition(echoes, acq_me; keep_sensitivity_maps = true)
+data_me = simulate_acquisition(echoes, acq_me; inverse_crime_check = false, keep_sensitivity_maps = true)
 println(dimnames(data_me.kspace_data), " ", size(data_me.kspace_data))
 
 x_joint = reconstruct(

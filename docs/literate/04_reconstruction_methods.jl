@@ -82,7 +82,7 @@ acq_full = AcquisitionInfo(
     NamedDimsArray{(:kx, :ky, :coil)}(zeros(ComplexF32, nx, ny, nc));
     is3D = false, sensitivity_maps = smaps
 )
-data_full = simulate_acquisition(x_true, acq_full; keep_sensitivity_maps = true)
+data_full = simulate_acquisition(x_true, acq_full; inverse_crime_check = false, keep_sensitivity_maps = true)
 
 ## With sensitivity maps and the default combination: one combined image.
 x_adj = reconstruct(data_full, DirectReconstruction())
@@ -183,7 +183,7 @@ acq_pf = simulate_acquisition(
     img_pf,
     AcquisitionInfo(;
         is3D = false, image_size = (Nx, Ny), subsampling = subsampling_pf
-    ); keep_sensitivity_maps = true
+    ); inverse_crime_check = false, keep_sensitivity_maps = true
 )
 println("acquired k-space: ", size(acq_pf.kspace_data), " of ", (Nx, Ny))
 
@@ -238,7 +238,13 @@ side_by_side(
 #   It is not restricted to a regular pattern.
 
 Nc = 8
-img_pi = ComplexF32.(abs.(create_shepp_logan_phantom(Nx, Ny, :axial; ti = MRISheppLoganIntensities())))
+## The phantom is area-sampled, so it can also be drawn on the 202² grid the comparison data are
+## simulated on: data made by the operator that reconstructs them would flatter every method (the
+## inverse crime, see [Simulation](03_simulation.md)). The maps act on that grid and come back
+## resampled to 128² with `keep_sensitivity_maps = true`.
+Nfine = 202
+pi_phantom(n) = ComplexF32.(abs.(create_shepp_logan_phantom(n, n, :axial; ti = MRISheppLoganIntensities(), supersample = 4)))
+img_pi = pi_phantom(Nx)
 sens = coil_sensitivities((Nx, Ny), Nc)
 
 ## R = 2 with a 24-line ACS block in the centre — `RegularLatticeSampling` states exactly this
@@ -251,9 +257,10 @@ println("net acceleration: ", round(Ny / sum(subsampling_pi[2]), digits = 2), "�
 ## method below recovers the phantom to within a fraction of a percent.
 acq_pi = add_noise(
     simulate_acquisition(
-        img_pi,
+        pi_phantom(Nfine),
         AcquisitionInfo(;
-            is3D = false, image_size = (Nx, Ny), subsampling = subsampling_pi, sensitivity_maps = sens
+            is3D = false, image_size = (Nx, Ny), subsampling = subsampling_pi,
+            sensitivity_maps = coil_sensitivities((Nfine, Nfine), Nc),
         ); keep_sensitivity_maps = true
     );
     snr_db = 30
@@ -323,7 +330,7 @@ using Ristretto: check_applicable
 pattern_vd = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(3), R), (Nx, Ny))
 data_vd = simulate_acquisition(
     img_pi,
-    AcquisitionInfo(; is3D = false, image_size = (Nx, Ny), sensitivity_maps = sens, subsampling = pattern_vd); keep_sensitivity_maps = true
+    AcquisitionInfo(; is3D = false, image_size = (Nx, Ny), sensitivity_maps = sens, subsampling = pattern_vd); inverse_crime_check = false, keep_sensitivity_maps = true
 )
 try
     check_applicable(GRAPPA(), data_vd)
@@ -341,7 +348,7 @@ acq_no_acs = simulate_acquisition(
     img_pi,
     AcquisitionInfo(;
         is3D = false, image_size = (Nx, Ny), sensitivity_maps = sens, subsampling = (:, mask_no_acs)
-    ); keep_sensitivity_maps = true
+    ); inverse_crime_check = false, keep_sensitivity_maps = true
 )
 try
     check_applicable(GRAPPA(), acq_no_acs)

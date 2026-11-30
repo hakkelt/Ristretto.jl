@@ -29,7 +29,12 @@ Random.seed!(0);
 # used throughout tutorial 4 — reproduced here so this tutorial runs standalone.
 
 Nx, Ny, Nc = 128, 128, 8
-img_pi = ComplexF32.(abs.(create_shepp_logan_phantom(Nx, Ny, :axial; ti = MRISheppLoganIntensities())))
+## Area-sampled, so the phantom can also be drawn on the 202² grid that the noisy comparison data
+## are simulated on (the inverse crime, see [Simulation](03_simulation.md)); the maps act on that
+## grid and come back resampled to 128² with `keep_sensitivity_maps = true`.
+Nfine = 202
+pi_phantom(n) = ComplexF32.(abs.(create_shepp_logan_phantom(n, n, :axial; ti = MRISheppLoganIntensities(), supersample = 4)))
+img_pi = pi_phantom(Nx)
 sens = coil_sensitivities((Nx, Ny), Nc)
 
 R = 2
@@ -40,9 +45,10 @@ mask_pi[acs] .= true
 
 acq_pi = add_noise(
     simulate_acquisition(
-        img_pi,
+        pi_phantom(Nfine),
         AcquisitionInfo(;
-            is3D = false, image_size = (Nx, Ny), subsampling = (:, mask_pi), sensitivity_maps = sens
+            is3D = false, image_size = (Nx, Ny), subsampling = (:, mask_pi),
+            sensitivity_maps = coil_sensitivities((Nfine, Nfine), Nc),
         ); keep_sensitivity_maps = true
     );
     snr_db = 30
@@ -74,7 +80,9 @@ acq_us = AcquisitionInfo(;
         VariableDensitySampling(PolynomialDistribution(3), 4.0; center_fraction = 0.05), (Nx, Ny)
     ),
 )
-data_clean = simulate_acquisition(img_pi, acq_us; keep_sensitivity_maps = true)
+## Simulated on the reconstruction grid on purpose: "exact measurements" means data the model
+## reproduces exactly, which is the premise of the equality constraint.
+data_clean = simulate_acquisition(img_pi, acq_us; inverse_crime_check = false, keep_sensitivity_maps = true)
 data_us = add_noise(data_clean; snr_db = 30)
 
 x_l2 = reconstruct(data_clean, IterativeReconstruction(L1Wavelet(2.0f-3); maxit = 40))
@@ -329,7 +337,7 @@ println("acceleration: ", round(n / sum(mask_dyn), digits = 2), "×")
 acq_dyn = AcquisitionInfo(;
     is3D = false, image_size = (n, n), sensitivity_maps = smaps_dyn, subsampling = (:, mask_dyn)
 )
-data_dyn = add_noise(simulate_acquisition(series, acq_dyn; keep_sensitivity_maps = true); snr_db = 25)
+data_dyn = add_noise(simulate_acquisition(series, acq_dyn; inverse_crime_check = false, keep_sensitivity_maps = true); snr_db = 25)
 println("k-space: ", size(data_dyn.kspace_data), " ", dimnames(data_dyn.kspace_data))
 
 #-
@@ -446,8 +454,7 @@ x_ksp_spirit = reconstruct(
     IterativeReconstruction(
         SPIRiTConsistency(kernel, 1.0);
         signal_model = KSpaceToImage(RootSumSquares()),
-        ## POGM carries the gradient-based adaptive restart by default, which is what the
-        ## `FISTA(adaptive = true)` this cell used to name was after.
+        ## POGM restarts adaptively, on gradients, by default.
         fidelity = HardConsistency(), algorithm = POGM(), maxit = 30
     )
 )
@@ -492,9 +499,10 @@ println("sampled ky lines: ", sum(mask_cl[2]), " / ", Ny, "  (no ACS block)")
 
 acq_cl_maps = add_noise(
     simulate_acquisition(
-        img_pi,
+        pi_phantom(Nfine),
         AcquisitionInfo(;
-            is3D = false, image_size = (Nx, Ny), subsampling = mask_cl, sensitivity_maps = sens
+            is3D = false, image_size = (Nx, Ny), subsampling = mask_cl,
+            sensitivity_maps = coil_sensitivities((Nfine, Nfine), Nc),
         ); keep_sensitivity_maps = true
     );
     snr_db = 30
