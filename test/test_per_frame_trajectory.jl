@@ -218,6 +218,12 @@ end
     @test AcquisitionInfo(acq; kspace_data = 2 .* k3).frame_dims == 1
     acq_c = NonCartesianAcquisitionInfo(NamedDimsArray{(:sample, :spoke, :coil, :time)}(ksp); trajectory = traj, image_size = (n, n))
     @test acq_c.frame_dims == 1
+
+    # A copy with a new trajectory reads the count from it.
+    shared = NamedDimsArray{(:coord, :sample, :spoke)}(parent(traj)[:, :, :, 1])
+    acq_shared = AcquisitionInfo(acq_c; trajectory = shared)
+    @test acq_shared.frame_dims == 0
+    @test AcquisitionInfo(acq_shared; trajectory = traj).frame_dims == 1
     method = IterativeReconstruction(TemporalTotalVariation(1.0e-3; time_dim = :time); maxit = 20)
     xt = reconstruct(acq_c, method; verbosity = Silent())
     xt_whole = reconstruct(acq_c, method; verbosity = Silent(), disable_task_splitting = true)

@@ -425,7 +425,7 @@ function _simulate_on_finer_grid(phantom, acq_info::NonCartesianAcquisitionInfo,
     ratio = reshape(collect(eltype(traj), recon ./ grid), nspatial, ntuple(_ -> 1, ndims(traj) - 1)...)
     fine_traj = unname(traj) .* _to_storage_of(unname(traj), ratio)
     traj isa NamedDimsArray && (fine_traj = NamedDimsArray{dimnames(traj)}(fine_traj))
-    fine = NonCartesianAcquisitionInfo(acq_info; image_size = grid, trajectory = fine_traj)
+    fine = NonCartesianAcquisitionInfo(acq_info; image_size = grid, trajectory = fine_traj, acq_info.frame_dims)
     # An NFFT 100 times more accurate than a reconstruction's, so the data do not carry the
     # reconstruction's gridding error.
     K = _simulate_on_grid(phantom, fine; reltol = DEFAULT_NFFT_RELTOL / 100)

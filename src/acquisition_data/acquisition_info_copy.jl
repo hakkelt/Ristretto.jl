@@ -40,9 +40,9 @@ function _copy_with_overrides(config::NonCartesianAcquisitionInfo; kwargs...)
     sensitivity_maps = get(kw, :sensitivity_maps, config.sensitivity_maps)
     image_size = get(kw, :image_size, config.image_size)
     header = _copied_header(config, kw, image_size)
-    # The frame-axis count is kept rather than read again from the new arrays, where it could come
-    # out differently (a task's k-space without the axis the split removed).
-    frame_dims = get(kw, :frame_dims, config.frame_dims)
+    # The frame-axis count describes the trajectory: a copy with the same trajectory keeps it, and
+    # one with a new trajectory reads it from the new arrays unless it is passed.
+    frame_dims = get(kw, :frame_dims, haskey(kw, :trajectory) ? nothing : config.frame_dims)
     extra_profiles = get(kw, :extra_profiles, config.extra_profiles)
     return NonCartesianAcquisitionInfo(
         kspace_data;

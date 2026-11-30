@@ -131,7 +131,7 @@ function correct_gradient_delays(
         method::GradientDelay = RING(),
     )
     delays = estimate_gradient_delays(acq; method)
-    return NonCartesianAcquisitionInfo(acq; trajectory = _delay_corrected(acq.trajectory, delays))
+    return NonCartesianAcquisitionInfo(acq; trajectory = _delay_corrected(acq.trajectory, delays), acq.frame_dims)
 end
 
 # A per-frame trajectory is corrected spoke by spoke, whatever frame each spoke belongs to.
