@@ -97,7 +97,7 @@ end
 end
 
 # `abs` of a complex number, as `sqrt(abs2(z))`: `abs` goes through `hypot`, which guards against
-# overflow at several times the cost, and dominated the complex kernels. Where `abs2` overflows or
+# overflow at several times the cost of the rest of a complex kernel. Where `abs2` overflows or
 # underflows to zero, `abs` is taken after all.
 @inline function magnitude(z::Complex)
     a2 = abs2(z)
