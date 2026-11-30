@@ -102,6 +102,28 @@ end
     end
 end
 
+@testitem "Code complexity" tags = [:quality, :complexity] begin
+    using CodeComplexity
+    using Ristretto
+
+    # Ristretto's own source and extensions; the vendored packages under deps/ are checked by the
+    # test suites of their forks. `sparkling_trajectory` takes the parameters of the SPARKLING
+    # method as keywords.
+    root = pkgdir(Ristretto)
+    limits = (
+        (CyclomaticComplexity(), 15, (;)),
+        (CognitiveComplexity(), 25, (;)),
+        (ArgumentCountComplexity(), 10, (; ignore = (:sparkling_trajectory,))),
+    )
+    for (metric, max_value, kw) in limits, dir in ("src", "ext")
+        violations = check_measure(metric, joinpath(root, dir); max_value, throw_on_violation = false, kw...)
+        for fm in violations, f in fm.functions
+            @info "$(nameof(typeof(metric))) $(f.value) > $max_value" file = relpath(fm.path, root) line = f.line name = f.name
+        end
+        @test isempty(violations)
+    end
+end
+
 @testitem "JET test_package" tags = [:quality, :jet] begin
     using JET
     using Ristretto

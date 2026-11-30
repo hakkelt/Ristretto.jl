@@ -180,7 +180,7 @@ Add a `test/test_reg_<name>.jl` (`@testitem`, `tags = [:regularization]`) and a 
   and any extra packages. Multiple `@testitem` blocks per file are fine (regularizer files often
   have several); keep begin/end nesting shallow.
 - Tags in use: `:encoding`, `:regularization`, `:reconstruction`, `:acquisition`, `:simulation`,
-  `:minimizer`, `:components`, `:integration`, `:nfft`, `:quality` (+ `:aqua`, `:jet`, `:explicit_imports`),
+  `:minimizer`, `:components`, `:integration`, `:nfft`, `:quality` (+ `:aqua`, `:jet`, `:explicit_imports`, `:complexity`),
   `:operators`, `:gpu`, `:export`, `:extension` (an item that exercises a package extension in
   `ext/`). Combine as needed.
 - Device coverage lives in the existing items, not in separate ones: an item that builds a case
@@ -193,7 +193,8 @@ Add a `test/test_reg_<name>.jl` (`@testitem`, `tags = [:regularization]`) and a 
   ```sh
   julia --project=test -e 'using TestItemRunner; run_tests("."; filter = ti -> :regularization in ti.tags)'
   ```
-- Quality: Aqua and JET, in `test/test_quality.jl`.
+- Quality: Aqua, ExplicitImports, JET and CodeComplexity (cyclomatic ≤ 15, cognitive ≤ 25, at most
+  10 arguments for `src/` and `ext/`), in `test/test_quality.jl`.
 - CI counts coverage with `--code-coverage=@src`, then reruns the `:extension` items
   (`RISTRETTO_TEST_TAGS=extension`) with `--code-coverage=@ext`. `--code-coverage=user` would
   instrument the vendored `deps/` too and makes the suite several times slower.
