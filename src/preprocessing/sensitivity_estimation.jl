@@ -136,9 +136,10 @@ function estimate_sensitivities(
     return AcquisitionInfo(acq; sensitivity_maps = sens)
 end
 
-# Where the maps of an acquisition are estimated from. An acquisition that carries calibration
-# profiles next to its k-space has two candidate sources, and the caller must name one.
-function _calibration_source(acq::AcquisitionInfo, calibration)
+# Where the maps (or a GRAPPA or SPIRiT kernel, `use` says which) of an acquisition are calibrated
+# from. An acquisition that carries calibration profiles next to its k-space has two candidate
+# sources, and the caller must name one.
+function _calibration_source(acq::AcquisitionInfo, calibration, use = "estimate the sensitivities from")
     groups = extra_profiles(acq, :calibration)
     if isnothing(calibration)
         isempty(groups) && return :kspace
@@ -146,8 +147,8 @@ function _calibration_source(acq::AcquisitionInfo, calibration)
         throw(
             ArgumentError(
                 "this acquisition carries calibration profiles next to its k-space ($(length(groups)) " *
-                    "group$(length(groups) == 1 ? "" : "s"), samples $sizes); say which to estimate the " *
-                    "sensitivities from: calibration = :kspace (the centre of the k-space) or " *
+                    "group$(length(groups) == 1 ? "" : "s"), samples $sizes); say which to $use: " *
+                    "calibration = :kspace (the centre of the k-space) or " *
                     "calibration = :extra_profiles (the calibration profiles)"
             )
         )
@@ -161,7 +162,11 @@ end
 # `(:kx, :ky, :coil)`, `(:kx, :ky, :coil, :z)` for several slices, or `(:kx, :ky, :kz, :coil)`.
 # Each profile's readout is centred by its group's centre sample (the middle sample when unknown);
 # a line acquired more than once (several averages, repetitions or frames) is averaged.
-function _calibration_kspace(acq::CartesianAcquisitionInfo)
+_calibration_kspace(acq::CartesianAcquisitionInfo) = first(_calibration_grid(acq))
+
+# `_calibration_kspace` and the mask of the grid samples a profile reached: the image size, with a
+# trailing slice axis for a 2D acquisition.
+function _calibration_grid(acq::CartesianAcquisitionInfo)
     groups = extra_profiles(acq, :calibration)
     is3D = acq.is3D
     img = acq.image_size
@@ -199,7 +204,7 @@ function _calibration_kspace(acq::CartesianAcquisitionInfo)
     grid ./= hits_c
     names = is3D ? (:kx, :ky, :kz, :coil) : (nz > 1 || (ksp isa NamedDimsArray && _SLICE_AXIS in dimnames(ksp)) ? (:kx, :ky, :coil, :z) : (:kx, :ky, :coil))
     nz == 1 && !is3D && length(names) == 3 && (grid = dropdims(grid; dims = 4))
-    return NamedDimsArray{names}(grid)
+    return NamedDimsArray{names}(grid), hits .> 0
 end
 
 function estimate_sensitivities(

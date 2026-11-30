@@ -128,6 +128,19 @@ channel's missing samples are predicted from all of them.
 _needs_all_coils(method::ReconstructionMethod, acq::AcquisitionInfo) = _combines_coils(method, acq)
 _needs_all_coils(::Union{GRAPPA, SPIRiT}, acq::AcquisitionInfo) = isnothing(acq.sensitivity_maps) && _direct_coil_dim(acq) != 0
 
+# Whether `method` reads the calibration profiles of the whole acquisition, which a task of a split
+# reconstruction does not carry (see `get_acquisition_info_slice`).
+_calibrates_on_profiles(::ReconstructionMethod) = false
+_calibrates_on_profiles(method::Union{GRAPPA, SPIRiT}) = method.calibration === :extra_profiles
+
+# `method` with its `calibration` keyword resolved against `acq` (see `_calibration_source`).
+function _with_calibration_source(method::Union{GRAPPA, SPIRiT}, acq::AcquisitionInfo)
+    source = _calibration_source(acq, method.calibration, "calibrate the $(nameof(typeof(method))) kernel on")
+    source === method.calibration && return method
+    kw = NamedTuple(f => getfield(method, f) for f in fieldnames(typeof(method)))
+    return typeof(method).name.wrapper(; kw..., calibration = source)
+end
+
 """
     _direct_image_coil_dim(acq::AcquisitionInfo)
 
@@ -238,6 +251,39 @@ function _calibration_region(mask::AbstractMatrix{Bool}, calib_size)
         end
     end
     return x0:x1, y0:y1
+end
+
+# The `Nx × Ny` mask of the samples GRAPPA and SPIRiT calibrate on for `source` `:kspace` (the
+# acquired samples) or `:extra_profiles` (the samples every slice's calibration profiles reach).
+function _calibration_mask(acq::CartesianAcquisitionInfo, source::Symbol)
+    img = get_image_size(acq)
+    source === :kspace && return to_displayable_mask(acq.subsampling, (img[1], img[2]))
+    return _profiles_mask(last(_calibration_grid(acq)))
+end
+_profiles_mask(sampled) = dropdims(all(sampled; dims = 3); dims = 3)
+
+"""
+    _kernel_calibration(acq, source, frames) -> (cal, cal_frame, mask)
+
+The k-space GRAPPA and SPIRiT fit their kernels on: an `Nx × Ny × Nc × n` array `cal`, the index
+into its last axis for each frame of `frames` (`_direct_frames_view`), and the `Nx × Ny` mask
+of [`_calibration_mask`](@ref). With `source = :kspace` every frame calibrates on itself. With
+`:extra_profiles` the calibration profiles, placed on the grid by `_calibration_grid`, hold one
+block per slice; each frame calibrates on its slice's block, or on the only one.
+"""
+function _kernel_calibration(acq::CartesianAcquisitionInfo, source::Symbol, frames)
+    source === :kspace && return frames, collect(axes(frames, 4)), _calibration_mask(acq, :kspace)
+    grid, sampled = _calibration_grid(acq)
+    nz = size(sampled, 3)
+    cal = reshape(parent(grid), size(grid, 1), size(grid, 2), size(grid, 3), nz)
+    nz == 1 && return cal, fill(1, size(frames, 4)), _profiles_mask(sampled)
+    # `_calibration_grid` has matched the slices to the k-space's :z axis.
+    ksp = acq.kspace_data
+    c = _direct_coil_dim(acq)
+    first_frame_axis = c == 0 ? _get_sample_dims_count(acq) + 1 : c + 1
+    z = findfirst(==(_SLICE_AXIS), dimnames(ksp)) - first_frame_axis + 1
+    frame_index = CartesianIndices(size(ksp)[first_frame_axis:end])
+    return cal, [Tuple(i)[z] for i in frame_index], _profiles_mask(sampled)
 end
 
 # The `k` indices of `1:n` centered on `n ÷ 2 + 1` (one more below than above when `k` is even),

@@ -13,6 +13,11 @@ is fitted for each of the `R - 1` missing-line positions.
 - `calib_size`: largest calibration window, centered on the k-space center (default: `(24, 24)`).
   The kernel is fitted on the fully sampled part of this window, so a window larger than the ACS
   block is clipped to it.
+- `calibration`: what the kernel is fitted on: `:kspace`, the fully sampled block around the
+  k-space center, or `:extra_profiles`, the acquisition's `:calibration` profiles (see
+  [`extra_profiles`](@ref)) placed on the k-space grid, one block per slice. The profiles are only
+  fitted on, never used as data. An acquisition that carries calibration profiles must name one;
+  without them the default `nothing` means `:kspace`.
 - `calib_λ`: relative Tikhonov regularization of the kernel fit (default: `1.0e-4`), scaled by
   `‖S‖²/n` of the source matrix `S` as in [`SPIRiT`](@ref); `0` is the plain least-squares fit.
 - `coil_combination`: how the synthesized channels are combined: `RootSumSquares()` (default),
@@ -22,7 +27,8 @@ is fitted for each of the `R - 1` missing-line positions.
 
 Because one kernel per missing-line offset is fitted and then applied everywhere, the phase-encoding
 pattern must be *regular*: a fixed stride `R`, fully sampled readout (`kx`) lines and a contiguous
-ACS block around the k-space center with enough calibration patches for the kernel.
+ACS block around the k-space center (or in the calibration profiles) with enough calibration patches
+for the kernel.
 `check_applicable(::GRAPPA, acq)` — which [`reconstruct`](@ref) calls before doing any work — rejects
 everything else, including random and variable-density masks, for which no GRAPPA kernel exists. Use
 [`SPIRiT`](@ref) or an [`IterativeReconstruction`](@ref) on those.
@@ -33,18 +39,22 @@ one at a time, each with a kernel calibrated on its own data.
 struct GRAPPA{C <: CoilCombination} <: DirectMethod
     kernel_size::Tuple{Int, Int}
     calib_size::Tuple{Int, Int}
+    calibration::Union{Nothing, Symbol}
     calib_λ::Float64
     coil_combination::C
     function GRAPPA(;
             kernel_size = (4, 3),
             calib_size = (24, 24),
+            calibration::Union{Nothing, Symbol} = nothing,
             calib_λ::Real = 1.0e-4,
             coil_combination::CoilCombination = RootSumSquares(),
         )
         @argcheck calib_λ >= 0 "GRAPPA calib_λ must be non-negative"
+        @argcheck calibration in (nothing, :kspace, :extra_profiles) "GRAPPA calibration must be :kspace or :extra_profiles, got $(repr(calibration))"
         return new{typeof(coil_combination)}(
             (kernel_size[1], kernel_size[2]),
             (calib_size[1], calib_size[2]),
+            calibration,
             Float64(calib_λ),
             coil_combination,
         )
@@ -55,6 +65,7 @@ end
 # the bar is over the full ky extent rather than only the missing lines.
 progress_total(::GRAPPA, acq_data) = get_image_size(acq_data)[2] * _direct_frames(acq_data)
 _runs_on_host(::GRAPPA) = true
+lower(method::GRAPPA, acq::CartesianAcquisitionInfo) = _with_calibration_source(method, acq)
 
 """
     _grappa_ky_pattern(acq::CartesianAcquisitionInfo)
@@ -131,6 +142,7 @@ function check_applicable(method::GRAPPA, acq::CartesianAcquisitionInfo)
         throw(ArgumentError("GRAPPA reconstruction requires an undersampled Cartesian acquisition, but `acq.subsampling` is `nothing`."))
 
     acquired, R, acs, gaps, mask = _grappa_ky_pattern(acq)
+    source = _calibration_source(acq, method.calibration, "calibrate the GRAPPA kernel on")
     R == 1 && return nothing   # fully sampled along ky: nothing to synthesize
 
     # The kernel is fitted once per missing-line offset `t = 1 … R-1` and reused everywhere, so
@@ -150,10 +162,10 @@ function check_applicable(method::GRAPPA, acq::CartesianAcquisitionInfo)
                 "Random / variable-density patterns are not GRAPPA-reconstructible; use a calibrationless or compressed-sensing method instead."
         ),
     )
-    isempty(acs) &&
+    source === :kspace && isempty(acs) &&
         throw(ArgumentError("GRAPPA requires a fully sampled autocalibration (ACS) region, but the sampling mask has no run of consecutive phase-encoding lines."))
 
-    rx, ry = _calibration_region(mask, method.calib_size)
+    rx, ry = _calibration_region(_calibration_mask(acq, source), method.calib_size)
     Kx, Ky_src = method.kernel_size[1], max(2, method.kernel_size[2])
     n_patches = isempty(ry) ? 0 : _grappa_patch_count(Kx, Ky_src, R, length(rx), length(ry))
     n_weights = Kx * Ky_src * _coil_count(acq)
@@ -161,7 +173,7 @@ function check_applicable(method::GRAPPA, acq::CartesianAcquisitionInfo)
         throw(
         ArgumentError(
             "GRAPPA's calibration region is $(length(rx))×$(length(ry)) samples (the fully sampled part of the " *
-                "calib_size = $(method.calib_size) window around the k-space center), which gives $n_patches " *
+                (source === :kspace ? "" : "calibration profiles in the ") * "calib_size = $(method.calib_size) window around the k-space center), which gives $n_patches " *
                 "calibration patches for the $n_weights weights of a kernel_size = $(method.kernel_size) kernel at R = $R. " *
                 "Acquire a longer ACS block, or use a larger calib_size or a smaller kernel_size."
         ),
@@ -200,7 +212,8 @@ function _tikhonov_solve(X::AbstractMatrix, y::AbstractVecOrMat, λ::Real)
 end
 
 # Fill the missing lines of one 2D multi-coil frame `raw` (`Nx × Ny × Nc`) into `out`.
-function _grappa_frame!(out, raw, method::GRAPPA, acquired, R, rx, ry, progress)
+# `calib` is the fully sampled calibration block the kernel is fitted on.
+function _grappa_frame!(out, raw, calib, method::GRAPPA, acquired, R, progress)
     copyto!(out, raw)
     Nx, Ny, Nc = size(raw)
     if R == 1
@@ -211,7 +224,6 @@ function _grappa_frame!(out, raw, method::GRAPPA, acquired, R, rx, ry, progress)
     Kx, Ky_src = method.kernel_size[1], max(2, method.kernel_size[2])
     x_taps = (0:(Kx - 1)) .- Kx ÷ 2
     rows = _grappa_source_rows(Ky_src, R)
-    calib = raw[rx, ry, :]
     W_by_offset = [_grappa_weights(calib, Kx, rows, t, method.calib_λ) for t in 1:(R - 1)]
 
     patch = zeros(T, Kx, Ky_src, Nc)
@@ -245,13 +257,16 @@ function _direct_reconstruct(
     raw_ksp = _get_full_kspace(acq)
     # Same pattern analysis `check_applicable` validates against, so synthesis and validation can
     # never disagree about R or the calibration region.
-    acquired, R, _, _, mask = _grappa_ky_pattern(acq)
-    rx, ry = _calibration_region(mask, method.calib_size)
+    acquired, R, _, _, _ = _grappa_ky_pattern(acq)
     frames = _direct_frames_view(raw_ksp, acq)
+    source = _calibration_source(acq, method.calibration, "calibrate the GRAPPA kernel on")
+    cal, cal_frame, cal_mask = _kernel_calibration(acq, source, frames)
+    rx, ry = _calibration_region(cal_mask, method.calib_size)
     ksp_recon = similar(raw_ksp)
     out = reshape(ksp_recon, size(frames))
     for f in axes(frames, 4)
-        _grappa_frame!(view(out, :, :, :, f), view(frames, :, :, :, f), method, acquired, R, rx, ry, progress)
+        calib = view(cal, rx, ry, :, cal_frame[f])
+        _grappa_frame!(view(out, :, :, :, f), view(frames, :, :, :, f), calib, method, acquired, R, progress)
     end
     return _kspace_to_image(ksp_recon, method.coil_combination, acq.sensitivity_maps, acq; threaded)
 end

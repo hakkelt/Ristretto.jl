@@ -233,6 +233,14 @@ In addition to iterative SENSE models (`IterativeReconstruction`), `Ristretto` p
 - Calibrationless k-space methods (SAKE, LORAKS) are a regularizer rather than a method here:
   [`StructuredLowRank`](@ref).
 
+Both calibrate on the fully sampled block in the k-space center by default. An acquisition read
+from a raw-data file may carry its calibration lines as `:calibration` extra profiles instead (see
+[`extra_profiles`](@ref)), for example lines flagged as calibration only, which are not imaging
+lines, or a separate calibration scan. `calibration = :extra_profiles` fits the kernel on those
+profiles, one block per slice, and uses them for the fit only. Such an acquisition must name its
+source, `calibration = :kspace` or `calibration = :extra_profiles`, as
+[`estimate_sensitivities`](@ref) also requires.
+
 ```@docs
 GRAPPA
 SPIRiT

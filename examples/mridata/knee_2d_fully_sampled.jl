@@ -8,7 +8,7 @@
 # other line is skipped (GRAPPA, R = 2) outside a fully sampled block of 30 calibration lines in the
 # k-space centre, recorded in the imaging scan itself (`calibrationMode = "embedded"`). Half of
 # those lines are imaging lines too; `AcquisitionInfo` keeps the k-space at R = 2 and the whole
-# block as a `:calibration` extra-profile group, which `estimate_sensitivities` reads. Some profiles are phase-correction reference echoes on the same
+# block as a `:calibration` extra-profile group, which `estimate_sensitivities` and `GRAPPA` read. Some profiles are phase-correction reference echoes on the same
 # phase-encoding lines as the imaging profiles. They are not image k-space: `AcquisitionInfo`
 # keeps them next to it as `:phase_correction` extra profiles, and the noise-adjustment profiles
 # as `:noise`, which `prewhiten` reads.
@@ -46,6 +46,12 @@ acq = estimate_sensitivities(acq; calibration = :extra_profiles)
 xs = reconstruct(acq)
 report("SENSE", xs)
 save_image("mridata_knee2d_sense", xs)
+
+# The k-space holds only every other line of the calibration block; GRAPPA calibrates on the
+# whole block, which the calibration profiles hold.
+xg = reconstruct(acq, GRAPPA(; calibration = :extra_profiles))
+report("GRAPPA", xg)
+save_image("mridata_knee2d_grappa", xg)
 
 xcs = reconstruct(acq, IterativeReconstruction(L1Wavelet(1.0f-3); maxit = 30))
 report("CS, wavelet sparsity", xcs)

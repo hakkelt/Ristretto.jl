@@ -15,7 +15,7 @@ struct TaskSplittingPlan{N, M, K <: Tuple, L}
 end
 
 function get_task_splitting_plan(acq_data, method::ReconstructionMethod, config)
-    _task_splitting_disabled(config, acq_data, method) && return nothing
+    (_task_splitting_disabled(config, acq_data, method) || _calibrates_on_profiles(method)) && return nothing
     method = default_spatial_dims(method, acq_data)
 
     # Determine which image/variable dimensions can be used for task splitting

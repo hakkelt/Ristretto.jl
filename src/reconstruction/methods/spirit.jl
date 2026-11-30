@@ -158,6 +158,11 @@ for missing k-space samples using self-consistency iterations.
 - `calib_size`: largest calibration window, centered on the k-space center (default: `(24, 24)`).
   The kernel is fitted on the fully sampled rectangle around the center inside this window, so a
   window larger than the ACS block is clipped to it.
+- `calibration`: what the kernel is fitted on: `:kspace`, the fully sampled rectangle around the
+  k-space center, or `:extra_profiles`, the acquisition's `:calibration` profiles (see
+  [`extra_profiles`](@ref)) placed on the k-space grid, one block per slice. The profiles are only
+  fitted on, never used as data. An acquisition that carries calibration profiles must name one;
+  without them the default `nothing` means `:kspace`.
 - `maxit`: Number of iterations (default: `25`).
 - `calib_λ`: Relative Tikhonov regularization of the kernel calibration solve (default: `1.0e-4`).
   The ACS system is close to rank-deficient — neighboring k-space samples are highly correlated —
@@ -177,6 +182,7 @@ takes a single frame.
 struct SPIRiT{C <: CoilCombination} <: DirectMethod
     kernel_size::Tuple{Int, Int}
     calib_size::Tuple{Int, Int}
+    calibration::Union{Nothing, Symbol}
     maxit::Int
     calib_λ::Float64
     coil_combination::C
@@ -184,15 +190,18 @@ struct SPIRiT{C <: CoilCombination} <: DirectMethod
     function SPIRiT(;
             kernel_size = (5, 5),
             calib_size = (24, 24),
+            calibration::Union{Nothing, Symbol} = nothing,
             maxit = 25,
             calib_λ = 1.0e-4,
             coil_combination::CoilCombination = RootSumSquares(),
             iterative::Bool = false,
         )
         @argcheck calib_λ >= 0 "SPIRiT calib_λ must be non-negative"
+        @argcheck calibration in (nothing, :kspace, :extra_profiles) "SPIRiT calibration must be :kspace or :extra_profiles, got $(repr(calibration))"
         return new{typeof(coil_combination)}(
             (kernel_size[1], kernel_size[2]),
             (calib_size[1], calib_size[2]),
+            calibration,
             maxit,
             Float64(calib_λ),
             coil_combination,
@@ -202,7 +211,7 @@ struct SPIRiT{C <: CoilCombination} <: DirectMethod
 end
 
 """
-    spirit_kernel(acq::CartesianAcquisitionInfo; kernel_size = (5, 5), calib_size = (24, 24), calib_λ = 1.0e-4)
+    spirit_kernel(acq::CartesianAcquisitionInfo; kernel_size = (5, 5), calib_size = (24, 24), calib_λ = 1.0e-4, calibration = nothing)
 
 Calibrate the SPIRiT kernel of a 2D multi-coil acquisition: a `Kx × Ky × Nc × Nc` array whose slice
 `kernel[:, :, src, tgt]` holds the weights with which coil `src`'s neighborhood predicts coil
@@ -210,12 +219,14 @@ Calibrate the SPIRiT kernel of a 2D multi-coil acquisition: a `Kx × Ky × Nc ×
 result to [`SPIRiTConsistency`](@ref).
 
 The kernel is fitted by least squares on the fully sampled rectangle around the k-space center
-inside the `calib_size` window, with the relative Tikhonov penalty `calib_λ` (see [`SPIRiT`](@ref)).
+inside the `calib_size` window, with the relative Tikhonov penalty `calib_λ`, or on the calibration
+profiles with `calibration = :extra_profiles` (see [`SPIRiT`](@ref)).
 Throws an `ArgumentError` when that rectangle has too few patches for the kernel, or when the
 acquisition has more than one frame.
 """
 function spirit_kernel(
         acq::CartesianAcquisitionInfo; kernel_size = (5, 5), calib_size = (24, 24), calib_λ::Real = 1.0e-4,
+        calibration::Union{Nothing, Symbol} = nothing,
     )
     @argcheck calib_λ >= 0 "calib_λ must be non-negative"
     kernel_size = (kernel_size[1], kernel_size[2])
@@ -226,24 +237,24 @@ function spirit_kernel(
                 "frames after its coil axis. Calibrate on one frame's acquisition."
         )
     )
-    rx, ry = _spirit_calibration_region(acq, kernel_size, calib_size)
-    frame = _direct_frames_view(_get_full_kspace(acq), acq)
-    return _spirit_calibrate(view(frame, :, :, :, 1), rx, ry, kernel_size, calib_λ)
+    source = _calibration_source(acq, calibration, "calibrate the SPIRiT kernel on")
+    _reject_partitioned(acq.kspace_data, "SPIRiT kernel calibration")
+    cal, cal_frame, mask = _kernel_calibration(acq, source, _direct_frames_view(_get_full_kspace(acq), acq))
+    rx, ry = _spirit_calibration_region(acq, mask, source, kernel_size, calib_size)
+    return _spirit_calibrate(view(cal, :, :, :, cal_frame[1]), rx, ry, kernel_size, calib_λ)
 end
 
-# The calibration rectangle of `acq`, checked to hold more patches than the kernel has weights.
-function _spirit_calibration_region(acq::CartesianAcquisitionInfo, kernel_size, calib_size)
-    _reject_partitioned(acq.kspace_data, "SPIRiT kernel calibration")
-    img_sz = get_image_size(acq)
-    mask = to_displayable_mask(acq.subsampling, (img_sz[1], img_sz[2]))
+# The calibration rectangle in `mask` (see `_calibration_mask`), checked to hold more patches
+# than the kernel has weights.
+function _spirit_calibration_region(acq::CartesianAcquisitionInfo, mask, source, kernel_size, calib_size)
     rx, ry = _calibration_region(mask, calib_size)
     Kx, Ky = kernel_size
     n_patches = max(0, length(rx) - Kx + 1) * max(0, length(ry) - Ky + 1)
     n_weights = Kx * Ky * _coil_count(acq)
     n_patches > n_weights || throw(
         ArgumentError(
-            "SPIRiT's calibration region is $(length(rx))×$(length(ry)) samples (the fully sampled rectangle around " *
-                "the k-space center inside the calib_size = $(Tuple(calib_size)) window), which gives $n_patches " *
+            "SPIRiT's calibration region is $(length(rx))×$(length(ry)) samples (the fully sampled rectangle " *
+                (source === :kspace ? "" : "of the calibration profiles ") * "around the k-space center inside the calib_size = $(Tuple(calib_size)) window), which gives $n_patches " *
                 "calibration patches for the $n_weights weights of a kernel_size = $(Tuple(kernel_size)) kernel. " *
                 "Acquire a larger fully sampled center, or use a larger calib_size or a smaller kernel_size."
         )
@@ -291,15 +302,18 @@ function check_applicable(method::SPIRiT, acq::CartesianAcquisitionInfo)
             )
         )
     end
-    _spirit_calibration_region(acq, method.kernel_size, method.calib_size)
+    _reject_partitioned(acq.kspace_data, "SPIRiT kernel calibration")
+    source = _calibration_source(acq, method.calibration, "calibrate the SPIRiT kernel on")
+    _spirit_calibration_region(acq, _calibration_mask(acq, source), source, method.kernel_size, method.calib_size)
     return nothing
 end
 
 function lower(method::SPIRiT, acq::CartesianAcquisitionInfo)
+    method = _with_calibration_source(method, acq)
     method.iterative || return method
     # `reconstruct` checks the lowered method, which no longer knows it came from SPIRiT.
     check_applicable(method, acq)
-    kernel = spirit_kernel(acq; method.kernel_size, method.calib_size, method.calib_λ)
+    kernel = spirit_kernel(acq; method.kernel_size, method.calib_size, method.calib_λ, method.calibration)
     return IterativeReconstruction(
         SPIRiTConsistency(kernel);
         signal_model = KSpaceToImage(method.coil_combination),
@@ -319,8 +333,11 @@ function _direct_reconstruct(
     raw_ksp = _get_full_kspace(acq)
     Nx, Ny = size(raw_ksp, 1), size(raw_ksp, 2)
     mask = reshape(to_displayable_mask(acq.subsampling, (Nx, Ny)), Nx, Ny, 1)
-    rx, ry = _spirit_calibration_region(acq, method.kernel_size, method.calib_size)
+    _reject_partitioned(acq.kspace_data, "SPIRiT kernel calibration")
     frames = _direct_frames_view(raw_ksp, acq)
+    source = _calibration_source(acq, method.calibration, "calibrate the SPIRiT kernel on")
+    cal, cal_frame, cal_mask = _kernel_calibration(acq, source, frames)
+    rx, ry = _spirit_calibration_region(acq, cal_mask, source, method.kernel_size, method.calib_size)
     ksp_recon = similar(raw_ksp)
     out = reshape(ksp_recon, size(frames))
     T = complex(eltype(raw_ksp))
@@ -328,7 +345,8 @@ function _direct_reconstruct(
     op = nothing
     for f in axes(frames, 4)
         raw = view(frames, :, :, :, f)
-        G_fft = T.(_spirit_gfft(_spirit_calibrate(raw, rx, ry, method.kernel_size, method.calib_λ), Nx, Ny; threaded))
+        kernel = _spirit_calibrate(view(cal, :, :, :, cal_frame[f]), rx, ry, method.kernel_size, method.calib_λ)
+        G_fft = T.(_spirit_gfft(kernel, Nx, Ny; threaded))
         # Every frame has its own kernel but the same grid, so the planned transform and the
         # scratch of the first frame's operator are reused.
         op = isnothing(op) ? SPIRiTConsistencyOp(G_fft, Nx, Ny; threaded) :

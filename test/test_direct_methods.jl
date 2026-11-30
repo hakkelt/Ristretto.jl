@@ -152,6 +152,68 @@ end
     @test_throws "calibration" check_applicable(GRAPPA(kernel_size = (8, 3), calib_size = (10, 12)), acq)
 end
 
+@testitem "GRAPPA and SPIRiT: calibration on calibration profiles" tags = [:reconstruction, :acquisition] setup = [SyntheticCoils, DirectMethodPhantom] begin
+    using Ristretto
+    using Ristretto: check_applicable
+    using NamedDims
+    using LinearAlgebra
+    using Test
+
+    Nx, Ny, Nc, Nz = 32, 32, 4, 2
+    sens = synthetic_sensitivities(ComplexF64, Nx, Ny, Nc)
+    img = zeros(ComplexF64, Nx, Ny, Nz)
+    img[8:24, 8:24, 1] .= 1.0
+    img[10:22, 6:26, 2] .= 0.8
+    full = coil_kspace(img, sens)
+    acs = 11:22
+    # The ACS lines of each slice as calibration profiles (readout centred, ky from the centre).
+    function calibration_group(zs)
+        samples = reshape(permutedims(full[:, acs, :, zs], (1, 3, 2, 4)), Nx, Nc, :)
+        counters = (; ky = repeat(acs .- (Ny ÷ 2 + 1), length(zs)), slice = repeat(zs .- 1, inner = length(acs)))
+        return ProfileGroup(:calibration, samples; counters, center_sample = Nx ÷ 2)
+    end
+    # The imaging lines lie on the stride-2 lattice only; the ACS block is in the profiles.
+    lattice = regular_mask(Ny, 2, 1:0)
+    g = calibration_group(1:Nz)
+    acq = AcquisitionInfo(direct_acq(full, lattice; extra_dims = (:z,)); extra_profiles = [g])
+    merged = direct_acq(full, regular_mask(Ny, 2, acs); extra_dims = (:z,))
+    obj = abs.(img) .> 0.5
+    err(rec) = norm(abs.(unname(rec))[obj] .- abs.(img)[obj]) / sqrt(count(obj))
+
+    for (name, M) in (("GRAPPA", GRAPPA), ("SPIRiT", SPIRiT))
+        kw = M === SPIRiT ? (; calib_size = (32, 12), maxit = 20) : (; calib_size = (32, 12))
+        @test_throws "say which to calibrate the $name kernel on" check_applicable(M(; kw...), acq)
+        @test_throws ArgumentError reconstruct(acq, M(; kw..., calibration = :kspace); verbosity = Silent())
+        @test_throws "carries no :calibration profiles" check_applicable(M(; kw..., calibration = :extra_profiles), merged)
+        @test_throws "calibration must be :kspace or :extra_profiles" M(; calibration = :noise)
+        x = reconstruct(acq, M(; kw..., calibration = :extra_profiles); verbosity = Silent())
+        # GRAPPA synthesizes the missing ACS lines as well as the data hold them; SPIRiT, with
+        # fewer acquired samples to keep, ends further from the truth (0.051 against 0.019).
+        reference = reconstruct(merged, M(; kw...); verbosity = Silent())
+        if M === GRAPPA
+            @test err(x) < 0.02
+            @test norm(unname(x) - unname(reference)) / norm(unname(reference)) < 0.02
+        else
+            @test err(x) < 0.07
+        end
+        # Every slice calibrates on its own profiles: the other slice's profiles do worse.
+        swapped = ProfileGroup(:calibration, g.samples; counters = (; ky = g.counters.ky, slice = 1 .- g.counters.slice), g.center_sample)
+        x_swapped = reconstruct(AcquisitionInfo(acq; extra_profiles = [swapped]), M(; kw..., calibration = :extra_profiles); verbosity = Silent())
+        @test err(x_swapped) > 1.5 * err(x)
+        # Task splitting asked for does not separate the slices from their profiles.
+        forced = reconstruct(acq, M(; kw..., calibration = :extra_profiles); verbosity = Silent(), disable_task_splitting = false)
+        @test unname(forced) ≈ unname(x)
+    end
+
+    # The SPIRiT kernel fitted on the profiles is the one fitted on the same lines in the k-space.
+    single = AcquisitionInfo(direct_acq(full[:, :, :, 1], lattice); extra_profiles = [calibration_group(1:1)])
+    @test Ristretto.spirit_kernel(single; calib_size = (32, 12), calibration = :extra_profiles) ≈
+        Ristretto.spirit_kernel(direct_acq(full[:, :, :, 1], regular_mask(Ny, 2, acs)); calib_size = (32, 12))
+    x_it = reconstruct(single, SPIRiT(; calib_size = (32, 12), maxit = 30, iterative = true, calibration = :extra_profiles); verbosity = Silent())
+    obj1 = obj[:, :, 1]
+    @test norm(abs.(unname(x_it))[obj1] .- 1) / sqrt(count(obj1)) < 0.05
+end
+
 @testitem "Partial Fourier methods: coil combination and band" tags = [:reconstruction, :acquisition, :gpu] setup = [SyntheticCoils, DirectMethodPhantom, GpuEnvSetup, GpuHelpers] begin
     using Ristretto
     using Ristretto: check_applicable
