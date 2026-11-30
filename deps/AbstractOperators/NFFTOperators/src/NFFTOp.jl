@@ -223,6 +223,7 @@ _plan_view(op::NFFTOp, ksp) = reshape(ksp, NFFT.size_out(op.plan))
 
 function mul!(ksp::AbstractArray, op::NFFTOp, img::AbstractArray)
     AbstractOperators.check(ksp, op, img)
+    _park_polyester(op)
     mul!(_plan_view(op, ksp), op.plan, img)
     return ksp
 end
@@ -235,9 +236,17 @@ function mul!(
     AbstractOperators.check(img, adjop, ksp)
     op = adjop.A
     _weight!(op, ksp)
+    _park_polyester(op)
     mul!(img, adjoint(op.plan), _plan_view(op, op.ksp_buffer))
     return img
 end
+
+# A threaded host plan starts its tasks with `Threads.@spawn`, which waits for Polyester workers
+# still spinning on the threads after a `@batch` (the threaded `dcf` weighting, or any kernel
+# before the transform); parking them first keeps that wait (about 0.2 ms) out of every transform.
+_park_polyester(op::NFFTOp{T, D, N, M, P, <:Array}) where {T, D, N, M, P} =
+    (op.threaded && Threads.nthreads() > 1 && quiesce_foreign_pools(); nothing)
+_park_polyester(::NFFTOp) = nothing
 
 function _weight!(op::NFFTOp{T, D, N, M, P, K}, ksp) where {T, D, N, M, P, K}
     # FastBroadcast takes equal axes only; a stack's dcf repeats along its batch axes.
