@@ -42,7 +42,7 @@ no host transfer. This is most of the library.
 `CrossEntropy`, `SumPositive`, `Linear`, `Maximum`, `IndBox`, `IndBallLinf`,
 `IndNonnegative`, `IndNonpositive`, `IndZero`, `IndFree`, `IndBinary`, `IndPoint`,
 `IndSimplex`, `IndBallL0`, `IndBallL1`, `IndBallL2`, `IndSphereL2`, `IndHalfspace`,
-`IndHyperslab`, `IndAffine` (dense), `Quadratic` (direct), `SumLargest`, and every calculus
+`IndHyperslab`, `IndAffine` (dense), `SumLargest`, and every calculus
 rule — `Conjugate`, `Postcompose`, `Precompose`, `PrecomposeDiagonal`, `Translate`, `Tilt`,
 `Regularize`, `MoreauEnvelope`, `DistL2`, `SqrDistL2`, `PointwiseMinimum`, `ReshapeInput`,
 `SeparableSum`, `SlicedSeparableSum`, `Sum` — whose tier is that of what they wrap.
@@ -77,13 +77,13 @@ says so, with a one-time warning per operator type, so the cliff is not somethin
 discover by profiling.
 
 `IndSOC`, `IndRotatedSOC`, `IndExpPrimal`, `IndExpDual`, `TotalVariation1D`, `LeastSquares`
-(direct), `IndGraph`, `IndPolyhedral`.
+(direct), `Quadratic` (direct), `IndGraph`, `IndPolyhedral`.
 
 Each is here for a concrete reason rather than for want of effort: `IndPolyhedral` calls
 into OSQP's C library; `IndSOC`, `IndExp` and `TotalVariation1D` are sequential in the
 length of a single problem with no independent blocks to spread over work-items; the direct
-`LeastSquares` and `IndGraph` hold a factorization computed once at construction, which a
-per-call conversion would destroy.
+`LeastSquares`, the direct `Quadratic` and `IndGraph` hold a factorization computed on the host,
+which a per-call conversion would destroy.
 
 For the cone projections this matters less than it looks. A single cone is a handful of
 scalars, and the realistic use is many cones at once through `SlicedSeparableSum`, where the

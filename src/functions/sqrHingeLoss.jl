@@ -103,7 +103,7 @@ function prox!(z, f::SqrHingeLoss, x, gamma)
             yk = fy[k]
             inactive = yk * x[k] >= 1
             r = 1 - yk * zk
-            inactive ? R(0) : r * r
+            inactive ? zero(r) : r * r
         end,
         x,
     )
