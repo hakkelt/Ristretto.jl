@@ -157,7 +157,10 @@ follows the sample axes. For an array, `coil_dim` names or indexes it; by defaul
 dimension 3 otherwise.
 
 `GeometricCompression` is defined for Cartesian k-space only, whose first axis is a fully sampled
-readout; a non-Cartesian acquisition, or named data with a `:sample` axis, throws.
+readout; a non-Cartesian acquisition, or named data with a `:sample` axis, throws. An acquisition
+whose readout is stored as a range of the encoded one (an asymmetric echo) gets one matrix per
+encoded readout position, fitted with the positions outside the range zero; `compress_coils`
+applies them the same way and keeps the stored range.
 
 For frames holding different numbers of samples (a [`PartitionedArray`](@ref), as `data` or as
 the acquisition's k-space) the matrix is computed from all frames, concatenated along their ragged
@@ -168,7 +171,12 @@ function coil_compression_matrix(
         method::CoilCompression = SVDCompression(),
     )
     _reject_noncartesian_gcc(acq, method)
-    return coil_compression_matrix(acq.kspace_data, n_virtual; method, coil_dim = _kspace_coil_dim(acq))
+    ksp = acq.kspace_data
+    if method isa GeometricCompression
+        # One matrix per position of the encoded readout, fitted with the unacquired positions zero.
+        ksp = _on_encoded_readout(ksp, _readout_positions(acq), acq.image_size[1])
+    end
+    return coil_compression_matrix(ksp, n_virtual; method, coil_dim = _kspace_coil_dim(acq))
 end
 
 _reject_noncartesian_gcc(acq::AcquisitionInfo, method) =
@@ -288,7 +296,11 @@ end
 function compress_coils(acq::AcquisitionInfo, C::AbstractArray)
     per_readout = ndims(C) == 3
     per_readout && _reject_noncartesian_gcc(acq, GeometricCompression())
-    compressed_ksp = compress_coils(acq.kspace_data, C; coil_dim = _kspace_coil_dim(acq), image_space = false)
+    compressed_ksp = if per_readout
+        _compress_stored_readout(acq.kspace_data, C, _readout_positions(acq); coil_dim = _kspace_coil_dim(acq))
+    else
+        compress_coils(acq.kspace_data, C; coil_dim = _kspace_coil_dim(acq))
+    end
     compressed_sens = if isnothing(acq.sensitivity_maps)
         nothing
     else
@@ -305,7 +317,8 @@ _compress_group(acq, g::ProfileGroup, C::AbstractMatrix) = _with_samples(g, comp
 # sample, and the same dwell time. The centre and the dwell time are compared where both sides
 # record them.
 function _compress_group(acq, g::ProfileGroup, C::AbstractArray)
-    nx = size(C, 3)
+    positions = _readout_positions(acq)
+    nx = length(positions)
     centre = _readout_centre(acq)
     dwell = get(header(acq), :sample_time_us, nothing)
     matches = size(g.samples, 1) == nx &&
@@ -323,17 +336,66 @@ function _compress_group(acq, g::ProfileGroup, C::AbstractArray)
             )
         )
     end
-    return _with_samples(g, compress_coils(g.samples, C; coil_dim = 2, image_space = false))
+    return _with_samples(g, _compress_stored_readout(g.samples, C, positions; coil_dim = 2))
+end
+
+# The positions of the stored k-space readout in the encoded one, to which the matrices of a
+# per-readout compression belong: all of them, or the range the subsampling of the first axis gives.
+function _readout_positions(acq::CartesianAcquisitionInfo)
+    nkx = acq.image_size[1]
+    spec = _readout_spec(acq.subsampling)
+    spec isa Colon && return 1:nkx
+    spec isa AbstractUnitRange && return UnitRange{Int}(spec)
+    what = isnothing(spec) ? "differs between the frames" : "is a $(summary(spec))"
+    throw(ArgumentError("GeometricCompression needs the k-space readout stored whole or as one contiguous range of the encoded readout, but the subsampling of the first k-space axis $what; use SVDCompression"))
+end
+
+# `data` with its readout (first axis), stored at `positions` of an `nkx`-sample encoded readout,
+# placed there with zeros around it.
+function _on_encoded_readout(data::AbstractArray, positions, nkx)
+    positions == 1:nkx && return data
+    raw = _adapt_any(Array, unname(data))
+    full = zeros(eltype(raw), (Int(nkx), Base.tail(size(raw))...))
+    selectdim(full, 1, positions) .= raw
+    return data isa NamedDimsArray ? NamedDimsArray{dimnames(data)}(full) : full
+end
+function _on_encoded_readout(data::PartitionedArray, positions, nkx)
+    positions == 1:nkx && return data
+    return PartitionedArray(map(p -> _on_encoded_readout(p, positions, nkx), parts(data)), ragged_dim(data), data.dimnames)
+end
+
+# Per-readout compression of k-space whose readout is stored at `positions` of the encoded readout
+# the matrices `C` belong to: compressed on the encoded readout, zero where nothing was acquired,
+# and cut back to the stored positions.
+function _compress_stored_readout(data, C, positions; coil_dim)
+    nkx = size(C, 3)
+    positions == 1:nkx && return compress_coils(data, C; coil_dim, image_space = false)
+    data isa PartitionedArray && return PartitionedArray(
+        map(p -> _compress_stored_readout(p, C, positions; coil_dim), parts(data)), ragged_dim(data), data.dimnames
+    )
+    comp = compress_coils(_on_encoded_readout(data, positions, nkx), C; coil_dim, image_space = false)
+    cut = copy(selectdim(unname(comp), 1, positions))
+    return _to_storage_of(data, data isa NamedDimsArray ? NamedDimsArray{dimnames(data)}(cut) : cut)
 end
 
 # The 0-based sample of the k-space readout at the k-space centre, when the subsampling says where
 # the stored readout lies in the encoded one.
 function _readout_centre(acq::CartesianAcquisitionInfo)
     nkx = acq.image_size[1]
-    spec = isnothing(acq.subsampling) ? Colon() : first(_normalize_subsampling(acq.subsampling))
+    spec = _readout_spec(acq.subsampling)
     spec isa Colon && return nkx ÷ 2
     spec isa AbstractUnitRange && return nkx ÷ 2 + 1 - first(spec)
     return nothing
+end
+
+# The subsampling of the first k-space axis, the readout: from the one spec, or from the specs of
+# every frame when they agree; `nothing` when they differ.
+_readout_spec(::Nothing) = Colon()
+function _readout_spec(subsampling)
+    spec = first(_normalize_subsampling(subsampling))
+    spec isa Tuple || return spec
+    specs = unique(first(_normalize_subsampling(s)) for s in subsampling)
+    return length(specs) == 1 ? only(specs) : nothing
 end
 _readout_centre(acq) = nothing
 

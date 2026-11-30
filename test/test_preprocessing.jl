@@ -764,6 +764,22 @@ end
         @test_throws "SVDCompression()" compress_coils(acq, 2; method = GeometricCompression())
         shifted = ProfileGroup(:calibration, calibration.samples; center_sample = 3)
         @test_throws "centre sample 3" compress_coils(AcquisitionInfo(acq; extra_profiles = [shifted]), 2; method = GeometricCompression())
+
+        # A readout stored as a range of the encoded one (asymmetric echo) is compressed on the
+        # encoded readout with zeros outside the range, so the matrices also fit the maps.
+        stored = 4:Nx
+        asym = CartesianAcquisitionInfo(
+            NamedDimsArray{(:kx, :ky, :coil)}(ksp[stored, :, :]); is3D = false, image_size = (Nx, Ny),
+            subsampling = (stored, :), sensitivity_maps = sens,
+        )
+        @test size(coil_compression_matrix(asym, 2; method = GeometricCompression())) == (2, Nc, Nx)
+        asym_c = compress_coils(asym, 2; method = GeometricCompression())
+        @test size(asym_c.kspace_data) == (length(stored), Ny, 2)
+        @test size(asym_c.sensitivity_maps) == (Nx, Ny, 2)
+        zero_filled = zeros(ComplexF32, Nx, Ny, Nc)
+        zero_filled[stored, :, :] = ksp[stored, :, :]
+        full_c = compress_coils(CartesianAcquisitionInfo(NamedDimsArray{(:kx, :ky, :coil)}(zero_filled); is3D = false), 2; method = GeometricCompression())
+        @test unname(asym_c.kspace_data) ≈ unname(full_c.kspace_data)[stored, :, :]
     end
 
     @testset "sensitivity estimation from calibration profiles" begin
