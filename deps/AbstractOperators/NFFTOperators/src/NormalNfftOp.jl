@@ -49,9 +49,12 @@ function mul!(y::AbstractArray, op::NfftNormalOp, x::AbstractArray)
     return y
 end
 
-# `x` and `y` are in the layout with the image axes first, `(image..., stack...)`; `buf` is the
-# stack on the twice-oversampled grid, and `λ` the kernel of each frame, broadcast over the rest
-# of the stack. The inverse FFT is unnormalized, its `1/length` folded into `λ`.
+# `x` and `y` are in the layout with the image axes first, `(image..., stack...)`, and `λ` is the
+# kernel of each frame, broadcast over the rest of the stack. The inverse FFT is unnormalized, its
+# `1/length` folded into `λ`.
+#
+# On a device, `buf` is the whole stack on the twice-oversampled grid and each step is one
+# transform or broadcast over it.
 function _mul!(y, op::NfftNormalOp, x)
     op.buf .= 0
     op.buf[CartesianIndices(x)] .= x
@@ -62,15 +65,57 @@ function _mul!(y, op::NfftNormalOp, x)
     return y
 end
 
-# In-place FFT plans along the axes `1:D` of `buf`, forward and unnormalized backward: FFTL on the
-# host (one plan per operator, as an FFTL plan owns its work buffers), the device's FFT library
-# through AbstractFFTs in the GPU extension.
-_embedding_fft_plans(buf::Array, D, threaded) =
-    (FFTL.plan_fft!(buf, 1:D; threads = _fft_threads(threaded)), FFTL.plan_bfft!(buf, 1:D; threads = _fft_threads(threaded)))
+# On the host, `buf` holds one slice buffer on the twice-oversampled grid per task, and
+# `fftplan`/`ifftplan` a single-threaded plan on each. The stack is done one slice at a time, so a
+# slice stays in cache through all six steps; a pass of each step over the whole stack is bound
+# by memory bandwidth and costs several times the FFTs.
+function _mul!(y, op::NfftNormalOp{N, T, <:Vector{<:Array}}, x) where {N, T}
+    D = ndims(first(op.buf))
+    img = size(x)[1:D]
+    xs = reshape(x, img..., :)
+    ys = reshape(y, img..., :)
+    λs = reshape(op.λ, size(op.λ)[1:D]..., :)
+    per_frame = size(xs, D + 1) ÷ size(λs, D + 1)
+    ntask = length(op.buf)
+    @budgeted_threads threads = (op.threaded && ntask > 1) for t in 1:ntask
+        _slices!(ys, op, xs, λs, per_frame, t, ntask)
+    end
+    return y
+end
+
+function _slices!(ys, op, xs, λs, per_frame, t, ntask)
+    buf, fwd, bwd = op.buf[t], op.fftplan[t], op.ifftplan[t]
+    D = ndims(buf)
+    inner = CartesianIndices(size(xs)[1:D])
+    for s in t:ntask:size(xs, D + 1)
+        fill!(buf, 0)
+        buf[inner] .= selectdim(xs, D + 1, s)
+        fwd * buf
+        buf .*= selectdim(λs, D + 1, (s - 1) ÷ per_frame + 1)
+        bwd * buf
+        selectdim(ys, D + 1, s) .= view(buf, inner)
+    end
+    return nothing
+end
+
+# The buffers and in-place FFT plans along the axes `1:D` of the normal operator, forward and
+# unnormalized backward: on the host, a slice buffer and single-threaded FFTL plans per task (an
+# FFTL plan owns its work buffers); on a device, the whole stack and the device's FFT library
+# (`_embedding_fft_plans`, in the GPU extension).
+function _normal_workspace(ksp_buffer::Array, shape_ext, stack, D, threaded)
+    ntask = threaded ? max(1, min(Threads.nthreads(), prod(stack; init = 1))) : 1
+    bufs = [fill!(similar(ksp_buffer, shape_ext), 0) for _ in 1:ntask]
+    return bufs, [FFTL.plan_fft!(b, 1:D; threads = 1) for b in bufs], [FFTL.plan_bfft!(b, 1:D; threads = 1) for b in bufs]
+end
+function _normal_workspace(ksp_buffer::AbstractArray, shape_ext, stack, D, threaded)
+    buf = fill!(similar(ksp_buffer, (shape_ext..., stack...)), 0)
+    return (buf, _embedding_fft_plans(buf, D, threaded)...)
+end
+function _embedding_fft_plans end
 _fft_threads(threaded) = threaded ? Threads.nthreads() : 1
 
-# The normal operator owns FFT plans and a buffer of the whole stack on the twice-oversampled
-# grid; it is built on the first request and returned to every later one.
+# The normal operator owns its FFT plans and buffers on the twice-oversampled grid; it is built on
+# the first request and returned to every later one.
 AbstractOperators.has_optimized_normalop(::NFFTOp) = true
 function AbstractOperators.get_normal_op(op::NFFTOp)
     cached = op.normal_op[]
@@ -88,9 +133,7 @@ function _get_normal_op(op::NFFTOp{T, D, N}) where {T, D, N}
     frame_size = op.dim_in[(end - op.nframe + 1):end]
     λ = _toeplitz_kernel(op, shape_ext, _nframes(op))
     λ = reshape(λ, shape_ext..., map(_ -> 1, stack[1:(end - op.nframe)])..., frame_size...)
-    buf = similar(op.ksp_buffer, (shape_ext..., stack...))
-    fftplan, ifftplan = _embedding_fft_plans(buf, D, op.threaded)
-    fill!(buf, 0)
+    buf, fftplan, ifftplan = _normal_workspace(op.ksp_buffer, shape_ext, stack, D, op.threaded)
     # batch axes before the image axes: the stack is permuted to put the image axes first
     permuted = first(op.dims) > 1
     xbuf = permuted ? similar(op.ksp_buffer, (shape..., stack...)) : nothing
