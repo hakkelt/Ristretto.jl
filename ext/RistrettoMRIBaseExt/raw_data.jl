@@ -319,7 +319,7 @@ function _cartesian_acquisition_info(raw::RawAcquisitionData; sensitivity_maps =
         # "not recorded", and it is indistinguishable from an echo genuinely at the first sample.
         # Only the reading that cannot be true is discarded: if placing the echo at sample 0 puts
         # the readout outside the encoded matrix, assume a symmetric readout instead.
-        center_sample = length(rows) ÷ 2
+        center_sample = pre + length(rows) ÷ 2
         row_offset = nkx ÷ 2 - center_sample
         kx_lo, kx_hi = first(rows) + row_offset, last(rows) + row_offset
         @warn "This ISMRMRD file records no echo position (`center_sample = 0` in every " *

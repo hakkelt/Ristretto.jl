@@ -156,6 +156,16 @@ end
         @test size(info.kspace_data) == (4, 4, 1)
         @test isnothing(info.subsampling)
 
+        # The symmetric readout is the one left after the discarded samples.
+        trimmed = Profile[
+            make_profile(ComplexF32[i + 0im for i in 1:6, c in 1:1]; step1, center_sample = 0, discard_pre = 2)
+                for step1 in 0:3
+        ]
+        raw_trimmed = make_raw(trimmed; encoded_size = (4, 4, 1), lim1 = Limit(0, 3, 2))
+        info_trimmed = @test_logs (:warn, r"records no echo position") AcquisitionInfo(raw_trimmed)
+        @test isnothing(info_trimmed.subsampling)
+        @test unname(info_trimmed.kspace_data)[:, 1, 1] == ComplexF32.(3:6)
+
         # A `center_sample = 0` that *is* consistent with the encoded matrix is left alone: here
         # the four acquired samples sit at the start of an 8-sample readout axis.
         edge = Profile[
