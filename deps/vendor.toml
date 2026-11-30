@@ -721,6 +721,14 @@ branch = "fix/pogm-gradient-restart"
 parent = "feat/lipschitz-safeguard"
 pr = "hakkelt/ProximalAlgorithms.jl#21"
 
+# Backtracking tests a step that fails on values once more on gradients (convex `f`), so a value
+# that is rounding noise near the solution no longer shrinks γ without bound. `master` owns the
+# code and is frozen.
+[[ProximalAlgorithms.stack]]
+branch = "fix/backtracking-approximate-descent"
+parent = "master"
+pr = "hakkelt/ProximalAlgorithms.jl#23"
+
 # Compat only: RecursiveArrayTools 4, which a stack with KernelAbstractions 0.10 resolves to.
 # `master` owns the line and is frozen.
 [[ProximalAlgorithms.stack]]
