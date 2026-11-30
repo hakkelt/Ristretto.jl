@@ -95,8 +95,8 @@ same λ means the same thing whether or not the reconstruction is split.
   spatial axis, so `block_size = 8` on `(n, n, 1, nt)` becomes `(8, 8, 8)` and fails; give a tuple such
   as `(8, 8, 1)` or point `coil_dim` at that axis.
 - With a shifted grid the blocks must divide the spatial size. `shift = :random` changes the objective
-  at every proximal evaluation, so use it only with ISTA, FISTA or ADMM. A lone LLR term otherwise selects
-  POGM automatically, so pass `algorithm` explicitly.
+  at every proximal evaluation, so use it only with ISTA, FISTA or ADMM. `IterativeReconstruction` refuses
+  POGM with it, the default algorithm tuple included, so pass `algorithm` explicitly.
 - The cost is one SVD of a `(∏ block_size) × n_frames` matrix per block and iteration.
 - The LLR prox forms Gram matrices in the working precision (Float32), which puts it about 6e-5 away
   from an exact singular value thresholding (measured in a research project, not checked in the

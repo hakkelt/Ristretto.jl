@@ -221,7 +221,7 @@ convergence rate twice as tight as FISTA's is wanted.
 **Cons:**
 - ❌ Only one regularizer, same as FISTA
 - ❌ Requires Lipschitz constant (usually auto-estimated)
-- ❌ The adaptive restart compares objective values between iterations, so a term whose objective changes from one iteration to the next (`LocallyLowRank(; shift = :random)`) can trigger needless restarts and step reductions; use `FISTA` there
+- ❌ Momentum and restart assume one objective throughout, so `IterativeReconstruction` refuses POGM with a term whose objective changes from one iteration to the next (`LocallyLowRank(; shift = :random)`); use `FISTA` there
 
 **Example:**
 ```@example algorithms

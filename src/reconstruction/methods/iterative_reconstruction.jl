@@ -101,6 +101,7 @@ struct IterativeReconstruction{R <: Tuple, A, F <: DataFidelity, M <: Union{Noth
             on_iteration::C = nothing,
         ) where {F <: DataFidelity, C}
         _validate_regularization(regularization)
+        _check_stationary_objective(regularization, algorithm)
         @argcheck signal_model isa Union{Nothing, SignalModel} "signal_model must be a SignalModel or nothing, got a $(typeof(signal_model))"
         return new{typeof(regularization), typeof(algorithm), F, typeof(signal_model), C}(
             regularization,
@@ -122,6 +123,28 @@ function _validate_regularization(regs::Tuple)
         throw(ArgumentError("Cannot mix bare regularization terms with `Component`s; wrap loose regularization terms in a `Component`."))
     end
     return regs
+end
+
+# A term whose objective is redrawn between iterations: a block grid shifted at random.
+_moves_objective(::Regularization) = false
+_moves_objective(reg::Union{LocallyLowRank, MultiScaleLowRank}) = reg.shift === :random
+_moves_objective(c::Component) = any(_moves_objective, c.regularizations)
+
+_is_pogm(::Any) = false
+_is_pogm(::ProximalAlgorithms.IterativeAlgorithm{<:ProximalAlgorithms.POGMIteration}) = true
+_is_pogm(algs::Tuple) = any(_is_pogm, algs)
+
+# POGM's momentum and its restart test compare iterates of one objective; with a block grid that
+# moves every iteration they restart and shorten the step for no reason.
+function _check_stationary_objective(regs::Tuple, algorithm)
+    (any(_moves_objective, regs) && _is_pogm(algorithm)) || return nothing
+    throw(
+        ArgumentError(
+            "a low-rank term with `shift = :random` changes the objective at every iteration, which POGM " *
+                "cannot handle$(algorithm isa Tuple ? " (POGM is among the default algorithms)" : ""); pass " *
+                "`algorithm = FISTA()` (or `ISTA()`, `ADMM()`), or use `shift = :none` or `shift = :fixed`"
+        )
+    )
 end
 
 # `maxit` and `reltol` left out of a constructor call: the algorithm's own value when it sets one,

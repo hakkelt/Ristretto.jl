@@ -533,6 +533,19 @@ end
     end
 end
 
+@testitem "POGM is refused with a randomly shifted block grid" tags = [:regularization, :reconstruction] begin
+    using Ristretto
+    llr = LocallyLowRank(0.1; block_size = 4, time_dim = 3, shift = :random)
+    mslr = MultiScaleLowRank(0.1; block_sizes = (2, 4), time_dim = 3, shift = :random)
+    for reg in (llr, mslr)
+        @test_throws "pass `algorithm = FISTA()`" IterativeReconstruction(reg; algorithm = POGM())
+        @test_throws "POGM is among the default algorithms" IterativeReconstruction(reg)
+        @test_throws "POGM" IterativeReconstruction(Component(:lowrank, reg); algorithm = POGM())
+        @test IterativeReconstruction(reg; algorithm = FISTA()).algorithm isa typeof(FISTA())
+    end
+    @test IterativeReconstruction(LocallyLowRank(0.1; block_size = 4, shift = :fixed); algorithm = POGM()) isa IterativeReconstruction
+end
+
 @testitem "MultiScaleLowRank weights are checked on construction" tags = [:regularization] begin
     @test_throws "weights must be non-negative" MultiScaleLowRank(0.1; block_sizes = (2, 4), weights = (1.5, -0.5))
     @test_throws "weights must sum to 1" MultiScaleLowRank(0.1; block_sizes = (2, 4), weights = (0.5, 0.6))

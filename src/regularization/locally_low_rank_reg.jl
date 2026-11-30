@@ -249,7 +249,8 @@ non-overlapping spatial blocks, and the nuclear norm of the Casorati matrix of e
   problem at every step: use it only with `ISTA`, `FISTA` or `ADMM`. Line-search algorithms (`PANOC`,
   `PANOCplus`, `ZeroFPR`) compare objective values across iterations, and so does the adaptive restart of
   `POGM`, the default algorithm. On a moving objective the line searches can stall or fail, and POGM may
-  restart and shorten its step for no reason, so pass `algorithm` explicitly. `shift=:fixed` keeps a single grid — the objective stays stationary and every algorithm remains
+  restart and shorten its step for no reason, so `IterativeReconstruction` refuses POGM, the default
+  algorithms included, with this term: pass `algorithm` explicitly. `shift=:fixed` keeps a single grid — the objective stays stationary and every algorithm remains
   valid — but merely moves the artifacts instead of removing them; it is mostly useful for averaging over
   independent runs.
 - Coil images without sensitivity maps are the same object weighted by smooth coil sensitivities, so within
