@@ -523,63 +523,19 @@ end
 # values are first multiplied by exp(i (ψx cos θ + ψy sin θ)), the per-spoke phase of gradient-
 # induced B0 eddy currents (Moussavi et al. 2014), fitted alongside S.
 function _refine_ring(S0, pairs, Q, angles, xs, P, N, phase::Bool; iters = 30)
-    nch = size(P, 3)
     ω = (-2π / N) .* xs
     Pc = permutedims(P, (1, 3, 2))  # one spoke's profiles contiguous
-    # Value (or, with `slope`, derivative) of spoke s at nominal position v, every channel.
-    function profile(s, v; slope = false)
-        e = [cis(ω[k] * v) for k in eachindex(xs)]
-        out = Vector{ComplexF64}(undef, nch)
-        @inbounds for c in 1:nch
-            acc = zero(ComplexF64)
-            for k in eachindex(xs)
-                acc += slope ? im * ω[k] * Pc[k, c, s] * e[k] : Pc[k, c, s] * e[k]
-            end
-            out[c] = acc
-        end
-        return out
-    end
-    np = phase ? 5 : 3
-    rot(s, x) = phase ? cis(x[4] * cos(angles[s]) + x[5] * sin(angles[s])) : one(ComplexF64)
-    function residual(x)
-        res = Vector{ComplexF64}(undef, length(pairs) * nch)
-        @budgeted_threads threads = length(pairs) > 1 for p in eachindex(pairs)
-            i, j = pairs[p]
-            ui, uj = _intersection(Q[p], x)
-            res[((p - 1) * nch + 1):(p * nch)] .= rot(i, x) .* profile(i, ui) .- rot(j, x) .* profile(j, uj)
-        end
-        return res
-    end
-    function jacobian(x, nr)
-        J = zeros(ComplexF64, nr, np)
-        @budgeted_threads threads = length(pairs) > 1 for p in eachindex(pairs)
-            i, j = pairs[p]
-            q = Q[p]
-            ui, uj = _intersection(q, x)
-            rows = ((p - 1) * nch + 1):(p * nch)
-            gi, gj = rot(i, x), rot(j, x)
-            si, sj = gi .* profile(i, ui; slope = true), gj .* profile(j, uj; slope = true)
-            for t in 1:3
-                J[rows, t] .= si .* q[t] .- sj .* q[3 + t]
-            end
-            if phase
-                fi, fj = gi .* profile(i, ui), gj .* profile(j, uj)
-                J[rows, 4] .= im .* (cos(angles[i]) .* fi .- cos(angles[j]) .* fj)
-                J[rows, 5] .= im .* (sin(angles[i]) .* fi .- sin(angles[j]) .* fj)
-            end
-        end
-        return J
-    end
+    ring = (; pairs, Q, angles, ω, Pc, phase)
     x = phase ? [S0; 0.0; 0.0] : collect(float.(S0))
-    r = residual(x)
+    r = _ring_residual(ring, x)
     cost = sum(abs2, r)
     for _ in 1:iters
-        J = jacobian(x, length(r))
+        J = _ring_jacobian(ring, x, length(r))
         Δ = -([real(J); imag(J)] \ [real(r); imag(r)])
         t = 1.0
         while t > 1.0e-3
             xnew = x + t * Δ
-            rnew = residual(xnew)
+            rnew = _ring_residual(ring, xnew)
             if sum(abs2, rnew) < cost
                 x, r, cost = xnew, rnew, sum(abs2, rnew)
                 break
@@ -589,6 +545,60 @@ function _refine_ring(S0, pairs, Q, angles, xs, P, N, phase::Bool; iters = 30)
         (t <= 1.0e-3 || maximum(abs, t * Δ) < 1.0e-6) && break
     end
     return x[1:3]
+end
+
+# Value (or, with `slope`, derivative) of spoke s at nominal position v, every channel.
+function _ring_profile(ring, s, v; slope = false)
+    (; ω, Pc) = ring
+    nch = size(Pc, 2)
+    e = [cis(ω[k] * v) for k in eachindex(ω)]
+    out = Vector{ComplexF64}(undef, nch)
+    @inbounds for c in 1:nch
+        acc = zero(ComplexF64)
+        for k in eachindex(ω)
+            acc += slope ? im * ω[k] * Pc[k, c, s] * e[k] : Pc[k, c, s] * e[k]
+        end
+        out[c] = acc
+    end
+    return out
+end
+
+# The eddy-current phase factor of spoke s at parameters x (one without `phase`).
+_ring_rotation(ring, s, x) = ring.phase ? cis(x[4] * cos(ring.angles[s]) + x[5] * sin(ring.angles[s])) : one(ComplexF64)
+
+function _ring_residual(ring, x)
+    (; pairs, Q, Pc) = ring
+    nch = size(Pc, 2)
+    res = Vector{ComplexF64}(undef, length(pairs) * nch)
+    @budgeted_threads threads = length(pairs) > 1 for p in eachindex(pairs)
+        i, j = pairs[p]
+        ui, uj = _intersection(Q[p], x)
+        res[((p - 1) * nch + 1):(p * nch)] .= _ring_rotation(ring, i, x) .* _ring_profile(ring, i, ui) .- _ring_rotation(ring, j, x) .* _ring_profile(ring, j, uj)
+    end
+    return res
+end
+
+function _ring_jacobian(ring, x, nr)
+    (; pairs, Q, angles, Pc, phase) = ring
+    nch = size(Pc, 2)
+    J = zeros(ComplexF64, nr, phase ? 5 : 3)
+    @budgeted_threads threads = length(pairs) > 1 for p in eachindex(pairs)
+        i, j = pairs[p]
+        q = Q[p]
+        ui, uj = _intersection(q, x)
+        rows = ((p - 1) * nch + 1):(p * nch)
+        gi, gj = _ring_rotation(ring, i, x), _ring_rotation(ring, j, x)
+        si, sj = gi .* _ring_profile(ring, i, ui; slope = true), gj .* _ring_profile(ring, j, uj; slope = true)
+        for t in 1:3
+            J[rows, t] .= si .* q[t] .- sj .* q[3 + t]
+        end
+        if phase
+            fi, fj = gi .* _ring_profile(ring, i, ui), gj .* _ring_profile(ring, j, uj)
+            J[rows, 4] .= im .* (cos(angles[i]) .* fi .- cos(angles[j]) .* fj)
+            J[rows, 5] .= im .* (sin(angles[i]) .* fi .- sin(angles[j]) .* fj)
+        end
+    end
+    return J
 end
 
 function _apply_gradient_delays(traj::AbstractArray, delays::NamedTuple)

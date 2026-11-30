@@ -44,50 +44,14 @@ function _iterative_reconstruct_core(
     # `prior.L` lets a caller that already estimated `‖𝒜‖` for the warm start
     # (`_direct_reconstruct`/`_direct_reconstruct_components`) hand it in instead of paying for
     # `estimate_opnorm` a second time here.
-    L = should_estimate_L ?
-        (isnothing(prior.L) ? _operator_norm_for_stepsize(𝒜, method, config) : prior.L) :
-        nothing
+    L = should_estimate_L ? _stepsize_opnorm(𝒜, method, config, prior) : nothing
     @printing_step "Reconstructing image" config begin
         verbose, freq, display = solver_output(config.verbosity, _iteration_limit(method, selected_algorithm))
-        # The algorithm's own `maxit`/`tol` apply when it sets them or the method defers to them
-        # (`nothing`): the corresponding keyword is then left out of the `solve` call entirely,
-        # because `ProximalAlgorithms.override_parameters` merges what is passed here *last* and
-        # would otherwise overwrite e.g. `algorithm = FISTA(maxit = 500)`.
-        ϵ = eps(real(eltype(_first_x0(x₀_or_x₀s))))
-        solver_kwargs = (; freq, verbose, display)
-        if !isnothing(method.maxit) && !_algorithm_sets(selected_algorithm, :maxit)
-            solver_kwargs = (; solver_kwargs..., maxit = method.maxit)
-        end
-        if _uses_method_reltol(method, selected_algorithm)
-            # Ristretto's `reltol` is relative to the initial estimate; ProximalAlgorithms' `tol` is
-            # absolute, and this is where the one is turned into the other. `reltol = 0` runs
-            # `maxit` iterations even past an exact fixed point, which one step reaches when
-            # `𝒜ᴴ𝒜` is a multiple of the identity. A Krylov solver is the exception: its
-            # recurrence divides by the residual norm, so it still stops at an exact solution.
-            stop = if method.reltol == 0 && !_is_krylov_solver(selected_algorithm)
-                (_, _) -> false
-            else
-                tol = method.reltol == 0 ? 0 : max(ϵ * 10, method.reltol * _max_abs(x₀_or_x₀s))
-                (iter, state) -> ProximalAlgorithms.default_stopping_criterion(tol, iter, state)
-            end
-            solver_kwargs = (; solver_kwargs..., stop)
-        end
-        # For n variables sharing the same operator 𝒜, the data term is ‖𝒜*(x₁+…+xₙ) - y‖², whose
-        # gradient has Lipschitz constant ‖[𝒜 … 𝒜]‖² = n‖𝒜‖², since ‖[𝒜 … 𝒜]‖ = √n‖𝒜‖. A smooth
-        # regularization term lands in the same smooth part, so its own constant is added on top.
-        # When the norm was not estimated, the algorithm carries its own constant or reads none.
         R_type = real(eltype(_first_x0(x₀_or_x₀s)))
-        Lf = should_estimate_L ?
-            R_type(_n_vars(vars) * L^2 + _smooth_regularization_lipschitz(model, method.fidelity)) :
-            nothing
-        algorithm = patch_algorithm_with_default_values(selected_algorithm, Lf; eltype_real = R_type)
-        if should_estimate_L && _certified_opnorm(𝒜, method)
-            algorithm = _without_lipschitz_safeguard(algorithm)
-        end
-        # The step sizes that go with a preconditioned data term (`_ChambollePockPreconditioner`).
-        if !isnothing(preconditioner) && !isnothing(preconditioner.steps)
-            algorithm = ProximalAlgorithms.override_parameters(algorithm; preconditioner.steps...)
-        end
+        solver_kwargs = _solver_kwargs(method, selected_algorithm, x₀_or_x₀s, (; freq, verbose, display))
+        algorithm = _algorithm_with_step_size(
+            selected_algorithm, 𝒜, method, model, vars, L, preconditioner; eltype_real = R_type,
+        )
         algorithm = _scale_admm_penalty(
             algorithm, 𝒜, acq_data, isnothing(L) ? prior.L : L, method, config;
             eltype_real = R_type, curvature = prior.curvature,
@@ -106,39 +70,7 @@ function _iterative_reconstruct_core(
             )
             solver_kwargs = (; solver_kwargs..., hook)
         end
-        try
-            # BLAS is narrowed for the duration; nothing else is.
-            #
-            # Whether a *kernel* should thread is the operator's own call, made per input by
-            # `AbstractOperators.threading_threshold` and `ProximalOperators.should_thread`, so
-            # this scope leaves FFTW, NFFT and Polyester alone and lets them decide. BLAS is the
-            # one pool with no such policy: an iterative solve drives it almost entirely through
-            # level-1 calls on one work item, which are memory-bandwidth-bound and gain nothing
-            # from a thread team, while each call still pays to start one. Narrowing any other
-            # pool would serialise the kernels that do gain from threads.
-            #
-            # The narrowing is a soft default, not a hard limit, so the calls that are worth
-            # threading take BLAS back for themselves: a large factorization
-            # (`ProximalOperators.with_factorization_threads`, and the per-block SVDs of the
-            # low-rank family through it), a large `gemm` (`AbstractOperators.BLAS3_THREAD_WORK`)
-            # and a large CG step (`ProximalAlgorithms.CG_BLAS_THREAD_BYTES`).
-            with_serial_blas() do
-                solve(model, algorithm; solver_kwargs...)
-            end
-        catch e
-            if e isa ErrorException && occursin("cannot parse this problem for solver", e.msg)
-                reg_types = map(typeof, ensure_tuple(method.regularization))
-                throw(
-                    ArgumentError(
-                        "Cannot parse problem for algorithm $(typeof(algorithm)). " *
-                            "Data fidelity: $(typeof(method.fidelity)), Regularization: $(reg_types). " *
-                            "Check that the objective satisfies the solver assumptions."
-                    )
-                )
-            else
-                rethrow(e)
-            end
-        end
+        _solve_explaining_parse_errors(model, algorithm, solver_kwargs, method)
         # Read the solution from the image variable(s) themselves: once a regularization contributes
         # auxiliary variables (e.g. total generalized variation), the solver returns them alongside the
         # image and its ordering is not something to depend on.
@@ -150,6 +82,114 @@ function _iterative_reconstruct_core(
         end
     end
     return x
+end
+
+# `prior.L` when the caller already estimated `‖𝒜‖`, else a fresh estimate.
+_stepsize_opnorm(𝒜, method, config, prior) =
+    isnothing(prior.L) ? _operator_norm_for_stepsize(𝒜, method, config) : prior.L
+
+"""
+    _solver_kwargs(method, algorithm, x₀_or_x₀s, output_kwargs) -> NamedTuple
+
+The keywords passed to `solve`: `output_kwargs` (`freq`, `verbose`, `display`), then `maxit` and
+`stop` from the method. The algorithm's own `maxit`/`tol` apply when it sets them or the method
+defers to them (`nothing`): the corresponding keyword is then left out of the `solve` call
+entirely, because `ProximalAlgorithms.override_parameters` merges what is passed here *last* and
+would otherwise overwrite e.g. `algorithm = FISTA(maxit = 500)`.
+"""
+function _solver_kwargs(method, algorithm, x₀_or_x₀s, output_kwargs)
+    solver_kwargs = output_kwargs
+    if !isnothing(method.maxit) && !_algorithm_sets(algorithm, :maxit)
+        solver_kwargs = (; solver_kwargs..., maxit = method.maxit)
+    end
+    if _uses_method_reltol(method, algorithm)
+        stop = _reltol_stopping_criterion(method, algorithm, x₀_or_x₀s)
+        solver_kwargs = (; solver_kwargs..., stop)
+    end
+    return solver_kwargs
+end
+
+# Ristretto's `reltol` is relative to the initial estimate; ProximalAlgorithms' `tol` is
+# absolute, and this is where the one is turned into the other. `reltol = 0` runs
+# `maxit` iterations even past an exact fixed point, which one step reaches when
+# `𝒜ᴴ𝒜` is a multiple of the identity. A Krylov solver is the exception: its
+# recurrence divides by the residual norm, so it still stops at an exact solution.
+function _reltol_stopping_criterion(method, algorithm, x₀_or_x₀s)
+    method.reltol == 0 && !_is_krylov_solver(algorithm) && return (_, _) -> false
+    ϵ = eps(real(eltype(_first_x0(x₀_or_x₀s))))
+    tol = method.reltol == 0 ? 0 : max(ϵ * 10, method.reltol * _max_abs(x₀_or_x₀s))
+    return (iter, state) -> ProximalAlgorithms.default_stopping_criterion(tol, iter, state)
+end
+
+"""
+    _algorithm_with_step_size(algorithm, 𝒜, method, model, vars, L, preconditioner; eltype_real) -> algorithm
+
+`algorithm` with its default parameters filled in from the step-size constant `Lf`, the
+Lipschitz safeguard dropped when `‖𝒜‖` is certified, and a preconditioner's step sizes applied.
+`L` is `‖𝒜‖`, or `nothing` when it was not estimated.
+
+For n variables sharing the same operator 𝒜, the data term is ‖𝒜*(x₁+…+xₙ) - y‖², whose
+gradient has Lipschitz constant ‖[𝒜 … 𝒜]‖² = n‖𝒜‖², since ‖[𝒜 … 𝒜]‖ = √n‖𝒜‖. A smooth
+regularization term lands in the same smooth part, so its own constant is added on top.
+When the norm was not estimated, the algorithm carries its own constant or reads none.
+"""
+function _algorithm_with_step_size(algorithm, 𝒜, method, model, vars, L, preconditioner; eltype_real)
+    Lf = isnothing(L) ? nothing :
+        eltype_real(_n_vars(vars) * L^2 + _smooth_regularization_lipschitz(model, method.fidelity))
+    algorithm = patch_algorithm_with_default_values(algorithm, Lf; eltype_real)
+    if !isnothing(L) && _certified_opnorm(𝒜, method)
+        algorithm = _without_lipschitz_safeguard(algorithm)
+    end
+    # The step sizes that go with a preconditioned data term (`_ChambollePockPreconditioner`).
+    if !isnothing(preconditioner) && !isnothing(preconditioner.steps)
+        algorithm = ProximalAlgorithms.override_parameters(algorithm; preconditioner.steps...)
+    end
+    return algorithm
+end
+
+"""
+    _solve_explaining_parse_errors(model, algorithm, solver_kwargs, method)
+
+`solve(model, algorithm; solver_kwargs...)` under a serial-BLAS scope, turning the parser's
+"cannot parse this problem for solver" error into an `ArgumentError` that names the data
+fidelity and regularization types.
+
+BLAS is narrowed for the duration; nothing else is.
+
+Whether a *kernel* should thread is the operator's own call, made per input by
+`AbstractOperators.threading_threshold` and `ProximalOperators.should_thread`, so
+this scope leaves FFTW, NFFT and Polyester alone and lets them decide. BLAS is the
+one pool with no such policy: an iterative solve drives it almost entirely through
+level-1 calls on one work item, which are memory-bandwidth-bound and gain nothing
+from a thread team, while each call still pays to start one. Narrowing any other
+pool would serialise the kernels that do gain from threads.
+
+The narrowing is a soft default, not a hard limit, so the calls that are worth
+threading take BLAS back for themselves: a large factorization
+(`ProximalOperators.with_factorization_threads`, and the per-block SVDs of the
+low-rank family through it), a large `gemm` (`AbstractOperators.BLAS3_THREAD_WORK`)
+and a large CG step (`ProximalAlgorithms.CG_BLAS_THREAD_BYTES`).
+"""
+function _solve_explaining_parse_errors(model, algorithm, solver_kwargs, method)
+    try
+        with_serial_blas() do
+            solve(model, algorithm; solver_kwargs...)
+        end
+    catch e
+        if e isa ErrorException && occursin("cannot parse this problem for solver", e.msg)
+            reg_types = map(typeof, ensure_tuple(method.regularization))
+            throw(
+                ArgumentError(
+                    "Cannot parse problem for algorithm $(typeof(algorithm)). " *
+                        "Data fidelity: $(typeof(method.fidelity)), Regularization: $(reg_types). " *
+                        "Check that the objective satisfies the solver assumptions."
+                )
+            )
+        else
+            rethrow(e)
+        end
+    end
+    return nothing
 end
 
 _scale_x0(x₀::AbstractArray, scale) = x₀ ./ scale

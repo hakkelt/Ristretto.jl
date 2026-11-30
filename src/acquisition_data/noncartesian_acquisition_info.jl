@@ -76,16 +76,7 @@ struct NonCartesianAcquisitionInfo{K, T, D, S, I} <: AcquisitionInfo
         _check_one_based("trajectory", traj)
         _check_one_based("dcf", dcf)
         _check_one_based("sensitivity_maps", smaps)
-        nd = ndims(traj)
-        @argcheck nd > 1 "trajectory must have at least 2 dimensions"
-        coord_dim = size(traj, 1)
-        @argcheck coord_dim == 2 || coord_dim == 3 "the first dimension of trajectory must be 2 or 3"
-        is3D = coord_dim == 3
-
-        if _has_dimnames(traj)
-            first_name = dimnames(traj)[1]
-            @argcheck first_name == :dim || first_name == :coord "trajectory first dimension must be :dim or :coord"
-        end
+        is3D = _trajectory_is3D(traj)
 
         @argcheck !isnothing(img_size) "image_size must be provided"
         img_size = _to_image_size(img_size)
@@ -94,30 +85,11 @@ struct NonCartesianAcquisitionInfo{K, T, D, S, I} <: AcquisitionInfo
         if traj isa PartitionedArray || ksp isa PartitionedArray
             frame_dims = _check_partitioned_layout(ksp, traj, dcf, smaps, frame_dims)
         elseif !isnothing(ksp)
-            if ksp isa NamedDimsArray
-                @argcheck traj isa NamedDimsArray "trajectory must be a NamedDimsArray when k-space data is a NamedDimsArray"
-            end
-            frame_dims = isnothing(frame_dims) ? _trajectory_frame_dims_count(traj, ksp) : _check_frame_dims(frame_dims, traj, ksp)
-            fourier_dims = ndims(traj) - 1 - frame_dims
-            # Compared axis by axis: `fourier_dims` is only known at run time, and `==` on tuples of
-            # unknown length infers as `Union{Missing, Bool}`, a runtime dispatch.
-            @argcheck ndims(ksp) >= fourier_dims && all(i -> size(ksp, i) == size(traj, i + 1), 1:fourier_dims) "k-space data dimensions must match trajectory sample dimensions"
-            if ksp isa NamedDimsArray
-                @argcheck all(i -> dimnames(ksp, i) === dimnames(traj, i + 1), 1:fourier_dims) "k-space data dimension names must match trajectory sample dimension names"
-                @argcheck :coil ∉ dimnames(traj) "a trajectory frame axis cannot be the :coil axis"
-                if !isnothing(smaps)
-                    @argcheck :coil ∈ dimnames(ksp) "k-space must have :coil dimension when sensitivity maps are provided"
-                end
-            end
+            frame_dims = _check_sample_layout(ksp, traj, smaps, frame_dims)
         end
 
         if !isnothing(dcf) && !(traj isa PartitionedArray)
-            @argcheck size(dcf) == size(traj)[2:end] "dcf shape must match trajectory sample dimensions"
-            @argcheck eltype(dcf) <: Real "dcf must be real-valued"
-            @argcheck eltype(dcf) == eltype(traj) "dcf element type must match trajectory element type"
-            if traj isa NamedDimsArray && dcf isa NamedDimsArray
-                @argcheck dimnames(dcf) == dimnames(traj)[2:end] "dcf dimension names must match trajectory sample dimension names"
-            end
+            _check_dcf(dcf, traj)
         end
 
         if !isnothing(ksp)
@@ -125,16 +97,7 @@ struct NonCartesianAcquisitionInfo{K, T, D, S, I} <: AcquisitionInfo
         end
 
         if !isnothing(smaps) && !isnothing(ksp)
-            @argcheck eltype(ksp) == eltype(smaps) "k-space and sensitivity maps eltype mismatch"
-            if is3D
-                @argcheck ndims(smaps) == 4 "sensitivity maps must be 4D for 3D acquisition"
-                @argcheck size(smaps)[1:3] == img_size "sensitivity maps spatial size must match image_size"
-            elseif ndims(smaps) == 4
-                @argcheck size(smaps)[1:2] == img_size "sensitivity maps spatial size must match image_size"
-            else
-                @argcheck ndims(smaps) == 3 "sensitivity maps must be 3D for 2D acquisition"
-                @argcheck size(smaps)[1:2] == img_size "sensitivity maps spatial size must match image_size"
-            end
+            _check_noncartesian_smaps(smaps, ksp, is3D, img_size)
         end
 
         _check_same_storage(ksp, smaps, "sensitivity maps")
@@ -153,6 +116,64 @@ struct NonCartesianAcquisitionInfo{K, T, D, S, I} <: AcquisitionInfo
             ksp, traj, dcf, smaps, img_size, is3D, hdr, frame_dims, extra
         )
     end
+end
+
+# Checks the trajectory's coordinate axis and returns whether it is 3D (3 coordinates, not 2).
+function _trajectory_is3D(traj)
+    @argcheck ndims(traj) > 1 "trajectory must have at least 2 dimensions"
+    coord_dim = size(traj, 1)
+    @argcheck coord_dim == 2 || coord_dim == 3 "the first dimension of trajectory must be 2 or 3"
+    if _has_dimnames(traj)
+        first_name = dimnames(traj)[1]
+        @argcheck first_name == :dim || first_name == :coord "trajectory first dimension must be :dim or :coord"
+    end
+    return coord_dim == 3
+end
+
+# Unpartitioned k-space against its trajectory: the leading k-space axes must be the trajectory's
+# sample axes. Returns the frame-axis count, given or read from the layout.
+function _check_sample_layout(ksp, traj, smaps, frame_dims)
+    if ksp isa NamedDimsArray
+        @argcheck traj isa NamedDimsArray "trajectory must be a NamedDimsArray when k-space data is a NamedDimsArray"
+    end
+    frame_dims = isnothing(frame_dims) ? _trajectory_frame_dims_count(traj, ksp) : _check_frame_dims(frame_dims, traj, ksp)
+    fourier_dims = ndims(traj) - 1 - frame_dims
+    # Compared axis by axis: `fourier_dims` is only known at run time, and `==` on tuples of
+    # unknown length infers as `Union{Missing, Bool}`, a runtime dispatch.
+    @argcheck ndims(ksp) >= fourier_dims && all(i -> size(ksp, i) == size(traj, i + 1), 1:fourier_dims) "k-space data dimensions must match trajectory sample dimensions"
+    if ksp isa NamedDimsArray
+        @argcheck all(i -> dimnames(ksp, i) === dimnames(traj, i + 1), 1:fourier_dims) "k-space data dimension names must match trajectory sample dimension names"
+        @argcheck :coil ∉ dimnames(traj) "a trajectory frame axis cannot be the :coil axis"
+        if !isnothing(smaps)
+            @argcheck :coil ∈ dimnames(ksp) "k-space must have :coil dimension when sensitivity maps are provided"
+        end
+    end
+    return frame_dims
+end
+
+# An unpartitioned dcf: real, of the trajectory's element type and sample shape.
+function _check_dcf(dcf, traj)
+    @argcheck size(dcf) == size(traj)[2:end] "dcf shape must match trajectory sample dimensions"
+    @argcheck eltype(dcf) <: Real "dcf must be real-valued"
+    @argcheck eltype(dcf) == eltype(traj) "dcf element type must match trajectory element type"
+    if traj isa NamedDimsArray && dcf isa NamedDimsArray
+        @argcheck dimnames(dcf) == dimnames(traj)[2:end] "dcf dimension names must match trajectory sample dimension names"
+    end
+    return nothing
+end
+
+function _check_noncartesian_smaps(smaps, ksp, is3D, img_size)
+    @argcheck eltype(ksp) == eltype(smaps) "k-space and sensitivity maps eltype mismatch"
+    if is3D
+        @argcheck ndims(smaps) == 4 "sensitivity maps must be 4D for 3D acquisition"
+        @argcheck size(smaps)[1:3] == img_size "sensitivity maps spatial size must match image_size"
+    elseif ndims(smaps) == 4
+        @argcheck size(smaps)[1:2] == img_size "sensitivity maps spatial size must match image_size"
+    else
+        @argcheck ndims(smaps) == 3 "sensitivity maps must be 3D for 2D acquisition"
+        @argcheck size(smaps)[1:2] == img_size "sensitivity maps spatial size must match image_size"
+    end
+    return nothing
 end
 
 NonCartesianAcquisitionInfo(

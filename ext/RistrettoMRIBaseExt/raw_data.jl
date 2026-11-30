@@ -189,9 +189,18 @@ end
 # cosines, in the patient coordinate system LPS. `img_size` is the reconstruction grid, whose
 # centre voxel (`n ÷ 2 + 1`, the FFT-shifted origin) is where `position` lies.
 function _raw_header(raw::RawAcquisitionData, profiles, img_size)
-    params = raw.params
-    nd = length(img_size)
     h = Header()
+    _scan_parameters!(h, raw.params, img_size)
+    head = first(profiles).head
+    head.sample_time_us > 0 && (h[:sample_time_us] = Float64(head.sample_time_us))
+    R = Float64[collect(head.read_dir) collect(head.phase_dir) collect(head.slice_dir)]
+    all(c -> norm(c) > 0.5, eachcol(R)) && _slice_geometry!(h, R, profiles, img_size)
+    return h
+end
+
+# The field of view, sequence parameters and field strength recorded in the MRD parameters.
+function _scan_parameters!(h::Header, params, img_size)
+    nd = length(img_size)
     fov = get(params, "encodedFOV", nothing)
     if !isnothing(fov) && all(>(0), fov)
         h.fov = fov[1:nd]
@@ -206,39 +215,44 @@ function _raw_header(raw::RawAcquisitionData, profiles, img_size)
     end
     f = get(params, "H1resonanceFrequency_Hz", nothing)
     isnothing(f) || f <= 0 || (h.field_strength = f / _GAMMA_HZ_PER_T)
+    return h
+end
 
-    head = first(profiles).head
-    head.sample_time_us > 0 && (h[:sample_time_us] = Float64(head.sample_time_us))
-    R = Float64[collect(head.read_dir) collect(head.phase_dir) collect(head.slice_dir)]
-    if all(c -> norm(c) > 0.5, eachcol(R))
-        h.orientation = R
-        # The first slice of a multi-slice acquisition (lowest slice index, the first along `:z`)
-        # and the distance between neighbouring slices; slices stored against the slice direction
-        # reverse it, so that the spacing stays positive.
-        first_position = Dict{Int, Vector{Float64}}()
-        for p in profiles
-            get!(() -> collect(Float64.(p.head.position)), first_position, Int(p.head.idx.slice))
-        end
-        centres = [first_position[s] for s in sort!(collect(keys(first_position)))]
-        sp = h.spacing
-        if nd == 2 && length(centres) > 1
-            steps = [dot(centres[i + 1] - centres[i], R[:, 3]) for i in 1:(length(centres) - 1)]
-            if !all(st -> isapprox(st, steps[1]; rtol = 1.0e-3, atol = 1.0e-3), steps) ||
-                    !all(i -> norm(centres[i + 1] - centres[i] - steps[i] * R[:, 3]) < 1.0e-3, eachindex(steps))
-                @warn "the slices of this acquisition are not equidistant and parallel; the header's slice spacing describes the first two"
-            end
-            if abs(steps[1]) > 0
-                steps[1] < 0 && (R[:, 3] .*= -1)
-                h.orientation = R
-                isnothing(sp) || (h.spacing = sp = (sp[1], sp[2], abs(steps[1])))
-            end
-        end
-        if !isnothing(sp)
-            M = R * Diagonal([collect(sp); zeros(3 - length(sp))])
-            h.offset = _offset_from_centre(centres[1], M, nd == 3 ? img_size : (img_size..., 1))
-        end
+# The orientation `R` (direction cosines as columns), the slice spacing of a multi-slice 2D
+# acquisition, and the offset of the first slice when the spacing is known.
+function _slice_geometry!(h::Header, R, profiles, img_size)
+    nd = length(img_size)
+    h.orientation = R
+    # The first slice of a multi-slice acquisition (lowest slice index, the first along `:z`).
+    first_position = Dict{Int, Vector{Float64}}()
+    for p in profiles
+        get!(() -> collect(Float64.(p.head.position)), first_position, Int(p.head.idx.slice))
+    end
+    centres = [first_position[s] for s in sort!(collect(keys(first_position)))]
+    sp = h.spacing
+    nd == 2 && length(centres) > 1 && (sp = _slice_spacing!(h, R, centres, sp))
+    if !isnothing(sp)
+        M = R * Diagonal([collect(sp); zeros(3 - length(sp))])
+        h.offset = _offset_from_centre(centres[1], M, nd == 3 ? img_size : (img_size..., 1))
     end
     return h
+end
+
+# The distance between neighbouring slice centres, recorded as `spacing[3]` of `h` when the
+# in-plane spacing `sp` is known; slices stored against the slice direction reverse it in `R`,
+# so that the spacing stays positive. Returns the spacing.
+function _slice_spacing!(h::Header, R, centres, sp)
+    steps = [dot(centres[i + 1] - centres[i], R[:, 3]) for i in 1:(length(centres) - 1)]
+    if !all(st -> isapprox(st, steps[1]; rtol = 1.0e-3, atol = 1.0e-3), steps) ||
+            !all(i -> norm(centres[i + 1] - centres[i] - steps[i] * R[:, 3]) < 1.0e-3, eachindex(steps))
+        @warn "the slices of this acquisition are not equidistant and parallel; the header's slice spacing describes the first two"
+    end
+    if abs(steps[1]) > 0
+        steps[1] < 0 && (R[:, 3] .*= -1)
+        h.orientation = R
+        isnothing(sp) || (h.spacing = sp = (sp[1], sp[2], abs(steps[1])))
+    end
+    return sp
 end
 
 # Sorted-unique raw ids -> 1-based compact index (preserves ascending order, so a monotonic
@@ -287,30 +301,57 @@ const _COUNTER_FIELDS = Dict(
 )
 _counter_value(idx, name) = Int(getfield(idx, _COUNTER_FIELDS[name]))
 
-function _cartesian_acquisition_info(raw::RawAcquisitionData; sensitivity_maps = nothing)
-    profiles, extra = _split_profiles(raw)
+# The batch axes, `:z` (slices) first. Only counters that actually vary contribute an axis.
+const _BATCH_AXES = (_SLICE_AXIS, :contrast, :time, :repetition, :set, :average)
 
-    enc = Int.(raw.params["encodedSize"])
-    nkx, nky, nkz_full = enc[1], enc[2], enc[3]
-    lim1 = raw.params["enc_lim_kspace_encoding_step_1"]::Limit
-    lim2 = get(raw.params, "enc_lim_kspace_encoding_step_2", Limit(0, 0, 0))::Limit
-    is3D = lim2.maximum > lim2.minimum
-    nkz = is3D ? nkz_full : 1
+# The batch axes of `profiles`: their names, the `idx` field of each, the map from its raw
+# counter to a 1-based index, and its length. With `drop_running_repetition`, a `repetition`
+# counter distinct in every profile counts profiles rather than repetitions and contributes none.
+function _batch_axes(profiles; drop_running_repetition::Bool = false)
+    names = Symbol[]
+    fields = Symbol[]
+    maps = Dict{Int, Int}[]
+    sizes = Int[]
+    for name in _BATCH_AXES
+        field = _COUNTER_FIELDS[name]
+        ids = [Int(getfield(p.head.idx, field)) for p in profiles]
+        nuniq = length(unique(ids))
+        nuniq == 1 && continue
+        drop_running_repetition && name === :repetition && nuniq == length(profiles) && continue
+        map, uids = _compact_index_map(ids)
+        push!(names, name)
+        push!(fields, field)
+        push!(maps, map)
+        push!(sizes, length(uids))
+    end
+    return (; names, fields, maps, sizes)
+end
 
+# The position of profile `p` along the axes of `batch` (from `_batch_axes`).
+_batch_index(batch, p) = ntuple(j -> batch.maps[j][Int(getfield(p.head.idx, batch.fields[j]))], length(batch.names))
+
+# The readout layout every Cartesian image profile shares; an `ArgumentError` if one differs.
+function _cartesian_readout_layout(profiles)
     p1 = first(profiles)
     nsamples = size(p1.data, 1)
     ncoil = Int(p1.head.active_channels)
     pre = Int(p1.head.discard_pre)
     post = Int(p1.head.discard_post)
     center_sample = Int(p1.head.center_sample)
-    T = eltype(p1.data)
     for p in profiles
         @argcheck size(p.data, 1) == nsamples "profiles have differing readout lengths; assemble manually"
         @argcheck Int(p.head.discard_pre) == pre && Int(p.head.discard_post) == post "profiles have differing discard_pre/discard_post; assemble manually"
         @argcheck Int(p.head.center_sample) == center_sample "profiles have differing center_sample; assemble manually"
         @argcheck Int(p.head.active_channels) == ncoil "profiles have differing active_channels; assemble manually"
     end
+    return (; nsamples, ncoil, pre, post, center_sample)
+end
 
+# The trimmed readout samples and the subsampling spec that places them on the `nkx`-long readout
+# axis, with the echo at `nkx ÷ 2 + 1`.
+function _readout_placement(nkx, layout)
+    (; nsamples, pre, post) = layout
+    center_sample = layout.center_sample
     rows = (pre + 1):(nsamples - post)
     row_offset = nkx ÷ 2 - center_sample
     kx_lo, kx_hi = first(rows) + row_offset, last(rows) + row_offset
@@ -328,66 +369,31 @@ function _cartesian_acquisition_info(raw::RawAcquisitionData; sensitivity_maps =
             "$(center_sample). Pass k-space assembled by hand if the readout is asymmetric." maxlog = 1
     end
     @argcheck 1 <= kx_lo && kx_hi <= nkx "readout centering places samples outside the encoded matrix ($(kx_lo):$(kx_hi) vs 1:$(nkx)); assemble manually"
-    kx_sub = _positions_to_subsampling(nkx, collect(kx_lo:kx_hi))
+    return rows, _positions_to_subsampling(nkx, collect(kx_lo:kx_hi))
+end
 
-    step1_ids = [Int(p.head.idx.kspace_encode_step_1) for p in profiles]
-    ky_map, ky_uids = _compact_index_map(step1_ids)
-    ky_positions = sort(ky_uids .- lim1.center .+ (nky ÷ 2) .+ 1)
-    @argcheck first(ky_positions) >= 1 && last(ky_positions) <= nky "phase-encode centering places samples outside the encoded matrix; check enc_lim_kspace_encoding_step_1"
-    ky_sub = _positions_to_subsampling(nky, ky_positions)
+# The compact index of each encode step in `ids` and the subsampling spec of their positions on
+# the `n`-long axis centred on `lim.center`; `msg` is the error when a position falls outside it.
+function _encode_axis(ids, lim::Limit, n, msg)
+    map, uids = _compact_index_map(ids)
+    positions = sort(uids .- lim.center .+ (n ÷ 2) .+ 1)
+    @argcheck first(positions) >= 1 && last(positions) <= n msg
+    return map, uids, _positions_to_subsampling(n, positions)
+end
 
-    kz_map = nothing
-    kz_uids = nothing
-    kz_sub = nothing
-    if is3D
-        step2_ids = [Int(p.head.idx.kspace_encode_step_2) for p in profiles]
-        kz_map, kz_uids = _compact_index_map(step2_ids)
-        kz_positions = sort(kz_uids .- lim2.center .+ (nkz ÷ 2) .+ 1)
-        @argcheck first(kz_positions) >= 1 && last(kz_positions) <= nkz "kz centering places samples outside the encoded matrix; check enc_lim_kspace_encoding_step_2"
-        kz_sub = _positions_to_subsampling(nkz, kz_positions)
-    end
-
-    # Batch dimensions, `:z` (slices) first. Only counters that actually vary contribute a
-    # dimension.
-    batch_candidates = (
-        (_SLICE_AXIS, p -> Int(p.head.idx.slice)),
-        (:contrast, p -> Int(p.head.idx.contrast)),
-        (:time, p -> Int(p.head.idx.phase)),
-        (:repetition, p -> Int(p.head.idx.repetition)),
-        (:set, p -> Int(p.head.idx.set)),
-        (:average, p -> Int(p.head.idx.average)),
-    )
-    batch_names = Symbol[]
-    batch_maps = Dict{Int, Int}[]
-    batch_getters = Function[]
-    batch_sizes = Int[]
-    for (name, getter) in batch_candidates
-        ids = [getter(p) for p in profiles]
-        if length(unique(ids)) > 1
-            @argcheck !is3D || name !== :z "3D k-space with more than one slice (multi-slab 3D) is not supported; filter raw.profiles and construct CartesianAcquisitionInfo slab-by-slab"
-            map, uids = _compact_index_map(ids)
-            push!(batch_names, name)
-            push!(batch_maps, map)
-            push!(batch_getters, getter)
-            push!(batch_sizes, length(uids))
-        end
-    end
-
-    kx_count = length(rows)
-    ky_count = length(ky_uids)
-    kz_count = is3D ? length(kz_uids) : 1
-    fourier_size = is3D ? (kx_count, ky_count, kz_count) : (kx_count, ky_count)
-    ksp = zeros(T, fourier_size..., ncoil, batch_sizes...)
-
-    # The profile that filled each k-space line. Two profiles on one line would leave only the
-    # last one in the array, so that is an error rather than a silent overwrite.
-    owner = zeros(Int, ky_count, kz_count, batch_sizes...)
-    for (n, p) in enumerate(profiles)
+# Copies the trimmed readout of every profile into its k-space line of `ksp` (`kz_map` is
+# `nothing` for 2D). Two profiles on one line would leave only the last one in the array, so
+# that is an error rather than a silent overwrite.
+function _fill_cartesian_kspace!(ksp, profiles, rows, ky_map, kz_map, batch)
+    is3D = !isnothing(kz_map)
+    # The profile that filled each k-space line.
+    owner = zeros(Int, length(ky_map), is3D ? length(kz_map) : 1, batch.sizes...)
+    for (n, p) in pairs(profiles)
         ky_idx = ky_map[Int(p.head.idx.kspace_encode_step_1)]
         kz_idx = is3D ? kz_map[Int(p.head.idx.kspace_encode_step_2)] : 1
-        batch_idx = ntuple(j -> batch_maps[j][batch_getters[j](p)], length(batch_names))
+        batch_idx = _batch_index(batch, p)
         previous = owner[ky_idx, kz_idx, batch_idx...]
-        previous == 0 || _duplicate_line_error(profiles[previous], previous, p, n, batch_names)
+        previous == 0 || _duplicate_line_error(profiles[previous], previous, p, n, batch.names)
         owner[ky_idx, kz_idx, batch_idx...] = n
         data = @view p.data[rows, :]
         if is3D
@@ -396,10 +402,43 @@ function _cartesian_acquisition_info(raw::RawAcquisitionData; sensitivity_maps =
             @views ksp[:, ky_idx, :, batch_idx...] .= data
         end
     end
+    return ksp
+end
+
+function _cartesian_acquisition_info(raw::RawAcquisitionData; sensitivity_maps = nothing)
+    profiles, extra = _split_profiles(raw)
+
+    enc = Int.(raw.params["encodedSize"])
+    nkx, nky, nkz_full = enc[1], enc[2], enc[3]
+    lim1 = raw.params["enc_lim_kspace_encoding_step_1"]::Limit
+    lim2 = get(raw.params, "enc_lim_kspace_encoding_step_2", Limit(0, 0, 0))::Limit
+    is3D = lim2.maximum > lim2.minimum
+    nkz = is3D ? nkz_full : 1
+
+    layout = _cartesian_readout_layout(profiles)
+    rows, kx_sub = _readout_placement(nkx, layout)
+    ky_map, ky_uids, ky_sub = _encode_axis(
+        [Int(p.head.idx.kspace_encode_step_1) for p in profiles], lim1, nky,
+        "phase-encode centering places samples outside the encoded matrix; check enc_lim_kspace_encoding_step_1",
+    )
+    kz_map, kz_uids, kz_sub = if is3D
+        _encode_axis(
+            [Int(p.head.idx.kspace_encode_step_2) for p in profiles], lim2, nkz,
+            "kz centering places samples outside the encoded matrix; check enc_lim_kspace_encoding_step_2",
+        )
+    else
+        (nothing, nothing, nothing)
+    end
+    batch = _batch_axes(profiles)
+    @argcheck !is3D || !(:z in batch.names) "3D k-space with more than one slice (multi-slab 3D) is not supported; filter raw.profiles and construct CartesianAcquisitionInfo slab-by-slab"
+
+    T = eltype(first(profiles).data)
+    fourier_size = is3D ? (length(rows), length(ky_uids), length(kz_uids)) : (length(rows), length(ky_uids))
+    ksp = zeros(T, fourier_size..., layout.ncoil, batch.sizes...)
+    _fill_cartesian_kspace!(ksp, profiles, rows, ky_map, kz_map, batch)
 
     fourier_names = is3D ? (:kx, :ky, :kz) : (:kx, :ky)
-    dimnames_full = (fourier_names..., :coil, batch_names...)
-    kspace_data = NamedDimsArray{dimnames_full}(ksp)
+    kspace_data = NamedDimsArray{(fourier_names..., :coil, batch.names...)}(ksp)
 
     subsampling = is3D ? (kx_sub, ky_sub, kz_sub) : (kx_sub, ky_sub)
     if all(s -> s isa Colon, subsampling)
@@ -434,7 +473,7 @@ end
 # one along which it changes to the last are kept on it as frame axes:
 # `(:coord, :sample, :readout, :time)` for a per-frame trajectory. When the batches hold different
 # numbers of profiles, the data are held one frame at a time instead (see
-# `_ragged_noncartesian_acquisition_info`).
+# `_ragged_noncartesian_data`).
 #
 # A dynamic series whose frames are *not* separated by one of the ISMRMRD counters (again USC
 # Speech, which increments `repetition` per profile rather than per frame) arrives as one long
@@ -449,6 +488,37 @@ function _noncartesian_acquisition_info(raw::RawAcquisitionData; sensitivity_map
     D = is3D ? 3 : 2
     image_size = is3D ? (enc[1], enc[2], enc[3]) : (enc[1], enc[2])
 
+    readout = _noncartesian_readout_layout(profiles, D)
+    # Only counters that vary become batch dimensions, and `repetition` only when it is not a
+    # per-profile running index: an exporter that numbers every profile with its own repetition
+    # counts profiles, not repetitions, and turning that into a batch dimension would give one
+    # readout per "frame". Any other counter that is distinct in every profile is a real
+    # dimension (a single-shot multi-slice acquisition has one profile per slice).
+    batch = _batch_axes(profiles; drop_running_repetition = true)
+    counts = zeros(Int, batch.sizes...)
+    for p in profiles
+        counts[_batch_index(batch, p)...] += 1
+    end
+    kspace_data, trajectory, dcf = if all(==(first(counts)), counts)
+        _regular_noncartesian_data(profiles, counts, batch, readout)
+    else
+        _ragged_noncartesian_data(profiles, counts, batch, readout)
+    end
+
+    return NonCartesianAcquisitionInfo(
+        kspace_data;
+        trajectory,
+        dcf,
+        sensitivity_maps,
+        image_size,
+        header = _raw_header(raw, profiles, image_size),
+        extra_profiles = _profile_groups(raw, extra, lim1, lim2, D),
+    )
+end
+
+# The trimmed readout rows and coil count every non-Cartesian image profile shares (an
+# `ArgumentError` if one differs), with `D` and the trajectory row of the density compensation.
+function _noncartesian_readout_layout(profiles, D)
     p1 = first(profiles)
     pre = Int(p1.head.discard_pre)
     post = Int(p1.head.discard_post)
@@ -468,50 +538,16 @@ function _noncartesian_acquisition_info(raw::RawAcquisitionData; sensitivity_map
     # weighting (this is what USC Speech's third row is: 0 at the centre of k-space, 1 at the
     # edge), not a kz coordinate — a 2D acquisition has no kz to store.
     dcf_row = traj_dims > D ? D + 1 : nothing
+    return (; rows, ncoil, D, dcf_row)
+end
 
-    # Only counters that vary become batch dimensions, and `repetition` only when it is not a
-    # per-profile running index: an exporter that numbers every profile with its own repetition
-    # counts profiles, not repetitions, and turning that into a batch dimension would give one
-    # readout per "frame". Any other counter that is distinct in every profile is a real
-    # dimension (a single-shot multi-slice acquisition has one profile per slice).
-    batch_candidates = (
-        (_SLICE_AXIS, p -> Int(p.head.idx.slice)),
-        (:contrast, p -> Int(p.head.idx.contrast)),
-        (:time, p -> Int(p.head.idx.phase)),
-        (:repetition, p -> Int(p.head.idx.repetition)),
-        (:set, p -> Int(p.head.idx.set)),
-        (:average, p -> Int(p.head.idx.average)),
-    )
-    batch_names = Symbol[]
-    batch_maps = Dict{Int, Int}[]
-    batch_getters = Function[]
-    batch_sizes = Int[]
-    for (name, getter) in batch_candidates
-        ids = [getter(p) for p in profiles]
-        nuniq = length(unique(ids))
-        nuniq == 1 && continue
-        name === :repetition && nuniq == length(profiles) && continue
-        map, uids = _compact_index_map(ids)
-        push!(batch_names, name)
-        push!(batch_maps, map)
-        push!(batch_getters, getter)
-        push!(batch_sizes, length(uids))
-    end
-
-    batch_index(p) = ntuple(j -> batch_maps[j][batch_getters[j](p)], length(batch_names))
-    counts = zeros(Int, batch_sizes...)
-    for p in profiles
-        counts[batch_index(p)...] += 1
-    end
+# Batches holding the same number of profiles: k-space, trajectory and density compensation are
+# dense arrays, `nreadout` profiles per batch.
+function _regular_noncartesian_data(profiles, counts, batch, readout)
+    (; rows, ncoil, D, dcf_row) = readout
+    batch_names, batch_sizes = batch.names, batch.sizes
     nreadout = first(counts)
-    if !all(==(nreadout), counts)
-        return _ragged_noncartesian_acquisition_info(
-            raw, profiles, extra, counts, batch_names, batch_index, rows, D, dcf_row, ncoil,
-            image_size, lim1, lim2; sensitivity_maps,
-        )
-    end
-
-    T = eltype(p1.data)
+    T = eltype(first(profiles).data)
     R = real(T)
     nsamp = length(rows)
     ksp = zeros(T, nsamp, nreadout, ncoil, batch_sizes...)
@@ -520,7 +556,7 @@ function _noncartesian_acquisition_info(raw::RawAcquisitionData; sensitivity_map
 
     fill!(counts, 0)
     for p in profiles
-        batch_idx = batch_index(p)
+        batch_idx = _batch_index(batch, p)
         i = counts[batch_idx...] += 1
         @views ksp[:, i, :, batch_idx...] .= p.data[rows, :]
         @views traj[:, :, i, batch_idx...] .= p.traj[1:D, rows]
@@ -540,26 +576,16 @@ function _noncartesian_acquisition_info(raw::RawAcquisitionData; sensitivity_map
     kspace_data = NamedDimsArray{ksp_names}(ksp)
     trajectory = NamedDimsArray{(:coord, :sample, :readout, frame_names...)}(shared(traj, 3))
     dcf_named = dcf === nothing ? nothing : NamedDimsArray{(:sample, :readout, frame_names...)}(shared(dcf, 2))
-
-    return NonCartesianAcquisitionInfo(
-        kspace_data;
-        trajectory,
-        dcf = dcf_named,
-        sensitivity_maps,
-        image_size,
-        header = _raw_header(raw, profiles, image_size),
-        extra_profiles = _profile_groups(raw, extra, lim1, lim2, D),
-    )
+    return kspace_data, trajectory, dcf_named
 end
 
 # Batches holding different numbers of profiles: k-space, trajectory and density compensation are
 # `PartitionedArray`s ragged along `:readout`, partitioned along the last batch axis, one part per
 # frame. The profile count may vary along that axis only, and a frame's trajectory must be the same
 # in every batch of the axes before it, since each part holds one trajectory per frame.
-function _ragged_noncartesian_acquisition_info(
-        raw, profiles, extra, counts, batch_names, batch_index, rows, D, dcf_row, ncoil,
-        image_size, lim1, lim2; sensitivity_maps,
-    )
+function _ragged_noncartesian_data(profiles, counts, batch, readout)
+    (; rows, ncoil, D, dcf_row) = readout
+    batch_names = batch.names
     nb = length(batch_names)
     for j in 1:(nb - 1)
         varies = any(i -> selectdim(counts, j, i) != selectdim(counts, j, 1), 2:size(counts, j))
@@ -572,8 +598,7 @@ function _ragged_noncartesian_acquisition_info(
     frame_counts = vec(counts[ntuple(_ -> 1, nb - 1)..., :])
     middle = size(counts)[1:(nb - 1)]
 
-    p1 = first(profiles)
-    T = eltype(p1.data)
+    T = eltype(first(profiles).data)
     R = real(T)
     nsamp = length(rows)
     ksp = [zeros(T, nsamp, n, ncoil, middle...) for n in frame_counts]
@@ -582,7 +607,7 @@ function _ragged_noncartesian_acquisition_info(
 
     fill!(counts, 0)
     for p in profiles
-        batch_idx = batch_index(p)
+        batch_idx = _batch_index(batch, p)
         t, outer = batch_idx[end], batch_idx[1:(end - 1)]
         i = counts[batch_idx...] += 1
         @views ksp[t][:, i, :, outer...] .= p.data[rows, :]
@@ -607,14 +632,5 @@ function _ragged_noncartesian_acquisition_info(
     trajectory = PartitionedArray(map(A -> frame_part(A, 3), traj); ragged_dim = 3, dimnames = (:coord, :sample, :readout, frame))
     dcf_parts = dcf === nothing ? nothing :
         PartitionedArray(map(A -> frame_part(A, 2), dcf); ragged_dim = 2, dimnames = (:sample, :readout, frame))
-
-    return NonCartesianAcquisitionInfo(
-        kspace_data;
-        trajectory,
-        dcf = dcf_parts,
-        sensitivity_maps,
-        image_size,
-        header = _raw_header(raw, profiles, image_size),
-        extra_profiles = _profile_groups(raw, extra, lim1, lim2, D),
-    )
+    return kspace_data, trajectory, dcf_parts
 end

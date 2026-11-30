@@ -291,7 +291,7 @@ end
 
 The `(:, keep)` sampling-pattern form spelled out as a dense mask: every readout sample of the
 phase encodes `keep` selects. Its own function so that the selector's concrete type is available
-here (see the note at the call site in [`to_displayable_mask`](@ref)).
+here.
 """
 function _phase_encode_mask(keep::AbstractVector{Bool}, nsamples::Int)
     # `reshape(keep, 1, length(keep))`, not `reshape(keep, 1, :)`: the colon form goes through
@@ -314,43 +314,45 @@ or range, e.g. `(:, [1, 3, 5])`.
 """
 to_displayable_mask(pattern, dims::Tuple{Vararg{Integer}}) = to_displayable_mask(pattern, map(Int, dims))
 
-function to_displayable_mask(pattern, dims::NTuple{N, Int}) where {N}
-    if pattern isa Tuple && length(pattern) == 2 && first(pattern) isa Colon && pattern[2] isa AbstractVector{Bool}
-        # `(:, keep)` says "every readout sample, the phase encodes `keep` selects", which is a
-        # statement about a 2D array.
-        N == 2 || throw(ArgumentError("the `(:, mask)` pattern form describes a 2D acquisition, got dims $dims"))
-        # `last(pattern)`, not `pattern[2]`: inside this branch the compiler carries `pattern[2]`
-        # as `Union{Colon, AbstractVector{Bool}}` (the `isa` test narrows the check, not the
-        # value), and everything downstream of that union is a runtime dispatch. `last` of a
-        # two-element tuple is the selector's own type, and `_phase_encode_mask` is then a
-        # function barrier specialized on it.
-        return _phase_encode_mask(last(pattern), dims[1])
-    elseif pattern isa Tuple && length(pattern) == 2 && first(pattern) isa Colon && pattern[2] isa AbstractArray{Bool}
-        # `(:, mask)` with a ky–kz mask: every readout sample of the phase encodes it selects.
-        phase_mask = last(pattern)
-        size(phase_mask) == dims[2:end] || throw(ArgumentError("the `(:, mask)` pattern needs a mask of size $(dims[2:end]) for dims $dims, got $(size(phase_mask))"))
-        return repeat(reshape(phase_mask, 1, size(phase_mask)...), dims[1])
-    elseif pattern isa Tuple && length(pattern) == 2 && first(pattern) isa AbstractMatrix{Bool} && pattern[2] isa Union{Colon, AbstractVector}
-        # `(kx–ky mask, kz selector)`: the mask on every selected partition.
-        N == 3 || throw(ArgumentError("the `(mask, selector)` pattern form describes a 3D acquisition, got dims $dims"))
-        xy_mask = first(pattern)
-        size(xy_mask) == dims[1:2] || throw(ArgumentError("the `(mask, selector)` pattern needs a mask of size $(dims[1:2]) for dims $dims, got $(size(xy_mask))"))
-        return xy_mask .& reshape(_axis_keep(last(pattern), dims[3]), 1, 1, dims[3])
-    elseif pattern isa Tuple && length(pattern) == 1 && first(pattern) isa AbstractArray{Bool}
-        return first(pattern)
-    elseif pattern isa AbstractArray{Bool}
-        return pattern
-    elseif pattern isa Tuple && all(p -> p isa Union{Colon, AbstractVector}, pattern)
-        # One selector per axis, as the subsampling operator indexes the full k-space with it.
-        length(pattern) == N || throw(ArgumentError("a per-axis pattern needs one selector per dimension of $dims, got $(length(pattern))"))
-        return _per_axis_mask(pattern, dims)
-    else
-        throw(ArgumentError("Unsupported pattern format: $(typeof(pattern))"))
-    end
+to_displayable_mask(pattern, dims::NTuple{N, Int}) where {N} = _displayable_mask(pattern, dims)
+
+# `(:, keep)` says "every readout sample, the phase encodes `keep` selects", which is a statement
+# about a 2D array.
+function _displayable_mask(pattern::Tuple{Colon, AbstractVector{Bool}}, dims::NTuple{N, Int}) where {N}
+    N == 2 || throw(ArgumentError("the `(:, mask)` pattern form describes a 2D acquisition, got dims $dims"))
+    # `_phase_encode_mask` is a function barrier specialized on the selector's own type.
+    return _phase_encode_mask(last(pattern), dims[1])
 end
 
-# A function barrier: every branch of `to_displayable_mask` is compiled for every pattern type. Each
-# selector becomes a Bool vector over its axis, and the mask is their outer AND — written without a
+# `(:, mask)` with a ky–kz mask: every readout sample of the phase encodes it selects.
+function _displayable_mask(pattern::Tuple{Colon, AbstractArray{Bool}}, dims::NTuple{N, Int}) where {N}
+    phase_mask = last(pattern)
+    size(phase_mask) == dims[2:end] || throw(ArgumentError("the `(:, mask)` pattern needs a mask of size $(dims[2:end]) for dims $dims, got $(size(phase_mask))"))
+    return repeat(reshape(phase_mask, 1, size(phase_mask)...), dims[1])
+end
+
+# `(kx–ky mask, kz selector)`: the mask on every selected partition.
+function _displayable_mask(pattern::Tuple{AbstractMatrix{Bool}, Union{Colon, AbstractVector}}, dims::NTuple{N, Int}) where {N}
+    N == 3 || throw(ArgumentError("the `(mask, selector)` pattern form describes a 3D acquisition, got dims $dims"))
+    xy_mask = first(pattern)
+    size(xy_mask) == dims[1:2] || throw(ArgumentError("the `(mask, selector)` pattern needs a mask of size $(dims[1:2]) for dims $dims, got $(size(xy_mask))"))
+    return xy_mask .& reshape(_axis_keep(last(pattern), dims[3]), 1, 1, dims[3])
+end
+
+_displayable_mask(pattern::Tuple{AbstractArray{Bool}}, ::NTuple{N, Int}) where {N} = first(pattern)
+# A one-element Bool vector is a mask, not a per-axis selector.
+_displayable_mask(pattern::Tuple{AbstractVector{Bool}}, ::NTuple{N, Int}) where {N} = first(pattern)
+_displayable_mask(pattern::AbstractArray{Bool}, ::NTuple{N, Int}) where {N} = pattern
+
+# One selector per axis, as the subsampling operator indexes the full k-space with it.
+function _displayable_mask(pattern::Tuple{Vararg{Union{Colon, AbstractVector}}}, dims::NTuple{N, Int}) where {N}
+    length(pattern) == N || throw(ArgumentError("a per-axis pattern needs one selector per dimension of $dims, got $(length(pattern))"))
+    return _per_axis_mask(pattern, dims)
+end
+
+_displayable_mask(pattern, ::NTuple{N, Int}) where {N} = throw(ArgumentError("Unsupported pattern format: $(typeof(pattern))"))
+
+# Each selector becomes a Bool vector over its axis, and the mask is their outer AND — written without a
 # logically indexed view, whose `fill!`/broadcast JET reports as a runtime dispatch.
 @noinline function _per_axis_mask(pattern::Tuple, dims::NTuple{N, Int}) where {N}
     keep = ntuple(d -> _axis_keep(pattern[d], dims[d]), Val(N))

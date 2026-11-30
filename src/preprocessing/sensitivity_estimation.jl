@@ -175,36 +175,50 @@ function _calibration_grid(acq::CartesianAcquisitionInfo)
     ncoil = size(first(groups).samples, 2)
     slices = sort!(unique!(reduce(vcat, (g.counters.slice for g in groups))))
     nz = length(slices)
-    if is3D
-        @argcheck nz == 1 "the calibration profiles of a 3D acquisition belong to $nz slices (slabs); one is supported"
-    elseif ksp isa NamedDimsArray && _SLICE_AXIS in dimnames(ksp)
-        @argcheck nz == size(ksp, _SLICE_AXIS) "the calibration profiles belong to $nz slices, the k-space has $(size(ksp, _SLICE_AXIS))"
-    else
-        @argcheck nz == 1 "the calibration profiles belong to $nz slices, and the k-space has no :z axis"
-    end
+    _check_calibration_slices(nz, ksp, is3D)
     slice_index = Dict(s => i for (i, s) in pairs(slices))
     grid = zeros(T, img..., ncoil, (is3D ? () : (nz,))...)
     hits = zeros(Int, img..., (is3D ? () : (nz,))...)
     for g in groups
-        ns = size(g.samples, 1)
-        kx = (1:ns) .- something(g.center_sample, ns ÷ 2) .+ img[1] ÷ 2
-        keep = findall(i -> 1 <= kx[i] <= img[1], eachindex(kx))
-        for p in axes(g.samples, 3)
-            ky = g.counters.ky[p] + img[2] ÷ 2 + 1
-            kz = is3D ? g.counters.kz[p] + img[3] ÷ 2 + 1 : 1
-            @argcheck 1 <= ky <= img[2] && 1 <= kz <= (is3D ? img[3] : 1) "calibration profile $p of a :calibration group lies outside the encoded k-space (ky = $(g.counters.ky[p]), kz = $(g.counters.kz[p]) from the centre)"
-            z = slice_index[g.counters.slice[p]]
-            line = is3D ? (ky, kz) : (ky,)
-            tail = is3D ? () : (z,)
-            @views grid[kx[keep], line..., :, tail...] .+= g.samples[keep, :, p]
-            @views hits[kx[keep], line..., tail...] .+= 1
-        end
+        _add_calibration_group!(grid, hits, g, img, is3D, slice_index)
     end
     hits_c = reshape(max.(hits, 1), img..., 1, size(hits)[(length(img) + 1):end]...)
     grid ./= hits_c
-    names = is3D ? (:kx, :ky, :kz, :coil) : (nz > 1 || (ksp isa NamedDimsArray && _SLICE_AXIS in dimnames(ksp)) ? (:kx, :ky, :coil, :z) : (:kx, :ky, :coil))
+    names = is3D ? (:kx, :ky, :kz, :coil) : (nz > 1 || _has_slice_axis(ksp) ? (:kx, :ky, :coil, :z) : (:kx, :ky, :coil))
     nz == 1 && !is3D && length(names) == 3 && (grid = dropdims(grid; dims = 4))
     return NamedDimsArray{names}(grid), hits .> 0
+end
+
+_has_slice_axis(ksp) = ksp isa NamedDimsArray && _SLICE_AXIS in dimnames(ksp)
+
+# The calibration profiles span `nz` slices; the k-space must hold as many.
+function _check_calibration_slices(nz::Int, ksp, is3D::Bool)
+    if is3D
+        @argcheck nz == 1 "the calibration profiles of a 3D acquisition belong to $nz slices (slabs); one is supported"
+    elseif _has_slice_axis(ksp)
+        @argcheck nz == size(ksp, _SLICE_AXIS) "the calibration profiles belong to $nz slices, the k-space has $(size(ksp, _SLICE_AXIS))"
+    else
+        @argcheck nz == 1 "the calibration profiles belong to $nz slices, and the k-space has no :z axis"
+    end
+    return nothing
+end
+
+# Adds the profiles of one :calibration group to `grid` and counts each sample in `hits`.
+function _add_calibration_group!(grid, hits, g, img, is3D::Bool, slice_index)
+    ns = size(g.samples, 1)
+    kx = (1:ns) .- something(g.center_sample, ns ÷ 2) .+ img[1] ÷ 2
+    keep = findall(i -> 1 <= kx[i] <= img[1], eachindex(kx))
+    for p in axes(g.samples, 3)
+        ky = g.counters.ky[p] + img[2] ÷ 2 + 1
+        kz = is3D ? g.counters.kz[p] + img[3] ÷ 2 + 1 : 1
+        @argcheck 1 <= ky <= img[2] && 1 <= kz <= (is3D ? img[3] : 1) "calibration profile $p of a :calibration group lies outside the encoded k-space (ky = $(g.counters.ky[p]), kz = $(g.counters.kz[p]) from the centre)"
+        z = slice_index[g.counters.slice[p]]
+        line = is3D ? (ky, kz) : (ky,)
+        tail = is3D ? () : (z,)
+        @views grid[kx[keep], line..., :, tail...] .+= g.samples[keep, :, p]
+        @views hits[kx[keep], line..., tail...] .+= 1
+    end
+    return nothing
 end
 
 function estimate_sensitivities(

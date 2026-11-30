@@ -42,41 +42,11 @@ struct CartesianAcquisitionInfo{K, I, S, Sub} <: AcquisitionInfo
         _check_one_based("subsampling", subs)
         img_size = _to_image_size(img_size)
         if !isnothing(subs)
-            if !isnothing(ksp)
-                guessed = _get_img_size_from_subsampling(subs, ksp)
-                if isnothing(img_size)
-                    @argcheck !isnothing(guessed) "image_size must be provided or be inferable from subsampling"
-                    img_size = guessed
-                elseif !isnothing(guessed)
-                    @argcheck img_size == guessed "image_size must match subsampling implied size"
-                end
-            end
+            img_size = _image_size_from_subsampling(img_size, subs, ksp)
             subs = _normalize_subsampling(subs)
         end
-
-        if isnothing(is3D)
-            if !isnothing(img_size)
-                @argcheck length(img_size) == 2 || length(img_size) == 3 "image_size must be length 2 or 3"
-                is3D = length(img_size) == 3
-            else
-                is3D = _infer_is3D_from_ksp(ksp)
-                @argcheck !isnothing(is3D) "is3D must be provided when non-NamedDimsArray k-space is used and image_size is not given"
-            end
-        end
-
-        if isnothing(img_size)
-            if !isnothing(ksp)
-                img_size = size(ksp)[1:(is3D ? 3 : 2)]
-            elseif !isnothing(smaps)
-                img_size = size(smaps)[1:(is3D ? 3 : 2)]
-            end
-        end
-        @argcheck !isnothing(img_size) "image_size must be provided or inferable from subsampling or sensitivity maps"
-        @argcheck length(img_size) == (is3D ? 3 : 2) "image_size $img_size has $(length(img_size)) entries but is3D = $is3D needs $(is3D ? 3 : 2)"
-        if !isnothing(ksp) && isnothing(subs)
-            nd = length(img_size)
-            @argcheck ndims(ksp) >= nd && size(ksp)[1:nd] == img_size "image_size $img_size does not match the k-space size $(size(ksp)); k-space holding only some of the samples needs `subsampling`"
-        end
+        is3D = _resolve_is3D(is3D, img_size, ksp)
+        img_size = _check_cartesian_image_size(img_size, ksp, smaps, subs, is3D)
 
         if _has_dimnames(ksp)
             _check_ksp_dimnames(dimnames(ksp), subs, is3D, img_size)
@@ -101,6 +71,50 @@ struct CartesianAcquisitionInfo{K, I, S, Sub} <: AcquisitionInfo
             ksp, is3D, img_size, smaps, subs, hdr, extra
         )
     end
+end
+
+# The image size given, or the one the subsampling implies for `ksp`, checked against each other.
+function _image_size_from_subsampling(img_size, subs, ksp)
+    isnothing(ksp) && return img_size
+    guessed = _get_img_size_from_subsampling(subs, ksp)
+    if isnothing(img_size)
+        @argcheck !isnothing(guessed) "image_size must be provided or be inferable from subsampling"
+        return guessed
+    elseif !isnothing(guessed)
+        @argcheck img_size == guessed "image_size must match subsampling implied size"
+    end
+    return img_size
+end
+
+# `is3D` as given, or read from the image size or the k-space dimension names.
+function _resolve_is3D(is3D, img_size, ksp)
+    isnothing(is3D) || return is3D
+    if !isnothing(img_size)
+        @argcheck length(img_size) == 2 || length(img_size) == 3 "image_size must be length 2 or 3"
+        return length(img_size) == 3
+    end
+    is3D = _infer_is3D_from_ksp(ksp)
+    @argcheck !isnothing(is3D) "is3D must be provided when non-NamedDimsArray k-space is used and image_size is not given"
+    return is3D
+end
+
+# The image size, taken from the k-space or sensitivity maps when not known yet, checked against
+# `is3D` and, without subsampling, against the k-space size.
+function _check_cartesian_image_size(img_size, ksp, smaps, subs, is3D)
+    if isnothing(img_size)
+        if !isnothing(ksp)
+            img_size = size(ksp)[1:(is3D ? 3 : 2)]
+        elseif !isnothing(smaps)
+            img_size = size(smaps)[1:(is3D ? 3 : 2)]
+        end
+    end
+    @argcheck !isnothing(img_size) "image_size must be provided or inferable from subsampling or sensitivity maps"
+    @argcheck length(img_size) == (is3D ? 3 : 2) "image_size $img_size has $(length(img_size)) entries but is3D = $is3D needs $(is3D ? 3 : 2)"
+    if !isnothing(ksp) && isnothing(subs)
+        nd = length(img_size)
+        @argcheck ndims(ksp) >= nd && size(ksp)[1:nd] == img_size "image_size $img_size does not match the k-space size $(size(ksp)); k-space holding only some of the samples needs `subsampling`"
+    end
+    return img_size
 end
 
 # `image_size` as given to a constructor, as an `NTuple` of `Int`.

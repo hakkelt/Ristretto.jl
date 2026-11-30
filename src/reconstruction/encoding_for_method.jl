@@ -45,32 +45,10 @@ function signal_model_operator(model::TemporalBasis, acq::AcquisitionInfo; threa
     at = _array_type_of(acq)
     Φᵀ = _to_storage_of(acq, Matrix(transpose(model.Φ)))
 
-    # Construct matrix multiplication operator along time_dim
-    # For trailing time_dim, flat spatial dimension is prod(img_size[1:end-1])
-    if time_dim_idx == length(img_size)
-        N_spatial = prod(img_size[1:(end - 1)])
-        R_in = Reshape(Eye(T, (N_spatial, K); array_type = at), coeff_size...)
-        L = LMatrixOp(T, (N_spatial, K), Φᵀ; threaded)
-        R_out = Reshape(Eye(T, (N_spatial, Nt); array_type = at), img_size...)
-        ℳ = R_out * (L * R_in')
+    ℳ = if time_dim_idx == length(img_size)
+        _trailing_temporal_basis_op(T, img_size, coeff_size, Φᵀ, at; threaded)
     else
-        # General case via PermuteDims to trailing axis, LMatrixOp, and permute back.
-        # `perm` moves the time/coeff axis to the last position (output dim time_dim_idx..N-1
-        # come from input time_dim_idx+1..N, output dim N from input time_dim_idx); `inv_perm`
-        # is its inverse and restores the original axis order.
-        N = length(img_size)
-        perm = ntuple(i -> i < time_dim_idx ? i : (i == N ? time_dim_idx : i + 1), N)
-        inv_perm = ntuple(i -> i == time_dim_idx ? N : (i >= time_dim_idx ? i - 1 : i), N)
-        perm_img_size = ntuple(i -> img_size[perm[i]], length(img_size))
-        perm_coeff_size = ntuple(i -> coeff_size[perm[i]], length(coeff_size))
-
-        N_spatial = prod(perm_img_size[1:(end - 1)])
-        P_in = PermuteDims(T, coeff_size, perm; array_type = at)
-        R_in = Reshape(Eye(T, (N_spatial, K); array_type = at), perm_coeff_size...)
-        L = LMatrixOp(T, (N_spatial, K), Φᵀ; threaded)
-        R_out = Reshape(Eye(T, (N_spatial, Nt); array_type = at), perm_img_size...)
-        P_out = PermuteDims(T, perm_img_size, inv_perm; array_type = at)
-        ℳ = P_out * R_out * L * R_in' * P_in
+        _permuted_temporal_basis_op(T, img_size, coeff_size, time_dim_idx, Φᵀ, at; threaded)
     end
 
     if _has_dimnames(acq.kspace_data)
@@ -79,6 +57,38 @@ function signal_model_operator(model::TemporalBasis, acq::AcquisitionInfo; threa
         ℳ = NamedDimsOp{in_dimnames, out_dimnames}(ℳ)
     end
     return ℳ
+end
+
+# `ℳ` for a trailing time dimension: the flat spatial dimension is `prod(img_size[1:end-1])` and
+# `Φᵀ` (`K × Nt`) multiplies along the last axis.
+function _trailing_temporal_basis_op(T, img_size, coeff_size, Φᵀ, at; threaded)
+    K, Nt = size(Φᵀ)
+    N_spatial = prod(img_size[1:(end - 1)])
+    R_in = Reshape(Eye(T, (N_spatial, K); array_type = at), coeff_size...)
+    L = LMatrixOp(T, (N_spatial, K), Φᵀ; threaded)
+    R_out = Reshape(Eye(T, (N_spatial, Nt); array_type = at), img_size...)
+    return R_out * (L * R_in')
+end
+
+# `ℳ` for any other time dimension: permute it to the trailing axis, multiply, permute back.
+# `perm` moves the time/coeff axis to the last position (output dim time_dim_idx..N-1 come from
+# input time_dim_idx+1..N, output dim N from input time_dim_idx); `inv_perm` is its inverse and
+# restores the original axis order.
+function _permuted_temporal_basis_op(T, img_size, coeff_size, time_dim_idx, Φᵀ, at; threaded)
+    K, Nt = size(Φᵀ)
+    N = length(img_size)
+    perm = ntuple(i -> i < time_dim_idx ? i : (i == N ? time_dim_idx : i + 1), N)
+    inv_perm = ntuple(i -> i == time_dim_idx ? N : (i >= time_dim_idx ? i - 1 : i), N)
+    perm_img_size = ntuple(i -> img_size[perm[i]], length(img_size))
+    perm_coeff_size = ntuple(i -> coeff_size[perm[i]], length(coeff_size))
+
+    N_spatial = prod(perm_img_size[1:(end - 1)])
+    P_in = PermuteDims(T, coeff_size, perm; array_type = at)
+    R_in = Reshape(Eye(T, (N_spatial, K); array_type = at), perm_coeff_size...)
+    L = LMatrixOp(T, (N_spatial, K), Φᵀ; threaded)
+    R_out = Reshape(Eye(T, (N_spatial, Nt); array_type = at), perm_img_size...)
+    P_out = PermuteDims(T, perm_img_size, inv_perm; array_type = at)
+    return P_out * R_out * L * R_in' * P_in
 end
 
 # `dims = nothing` on a spatial regularization stands for the dimensions the acquisition encodes.

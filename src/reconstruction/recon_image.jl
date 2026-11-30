@@ -184,12 +184,10 @@ end
 # axes kept.
 function _slice_geometry(h0::Header, names, nd::Int, sel::NamedTuple)
     h = copy(h0)
-    geometry_names = nd == 3 ? names[1:3] : (names[1:2]..., length(names) >= 3 && names[3] === _SLICE_AXIS ? names[3] : nothing)
-    sp0, fov0, vs0, orientation0 = h.spacing, h.fov, h.voxel_size, h.orientation
-    spacing = Union{Nothing, Float64}[isnothing(sp0) || g > length(sp0) ? nothing : sp0[g] for g in 1:3]
-    fov = Union{Nothing, Float64}[isnothing(fov0) || g > length(fov0) ? nothing : fov0[g] for g in 1:3]
-    voxel_size = isnothing(vs0) || length(vs0) != nd ? spacing[1:nd] : Union{Nothing, Float64}[vs0...]
-    offset = isnothing(h.offset) ? nothing : collect(h.offset)
+    geometry_names = _geometry_names(names, nd)
+    spacing, fov, voxel_size = _axis_geometry(h, nd)
+    offset0, orientation0 = h.offset, h.orientation
+    offset = isnothing(offset0) ? nothing : collect(offset0)
     orientation = isnothing(orientation0) ? nothing : copy(orientation0)
     dropped = falses(3)
     for (name, idx0) in pairs(sel)
@@ -208,31 +206,60 @@ function _slice_geometry(h0::Header, names, nd::Int, sel::NamedTuple)
             dropped[g] = true
             g <= nd && !isnothing(voxel_size[g]) && (h.slice_thickness = voxel_size[g])
         else
-            isnothing(spacing[g]) || (spacing[g] *= abs(step(idx)))
-            fov[g] = isnothing(spacing[g]) ? nothing : length(idx) * spacing[g]
-            step(idx) < 0 && (orientation = _flipped(orientation, g))
+            orientation = _select_range!(spacing, fov, orientation, g, idx)
         end
     end
     image_axes = [g for g in 1:nd if !dropped[g]]
-    # A 2D image keeps the spacing of the slice axis as its third entry.
-    third = length(image_axes) == 2 && nd == 2 && !dropped[3] ? spacing[3] : nothing
-    kept_spacing = [spacing[g] for g in image_axes]
-    isnothing(third) || push!(kept_spacing, third)
     # Kept image axes first, so that the first columns of the orientation stay the image's own axes.
     if !isnothing(orientation) && length(image_axes) < nd
         orientation = orientation[:, vcat(image_axes, setdiff(1:3, image_axes))]
     end
     h.orientation = orientation
+    _set_kept_geometry!(h, h0, spacing, fov, voxel_size, image_axes, nd, dropped[3])
+    h.offset = offset
+    return h, length(image_axes)
+end
+
+# The names of the three geometry axes; `nothing` for the slice axis of a 2D image that has none.
+function _geometry_names(names, nd::Int)
+    nd == 3 && return names[1:3]
+    return (names[1:2]..., length(names) >= 3 && names[3] === _SLICE_AXIS ? names[3] : nothing)
+end
+
+# The spacing and field of view of the three geometry axes and the voxel size of the image axes,
+# with `nothing` for each entry the header does not record.
+function _axis_geometry(h::Header, nd::Int)
+    sp0, fov0, vs0 = h.spacing, h.fov, h.voxel_size
+    spacing = Union{Nothing, Float64}[isnothing(sp0) || g > length(sp0) ? nothing : sp0[g] for g in 1:3]
+    fov = Union{Nothing, Float64}[isnothing(fov0) || g > length(fov0) ? nothing : fov0[g] for g in 1:3]
+    voxel_size = isnothing(vs0) || length(vs0) != nd ? spacing[1:nd] : Union{Nothing, Float64}[vs0...]
+    return spacing, fov, voxel_size
+end
+
+# Shrinks geometry axis `g` to the voxels of range `idx`; returns the orientation, its axis
+# reversed for a negative step.
+function _select_range!(spacing, fov, orientation, g, idx::AbstractRange)
+    isnothing(spacing[g]) || (spacing[g] *= abs(step(idx)))
+    fov[g] = isnothing(spacing[g]) ? nothing : length(idx) * spacing[g]
+    return step(idx) < 0 ? _flipped(orientation, g) : orientation
+end
+
+# Sets the spacing, field of view and voxel size of `h` to those of the image axes kept;
+# `h0` is the header before the selection.
+function _set_kept_geometry!(h::Header, h0::Header, spacing, fov, voxel_size, image_axes, nd::Int, slice_dropped::Bool)
+    # A 2D image keeps the spacing of the slice axis as its third entry.
+    third = length(image_axes) == 2 && nd == 2 && !slice_dropped ? spacing[3] : nothing
+    kept_spacing = [spacing[g] for g in image_axes]
+    isnothing(third) || push!(kept_spacing, third)
     # One image axis left is a profile, which the header's 2- or 3-axis geometry cannot describe.
     keep_geometry = length(image_axes) >= 2
     h.spacing = keep_geometry && all(!isnothing, kept_spacing) ? Tuple(kept_spacing) : nothing
     kept_fov = [fov[g] for g in image_axes]
-    h.fov = keep_geometry && !isnothing(fov0) && all(!isnothing, kept_fov) ? Tuple(kept_fov) : nothing
+    h.fov = keep_geometry && !isnothing(h0.fov) && all(!isnothing, kept_fov) ? Tuple(kept_fov) : nothing
     kept_size = [voxel_size[g] for g in image_axes]
     differs = kept_size != kept_spacing[1:length(kept_size)]
-    h.voxel_size = keep_geometry && all(!isnothing, kept_size) && (!isnothing(vs0) || differs) ? Tuple(kept_size) : nothing
-    h.offset = offset
-    return h, length(image_axes)
+    h.voxel_size = keep_geometry && all(!isnothing, kept_size) && (!isnothing(h0.voxel_size) || differs) ? Tuple(kept_size) : nothing
+    return h
 end
 
 # An index as an integer, a range or `:`, or `nothing` when it has no constant step.

@@ -18,26 +18,8 @@ function get_task_splitting_plan(acq_data, method::ReconstructionMethod, config)
     (_task_splitting_disabled(config, acq_data, method) || _calibrates_on_profiles(method)) && return nothing
     method = default_spatial_dims(method, acq_data)
 
-    # Determine which image/variable dimensions can be used for task splitting
     image_dims = get_image_dims(acq_data)
-    variable_batch_dims = collect(get_nonfourier_image_dims(acq_data))
-    if method isa IterativeReconstruction
-        for reg in method.regularization
-            affected_dims = get_affected_dims(reg, image_dims)
-            variable_batch_dims = setdiff(variable_batch_dims, affected_dims)
-        end
-        if method.signal_model !== nothing
-            affected_dims = get_affected_dims(method.signal_model, image_dims)
-            variable_batch_dims = setdiff(variable_batch_dims, affected_dims)
-        end
-    end
-    # A direct method that reads every channel of a maps-less acquisition at once (see
-    # `_needs_all_coils`) consumes the coil axis exactly as a sensitivity operator would: it is
-    # not a batch dimension.
-    if _needs_all_coils(method, acq_data)
-        variable_batch_dims = setdiff(variable_batch_dims, (image_dims[_direct_image_coil_dim(acq_data)],))
-    end
-    variable_batch_dims = tuple(variable_batch_dims...)
+    variable_batch_dims = _variable_batch_dims(method, acq_data, image_dims)
 
     if variable_batch_dims == () # no batch dimensions, no splitting
         return nothing
@@ -48,45 +30,19 @@ function get_task_splitting_plan(acq_data, method::ReconstructionMethod, config)
         variable_batch_dims = tuple(findall(in(variable_batch_dims), collect(image_dims))...)
     end
 
-    # The merged output has the reconstructed *image* size; it differs from `var_size` only
-    # where a shape-changing signal model expands a variable dimension (e.g. subspace K -> Nt).
-    out_size = var_size
-    if method isa IterativeReconstruction && method.signal_model !== nothing
-        img_size = get_image_size(acq_data)
-        aff = get_affected_dims(method.signal_model, image_dims)
-        aff_idx = findall(in(aff), collect(image_dims))
-        out_size = ntuple(d -> d in aff_idx ? img_size[d] : var_size[d], length(var_size))
-    end
-
+    out_size = _plan_output_size(method, acq_data, image_dims, var_size)
     kspace_size = _ksp_plan_size(acq_data.kspace_data)
-
-    # Calculate how the variable batch dimensions map to k-space batch dimensions
-    kspace_fourier_dims = get_fourier_kspace_dims(acq_data)
-    image_fourier_dims = get_fourier_image_dims(acq_data)
-    dim_index_offset = length(image_fourier_dims) - length(kspace_fourier_dims)
-    if !isnothing(acq_data.sensitivity_maps)
-        dim_index_offset -= 1 # account for coil dimension in k-space
-    end
-    kspace_batch_dims = tuple((d - dim_index_offset for d in variable_batch_dims)...)
-
+    kspace_batch_dims = _kspace_batch_dims(acq_data, variable_batch_dims)
     slices_sensitivity_maps = (
         !isnothing(acq_data.sensitivity_maps) &&
             ndims(acq_data.sensitivity_maps) == 4 && # if true, the third dimension of the image must be the slice dimension
             3 ∈ variable_batch_dims
     )
 
-    # Everything above is resolved against `image_dims`. A direct method's result can differ from
-    # it by the coil axis (`_coil_output`): combining a maps-less acquisition removes it, leaving
-    # the channels of an acquisition with maps uncombined adds it. `var_size` is already in the
-    # result's layout, so the batch dimensions behind the coil axis move to match. Done after
-    # `kspace_batch_dims` and `slices_sensitivity_maps`, which need the image-layout index.
-    if _combines_coils(method, acq_data)
-        c = _direct_image_coil_dim(acq_data)
-        variable_batch_dims = tuple((d > c ? d - 1 : d for d in variable_batch_dims)...)
-    elseif _restores_coils(method, acq_data)
-        c = _direct_image_coil_dim(acq_data)
-        variable_batch_dims = tuple((d >= c ? d + 1 : d for d in variable_batch_dims)...)
-    end
+    # Everything above is resolved against `image_dims`; the result's layout may differ from it by
+    # the coil axis (see `_result_layout_batch_dims`). Done after `kspace_batch_dims` and
+    # `slices_sensitivity_maps`, which need the image-layout index.
+    variable_batch_dims = _result_layout_batch_dims(method, acq_data, variable_batch_dims)
 
     return TaskSplittingPlan(
         var_size,
@@ -96,6 +52,70 @@ function get_task_splitting_plan(acq_data, method::ReconstructionMethod, config)
         slices_sensitivity_maps,
         out_size,
     )
+end
+
+# The image/variable dimensions that can be used for task splitting: the non-Fourier image
+# dimensions that no regularization, signal model or coil-reading direct method acts on.
+function _variable_batch_dims(method, acq_data, image_dims)
+    variable_batch_dims = collect(get_nonfourier_image_dims(acq_data))
+    variable_batch_dims = _drop_model_affected_dims(variable_batch_dims, method, image_dims)
+    # A direct method that reads every channel of a maps-less acquisition at once (see
+    # `_needs_all_coils`) consumes the coil axis exactly as a sensitivity operator would: it is
+    # not a batch dimension.
+    if _needs_all_coils(method, acq_data)
+        variable_batch_dims = setdiff(variable_batch_dims, (image_dims[_direct_image_coil_dim(acq_data)],))
+    end
+    return tuple(variable_batch_dims...)
+end
+
+_drop_model_affected_dims(dims, ::ReconstructionMethod, image_dims) = dims
+function _drop_model_affected_dims(dims, method::IterativeReconstruction, image_dims)
+    for reg in method.regularization
+        affected_dims = get_affected_dims(reg, image_dims)
+        dims = setdiff(dims, affected_dims)
+    end
+    if method.signal_model !== nothing
+        affected_dims = get_affected_dims(method.signal_model, image_dims)
+        dims = setdiff(dims, affected_dims)
+    end
+    return dims
+end
+
+# The merged output has the reconstructed *image* size; it differs from `var_size` only
+# where a shape-changing signal model expands a variable dimension (e.g. subspace K -> Nt).
+_plan_output_size(::ReconstructionMethod, acq_data, image_dims, var_size) = var_size
+function _plan_output_size(method::IterativeReconstruction, acq_data, image_dims, var_size)
+    method.signal_model === nothing && return var_size
+    img_size = get_image_size(acq_data)
+    aff = get_affected_dims(method.signal_model, image_dims)
+    aff_idx = findall(in(aff), collect(image_dims))
+    return ntuple(d -> d in aff_idx ? img_size[d] : var_size[d], length(var_size))
+end
+
+# How the variable batch dimensions map to k-space batch dimensions.
+function _kspace_batch_dims(acq_data, variable_batch_dims)
+    kspace_fourier_dims = get_fourier_kspace_dims(acq_data)
+    image_fourier_dims = get_fourier_image_dims(acq_data)
+    dim_index_offset = length(image_fourier_dims) - length(kspace_fourier_dims)
+    if !isnothing(acq_data.sensitivity_maps)
+        dim_index_offset -= 1 # account for coil dimension in k-space
+    end
+    return tuple((d - dim_index_offset for d in variable_batch_dims)...)
+end
+
+# A direct method's result can differ from `image_dims` by the coil axis (`_coil_output`):
+# combining a maps-less acquisition removes it, leaving the channels of an acquisition with maps
+# uncombined adds it. `var_size` is already in the result's layout, so the batch dimensions behind
+# the coil axis move to match.
+function _result_layout_batch_dims(method, acq_data, variable_batch_dims)
+    if _combines_coils(method, acq_data)
+        c = _direct_image_coil_dim(acq_data)
+        return tuple((d > c ? d - 1 : d for d in variable_batch_dims)...)
+    elseif _restores_coils(method, acq_data)
+        c = _direct_image_coil_dim(acq_data)
+        return tuple((d >= c ? d + 1 : d for d in variable_batch_dims)...)
+    end
+    return variable_batch_dims
 end
 
 function map_dims_to_strs(sizes, batch_dims)
