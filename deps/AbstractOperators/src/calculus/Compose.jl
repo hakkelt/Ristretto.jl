@@ -366,6 +366,9 @@ function _compose_gram_diag(L::Compose, ::Val{side}) where {side}
     is_gram_diag(ops[1]) || return nothing
     d = gram_diag(ops[1])
     for A in Base.tail(ops)
+        # A multi-part codomain (a VCAT's) has a Gram diagonal per part; a later factor mixes
+        # the parts, so nothing is certified past it.
+        d isa Tuple && return nothing
         if d isa AbstractArray && !(is_diagonal(A) && size(A, 1) == size(A, 2))
             d = _constant_gram_diag(d)
             d === nothing && return nothing
