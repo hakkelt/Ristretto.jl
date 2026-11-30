@@ -349,9 +349,8 @@ x_tight = reconstruct(data, IterativeReconstruction(L1Wavelet(2.0f-3); maxit = 2
 println("reltol 1e-3 NRMSE ", round(nrmse1(x_loose), digits = 4), "   (stopped early)")
 println("reltol 1e-6 NRMSE ", round(nrmse1(x_tight), digits = 4), "   (ran further)")
 
-# The looser tolerance gives the *lower* NRMSE, which is not a mistake: stopping early is itself
-# a form of regularization, and the extra iterations the tighter run buys are spent fitting the
-# noise the data term is asking it to fit. `reltol` controls how faithfully the *objective* is
+# The two NRMSEs agree to within a few ten-thousandths: the extra iterations the tighter run buys
+# refine the objective value, not the image. `reltol` controls how faithfully the *objective* is
 # minimized; whether that objective's minimizer is the best image is λ's job.
 
 ## The algorithm's own iteration count.

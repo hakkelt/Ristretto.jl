@@ -786,16 +786,17 @@ catch e
 end
 
 # `complex_handling = :real` projects onto the real, non-negative orthant instead of throwing:
-# the imaginary part is discarded and the real part clamped at 0. On the real, non-negative
-# Shepp–Logan phantom used throughout this tutorial, adding that constraint to TV should only
-# help — it rules out images the true one could never be.
+# the imaginary part is discarded and the real part clamped at 0. The constraint rules out images
+# the true one could never be, but that does not make the result more accurate: on this phantom
+# TV alone already returns an almost real, almost non-negative image, so the projection has little
+# left to correct and the two NRMSEs below differ only in the third decimal.
 
 x_tv_only = show_recon(IterativeReconstruction(TotalVariation(1.0f-3); maxit = 60), "TV alone")
 x_tv_pos = show_recon(
     IterativeReconstruction(TotalVariation(1.0f-3), NonNegative(; complex_handling = :real); maxit = 60),
     "TV + NonNegative(:real)"
 )
-println("NonNegative(:real) improves on TV alone: ", nrmse1(x_tv_pos) < nrmse1(x_tv_only))
+println("NRMSE change from the constraint: ", round(nrmse1(x_tv_pos) - nrmse1(x_tv_only), digits = 4))
 
 side_by_side(x_tv_only, x_tv_pos; titles = ("TV alone", "TV + NonNegative(:real)"))
 
