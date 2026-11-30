@@ -1,5 +1,5 @@
 diff --git a/deps/StructuredOptimization/Project.toml b/deps/StructuredOptimization/Project.toml
-index fcbc51f..dd89574 100644
+index 130ce0f..9d62eb2 100644
 --- a/deps/StructuredOptimization/Project.toml
 +++ b/deps/StructuredOptimization/Project.toml
 @@ -2,9 +2,6 @@ name = "StructuredOptimization"
