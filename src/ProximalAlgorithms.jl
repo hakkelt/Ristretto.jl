@@ -68,6 +68,7 @@ end
 
 include("utilities/fb_tools.jl")
 include("utilities/iteration_tools.jl")
+nan_to_zero(v) = ifelse(isnan(v), zero(v), v)
 
 # acceleration utilities
 
@@ -324,6 +325,8 @@ include("algorithms/davis_yin.jl")
 include("algorithms/li_lin.jl")
 include("algorithms/sfista.jl")
 include("algorithms/panocplus.jl")
+include("algorithms/adapgm.jl")
+include("algorithms/adapdm.jl")
 include("algorithms/smooth_descent.jl")
 
 include("penalty_sequences/penalty_sequence_base.jl")

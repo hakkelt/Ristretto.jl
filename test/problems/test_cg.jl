@@ -136,6 +136,30 @@ using Random
         @test norm(x - expected) / norm(expected) < 1.0e-6
     end
 
+    @testset "Per-element λ" begin
+        # An array λ weights each unknown: CG solves (A + diag(λ)) x = b and CGNR
+        # (AᴴA + diag(λ)) x = Aᴴb.
+        n = 40
+        A = rand(n, n)
+        A = A'A + I
+        b = rand(n)
+        λ = rand(n)
+        x, _ = ProximalAlgorithms.CG(x0 = zeros(n), A = A, b = b, λ = λ, maxit = 500)()
+        @test x ≈ (A + Diagonal(λ)) \ b rtol = 1.0e-6
+        B = rand(ComplexF64, 2n, n)
+        c = rand(ComplexF64, 2n)
+        x, _ = ProximalAlgorithms.CGNR(x0 = zeros(ComplexF64, n), A = B, b = c, λ = λ, maxit = 500)()
+        @test x ≈ (B'B + Diagonal(λ)) \ (B'c) rtol = 1.0e-6
+        @test ProximalAlgorithms.CG(x0 = zeros(n), A = A, b = b, λ = zeros(n), maxit = 500)()[1] ≈ A \ b rtol = 1.0e-6
+        # The same systems with a Jacobi preconditioner.
+        P = Diagonal(diag(A) .+ λ)
+        x, _ = ProximalAlgorithms.CG(x0 = zeros(n), A = A, b = b, λ = λ, P = P, maxit = 500)()
+        @test x ≈ (A + Diagonal(λ)) \ b rtol = 1.0e-6
+        P = Diagonal(real.(diag(B'B)) .+ λ)
+        x, _ = ProximalAlgorithms.CGNR(x0 = zeros(ComplexF64, n), A = B, b = c, λ = λ, P = P, maxit = 500)()
+        @test x ≈ (B'B + Diagonal(λ)) \ (B'c) rtol = 1.0e-6
+    end
+
     @testset "Level-1 BLAS grant" begin
         NT = ProximalAlgorithms.NestedThreading
         PA = ProximalAlgorithms
@@ -174,30 +198,6 @@ using Random
         finally
             PA.CG_BLAS_THREAD_BYTES[] = old
         end
-    end
-
-    @testset "Per-element λ" begin
-        # An array λ weights each unknown: CG solves (A + diag(λ)) x = b and CGNR
-        # (AᴴA + diag(λ)) x = Aᴴb.
-        n = 40
-        A = rand(n, n)
-        A = A'A + I
-        b = rand(n)
-        λ = rand(n)
-        x, _ = ProximalAlgorithms.CG(x0 = zeros(n), A = A, b = b, λ = λ, maxit = 500)()
-        @test x ≈ (A + Diagonal(λ)) \ b rtol = 1.0e-6
-        B = rand(ComplexF64, 2n, n)
-        c = rand(ComplexF64, 2n)
-        x, _ = ProximalAlgorithms.CGNR(x0 = zeros(ComplexF64, n), A = B, b = c, λ = λ, maxit = 500)()
-        @test x ≈ (B'B + Diagonal(λ)) \ (B'c) rtol = 1.0e-6
-        @test ProximalAlgorithms.CG(x0 = zeros(n), A = A, b = b, λ = zeros(n), maxit = 500)()[1] ≈ A \ b rtol = 1.0e-6
-        # The same systems with a Jacobi preconditioner.
-        P = Diagonal(diag(A) .+ λ)
-        x, _ = ProximalAlgorithms.CG(x0 = zeros(n), A = A, b = b, λ = λ, P = P, maxit = 500)()
-        @test x ≈ (A + Diagonal(λ)) \ b rtol = 1.0e-6
-        P = Diagonal(real.(diag(B'B)) .+ λ)
-        x, _ = ProximalAlgorithms.CGNR(x0 = zeros(ComplexF64, n), A = B, b = c, λ = λ, P = P, maxit = 500)()
-        @test x ≈ (B'B + Diagonal(λ)) \ (B'c) rtol = 1.0e-6
     end
 
     @testset "CGNR with a caller-supplied AᴴA" begin
