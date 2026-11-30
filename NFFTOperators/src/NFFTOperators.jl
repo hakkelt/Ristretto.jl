@@ -5,6 +5,7 @@ export NFFTOp
 using LinearAlgebra
 using AbstractOperators
 using FastBroadcast
+using NestedThreading: @budgeted_threads
 import LinearAlgebra: mul!
 import Base: size
 import NFFT: NFFT

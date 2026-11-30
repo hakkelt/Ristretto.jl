@@ -9,6 +9,7 @@ FastBroadcast = "7034ab61-46d4-4ed7-9d0f-46aef9175898"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 NFFT = "efe261a4-0d2b-5849-be55-fc731d526b0d"
 NFFTTools = "7424e34d-94f7-41d6-98a0-85abaf1b6c91"
+NestedThreading = "e10243f7-6390-482b-b557-80f41d32665c"
 
 [weakdeps]
 AbstractFFTs = "621f4979-c628-5d54-868e-fcf4e3e8185c"
@@ -32,6 +33,7 @@ GPUArrays = "11, 12"
 LinearAlgebra = "1.10.0"
 NFFT = "1"
 NFFTTools = "0.4"
+NestedThreading = "0.2, 0.3"
 julia = "1.10"
 
 # NFFT.jl 1.0 (with NFFTTools 0.4 and AbstractNFFTs 1.0 in its lib/) is not registered yet.
