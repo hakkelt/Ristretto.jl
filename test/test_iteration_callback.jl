@@ -209,3 +209,30 @@ end
     @test all(t -> count(==("[:, :, $t]"), trace.slices) == n, 1:4)
     @test trace.values == fill(1.0, 4n)
 end
+
+@testitem "on_iteration reports the smooth value from the residual" tags = [:reconstruction, :minimizer] begin
+    using Test
+    using Ristretto
+    using Random: Xoshiro
+    using GeometricMedicalPhantoms
+
+    nx, ny, nc = 32, 32, 4
+    img = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
+    pattern = create_sampling_pattern(UniformRandomSampling(3.0; center_fraction = 0.1), (nx, ny); rng = Xoshiro(1))
+    acq = AcquisitionInfo(; is3D = false, sensitivity_maps = coil_sensitivities((nx, ny), nc), subsampling = pattern)
+    data = simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
+
+    # The least-squares term is folded into its normal operator, whose `gradient!` returns the
+    # value of an expanded quadratic: in Float32 near the solution that value is rounding noise
+    # and goes negative on this problem. The reported value is evaluated from the residual, a sum
+    # of squares, and the objective is its sum with the nonsmooth part.
+    for algorithm in (FISTA(), POGM())
+        calls = NamedTuple[]
+        reconstruct(
+            data, IterativeReconstruction(L2Image(1.0e-4); algorithm, maxit = 1000, reltol = 0, on_iteration = info -> push!(calls, info));
+            verbosity = Silent(),
+        )
+        @test all(c -> c.smooth_value >= 0, calls)
+        @test all(c -> c.objective ≈ c.smooth_value + c.nonsmooth_value, calls)
+    end
+end

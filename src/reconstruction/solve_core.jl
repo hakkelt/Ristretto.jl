@@ -245,20 +245,27 @@ the vocabulary of `docs/src/high-level/algorithms.md`.
 _iteration_metrics(iter, state) = (;)
 
 function _iteration_metrics(
-        ::Union{
+        iter::Union{
             ProximalAlgorithms.ForwardBackwardIteration,
             ProximalAlgorithms.FastForwardBackwardIteration,
             ProximalAlgorithms.POGMIteration,
         }, state,
     )
+    # The solver's own `state.f_x` comes from `gradient!`, which for a least-squares term folded
+    # into its normal operator expands the quadratic: near the solution that value is rounding
+    # noise in Float32 (and can be negative). The reported value is evaluated again from the
+    # residual, which costs one application of the operator per reported iteration.
+    f_x = _smooth_value(iter.f, state.x)
     return (;
-        objective = state.f_x + state.g_z,
-        smooth_value = state.f_x,
+        objective = f_x + state.g_z,
+        smooth_value = f_x,
         nonsmooth_value = state.g_z,
         stepsize = state.gamma,
         fixed_point_residual = norm(state.res, Inf) / state.gamma,
     )
 end
+
+_smooth_value(f, x) = real(f(x))
 
 function _iteration_metrics(iter::ProximalAlgorithms.DouglasRachfordIteration, state)
     return (;

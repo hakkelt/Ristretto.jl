@@ -66,6 +66,11 @@ Algorithm-dependent fields are present only where the algorithm actually compute
 | `ChambollePock` | `primal_change`, `dual_change` (`‖x - x⁻‖∞`, `‖y - y⁻‖∞`) |
 | `NCG` / `LBFGS` | `objective`, `stepsize`, `gradient_norm` |
 
+For the forward-backward family, `smooth_value` (and with it `objective`) is evaluated from the
+residual at the solver's current point, at the cost of one more application of the encoding
+operator per iteration; the value the solver itself carries is not reliable in Float32 near the
+solution.
+
 Use [`IterationTrace`](@ref) rather than writing a collector by hand. The callback fires from the
 solver task, so under task splitting several slabs may call it concurrently — `IterationTrace`
 takes a lock; a hand-written callback must be thread-safe itself.

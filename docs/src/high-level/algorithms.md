@@ -498,6 +498,10 @@ the sort:
 | `ChambollePock` | `primal_change`, `dual_change` |
 | `NCG`, `LBFGS` | `objective`, `stepsize`, `gradient_norm` |
 
+For `FISTA`, `ISTA` and `POGM`, `smooth_value` (and so `objective`) is evaluated from the residual
+at the solver's current point, which costs one more application of the encoding operator per
+iteration while a callback is installed.
+
 So an objective-vs-iteration curve for FISTA is `[m.objective for m in trace.metrics]`, while for
 ADMM the comparable curve is `[m.primal_residual for m in trace.metrics]`. Test
 `haskey(info, :objective)` in a callback that has to cope with either.
