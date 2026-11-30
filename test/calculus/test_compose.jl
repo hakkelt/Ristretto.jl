@@ -552,6 +552,9 @@ end
     @test is_AcA_diagonal(cases["F*D"])
     @test is_AcA_diagonal(cases["W*Z"])
     @test diag_AcA(cases["W*Z"]) ≈ 1
+    # Factors after a multi-part VCAT mix its parts: not certified, and no error.
+    stacked = DCAT(DiagOp(rand(5) .+ 1), DiagOp(rand(5) .+ 1)) * VCAT(DiagOp(rand(5) .+ 1), DiagOp(rand(5) .+ 1))
+    @test !is_AAc_diagonal(stacked)
 end
 @testitem "ZeroPad: diag_AAc is the mask of the unpadded region" tags = [:linearoperator, :ZeroPad] setup = [TestUtils] begin
     using AbstractOperators
