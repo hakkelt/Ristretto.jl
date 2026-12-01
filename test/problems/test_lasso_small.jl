@@ -28,6 +28,11 @@ using ProximalAlgorithms:
     FixedNesterovSequence,
     SimpleNesterovSequence
 
+# An operator doubling a vector of length 5 whose `mul!` returns `nothing`.
+struct DoublingOp end
+Base.size(::DoublingOp, d) = 5
+LinearAlgebra.mul!(y, ::DoublingOp, x) = (y .= 2 .* x; nothing)
+
 @testset "Lasso small ($T)" for T in [Float32, Float64, ComplexF32, ComplexF64]
     A = T[
         1.0 -2.0 3.0 -4.0 5.0
@@ -530,6 +535,13 @@ using ProximalAlgorithms:
         )
         state_cold, _ = iterate(cold)
         @test norm(state.x - x_star) < norm(state_cold.x - x_star) / 2
+    end
+
+    @testset "ADMM warm start with an operator whose mul! returns nothing" begin
+        # z0 is the buffer `mul!` wrote into, not `mul!`'s return value.
+        iter = ProximalAlgorithms.ADMMIteration(x0 = copy(x_star), A = A, b = b, g = (g,), B = (DoublingOp(),))
+        @test iter.z0[1] ≈ 2 .* x_star
+        @test typeof(iter.z0) == typeof(iter.y0)
     end
 
     @testset "ADMM" begin
