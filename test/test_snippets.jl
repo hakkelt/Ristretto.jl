@@ -195,8 +195,11 @@ end
 
     # The backends a case can run on: anything with an FFT (and an NFFT) needs a real device, as
     # JLArrays has no FFT; the rest runs on the CPU backends too (JLArrays is what CI has).
-    fft_backends() = gpu_backends(; include_cpu_backends = false, supports_fftw = true)
-    all_backends() = gpu_backends(; include_cpu_backends = true)
+    # RISTRETTO_TEST_DEVICES=none leaves both empty, which skips every device run: compiling the
+    # device code is most of the time of a `:gpu` item.
+    _devices_enabled() = get(ENV, "RISTRETTO_TEST_DEVICES", "") != "none"
+    fft_backends() = _devices_enabled() ? gpu_backends(; include_cpu_backends = false, supports_fftw = true) : []
+    all_backends() = _devices_enabled() ? gpu_backends(; include_cpu_backends = true) : []
 
     to_device(backend, x) = Adapt.adapt(backend.array_type, x)
 

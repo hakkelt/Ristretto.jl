@@ -179,19 +179,35 @@ Add a `test/test_reg_<name>.jl` (`@testitem`, `tags = [:regularization]`) and a 
 - **TestItems.jl** / **TestItemRunner.jl**. Each `@testitem` does `using Ristretto`
   and any extra packages. Multiple `@testitem` blocks per file are fine (regularizer files often
   have several); keep begin/end nesting shallow.
-- Tags in use: `:encoding`, `:regularization`, `:reconstruction`, `:acquisition`, `:simulation`,
-  `:minimizer`, `:components`, `:integration`, `:nfft`, `:quality` (+ `:aqua`, `:jet`, `:explicit_imports`, `:complexity`),
-  `:operators`, `:gpu`, `:export`, `:extension` (an item that exercises a package extension in
-  `ext/`). Combine as needed.
-- Device coverage lives in the existing items, not in separate ones: an item that builds a case
-  adds `setup = [GpuEnvSetup, GpuHelpers]`, the `:gpu` tag, and a `test_on_devices(f, args...)`
-  call after its host assertions (`test/test_snippets.jl`). `GpuEnvSetup` loads every backend
+- Tags in use. Broad areas: `:encoding`, `:operators`, `:fourier`, `:regularization`, `:reconstruction`,
+  `:acquisition`, `:acquisition_info`, `:preprocessing`, `:simulation`, `:minimizer`, `:components`,
+  `:integration`, `:nfft`, `:analysis`, `:export`, `:quality` (+ `:aqua`, `:jet`, `:explicit_imports`,
+  `:complexity`), `:gpu` (runs on a device), `:extension` (exercises a package extension in `ext/`).
+  Features that cut across files: `:task_splitting`, `:threading`, `:direct_methods`,
+  `:parallel_imaging`, `:partial_fourier`, `:sensitivity_maps`, `:coil_compression`,
+  `:density_compensation`, `:per_frame`, `:recon_image`, `:signal_model`, `:total_variation`,
+  `:wavelet`, `:low_rank`, `:admm`, `:chambolle_pock`, `:opnorm`. `:slow` marks the items that take a
+  minute or more. Give a new item every tag whose feature it exercises, so a focused run finds it.
+- Device coverage runs the cases the host items build: an item adds
+  `setup = [GpuEnvSetup, GpuHelpers]`, the `:gpu` tag, and a `test_on_devices(f, args...)` call after
+  its host assertions (`test/test_snippets.jl`), or a `"<name>: device runs"` item shares the case
+  through a `@testmodule`/`@testsnippet`. `GpuEnvSetup` loads every backend
   GPUEnv finds; cases with an FFT run on `fft_backends()` (a real device), FFT-free ones on
   `all_backends()`, which includes JLArrays and is what CI without a GPU exercises.
-- Full suite: `julia --project=test test/runtests.jl`
+- Full suite: `julia -O1 --project=test test/runtests.jl`. Compiling the many method instances
+  the items create is most of the suite's time; `-O1` compiles faster and the test problems are too
+  small for the code's speed to matter (pass `julia_args = ["-O1"]` to `julia_run_testitems`).
+- `RISTRETTO_TEST_TAGS` filters `runtests.jl`: `regularization,admm` keeps items with either tag,
+  `-slow,-jet` drops items with either; `RISTRETTO_TEST_DEVICES=none` skips the device runs inside
+  items (most of a `:gpu` item's time) while keeping their host assertions. `runtests.jl` runs the
+  items one after another; `julia_run_testitems` runs them in parallel workers but selects by tag
+  with no exclusion and passes no environment variables, so give it `items` or `tags`, and set
+  `RISTRETTO_TEST_DEVICES` through a `julia_cmd` wrapper script that exports it before `exec julia`.
+- Keep device runs to one case per device code path, and split an item's device runs into an item of
+  their own (`"<name>: device runs"`, tagged `:gpu`) when the host part is worth running alone.
 - Filtered:
   ```sh
-  julia --project=test -e 'using TestItemRunner; run_tests("."; filter = ti -> :regularization in ti.tags)'
+  julia -O1 --project=test -e 'using TestItemRunner; run_tests("."; filter = ti -> :regularization in ti.tags)'
   ```
 - Quality: Aqua, ExplicitImports, JET and CodeComplexity (cyclomatic ≤ 15, cognitive ≤ 25, at most
   10 arguments for `src/` and `ext/`), in `test/test_quality.jl`.
