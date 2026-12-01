@@ -31,51 +31,80 @@ end
     @test 0 < counter[] < 50
 end
 
-@testitem "on_iteration works for every default algorithm" tags = [:reconstruction, :minimizer] setup = [IterationCallbackSetup] begin
-    acq, x_true = square_acquisition()
+@testmodule IterationCallbackCases begin
+    using Test
+    using Ristretto
 
-    # `DouglasRachford` cannot parse a least-squares fidelity plus an L1 term, so it gets the
-    # prox-able fidelity it is actually chosen for; everything else runs the same problem.
-    cases = (
-        (CG(), (), L2Loss(), (:residual_norm,)),
-        (CGNR(), (), L2Loss(), (:residual_norm,)),
-        (
-            FISTA(), (L1Image(0.01),), L2Loss(),
-            (:objective, :smooth_value, :nonsmooth_value, :stepsize, :fixed_point_residual),
-        ),
-        (
-            ISTA(), (L1Image(0.01),), L2Loss(),
-            (:objective, :smooth_value, :nonsmooth_value, :stepsize, :fixed_point_residual),
-        ),
-        (ADMM(), (L1Image(0.01),), L2Loss(), (:primal_residual, :dual_residual, :iterate_change)),
-        (
-            DouglasRachford(), (L1Image(0.01),), HardConsistency(),
-            (:objective, :smooth_value, :nonsmooth_value, :fixed_point_residual),
-        ),
-        # A primal-dual solver's `solution` is the pair `(x, y)`; the callback gets `x`.
-        (ChambollePock(), (TotalVariation(0.01; dims = 2),), L2Loss(), (:primal_change, :dual_change)),
-        (VuCondat(), (TotalVariation(0.01; dims = 2),), L2Loss(), ()),
-        (NCG(), (EdgePreservingRoughness(0.01; dims = 2),), L2Loss(), (:objective, :stepsize, :gradient_norm)),
-        (LBFGS(), (EdgePreservingRoughness(0.01; dims = 2),), L2Loss(), (:objective, :stepsize, :gradient_norm)),
-    )
+    export check_iteration_callbacks
 
-    @testset "$(nameof(typeof(algorithm)))" for (algorithm, regs, fidelity, metric_keys) in cases
-        trace = IterationTrace(x -> Float64(sum(abs2, x)))
-        method = IterativeReconstruction(;
-            regularization = regs, algorithm, fidelity, maxit = 6, reltol = 0,
-            on_iteration = trace,
-        )
-        x̂ = reconstruct(acq, method; verbosity = Silent())
+    # Each case is `(algorithm, regularization, fidelity, metric keys)`: a six-iteration solve must
+    # hand the callback the image it returns and the metrics the algorithm reports.
+    function check_iteration_callbacks(acq, cases)
+        @testset "$(nameof(typeof(algorithm)))" for (algorithm, regs, fidelity, metric_keys) in cases
+            trace = IterationTrace(x -> Float64(sum(abs2, x)))
+            method = IterativeReconstruction(;
+                regularization = regs, algorithm, fidelity, maxit = 6, reltol = 0,
+                on_iteration = trace,
+            )
+            x̂ = reconstruct(acq, method; verbosity = Silent())
 
-        @test !isempty(trace)
-        @test trace.iterations == 1:length(trace)
-        @test trace.values[end] ≈ Float64(sum(abs2, x̂))
-        @test keys(trace.metrics[1]) == metric_keys
-        @test all(isfinite, values(trace.metrics[1]))
+            @test !isempty(trace)
+            @test trace.iterations == 1:length(trace)
+            @test trace.values[end] ≈ Float64(sum(abs2, x̂))
+            @test keys(trace.metrics[1]) == metric_keys
+            @test all(isfinite, values(trace.metrics[1]))
+        end
+        return nothing
     end
 end
 
-@testitem "on_iteration under task splitting tags every slice" tags = [:reconstruction, :minimizer, :integration] setup = [IterationCallbackSetup] begin
+@testitem "on_iteration works for every default algorithm: Krylov" tags = [:reconstruction, :minimizer] setup = [IterationCallbackSetup, IterationCallbackCases] begin
+    acq, _ = square_acquisition()
+    check_iteration_callbacks(
+        acq, (
+            (CG(), (), L2Loss(), (:residual_norm,)),
+            (CGNR(), (), L2Loss(), (:residual_norm,)),
+        )
+    )
+end
+
+@testitem "on_iteration works for every default algorithm: proximal gradient, ADMM and DouglasRachford" tags = [:reconstruction, :minimizer, :admm] setup = [IterationCallbackSetup, IterationCallbackCases] begin
+    acq, _ = square_acquisition()
+    # `DouglasRachford` cannot parse a least-squares fidelity plus an L1 term, so it gets the
+    # prox-able fidelity it is actually chosen for; everything else runs the same problem.
+    check_iteration_callbacks(
+        acq, (
+            (
+                FISTA(), (L1Image(0.01),), L2Loss(),
+                (:objective, :smooth_value, :nonsmooth_value, :stepsize, :fixed_point_residual),
+            ),
+            (
+                ISTA(), (L1Image(0.01),), L2Loss(),
+                (:objective, :smooth_value, :nonsmooth_value, :stepsize, :fixed_point_residual),
+            ),
+            (ADMM(), (L1Image(0.01),), L2Loss(), (:primal_residual, :dual_residual, :iterate_change)),
+            (
+                DouglasRachford(), (L1Image(0.01),), HardConsistency(),
+                (:objective, :smooth_value, :nonsmooth_value, :fixed_point_residual),
+            ),
+        )
+    )
+end
+
+@testitem "on_iteration works for every default algorithm: primal-dual and smooth" tags = [:reconstruction, :minimizer] setup = [IterationCallbackSetup, IterationCallbackCases] begin
+    acq, _ = square_acquisition()
+    check_iteration_callbacks(
+        acq, (
+            # A primal-dual solver's `solution` is the pair `(x, y)`; the callback gets `x`.
+            (ChambollePock(), (TotalVariation(0.01; dims = 2),), L2Loss(), (:primal_change, :dual_change)),
+            (VuCondat(), (TotalVariation(0.01; dims = 2),), L2Loss(), ()),
+            (NCG(), (EdgePreservingRoughness(0.01; dims = 2),), L2Loss(), (:objective, :stepsize, :gradient_norm)),
+            (LBFGS(), (EdgePreservingRoughness(0.01; dims = 2),), L2Loss(), (:objective, :stepsize, :gradient_norm)),
+        )
+    )
+end
+
+@testitem "on_iteration under task splitting tags every slice" tags = [:reconstruction, :minimizer, :integration, :task_splitting] setup = [IterationCallbackSetup] begin
     acq = multislice_acquisition()
 
     @testset "$(nameof(typeof(executor)))" for executor in
@@ -97,7 +126,7 @@ end
     end
 end
 
-@testitem "on_iteration on the component path yields a ReconImage with components" tags = [:reconstruction, :minimizer, :components] setup = [IterationCallbackSetup] begin
+@testitem "on_iteration on the component path yields a ReconImage with components" tags = [:reconstruction, :minimizer, :components, :recon_image] setup = [IterationCallbackSetup] begin
     acq, _ = square_acquisition()
 
     trace = IterationTrace()

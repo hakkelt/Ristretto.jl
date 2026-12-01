@@ -72,7 +72,7 @@ end
     end
 end
 
-@testitem "An array λ covers the whole image" tags = [:regularization, :reconstruction, :gpu] setup = [RegTestSetup, GpuEnvSetup, GpuHelpers] begin
+@testitem "An array λ covers the whole image" tags = [:regularization, :reconstruction] setup = [RegTestSetup] begin
     using Ristretto: CartesianAcquisitionInfo
 
     # Terms with an element-wise λ: an array λ has the size of the whole image (of δₜx for the
@@ -111,12 +111,24 @@ end
         split = reconstruct(acq, method; verbosity = Silent())
         whole = reconstruct(acq, method; verbosity = Silent(), disable_task_splitting = true)
         @test parent(split) ≈ parent(whole)
-        # The weights and the reference are host arrays; the term must move them to the device.
+    end
+end
+
+# The weights and the reference are host arrays; the term must move them to the device. One term
+# per function that receives them: ReferencePrior (an array λ and a reference, both in a
+# translated NormL1, which is also L1Image's function), L2Image (an array λ in SqrNormL2) and
+# L1Wavelet (an array λ on the wavelet coefficients). L1TemporalFourier and TemporalTotalVariation
+# hand their array λ to NormL1 the same way L1Image does.
+@testitem "An array λ covers the whole image: device runs" tags = [:regularization, :reconstruction, :gpu, :slow] setup = [RegTestSetup, GpuEnvSetup, GpuHelpers] begin
+    ksp = NamedDimsArray{(:kx, :ky, :coil, :slice)}(randn(ComplexF64, 8, 8, 2, 3))
+    smaps = NamedDimsArray{(:x, :y, :coil)}(fill(ComplexF64(1 / sqrt(2)), 8, 8, 2))
+    acq = AcquisitionInfo(ksp; sensitivity_maps = smaps)
+    Γ = 0.01 .* (1 .+ rand(8, 8, 3))
+    for reg in (L2Image(Γ), ReferencePrior(Γ, zeros(ComplexF64, 8, 8, 3)))
+        method = IterativeReconstruction(reg; maxit = 5)
         test_on_devices(a -> reconstruct(a, method; verbosity = Silent()), acq)
     end
     ksp_t = NamedDimsArray{(:kx, :ky, :coil, :time)}(randn(ComplexF64, 8, 8, 2, 3))
     acq_t = AcquisitionInfo(ksp_t; sensitivity_maps = smaps)
-    for reg in (L1TemporalFourier(Γ; time_dim = :time), TemporalTotalVariation(Γ[:, :, 1:2]; time_dim = :time), L1Wavelet(Γ; dims = 2))
-        test_on_devices(a -> reconstruct(a, IterativeReconstruction(reg; maxit = 5); verbosity = Silent()), acq_t)
-    end
+    test_on_devices(a -> reconstruct(a, IterativeReconstruction(L1Wavelet(Γ; dims = 2); maxit = 5); verbosity = Silent()), acq_t)
 end

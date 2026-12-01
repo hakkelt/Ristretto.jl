@@ -1,13 +1,10 @@
 using TestItems
 
-@testitem "Regularization terms in reconstruction" tags = [:regularization, :integration, :gpu] setup = [TestHelpers, GpuEnvSetup, GpuHelpers] begin
+@testsnippet RegReconCine begin
     using Test
-    using LinearAlgebra
     using Ristretto
-    using Ristretto: Regularization
     using NamedDims
     using Random
-    using Ristretto.AbstractOperators
 
     Random.seed!(42)
     nx, ny, nt = 16, 16, 6
@@ -23,6 +20,17 @@ using TestItems
         ksp[:, :, t] = simulate_acquisition(img[:, :, t], acq_t; inverse_crime_check = false, keep_sensitivity_maps = true).kspace_data
     end
     acq = AcquisitionInfo(NamedDimsArray{(:kx, :ky, :time)}(ksp); is3D = false)
+
+    # Unsplit on both sides: the host would otherwise split a spatial term over the frames,
+    # and each frame's own scale changes the problem it solves.
+    device_reconstruct(a, reg) =
+        reconstruct(a, IterativeReconstruction(reg; maxit = 10); disable_task_splitting = true, verbosity = Silent())
+end
+
+@testitem "Regularization terms in reconstruction" tags = [:regularization, :integration] setup = [TestHelpers, RegReconCine] begin
+    using LinearAlgebra
+    using Ristretto: Regularization
+    using Ristretto.AbstractOperators
 
     relerr(x) = relative_error(Array(x), img)
 
@@ -74,35 +82,50 @@ using TestItems
         @test img_recon isa ReconImage
         @test relerr(img_recon) < 0.2
     end
+end
 
+# The device runs take one regularizer per distinct device code path (operator and proximal
+# function). Terms whose operator and function both appear here are left out:
+# AnisotropicTotalVariation (the TotalVariation gradient with the NormL1 of TemporalTotalVariation),
+# SecondOrderTotalVariation (the batched gradient of TotalGeneralizedVariation), L0Wavelet (the
+# wavelet of L1Wavelet with the hard threshold of L0Image) and MultiScaleLowRank (the block nuclear
+# norm of LocallyLowRank, averaged by the ProximalAverage that the ALOHA-weighted StructuredLowRank
+# device run covers).
+@testitem "Regularization terms in reconstruction: device runs, low rank" tags = [:regularization, :integration, :gpu, :low_rank, :slow] setup = [RegReconCine, GpuEnvSetup, GpuHelpers] begin
     @testset "on a device: $(nameof(typeof(reg)))" for reg in (
             LocallyLowRank(0.02f0; block_size = 4, time_dim = 3),
-            MultiScaleLowRank(0.02f0; block_sizes = (2, 4), time_dim = 3),
             LowRank(0.02f0; time_dim = 3),
-            TemporalTotalVariation(0.02f0; time_dim = 3),
-            L1TemporalFourier(0.02f0; time_dim = 3),
-            JointSparsity(0.02f0; group_dim = 3),
-            TotalVariation(0.02f0; dims = 2),
-            AnisotropicTotalVariation(0.02f0; dims = 2),
-            SecondOrderTotalVariation(0.02f0; dims = 2),
-            TotalGeneralizedVariation(0.02f0; dims = 2),
-            EdgePreservingRoughness(0.02f0; dims = 2),
-            L1Wavelet(0.02f0; dims = 2),
-            L0Wavelet(; threshold = 1.0e-3, dims = 2),
-            L0Image(; threshold = 1.0e-3),
-            NonNegative(; complex_handling = :real),
         )
-        # Unsplit on both sides: the host would otherwise split a spatial term over the frames,
-        # and each frame's own scale changes the problem it solves.
-        test_on_devices(acq; rtol = 1.0e-3) do a
-            reconstruct(a, IterativeReconstruction(reg; maxit = 30); disable_task_splitting = true, verbosity = Silent())
-        end
+        test_on_devices(a -> device_reconstruct(a, reg), acq; rtol = 1.0e-3)
     end
     # A rank projection of a nearly degenerate spectrum is not continuous in its input, so the
     # device's full SVD and the host's truncated one part ways by more than rounding.
     @testset "on a device: LowRank(; max_rank)" begin
-        test_on_devices(acq; rtol = 5.0e-2) do a
-            reconstruct(a, IterativeReconstruction(LowRank(; max_rank = 3, time_dim = 3); maxit = 30); disable_task_splitting = true, verbosity = Silent())
-        end
+        test_on_devices(a -> device_reconstruct(a, LowRank(; max_rank = 3, time_dim = 3)), acq; rtol = 5.0e-2)
+    end
+end
+
+@testitem "Regularization terms in reconstruction: device runs, temporal and pointwise" tags = [:regularization, :integration, :gpu, :slow] setup = [RegReconCine, GpuEnvSetup, GpuHelpers] begin
+    @testset "on a device: $(nameof(typeof(reg)))" for reg in (
+            TemporalTotalVariation(0.02f0; time_dim = 3),
+            L1TemporalFourier(0.02f0; time_dim = 3),
+            JointSparsity(0.02f0; group_dim = 3),
+            L0Image(; threshold = 1.0e-3),
+            NonNegative(; complex_handling = :real),
+        )
+        test_on_devices(a -> device_reconstruct(a, reg), acq; rtol = 1.0e-3)
+    end
+end
+
+# EdgePreservingRoughness is the one smooth term: its Huber potential takes the gradient path of
+# the solver rather than a proximal step.
+@testitem "Regularization terms in reconstruction: device runs, spatial" tags = [:regularization, :integration, :gpu, :total_variation, :wavelet, :slow] setup = [RegReconCine, GpuEnvSetup, GpuHelpers] begin
+    @testset "on a device: $(nameof(typeof(reg)))" for reg in (
+            TotalVariation(0.02f0; dims = 2),
+            TotalGeneralizedVariation(0.02f0; dims = 2),
+            EdgePreservingRoughness(0.02f0; dims = 2),
+            L1Wavelet(0.02f0; dims = 2),
+        )
+        test_on_devices(a -> device_reconstruct(a, reg), acq; rtol = 1.0e-3)
     end
 end

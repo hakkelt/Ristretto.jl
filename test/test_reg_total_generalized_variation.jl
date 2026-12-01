@@ -1,6 +1,6 @@
 using TestItems
 
-@testitem "TotalGeneralizedVariation regularization" tags = [:regularization] setup = [RegTestSetup] begin
+@testitem "TotalGeneralizedVariation regularization" tags = [:regularization, :total_variation] setup = [RegTestSetup] begin
     using LinearAlgebra
 
 
@@ -60,7 +60,7 @@ using TestItems
     end
 end
 
-@testitem "TotalGeneralizedVariation denoising behaviour" tags = [:regularization, :minimizer] setup = [TestHelpers] begin
+@testitem "TotalGeneralizedVariation denoising behaviour" tags = [:regularization, :minimizer, :total_variation] setup = [TestHelpers] begin
     using Test
     using LinearAlgebra
     using Random
@@ -85,9 +85,9 @@ end
     truth = [(i > n ÷ 2 ? 1.0 : 0.0) + 0.02 * j for i in 1:n, j in 1:n]
     noisy = truth .+ 0.05 .* randn(MersenneTwister(2), n, n)
     error_to_truth(z) = relative_error(z, truth)
+    tv = denoise(TotalVariation(0.05; dims = 2), noisy)
 
     @testset "TGV beats TV on a ramp with an edge" begin
-        tv = denoise(TotalVariation(0.05; dims = 2), noisy)
         tgv = denoise(TotalGeneralizedVariation(0.05; dims = 2), noisy)
         @test error_to_truth(tgv) < error_to_truth(tv)
         @test error_to_truth(tgv) < error_to_truth(noisy)
@@ -96,7 +96,6 @@ end
     @testset "a large ratio degenerates to total variation" begin
         # Driving the second-order weight up forces the auxiliary field to a constant, which leaves exactly
         # the total variation term -- TV is a limiting case of TGV, not a different model.
-        tv = denoise(TotalVariation(0.05; dims = 2), noisy)
         tgv = denoise(TotalGeneralizedVariation(0.05; ratio = 1.0e4, dims = 2), noisy)
         @test norm(tgv .- tv) / norm(tv) < 0.05
     end
@@ -114,7 +113,7 @@ end
     end
 end
 
-@testitem "Infimal-convolution total variation via components" tags = [:regularization, :components] setup = [TestHelpers] begin
+@testitem "Infimal-convolution total variation via components" tags = [:regularization, :components, :total_variation] setup = [TestHelpers] begin
     using Test
     using LinearAlgebra
     using Random
@@ -155,7 +154,7 @@ end
     @test error_to_truth(total) < error_to_truth(copy(~tv_x))
 end
 
-@testitem "TotalGeneralizedVariation runs through reconstruct" tags = [:regularization, :integration] begin
+@testitem "TotalGeneralizedVariation runs through reconstruct" tags = [:regularization, :integration, :total_variation] begin
     using Test
     using LinearAlgebra
     using GeometricMedicalPhantoms
@@ -202,7 +201,7 @@ end
     @test SO.with_normal_op(ls_term.f, ls_op, SO.displacement(ls_term), ls_term.lambda) isa
         SO.SqrNormL2WithNormalOp
 end
-@testitem "TotalGeneralizedVariation regularization, 3D" tags = [:regularization] setup = [RegTestSetup] begin
+@testitem "TotalGeneralizedVariation regularization, 3D" tags = [:regularization, :total_variation] setup = [RegTestSetup] begin
     using LinearAlgebra
 
 
@@ -257,7 +256,7 @@ end
     end
 end
 
-@testitem "TotalGeneralizedVariation denoising behaviour, 3D" tags = [:regularization, :minimizer] setup = [TestHelpers] begin
+@testitem "TotalGeneralizedVariation denoising behaviour, 3D" tags = [:regularization, :minimizer, :total_variation] setup = [TestHelpers] begin
     using Test
     using LinearAlgebra
     using Random

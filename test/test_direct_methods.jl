@@ -44,11 +44,13 @@
     end
 end
 
-@testitem "Direct methods: the coil axis under task splitting" tags = [:reconstruction, :acquisition] setup = [SyntheticCoils, DirectMethodPhantom] begin
+@testsnippet CoilAxisSplitSetup begin
     using Ristretto
     using NamedDims
     using Test
 
+    # Two frames of a square phantom through four coils, regularly undersampled with a calibration
+    # block (`_r`) or partial-Fourier sampled (`_pf`), with and without maps.
     Nx, Ny, Nc, Nt = 32, 32, 4, 2
     sens = synthetic_sensitivities(ComplexF64, Nx, Ny, Nc)
     img = zeros(ComplexF64, Nx, Ny, Nt)
@@ -65,7 +67,9 @@ end
         reconstruct(acq, M; verbosity = Silent()),
         reconstruct(acq, M; verbosity = Silent(), disable_task_splitting = true),
     )
+end
 
+@testitem "Direct methods: the coil axis under task splitting" tags = [:reconstruction, :acquisition, :task_splitting, :direct_methods] setup = [SyntheticCoils, DirectMethodPhantom, CoilAxisSplitSetup] begin
     # Without maps, a method that combines the coils needs every channel at once: the coil axis is
     # not a batch dimension, and the result has none.
     for (acq, M) in (
@@ -83,8 +87,11 @@ end
     obj = abs.(img[:, :, 1]) .> 0.5
     grappa = reconstruct(acq_r, GRAPPA(calib_size = (32, 12)); verbosity = Silent())
     @test isapprox(abs.(unname(grappa)[:, :, 1])[obj], ones(count(obj)); rtol = 0.05)
+end
 
+@testitem "Direct methods: the coil axis under task splitting: NoCoilCombination" tags = [:reconstruction, :acquisition, :task_splitting, :direct_methods] setup = [SyntheticCoils, DirectMethodPhantom, CoilAxisSplitSetup] begin
     # GRAPPA and SPIRiT need every channel even when they leave the channels uncombined.
+    grappa = reconstruct(acq_r, GRAPPA(calib_size = (32, 12)); verbosity = Silent())
     g_nocomb = GRAPPA(calib_size = (32, 12), coil_combination = NoCoilCombination())
     split, whole = split_and_whole(acq_r, g_nocomb)
     @test dimnames(split) == (:x, :y, :coil, :time)
@@ -104,7 +111,9 @@ end
     end
     @test Ristretto.output_dims(KSpaceToImage(NoCoilCombination()), direct_acq(full[:, :, :, 1], mask_r; maps = sens)) ==
         (:x, :y, :coil)
+end
 
+@testitem "Direct methods: the coil axis under task splitting: default combination with maps" tags = [:reconstruction, :acquisition, :task_splitting, :direct_methods] setup = [SyntheticCoils, DirectMethodPhantom, CoilAxisSplitSetup] begin
     # With maps, the default combination of every method leaves the frames as the only extra axis.
     for (acq, M) in (
             (acq_pf_maps, Homodyne()),
@@ -117,7 +126,9 @@ end
         @test size(rec) == (Nx, Ny, Nt)
         @test dimnames(rec) == (:x, :y, :time)
     end
+end
 
+@testitem "Direct methods: the coil axis under task splitting: unscaled output" tags = [:reconstruction, :acquisition, :task_splitting, :direct_methods] setup = [SyntheticCoils, DirectMethodPhantom, CoilAxisSplitSetup] begin
     # A direct reconstruction is not scaled, so asking for the output in scaled units changes
     # nothing, whether or not the task is split.
     plain = reconstruct(acq_r_maps, DirectReconstruction(); verbosity = Silent())
@@ -130,7 +141,7 @@ end
     end
 end
 
-@testitem "GRAPPA and SPIRiT: the calibration region" tags = [:reconstruction, :acquisition] setup = [SyntheticCoils, DirectMethodPhantom] begin
+@testitem "GRAPPA and SPIRiT: the calibration region" tags = [:reconstruction, :acquisition, :parallel_imaging, :direct_methods] setup = [SyntheticCoils, DirectMethodPhantom] begin
     using Ristretto
     using Ristretto: check_applicable
     using NamedDims
@@ -172,7 +183,7 @@ end
     @test err(x_it) < 0.2
 end
 
-@testitem "GRAPPA and SPIRiT: calibration on calibration profiles" tags = [:reconstruction, :acquisition] setup = [SyntheticCoils, DirectMethodPhantom] begin
+@testitem "GRAPPA and SPIRiT: calibration on calibration profiles" tags = [:reconstruction, :acquisition, :parallel_imaging, :direct_methods] setup = [SyntheticCoils, DirectMethodPhantom] begin
     using Ristretto
     using Ristretto: check_applicable
     using NamedDims
@@ -234,12 +245,13 @@ end
     @test norm(abs.(unname(x_it))[obj1] .- 1) / sqrt(count(obj1)) < 0.05
 end
 
-@testitem "Partial Fourier methods: coil combination and band" tags = [:reconstruction, :acquisition, :gpu] setup = [SyntheticCoils, DirectMethodPhantom, GpuEnvSetup, GpuHelpers] begin
+@testsnippet PartialFourierCoilSetup begin
     using Ristretto
-    using Ristretto: check_applicable
     using NamedDims
     using Test
 
+    # A square phantom through four coils, acquired on the first 22 of 32 lines, with and without
+    # maps.
     Nx, Ny, Nc = 32, 32, 4
     sens = synthetic_sensitivities(ComplexF64, Nx, Ny, Nc)
     img = zeros(ComplexF64, Nx, Ny)
@@ -248,6 +260,11 @@ end
     mask = partial_fourier_mask(Ny, 22)
     acq = direct_acq(full, mask)
     acq_maps = direct_acq(full, mask; maps = sens)
+end
+
+@testitem "Partial Fourier methods: coil combination and band" tags = [:reconstruction, :acquisition, :partial_fourier, :direct_methods] setup = [SyntheticCoils, DirectMethodPhantom, PartialFourierCoilSetup] begin
+    using Ristretto: check_applicable
+
     obj = abs.(img) .> 0.5
 
     for M in (Homodyne, POCS, PhaseConstrained)
@@ -263,13 +280,6 @@ end
         @test dimnames(rss) == (:x, :y)
         @test unname(rss) ≈ dropdims(sqrt.(sum(abs2, unname(per_coil); dims = 3)); dims = 3)
         @test isapprox(abs.(unname(rss))[obj], ones(count(obj)); rtol = 0.1)
-
-        # The phase estimate and PhaseConstrained's CG amplify the device's rounding differences, as
-        # in the PhaseConstrained device test.
-        test_on_devices(a -> reconstruct(a, M(); verbosity = Silent()), acq; rtol = 1.0e-3)
-        for cc in (RootSumSquares(), NoCoilCombination())
-            test_on_devices(a -> reconstruct(a, M(coil_combination = cc); verbosity = Silent()), acq_maps; rtol = 1.0e-3)
-        end
     end
 
     # PhaseConstrained stops on a relative residual, so scaling the data scales the image.
@@ -283,7 +293,21 @@ end
     @test_throws "center" partial_fourier_band(direct_acq(full, far))
 end
 
-@testitem "Direct methods reject what they cannot reconstruct" tags = [:reconstruction, :acquisition] setup = [SyntheticCoils, DirectMethodPhantom] begin
+@testitem "Partial Fourier methods: coil combination and band: device runs" tags = [:reconstruction, :acquisition, :gpu, :partial_fourier, :direct_methods] setup = [SyntheticCoils, DirectMethodPhantom, PartialFourierCoilSetup, GpuEnvSetup, GpuHelpers] begin
+    # The phase estimate and PhaseConstrained's CG amplify the device's rounding differences, as
+    # in the PhaseConstrained device test.
+    run_on_devices(M, a) = test_on_devices(a -> reconstruct(a, M; verbosity = Silent()), a; rtol = 1.0e-3)
+    # Every method leaves the channels of a maps-less acquisition uncombined by default. The
+    # combinations are applied to the per-coil images by code the three methods share, so Homodyne
+    # alone also runs root-sum-of-squares with maps; leaving the channels uncombined with maps only
+    # skips that sum.
+    for M in (Homodyne(), POCS(), PhaseConstrained())
+        run_on_devices(M, acq)
+    end
+    run_on_devices(Homodyne(coil_combination = RootSumSquares()), acq_maps)
+end
+
+@testitem "Direct methods reject what they cannot reconstruct" tags = [:reconstruction, :acquisition, :direct_methods] setup = [SyntheticCoils, DirectMethodPhantom] begin
     using Ristretto
     using Ristretto: check_applicable, CartesianAcquisitionInfo, NonCartesianAcquisitionInfo
     using NamedDims
@@ -318,7 +342,7 @@ end
     @test_throws MethodError SPIRiT(λ = 1.0)
 end
 
-@testitem "spirit_kernel is the kernel SPIRiT calibrates" tags = [:reconstruction, :regularization] setup = [SyntheticCoils, DirectMethodPhantom] begin
+@testitem "spirit_kernel is the kernel SPIRiT calibrates" tags = [:reconstruction, :regularization, :parallel_imaging, :direct_methods] setup = [SyntheticCoils, DirectMethodPhantom] begin
     using Ristretto
     using NamedDims
     using Test

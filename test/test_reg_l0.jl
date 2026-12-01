@@ -79,7 +79,7 @@ using TestItems
     end
 end
 
-@testitem "L0Wavelet regularization" tags = [:regularization] setup = [RegTestSetup, ProxOf] begin
+@testitem "L0Wavelet regularization" tags = [:regularization, :wavelet] setup = [RegTestSetup, ProxOf] begin
     @testset "Constructor" begin
         @test L0Wavelet(threshold = 0.5; levels = 3, dims = 2).levels == 3
         @test_throws ArgumentError L0Wavelet(; dims = 2)

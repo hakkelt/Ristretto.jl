@@ -1,4 +1,4 @@
-@testitem "Pseudo-replica analysis and g-factor maps" tags = [:reconstruction, :acquisition] begin
+@testitem "Pseudo-replica analysis and g-factor maps" tags = [:reconstruction, :acquisition, :analysis] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -34,7 +34,7 @@
     @test isapprox(unname(res.g_factor), ones(Float32, Nx, Ny); rtol = 0.15)
 end
 
-@testitem "Subspace reconstruction: T2 decay simulation with TemporalBasis" tags = [:reconstruction, :simulation] begin
+@testitem "Subspace reconstruction: T2 decay simulation with TemporalBasis" tags = [:reconstruction, :simulation, :signal_model, :analysis] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -110,7 +110,7 @@ end
     @test all(isfinite, out.std) && all(>(0), out.std)
 end
 
-@testitem "Pseudo-replica: acceleration from sample counts, SNR" tags = [:reconstruction, :acquisition, :gpu] setup = [GpuEnvSetup, GpuHelpers] begin
+@testitem "Pseudo-replica: acceleration from sample counts, SNR" tags = [:reconstruction, :acquisition, :analysis] begin
     using Test
     using Ristretto
     using NamedDims
@@ -132,10 +132,19 @@ end
     acq3 = AcquisitionInfo(k3; is3D = true, subsampling = (:, 1:2:8, 1:2:8), image_size = (8, 8, 8))
     res3 = pseudo_replica(acq3; replicas = 100, rng = Random.Xoshiro(2))
     @test sum(res3.g_factor) / length(res3.g_factor) ≈ 0.25 rtol = 0.05
+end
+
+@testitem "Pseudo-replica: acceleration from sample counts, SNR: fully sampled reference" tags = [:reconstruction, :acquisition, :analysis] begin
+    using Test
+    using Ristretto
+    using NamedDims
+    using Random
 
     # With a fully sampled reference the g-factor needs no assumption on the maps: an adjoint coil
     # combination of R-fold data has g = 1/R, whatever the maps' scale. The analytic reference
     # assumes Σ|S|² = 1 and is off by the factor 2 of these maps.
+    nx, ny = 16, 16
+    m1 = falses(ny); m1[1:2:end] .= true
     nc = 3
     smaps = NamedDimsArray{(:x, :y, :coil)}(fill(ComplexF32(2 / sqrt(nc)), nx, ny, nc))
     full_c = AcquisitionInfo(NamedDimsArray{(:kx, :ky, :coil)}(zeros(ComplexF32, nx, ny, nc)); is3D = false, sensitivity_maps = smaps)
@@ -154,6 +163,13 @@ end
     g_nc = pseudo_replica(nc_acq(angles[1:2:end]); replicas = 200, rng = Random.Xoshiro(5), reference = nc_acq(angles)).g_factor
     @test size(g_nc) == (12, 12)
     @test sum(g_nc) / length(g_nc) ≈ 0.5 rtol = 0.05
+end
+
+@testitem "Pseudo-replica: acceleration from sample counts, SNR: device runs" tags = [:reconstruction, :acquisition, :gpu, :analysis] setup = [GpuEnvSetup, GpuHelpers] begin
+    using Test
+    using Ristretto
+    using NamedDims
+    using Random
 
     # The noise is drawn on the host: a seeded rng gives the same replicas on a device.
     full = AcquisitionInfo(NamedDimsArray{(:kx, :ky)}(ones(ComplexF32, 8, 8)); is3D = false)

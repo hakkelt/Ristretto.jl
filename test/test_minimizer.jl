@@ -120,7 +120,7 @@ end
     end
 end
 
-@testitem "DouglasRachford default parameter patching" tags = [:minimizer] begin
+@testitem "DouglasRachford default parameter patching" tags = [:minimizer, :admm] begin
     using Test
     using Ristretto
     using Ristretto: get_encoding_operator
@@ -137,7 +137,7 @@ end
     @test patched_explicit.kwargs[:gamma] == 0.1
 end
 
-@testitem "HardConsistency projection fast path vs inner-CG" tags = [:minimizer] begin
+@testitem "HardConsistency projection fast path vs inner-CG" tags = [:minimizer, :admm] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -173,7 +173,7 @@ end
     @test isapprox(𝒜 * proj_fast, y; rtol = 1.0e-4, atol = 1.0e-5)
 end
 
-@testitem "Reconstruction with HardConsistency + DouglasRachford" tags = [:minimizer, :reconstruction] begin
+@testitem "Reconstruction with HardConsistency + DouglasRachford" tags = [:minimizer, :reconstruction, :admm] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -215,23 +215,36 @@ end
     @test isapprox(rec, x_true; rtol = 1.0e-4, atol = 1.0e-4)
 end
 
-@testitem "ChambollePock (PDHG) and VuCondat reach the ADMM solution of total variation" tags = [:minimizer, :reconstruction, :gpu] setup = [GpuEnvSetup, GpuHelpers] begin
-    using Test
+@testmodule SubsampledCartesianCase begin
+    using Random
     using Ristretto
     using Ristretto: CartesianAcquisitionInfo
-    using LinearAlgebra, Random
+
+    export subsampled_cartesian_data
+
+    # A block phantom through four coils, half its k-space sampled at random around a fully sampled
+    # band of central lines; `seed` fixes the mask.
+    function subsampled_cartesian_data(seed)
+        Random.seed!(seed)
+        nx, ny = 24, 24
+        img = zeros(ComplexF32, nx, ny)
+        img[6:18, 8:16] .= 1
+        img[10:13, 10:13] .= 2
+        smaps = coil_sensitivities((nx, ny), 4)
+        mask = rand(nx, ny) .< 0.5
+        mask[:, (ny ÷ 2 - 2):(ny ÷ 2 + 3)] .= true
+        acq = CartesianAcquisitionInfo(; is3D = false, image_size = (nx, ny), subsampling = mask, sensitivity_maps = smaps)
+        return simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
+    end
+end
+
+@testitem "ChambollePock (PDHG) and VuCondat reach the ADMM solution of total variation" tags = [:minimizer, :reconstruction, :total_variation, :admm, :chambolle_pock] setup = [SubsampledCartesianCase] begin
+    using Test
+    using Ristretto
+    using LinearAlgebra
 
     @test PDHG === ChambollePock
-    Random.seed!(3)
-    nx, ny = 24, 24
-    img = zeros(ComplexF32, nx, ny)
-    img[6:18, 8:16] .= 1
-    img[10:13, 10:13] .= 2
-    smaps = coil_sensitivities((nx, ny), 4)
-    mask = rand(nx, ny) .< 0.5
-    mask[:, (ny ÷ 2 - 2):(ny ÷ 2 + 3)] .= true
-    acq = CartesianAcquisitionInfo(; is3D = false, image_size = (nx, ny), subsampling = mask, sensitivity_maps = smaps)
-    data = simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
+    data = subsampled_cartesian_data(3)
 
     reg = TotalVariation(1.0e-2; dims = 2)
     admm = IterativeReconstruction(reg; algorithm = ADMM(rho = 0.05, maxit = 1000, tol = 0.0, cg_tol = 0.0, cg_maxit = 10))
@@ -242,28 +255,53 @@ end
     vc = IterativeReconstruction(reg; algorithm = VuCondat(maxit = 5000, tol = 0.0))
     x_vc = reconstruct(data, vc; verbosity = Silent())
     @test norm(x_vc - x_admm) / norm(x_admm) < 1.0e-2
+end
 
+@testitem "ChambollePock (PDHG) and VuCondat reach the ADMM solution of total variation: device runs" tags = [:minimizer, :reconstruction, :gpu, :total_variation, :admm, :chambolle_pock] setup = [SubsampledCartesianCase, GpuEnvSetup, GpuHelpers] begin
+    using Test
+    using Ristretto
+
+    data = subsampled_cartesian_data(3)
+    reg = TotalVariation(1.0e-2; dims = 2)
     short = IterativeReconstruction(reg; algorithm = PDHG(maxit = 50, tol = 0.0))
     test_on_devices(a -> reconstruct(a, short; verbosity = Silent()), data; rtol = 1.0e-3)
 end
 
-@testitem "Preconditioned ChambollePock on radial data reaches the VuCondat solution" tags = [:minimizer, :reconstruction, :nfft, :gpu] setup = [GpuEnvSetup, GpuHelpers] begin
+@testmodule RadialPDHGCase begin
+    using Ristretto
+    using Ristretto: NonCartesianAcquisitionInfo
+
+    export radial_pdhg_phantom, radial_pdhg_data
+
+    # A block phantom, its coil maps and the total-variation term the radial primal-dual tests solve.
+    function radial_pdhg_phantom()
+        nx, ny = 32, 32
+        img = zeros(ComplexF32, nx, ny)
+        img[10:22, 8:20] .= 1
+        img[14:17, 12:15] .= 2
+        smaps = coil_sensitivities((nx, ny), 4)
+        reg = AnisotropicTotalVariation(1.0e-3; dims = 2)
+        return (; nx, ny, img, smaps, reg)
+    end
+
+    # The phantom sampled along 24 golden-angle spokes of 64 samples.
+    function radial_pdhg_data((; nx, ny, img, smaps))
+        traj = radial_trajectory(64, 24; ordering = GoldenAngle())
+        acq = NonCartesianAcquisitionInfo(nothing; trajectory = traj, image_size = (nx, ny), sensitivity_maps = smaps)
+        return simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
+    end
+end
+
+@testitem "Preconditioned ChambollePock on radial data reaches the VuCondat solution" tags = [:minimizer, :reconstruction, :nfft, :chambolle_pock] setup = [RadialPDHGCase] begin
     using Test
     using Ristretto
-    using Ristretto: NonCartesianAcquisitionInfo, AcquisitionInfo
+    using Ristretto: AcquisitionInfo
     using NamedDims: unname
     using LinearAlgebra
 
-    nx, ny = 32, 32
-    img = zeros(ComplexF32, nx, ny)
-    img[10:22, 8:20] .= 1
-    img[14:17, 12:15] .= 2
-    traj = radial_trajectory(64, 24; ordering = GoldenAngle())
-    smaps = coil_sensitivities((nx, ny), 4)
-    acq = NonCartesianAcquisitionInfo(nothing; trajectory = traj, image_size = (nx, ny), sensitivity_maps = smaps)
-    data = simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
+    (; reg) = phantom = radial_pdhg_phantom()
+    data = radial_pdhg_data(phantom)
 
-    reg = AnisotropicTotalVariation(1.0e-3; dims = 2)
     # 1500 iterations are within 4e-4 of the solution 6000 reach, far inside the 1e-2 tested below.
     ref = IterativeReconstruction(reg; algorithm = VuCondat(maxit = 1500, tol = 0.0))
     x_ref = reconstruct(data, ref; verbosity = Silent())
@@ -286,6 +324,18 @@ end
     # solution after the same number of iterations.
     short(alg) = err(reconstruct(data, IterativeReconstruction(reg; algorithm = alg); verbosity = Silent()))
     @test short(ChambollePock(maxit = 60, tol = 0.0)) < short(ChambollePock(maxit = 60, tol = 0.0, ratio = 1))
+end
+
+@testitem "Preconditioned ChambollePock on radial data reaches the VuCondat solution: one trajectory per frame" tags = [:minimizer, :reconstruction, :nfft, :per_frame, :chambolle_pock] setup = [RadialPDHGCase] begin
+    using Test
+    using Ristretto
+    using Ristretto: NonCartesianAcquisitionInfo
+    using NamedDims: unname
+    using LinearAlgebra
+
+    (; nx, ny, img, smaps, reg) = radial_pdhg_phantom()
+    ref = IterativeReconstruction(reg; algorithm = VuCondat(maxit = 1500, tol = 0.0))
+    cp = IterativeReconstruction(reg; algorithm = ChambollePock(maxit = 300, tol = 0.0))
 
     # One trajectory per frame: the per-sample weights of each frame broadcast over its coils.
     nt = 3
@@ -297,27 +347,24 @@ end
     x_ref_t = reconstruct(data_t, ref; verbosity = Silent(), disable_task_splitting = true)
     x_cp_t = reconstruct(data_t, cp; verbosity = Silent(), disable_task_splitting = true)
     @test norm(x_cp_t - x_ref_t) / norm(x_ref_t) < 1.0e-2
+end
 
+@testitem "Preconditioned ChambollePock on radial data reaches the VuCondat solution: device runs" tags = [:minimizer, :reconstruction, :nfft, :gpu, :chambolle_pock] setup = [RadialPDHGCase, GpuEnvSetup, GpuHelpers] begin
+    using Test
+    using Ristretto
+
+    (; reg) = phantom = radial_pdhg_phantom()
+    data = radial_pdhg_data(phantom)
     cp_short = IterativeReconstruction(reg; algorithm = ChambollePock(maxit = 60, tol = 0.0))
     test_on_devices(a -> reconstruct(a, cp_short; verbosity = Silent()), data; rtol = 1.0e-3)
 end
 
-@testitem "NCG and LBFGS reach the POGM solution of a smooth problem" tags = [:minimizer, :reconstruction] begin
+@testitem "NCG and LBFGS reach the POGM solution of a smooth problem" tags = [:minimizer, :reconstruction] setup = [SubsampledCartesianCase] begin
     using Test
     using Ristretto
-    using Ristretto: CartesianAcquisitionInfo
-    using LinearAlgebra, Random
+    using LinearAlgebra
 
-    Random.seed!(5)
-    nx, ny = 24, 24
-    img = zeros(ComplexF32, nx, ny)
-    img[6:18, 8:16] .= 1
-    img[10:13, 10:13] .= 2
-    smaps = coil_sensitivities((nx, ny), 4)
-    mask = rand(nx, ny) .< 0.5
-    mask[:, (ny ÷ 2 - 2):(ny ÷ 2 + 3)] .= true
-    acq = CartesianAcquisitionInfo(; is3D = false, image_size = (nx, ny), subsampling = mask, sensitivity_maps = smaps)
-    data = simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
+    data = subsampled_cartesian_data(5)
 
     # Huber with a small threshold: a smooth problem, but not a quadratic one.
     reg = EdgePreservingRoughness(1.0e-2; δ = 0.01, dims = 2)
@@ -327,6 +374,14 @@ end
         m = IterativeReconstruction(reg; algorithm = alg)
         @test norm(reconstruct(data, m; verbosity = Silent()) - x_ref) / norm(x_ref) < 1.0e-3
     end
+end
+
+@testitem "NCG and LBFGS reach the POGM solution of a smooth problem: default algorithm selection" tags = [:minimizer, :reconstruction] setup = [SubsampledCartesianCase] begin
+    using Test
+    using Ristretto
+
+    data = subsampled_cartesian_data(5)
+    reg = EdgePreservingRoughness(1.0e-2; δ = 0.01, dims = 2)
 
     # The default tuple sends a smooth, non-quadratic problem to LBFGS (whose callback payload
     # carries `gradient_norm`), and a non-smooth one past it.
@@ -385,7 +440,7 @@ end
     @test isapprox(pogm_rec, fista_rec; rtol = 1.0e-2, atol = 1.0e-3)
 end
 
-@testitem "POGM survives an under-estimated Lf" tags = [:minimizer, :reconstruction] begin
+@testitem "POGM survives an under-estimated Lf" tags = [:minimizer, :reconstruction, :opnorm] begin
     using Ristretto: CartesianAcquisitionInfo, get_encoding_operator
     using Test
     using Ristretto
@@ -563,61 +618,88 @@ end
     end
 end
 
-@testitem "The operator-norm estimate is at or above the norm" tags = [:minimizer, :reconstruction] begin
-    using LinearAlgebra, Random
-    using Ristretto: OPNORM_REL_MARGIN, get_encoding_operator
+@testmodule OpnormCase begin
+    using Random
+    using Ristretto
+    using Ristretto: get_encoding_operator
+    using NamedDims: NamedDimsArray
+
+    export opnorm_maps_and_kspace, cartesian_encoding, noncartesian_encoding
+
+    const nx, ny, nc = 32, 32, 4
+
+    # Random coil maps and Cartesian k-space, in that order from one seed.
+    function opnorm_maps_and_kspace()
+        Random.seed!(19)
+        maps = NamedDimsArray{(:x, :y, :coil)}(randn(ComplexF32, nx, ny, nc))
+        ksp = NamedDimsArray{(:kx, :ky, :coil)}(randn(ComplexF32, nx, ny, nc))
+        return maps, ksp
+    end
+
+    cartesian_encoding(T, maps, ksp) = get_encoding_operator(
+        AcquisitionInfo(Complex{T}.(ksp); sensitivity_maps = Complex{T}.(maps), image_size = (nx, ny)); threaded = false
+    )
+
+    function noncartesian_encoding(T, maps, traj, dcf)
+        acq = AcquisitionInfo(; trajectory = T.(traj), image_size = (nx, ny), sensitivity_maps = Complex{T}.(maps))
+        data = simulate_acquisition(zeros(Complex{T}, nx, ny), acq; inverse_crime_check = false, keep_sensitivity_maps = true)
+        dcf && (data = density_compensation(data))
+        return get_encoding_operator(data; threaded = false)
+    end
+end
+
+@testitem "The operator-norm estimate is at or above the norm" tags = [:minimizer, :reconstruction, :opnorm] setup = [OpnormCase] begin
+    using LinearAlgebra
+    using Ristretto: OPNORM_REL_MARGIN
     import Ristretto.AbstractOperators as AbstractOperators
 
-
     # Whatever the margin, the value is at or above `‖𝒜‖` — that is what a fixed step `1/Lf` needs.
-    Random.seed!(19)
-    nx, ny, nc = 32, 32, 4
-    maps = NamedDimsArray{(:x, :y, :coil)}(randn(ComplexF32, nx, ny, nc))
-    ksp = NamedDimsArray{(:kx, :ky, :coil)}(randn(ComplexF32, nx, ny, nc))
-    E = get_encoding_operator(
-        AcquisitionInfo(ksp; sensitivity_maps = maps, image_size = (nx, ny)); threaded = false
-    )
+    maps, ksp = opnorm_maps_and_kspace()
+    E = cartesian_encoding(Float32, maps, ksp)
     # The norm itself from the same operator in double precision: a single-precision iteration
     # run this long carries rounding of its own, which may put it an ulp above the norm.
-    E64 = get_encoding_operator(
-        AcquisitionInfo(ComplexF64.(ksp); sensitivity_maps = ComplexF64.(maps), image_size = (nx, ny)); threaded = false
-    )
+    E64 = cartesian_encoding(Float64, maps, ksp)
     truth = AbstractOperators.powerit(E64; maxit = 500, rel_margin = 1.0e-12)
     for margin in (1.0e-3, 0.01, OPNORM_REL_MARGIN, 0.1)
         @test AbstractOperators.estimate_opnorm(E; rel_margin = margin) >= truth
     end
     # A name for the axes is an isometry, so the bound sees through it rather than giving up.
     @test isfinite(AbstractOperators.opnorm_bound(E))
+end
 
-    # Non-Cartesian: no closed-form bound, and the Lanczos residual estimate is at or above the
-    # norm (the top eigenvalue of `𝒜ᴴ𝒜` stands clear of the rest), within the margin, and below the
+@testitem "The operator-norm estimate is at or above the norm: non-Cartesian" tags = [:minimizer, :reconstruction, :opnorm] setup = [OpnormCase] begin
+    using LinearAlgebra
+    using Ristretto: OPNORM_REL_MARGIN, _encoding_opnorm, LF_REL_MARGIN
+    import Ristretto.AbstractOperators as AbstractOperators
+
+    # No closed-form bound, and the Lanczos residual estimate is at or above the norm (the top
+    # eigenvalue of `𝒜ᴴ𝒜` stands clear of the rest), within the margin, and below the
     # probabilistic bound, which is scaled up by the full margin. With and without density
     # compensation, on radial and spiral.
-    using Ristretto: _encoding_opnorm, LF_REL_MARGIN
-    function encoding(T, traj, dcf)
-        acq = AcquisitionInfo(; trajectory = T.(traj), image_size = (nx, ny), sensitivity_maps = Complex{T}.(maps))
-        data = simulate_acquisition(zeros(Complex{T}, nx, ny), acq; inverse_crime_check = false, keep_sensitivity_maps = true)
-        dcf && (data = density_compensation(data))
-        return get_encoding_operator(data; threaded = false)
-    end
+    maps, _ = opnorm_maps_and_kspace()
     for traj in (radial_trajectory(64, 40), spiral_trajectory(600, 6; nturns = 4)), dcf in (false, true)
-        local E = encoding(Float32, traj, dcf)
+        E = noncartesian_encoding(Float32, maps, traj, dcf)
         @test !isfinite(AbstractOperators.opnorm_bound(E))
-        local truth = AbstractOperators.powerit(encoding(Float64, traj, dcf); maxit = 2000, rel_margin = 1.0e-12)
+        truth = AbstractOperators.powerit(noncartesian_encoding(Float64, maps, traj, dcf); maxit = 2000, rel_margin = 1.0e-12)
         v = _encoding_opnorm(E)
         @test truth * (1 - 1.0e-5) <= v <= truth * (1 + OPNORM_REL_MARGIN)
         @test v < AbstractOperators.estimate_opnorm(E; rel_margin = OPNORM_REL_MARGIN)
         # The tighter margin FISTA and POGM ask for.
         @test truth * (1 - 1.0e-5) <= _encoding_opnorm(E; residual_margin = LF_REL_MARGIN) <= truth * (1 + LF_REL_MARGIN)
     end
+end
+
+@testitem "The operator-norm estimate is at or above the norm: certified norms" tags = [:minimizer, :reconstruction, :opnorm] setup = [OpnormCase] begin
+    using Ristretto: _certified_opnorm, _without_lipschitz_safeguard
+    using Ristretto.AbstractOperators: has_fast_opnorm
 
     # FISTA's and POGM's secant safeguard is turned off only for a closed-form bound, which cannot
     # come out low; the residual estimate and the converged `opnorm` of `exact_opnorm`, which
     # approaches the norm from below, keep it. A setting the caller gave is kept either way.
-    using Ristretto: _certified_opnorm, _without_lipschitz_safeguard
-    using Ristretto.AbstractOperators: has_fast_opnorm
+    maps, ksp = opnorm_maps_and_kspace()
+    E64 = cartesian_encoding(Float64, maps, ksp)
     method = IterativeReconstruction(; regularization = L1Wavelet(0.01; dims = 2))
-    E_radial = encoding(Float32, radial_trajectory(64, 40), false)
+    E_radial = noncartesian_encoding(Float32, maps, radial_trajectory(64, 40), false)
     @test _certified_opnorm(E64, method)
     @test !_certified_opnorm(E_radial, method)
     exact = IterativeReconstruction(; regularization = L1Wavelet(0.01; dims = 2), exact_opnorm = true)
@@ -630,7 +712,7 @@ end
     @test :lipschitz_safeguard ∉ keys(_without_lipschitz_safeguard(ADMM()).kwargs)
 end
 
-@testitem "ADMM's penalty is relative to the curvature of the data term" tags = [:minimizer] begin
+@testitem "ADMM's penalty is relative to the curvature of the data term" tags = [:minimizer, :admm, :opnorm] begin
     using Ristretto: _scale_admm_penalty
     import Ristretto.ProximalAlgorithms as PA
 
@@ -654,7 +736,7 @@ end
     @test scaled(FISTA(; maxit = 3)).kwargs == FISTA(; maxit = 3).kwargs
 end
 
-@testitem "An algorithm's own step constant skips the operator-norm estimate" tags = [:minimizer] begin
+@testitem "An algorithm's own step constant skips the operator-norm estimate" tags = [:minimizer, :opnorm] begin
     using Ristretto: _should_estimate_operator_norm, consumes_lf
     import Ristretto.ProximalAlgorithms as PA
 
@@ -672,7 +754,7 @@ end
     @test !_should_estimate_operator_norm(method, (FISTA(; Lf = 2.0), ADMM()))
 end
 
-@testitem "Fixed-penalty ADMM does not depend on the scale of the encoding" tags = [:minimizer, :reconstruction, :nfft] begin
+@testitem "Fixed-penalty ADMM does not depend on the scale of the encoding" tags = [:minimizer, :reconstruction, :nfft, :admm] begin
     using LinearAlgebra
     using Ristretto: NonCartesianAcquisitionInfo
 

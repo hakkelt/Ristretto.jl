@@ -72,7 +72,7 @@ using TestItems
     end
 end
 
-@testitem "TotalVariation + NonNegative(:real) selects ADMM and beats TV alone" tags = [:regularization, :reconstruction, :minimizer] begin
+@testitem "TotalVariation + NonNegative(:real) selects ADMM and beats TV alone" tags = [:regularization, :reconstruction, :minimizer, :total_variation, :admm] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto

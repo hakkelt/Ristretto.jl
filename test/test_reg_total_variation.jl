@@ -1,6 +1,6 @@
 using TestItems
 
-@testitem "TotalVariation Regularization" tags = [:regularization] setup = [RegTestSetup, FiniteDiff] begin
+@testitem "TotalVariation Regularization" tags = [:regularization, :total_variation] setup = [RegTestSetup, FiniteDiff] begin
     @testset "get_operator - 2D input" for threaded in [false, true]
         x = rand(10, 10)
         reg = TotalVariation(0.1; dims = 2)
@@ -71,7 +71,7 @@ using TestItems
     end
 end
 
-@testitem "TotalVariation Regularization, 3D" tags = [:regularization] setup = [RegTestSetup, FiniteDiff] begin
+@testitem "TotalVariation Regularization, 3D" tags = [:regularization, :total_variation] setup = [RegTestSetup, FiniteDiff] begin
     @testset "get_operator - 3D input" for threaded in [false, true]
         x = rand(8, 8, 8)
         reg = TotalVariation(0.1; dims = 3)
@@ -127,7 +127,7 @@ end
 end
 
 
-@testitem "TemporalTotalVariation regularization" tags = [:regularization] setup = [RegTestSetup] begin
+@testitem "TemporalTotalVariation regularization" tags = [:regularization, :total_variation] setup = [RegTestSetup] begin
     using LinearAlgebra
 
     @testset "Constructor" begin
@@ -186,7 +186,7 @@ end
 end
 
 
-@testitem "Second-order TotalVariation regularization" tags = [:regularization] setup = [RegTestSetup] begin
+@testitem "Second-order TotalVariation regularization" tags = [:regularization, :total_variation] setup = [RegTestSetup] begin
     using LinearAlgebra
 
     @testset "get_operator applies the gradient twice" for threaded in [false, true]
@@ -267,7 +267,7 @@ end
     end
 end
 
-@testitem "TotalVariation output_dimnames match the real codomain layout" tags = [:regularization] setup = [RegTestSetup] begin
+@testitem "TotalVariation output_dimnames match the real codomain layout" tags = [:regularization, :total_variation] setup = [RegTestSetup] begin
 
     # The BatchOp codomain mask is (:_, :b..., :_), so the direction axis comes last, after the batch
     # axes. NamedDims does not check names against sizes, so a wrong order would mislabel a dynamic
@@ -289,7 +289,7 @@ end
     @test dimnames(outs) == (:x, :y, :direction)
 end
 
-@testitem "AnisotropicTotalVariation" tags = [:regularization] setup = [RegTestSetup, FiniteDiff] begin
+@testitem "AnisotropicTotalVariation" tags = [:regularization, :total_variation] setup = [RegTestSetup, FiniteDiff] begin
     using LinearAlgebra
 
     @testset "operator matches the isotropic term's" for threaded in [false, true]
@@ -352,7 +352,7 @@ end
     end
 end
 
-@testitem "spatial dims of the total-variation regularizers" tags = [:regularization, :reconstruction] setup = [RegTestSetup] begin
+@testitem "spatial dims of the total-variation regularizers" tags = [:regularization, :reconstruction, :total_variation] setup = [RegTestSetup] begin
     families = (TotalVariation, AnisotropicTotalVariation, SecondOrderTotalVariation)
     multislice = (:x, :y, :slice)
     volume = (:x, :y, :z, :time)
@@ -400,13 +400,13 @@ end
     end
 end
 
-@testitem "TotalVariation term shows the isotropic norm" tags = [:regularization] begin
+@testitem "TotalVariation term shows the isotropic norm" tags = [:regularization, :total_variation] begin
     using Ristretto.StructuredOptimization
     term = Ristretto.materialize(TotalVariation(0.5; dims = 2), Variable(randn(4, 4)); threaded = false)
     @test occursin("‖∇", term.repr)
 end
 
-@testitem "TotalVariation stays finite where the sensitivity maps are zero" tags = [:regularization, :reconstruction] begin
+@testitem "TotalVariation stays finite where the sensitivity maps are zero" tags = [:regularization, :reconstruction, :total_variation] begin
     # Zero sensitivity outside a disk leaves the background unobserved: TV drives its
     # gradients to exact zeros and subnormals, whose `γλ / norm` must be `Inf` (shrinkage
     # factor 0), not NaN. 192² is large enough for the threaded `NormL21` prox when the

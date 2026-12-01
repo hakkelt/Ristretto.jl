@@ -757,7 +757,7 @@ end
     end
 end
 
-@testitem "named sensitivity maps with an unnamed acquisition" tags = [:encoding] begin
+@testitem "named sensitivity maps with an unnamed acquisition" tags = [:encoding, :sensitivity_maps] begin
     using Ristretto
     using Ristretto: get_encoding_operator
     using NamedDims
@@ -788,7 +788,7 @@ end
     @test unname(data.kspace_data) ≈ unname(data_plain.kspace_data)
 end
 
-@testitem "threaded = false reaches every operator of the encoding chain" tags = [:encoding, :operators] begin
+@testitem "threaded = false reaches every operator of the encoding chain" tags = [:encoding, :operators, :threading] begin
     using Test
     using Ristretto
     using Ristretto: get_encoding_operator, get_subsampling_operator, CartesianAcquisitionInfo
@@ -831,7 +831,7 @@ end
     end
 end
 
-@testitem "operator norm of a named encoding operator with threaded = true" tags = [:encoding, :operators] begin
+@testitem "operator norm of a named encoding operator with threaded = true" tags = [:encoding, :operators, :threading, :opnorm] begin
     using Test
     using Ristretto
     using Ristretto: AbstractOperators, get_encoding_operator, CartesianAcquisitionInfo
@@ -855,7 +855,7 @@ end
     end
 end
 
-@testitem "frame-batched coil-fused encoding operator matches the chain" tags = [:encoding, :operators] begin
+@testitem "frame-batched coil-fused encoding operator matches the chain" tags = [:encoding, :operators, :per_frame] begin
     using Test
     using Ristretto
     using Ristretto: get_encoding_operator, CartesianAcquisitionInfo, NamedDimsOp
@@ -937,7 +937,7 @@ end
     end
 end
 
-@testitem "device encoding operator batches maps and masks over frames" tags = [:encoding, :operators, :gpu] setup = [GpuEnvSetup, GpuHelpers] begin
+@testitem "device encoding operator batches maps and masks over frames" tags = [:encoding, :operators, :gpu, :per_frame] setup = [GpuEnvSetup, GpuHelpers] begin
     using Test
     using Ristretto
     using Ristretto: get_encoding_operator, CartesianAcquisitionInfo
@@ -969,35 +969,48 @@ end
     end
 end
 
-@testitem "3D subsampling by linear ky–kz indices" tags = [:encoding, :gpu] setup = [GpuEnvSetup, GpuHelpers] begin
+@testmodule KyKzSubsamplingCase begin
     using Ristretto: get_subsampling_operator
 
-    # `(:, v)` with `v` a linear index into the ky–kz plane: the gather must take the samples that
-    # index names in every coil, and per-frame specs must do so frame by frame.
-    nx, ny, nz, nc = 8, 6, 4, 3
-    img_size = (nx, ny, nz)
-    v = [1, 5, 9, 13, 20, 24]
-    full = rand(ComplexF32, nx, ny, nz, nc)
-    y = reshape(full, nx, ny * nz, nc)[:, v, :]
-    # The size and spec are captured in `let` rather than read as globals: inferring a call on
-    # untyped globals here hits an internal error of the Julia 1.13 compiler.
-    gather, scatter = let s = img_size, spec = (:, v)
-        (full, y) -> get_subsampling_operator(y, s, spec; threaded = false) * full,
-            y -> get_subsampling_operator(y, s, spec; threaded = false)' * y
+    export ky_kz_case
+
+    # `(:, v)` with `v` a linear index into the ky–kz plane, and per-frame specs of that form: the
+    # gather (forward subsampling) and the scatter (its adjoint) with the data they act on.
+    function ky_kz_case()
+        nx, ny, nz, nc = 8, 6, 4, 3
+        img_size = (nx, ny, nz)
+        v = [1, 5, 9, 13, 20, 24]
+        full = rand(ComplexF32, nx, ny, nz, nc)
+        y = reshape(full, nx, ny * nz, nc)[:, v, :]
+        gather(full, y) = get_subsampling_operator(y, img_size, (:, v); threaded = false) * full
+        scatter(y) = get_subsampling_operator(y, img_size, (:, v); threaded = false)' * y
+
+        v2 = [2, 5, 9, 13, 20, 23]
+        full5 = rand(ComplexF32, nx, ny, nz, nc, 2)
+        specs = [(:, v), (:, v2)]
+        y5 = stack([reshape(full5[:, :, :, :, f], nx, ny * nz, nc)[:, idx, :] for (f, idx) in enumerate((v, v2))])
+        gather5(full, y) = get_subsampling_operator(y, img_size, specs; threaded = false) * full
+        return (; nx, ny, nz, nc, v, full, y, gather, scatter, full5, y5, gather5)
     end
+end
+
+@testitem "3D subsampling by linear ky–kz indices" tags = [:encoding] setup = [KyKzSubsamplingCase] begin
+    # The gather must take the samples that index names in every coil, and per-frame specs must do
+    # so frame by frame.
+    (; nx, ny, nz, nc, v, full, y, gather, scatter, full5, y5, gather5) = ky_kz_case()
     @test gather(full, y) == y
     @test reshape(scatter(y), nx, ny * nz, nc)[:, v, :] == y
-    test_on_devices(gather, full, y; backends = all_backends())
-    test_on_devices(scatter, y; backends = all_backends())
-
-    v2 = [2, 5, 9, 13, 20, 23]
-    full5 = rand(ComplexF32, nx, ny, nz, nc, 2)
-    specs = [(:, v), (:, v2)]
-    y5 = stack([reshape(full5[:, :, :, :, f], nx, ny * nz, nc)[:, idx, :] for (f, idx) in enumerate((v, v2))])
-    gather5 = let s = img_size, specs = specs
-        (full, y) -> get_subsampling_operator(y, s, specs; threaded = false) * full
-    end
     @test gather5(full5, y5) == y5
+end
+
+@testitem "3D subsampling by linear ky–kz indices: device runs" tags = [:encoding, :gpu] setup = [KyKzSubsamplingCase, GpuEnvSetup, GpuHelpers] begin
+    (; full, y, gather, scatter, full5, y5, gather5) = ky_kz_case()
+    # Gather and scatter are indexing with no FFT. A real device runs all three; the CPU backends
+    # run the scatter (the adjoint of the single-spec gather, built from the same device index,
+    # zeroes its output and assigns the samples back) and the per-frame gather, whose
+    # precomputed linear indices are a device path of their own.
+    test_on_devices(gather, full, y)
+    test_on_devices(scatter, y; backends = all_backends())
     test_on_devices(gather5, full5, y5; backends = all_backends())
 end
 
@@ -1135,7 +1148,7 @@ end
     end
 end
 
-@testitem "sensitivity operator of an acquisition carries its batch dimensions" tags = [:encoding, :operators, :nfft] begin
+@testitem "sensitivity operator of an acquisition carries its batch dimensions" tags = [:encoding, :operators, :nfft, :sensitivity_maps] begin
     using Test
     using Ristretto
     using Ristretto: get_encoding_operator, get_fourier_operator, get_sensitivity_map_operator,

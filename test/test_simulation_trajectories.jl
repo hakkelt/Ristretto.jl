@@ -546,7 +546,7 @@ end
     @test_throws "floating-point type" radial_trajectory(Int, 16, 5)
 end
 
-@testitem "coil_sensitivities" tags = [:simulation] begin
+@testitem "coil_sensitivities" tags = [:simulation, :sensitivity_maps] begin
     s2 = coil_sensitivities((12, 10), 4)
     @test size(s2) == (12, 10, 4)
     @test eltype(s2) === ComplexF32

@@ -1,6 +1,6 @@
 using TestItems
 
-@testitem "EdgePreservingRoughness regularization" tags = [:regularization] setup = [RegTestSetup, ProxOf] begin
+@testitem "EdgePreservingRoughness regularization" tags = [:regularization, :total_variation] setup = [RegTestSetup, ProxOf] begin
     using LinearAlgebra
 
     huber(t, λ, δ) = abs(t) <= δ ? λ * abs(t)^2 / (2δ) : λ * (abs(t) - δ / 2)
@@ -101,7 +101,7 @@ using TestItems
     end
 end
 
-@testitem "EdgePreservingRoughness with λ = 0 is a no-op" tags = [:regularization] begin
+@testitem "EdgePreservingRoughness with λ = 0 is a no-op" tags = [:regularization, :total_variation] begin
     using Test
     using Ristretto
     using Ristretto: get_operator, calculate, materialize, get_affected_dims, scale_regularization
@@ -125,7 +125,7 @@ end
     @test nz.f isa Ristretto.ProximalOperators.SeparableHuberLoss
 end
 
-@testitem "EdgePreservingRoughness at the default δ converges" tags = [:regularization, :reconstruction] begin
+@testitem "EdgePreservingRoughness at the default δ converges" tags = [:regularization, :reconstruction, :total_variation] begin
     using Test
     using LinearAlgebra
     using Ristretto
@@ -160,7 +160,7 @@ end
     ) ≈ 2 * 0.1^2 rtol = 1.0e-5
 end
 
-@testitem "spatial dims of EdgePreservingRoughness and TotalGeneralizedVariation" tags = [:regularization, :reconstruction] setup = [RegTestSetup] begin
+@testitem "spatial dims of EdgePreservingRoughness and TotalGeneralizedVariation" tags = [:regularization, :reconstruction, :total_variation] setup = [RegTestSetup] begin
     multislice = (:x, :y, :slice)
     volume = (:x, :y, :z, :time)
 

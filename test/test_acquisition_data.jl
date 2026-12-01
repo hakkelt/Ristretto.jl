@@ -344,7 +344,7 @@ end
     end
 end
 
-@testitem "PartialFourierSampling" tags = [:simulation] begin
+@testitem "PartialFourierSampling" tags = [:simulation, :partial_fourier] begin
     using Ristretto
 
     @testset "contiguous band from the first index" begin
@@ -539,7 +539,7 @@ end
     end
 end
 
-@testitem "3D k-space subsampled over ky–kz with sensitivity maps" tags = [:acquisition] begin
+@testitem "3D k-space subsampled over ky–kz with sensitivity maps" tags = [:acquisition, :sensitivity_maps] begin
     using Ristretto
     using Ristretto: CartesianAcquisitionInfo
     using NamedDims
@@ -581,7 +581,7 @@ end
     )
 end
 
-@testitem "GRAPPA on a phase-encode index vector" tags = [:acquisition, :reconstruction] begin
+@testitem "GRAPPA on a phase-encode index vector" tags = [:acquisition, :reconstruction, :parallel_imaging, :direct_methods] begin
     using Ristretto
     using Ristretto: CartesianAcquisitionInfo
     using NamedDims
@@ -731,4 +731,68 @@ end
     @test_throws "dcf must be indexed from 1" AcquisitionInfo(kn; trajectory = traj, dcf = off(ones(Float32, 32, 8)), image_size = (16, 16))
 
     @test_throws "the samples of a profile group must be indexed from 1" ProfileGroup(:calibration, off(randn(ComplexF32, 16, 4, 3)))
+end
+
+@testitem "Preprocessing refuses a scattered readout and multi-slab 3D calibration" tags = [:acquisition, :preprocessing] begin
+    using Test
+    using Ristretto
+    using Ristretto: CartesianAcquisitionInfo
+    using NamedDims
+
+    # Per-readout compression matrices need the stored readout to be one contiguous range.
+    scattered = CartesianAcquisitionInfo(
+        NamedDimsArray{(:kx, :ky, :coil)}(randn(ComplexF32, 4, 8, 2)); is3D = false, image_size = (8, 8),
+        subsampling = ([1, 3, 5, 7], :),
+    )
+    @test_throws "one contiguous range of the encoded readout" compress_coils(scattered, 1; method = GeometricCompression())
+    @test_throws "use SVDCompression" coil_compression_matrix(scattered, 1; method = GeometricCompression())
+
+    # A 3D acquisition's calibration profiles must all belong to one slab.
+    Nx, Ny, Nz, Nc = 8, 8, 4, 2
+    calibration = ProfileGroup(
+        :calibration, randn(ComplexF32, Nx, Nc, 4);
+        counters = (; ky = [-1, 0, -1, 0], slice = [0, 0, 1, 1]), center_sample = Nx ÷ 2,
+    )
+    acq3 = CartesianAcquisitionInfo(
+        NamedDimsArray{(:kx, :ky, :kz, :coil)}(randn(ComplexF32, Nx, Ny, Nz, Nc)); is3D = true,
+        extra_profiles = [calibration],
+    )
+    @test_throws "belong to 2 slices (slabs); one is supported" estimate_sensitivities(
+        acq3; method = SelfCalibrating(; calib_size = 4), calibration = :extra_profiles
+    )
+end
+
+@testitem "Partial Fourier along the readout" tags = [:acquisition, :reconstruction, :partial_fourier] begin
+    using Test
+    using Ristretto
+    using Ristretto: CartesianAcquisitionInfo
+    using NamedDims
+    using FFTW
+
+    Nx, Ny = 32, 32
+    mag = zeros(Float32, Nx, Ny)
+    mag[8:24, 8:24] .= 1
+    X = [(x - Nx / 2) / Nx for x in 1:Nx, y in 1:Ny]
+    kspace = fftshift(fft(ifftshift(ComplexF32.(mag .* cis.(0.5f0 .* X)))))
+    mask = falses(Nx, Ny)
+    mask[10:32, :] .= true
+    acq = CartesianAcquisitionInfo(NamedDimsArray{(:kxy,)}(kspace[mask]); is3D = false, image_size = (Nx, Ny), subsampling = mask)
+
+    band = partial_fourier_band(acq)
+    @test band.dim == 1
+    @test band.acquired_range == 10:32
+    @test band.total_size == Nx
+    object = mag .> 0.5
+    for method in (Homodyne(), POCS(maxit = 10))
+        @test isapprox(abs.(unname(reconstruct(acq, method; verbosity = Silent())))[object], mag[object]; rtol = 0.08)
+    end
+
+    # The same lines, stored as a readout range rather than as a mask, should reconstruct the same.
+    lines = falses(Nx)
+    lines[10:32] .= true
+    stored = CartesianAcquisitionInfo(
+        NamedDimsArray{(:kx, :ky)}(kspace[lines, :]); is3D = false, image_size = (Nx, Ny), subsampling = (lines, :),
+    )
+    @test partial_fourier_band(stored).dim == 1
+    @test_broken reconstruct(stored, Homodyne(); verbosity = Silent()) isa ReconImage
 end

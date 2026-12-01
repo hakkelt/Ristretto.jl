@@ -47,3 +47,15 @@ using TestItems
         @test dims_named == (:time,)
     end
 end
+
+@testitem "L1TemporalFourier operator on a named image with batch dimensions" tags = [:regularization] setup = [RegTestSetup] begin
+    using FFTW: fft
+
+    x = NamedDimsArray{(:x, :y, :time, :echo)}(rand(ComplexF32, 4, 4, 5, 2))
+    op = get_operator(L1TemporalFourier(0.1; time_dim = :time), x; threaded = false)
+    @test op isa Ristretto.NamedDimsOp
+    @test dimnames(op) == ((:x, :y, :frequency, :echo), (:x, :y, :time, :echo))
+    y = op * x
+    @test dimnames(y) == (:x, :y, :frequency, :echo)
+    @test unname(y) ≈ fft(unname(x), 3)
+end

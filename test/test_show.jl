@@ -81,7 +81,7 @@ using TestItems
     end
 end
 
-@testitem "ReconImage prints in one line where a compact form is asked for" tags = [:reconstruction] begin
+@testitem "ReconImage prints in one line where a compact form is asked for" tags = [:reconstruction, :recon_image] begin
     using Test
     using Ristretto
     using NamedDims
@@ -91,4 +91,38 @@ end
     @test repr(ReconImage(zeros(4, 4, 2))) == "ReconImage{Float64} of size 4×4×2"
     @test repr((ReconImage(zeros(4, 4)), 1)) == "(ReconImage{Float64} of size 4×4, 1)"
     @test startswith(sprint(show, MIME"text/plain"(), named), "ReconImage{ComplexF32} of size 8×8 (:x, :y)")
+end
+
+@testitem "Acquisition info prints one line per field in the REPL" tags = [:acquisition] begin
+    using Test
+    using Ristretto
+    using Ristretto: CartesianAcquisitionInfo, NonCartesianAcquisitionInfo
+
+    cart = CartesianAcquisitionInfo(
+        zeros(ComplexF32, 8, 3, 2); is3D = false, image_size = (8, 8),
+        sensitivity_maps = ones(ComplexF32, 8, 8, 2), subsampling = (:, [1, 3, 5]),
+    )
+    text = sprint(show, MIME"text/plain"(), cart)
+    @test startswith(text, "CartesianAcquisitionInfo:")
+    for fragment in ("kspace data", "8×3×2", "encoding = 2D", "image size = 8×8", "sensitivity maps", "subsampling = (:, Vector{Int64}<3>)")
+        @test occursin(fragment, text)
+    end
+    @test length(split(text, '\n')) == 6
+
+    @test occursin("subsampling=(1:8, 2:2:8)", repr(CartesianAcquisitionInfo(; is3D = false, image_size = (8, 8), subsampling = (1:8, 2:2:8))))
+    @test occursin("subsampling=Array{Bool}<8×8>", repr(CartesianAcquisitionInfo(; is3D = false, image_size = (8, 8), subsampling = trues(8, 8))))
+
+    # Items the constructors do not produce on their own are still summarized.
+    @test Ristretto._subsample_item_to_str((1, :)) == "(1, :)"
+    @test Ristretto._subsample_item_to_str([1 2; 3 4]) == "Array{Int64}<2×2>"
+    @test Ristretto._subsample_item_to_str(0.5) == "?"
+
+    noncart = NonCartesianAcquisitionInfo(
+        nothing; trajectory = Float32.(radial_trajectory(16, 8)), image_size = (8, 8), dcf = ones(Float32, 16, 8),
+    )
+    text = sprint(show, MIME"text/plain"(), noncart)
+    @test startswith(text, "NonCartesianAcquisitionInfo:")
+    for fragment in ("trajectory = Array{Float32}<2×16×8>", "dcf = Array{Float32}<16×8>", "encoding = 2D", "image size = 8×8")
+        @test occursin(fragment, text)
+    end
 end

@@ -1,6 +1,6 @@
 using TestItems
 
-@testitem "LowRank regularization" tags = [:regularization] setup = [RegTestSetup] begin
+@testitem "LowRank regularization" tags = [:regularization, :low_rank] setup = [RegTestSetup] begin
     using LinearAlgebra
     using Ristretto.ProximalOperators: prox!, preallocate
     @testset "Constructor" begin
@@ -117,7 +117,7 @@ using TestItems
     end
 end
 
-@testitem "LowRank rank constraint" tags = [:regularization] setup = [RegTestSetup] begin
+@testitem "LowRank rank constraint" tags = [:regularization, :low_rank] setup = [RegTestSetup] begin
     @testset "Constructor" begin
         reg = LowRank(; max_rank = 5)
         @test reg.max_rank == 5
@@ -164,7 +164,7 @@ end
     end
 end
 
-@testitem "LocallyLowRank regularization" tags = [:regularization, :gpu] setup = [RegTestSetup, ProxOf, GpuEnvSetup, GpuHelpers] begin
+@testitem "LocallyLowRank regularization" tags = [:regularization, :low_rank] setup = [RegTestSetup, ProxOf] begin
     using LinearAlgebra
     using Random: Xoshiro
 
@@ -318,6 +318,10 @@ end
         @test reg.time_dim == 3
         @test reg.shift == :none
     end
+end
+
+@testitem "LocallyLowRank regularization: device runs" tags = [:regularization, :gpu, :low_rank, :slow] setup = [RegTestSetup, ProxOf, GpuEnvSetup, GpuHelpers] begin
+    using Random: Xoshiro
 
     # The device prox gathers every block at once and thresholds them in one batch; blocks of
     # edge 4 do not tile 12 × 10, so the zero-padded edge blocks are covered too.
@@ -336,10 +340,11 @@ end
 
     # A CUDA device picks its batched solver by slice shape: a full SVD of slices up to 32 × 32,
     # an eigendecomposition of the short side's Gram matrix when only one side fits, and the
-    # generic device path otherwise. Every shape must agree with the host.
-    @testset "batched singular value thresholding on a device: $(size(A))" for A in (
-            randn(ComplexF32, 16, 6, 5), randn(Float32, 64, 6, 5), randn(ComplexF32, 6, 64, 5),
-            randn(ComplexF32, 40, 36, 2),
+    # generic device path otherwise. Every shape must agree with the host. The CPU backends take
+    # the generic path whatever the shape, so they run one complex and one real case.
+    @testset "batched singular value thresholding on a device: $(size(A))" for (A, backends) in (
+            (randn(ComplexF32, 16, 6, 5), all_backends()), (randn(Float32, 64, 6, 5), all_backends()),
+            (randn(ComplexF32, 6, 64, 5), fft_backends()), (randn(ComplexF32, 40, 36, 2), fft_backends()),
         )
         # The thresholded slices, then the thresholded and the plain nuclear norms, on A's storage.
         function svt(A)
@@ -348,11 +353,11 @@ end
             nuclear = Ristretto.ProximalOperators.batched_nuclear_norm(A)
             return vcat(vec(B), copyto!(similar(B, 2), eltype(A)[thresholded, nuclear]))
         end
-        test_on_devices(svt, A; backends = all_backends())
+        test_on_devices(svt, A; backends)
     end
 end
 
-@testitem "LocallyLowRank grid shifts" tags = [:regularization] setup = [RegTestSetup, ProxOf] begin
+@testitem "LocallyLowRank grid shifts" tags = [:regularization, :low_rank] setup = [RegTestSetup, ProxOf] begin
     using LinearAlgebra
     using Random
 
@@ -406,7 +411,7 @@ end
     end
 end
 
-@testitem "MultiScaleLowRank regularization" tags = [:regularization] setup = [RegTestSetup, ProxOf] begin
+@testitem "MultiScaleLowRank regularization" tags = [:regularization, :low_rank] setup = [RegTestSetup, ProxOf] begin
     using LinearAlgebra
 
     @testset "Constructor" begin
@@ -522,7 +527,7 @@ end
     end
 end
 
-@testitem "Low-rank terms leave the user's rng untouched" tags = [:regularization] setup = [RegTestSetup] begin
+@testitem "Low-rank terms leave the user's rng untouched" tags = [:regularization, :low_rank] setup = [RegTestSetup] begin
     using Random
     using Ristretto.StructuredOptimization
     using Ristretto.ProximalCore: prox!
@@ -538,7 +543,7 @@ end
     end
 end
 
-@testitem "POGM is refused with a randomly shifted block grid" tags = [:regularization, :reconstruction] begin
+@testitem "POGM is refused with a randomly shifted block grid" tags = [:regularization, :reconstruction, :low_rank] begin
     using Ristretto
     llr = LocallyLowRank(0.1; block_size = 4, time_dim = 3, shift = :random)
     mslr = MultiScaleLowRank(0.1; block_sizes = (2, 4), time_dim = 3, shift = :random)

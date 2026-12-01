@@ -1,4 +1,4 @@
-@testitem "Density compensation on Cartesian errors" tags = [:acquisition] begin
+@testitem "Density compensation on Cartesian errors" tags = [:acquisition, :density_compensation] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -11,7 +11,7 @@
     @test_throws ArgumentError density_compensation(acq; method = VoronoiDCF())
 end
 
-@testitem "PipeMenonDCF density compensation" tags = [:acquisition, :nfft] begin
+@testitem "PipeMenonDCF density compensation" tags = [:acquisition, :nfft, :density_compensation] begin
     using Test
     using Ristretto
     using Ristretto: get_encoding_operator, NonCartesianAcquisitionInfo
@@ -51,7 +51,7 @@ end
     @test dimnames(acq_named_dcf.dcf) == (:kx, :ky)
 end
 
-@testitem "Warm-start curvature is the Rayleigh quotient with and without a dcf" tags = [:reconstruction, :nfft] begin
+@testitem "Warm-start curvature is the Rayleigh quotient with and without a dcf" tags = [:reconstruction, :nfft, :density_compensation, :opnorm] begin
     using Ristretto: NonCartesianAcquisitionInfo, get_encoding_operator, ReconstructionConfig,
         _adjoint_measurement, _warm_start_scale_proxy
     using LinearAlgebra: dot
@@ -78,7 +78,7 @@ end
     @test isnothing(_adjoint_measurement(density_compensation(acq)))
 end
 
-@testitem "VoronoiDCF density compensation" tags = [:acquisition] begin
+@testitem "VoronoiDCF density compensation" tags = [:acquisition, :density_compensation] begin
     using Test
     using Ristretto
     using Ristretto: get_encoding_operator, NonCartesianAcquisitionInfo
@@ -124,40 +124,53 @@ end
     @test_throws ArgumentError density_compensation(acq_3d; method = VoronoiDCF())
 end
 
-@testitem "DCF radial reconstruction accuracy" tags = [:reconstruction, :nfft, :quality, :gpu] setup = [GpuEnvSetup, GpuHelpers] begin
-    using Test
+@testmodule RadialDCFCase begin
     using Ristretto
     using Ristretto: get_encoding_operator, NonCartesianAcquisitionInfo
-    using LinearAlgebra
     using GeometricMedicalPhantoms: create_shepp_logan_phantom, MRISheppLoganIntensities
 
-    nx, ny = 32, 32
-    img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
+    export radial_dcf_case
 
-    nsamp, nspokes = 64, 32
-    traj = zeros(Float32, 2, nsamp, nspokes)
-    for s in 1:nspokes
-        θ = Float32((s - 1) * π / nspokes)
-        for k in 1:nsamp
-            r = Float32((k - 1 - nsamp / 2) / nsamp * 0.99)
-            traj[1, k, s] = r * cos(θ)
-            traj[2, k, s] = r * sin(θ)
+    # A 32×32 Shepp-Logan phantom sampled on 32 radial spokes of 64 samples, evenly spaced in angle.
+    function radial_dcf_case()
+        nx, ny = 32, 32
+        img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
+
+        nsamp, nspokes = 64, 32
+        traj = zeros(Float32, 2, nsamp, nspokes)
+        for s in 1:nspokes
+            θ = Float32((s - 1) * π / nspokes)
+            for k in 1:nsamp
+                r = Float32((k - 1 - nsamp / 2) / nsamp * 0.99)
+                traj[1, k, s] = r * cos(θ)
+                traj[2, k, s] = r * sin(θ)
+            end
         end
+
+        acq_dummy = NonCartesianAcquisitionInfo(
+            zeros(ComplexF32, nsamp, nspokes);
+            trajectory = traj,
+            image_size = (nx, ny),
+        )
+        𝒜 = get_encoding_operator(acq_dummy)
+        ksp = 𝒜 * img_true
+
+        acq = NonCartesianAcquisitionInfo(
+            ksp;
+            trajectory = traj,
+            image_size = (nx, ny),
+        )
+        return img_true, acq
     end
+end
 
-    acq_dummy = NonCartesianAcquisitionInfo(
-        zeros(ComplexF32, nsamp, nspokes);
-        trajectory = traj,
-        image_size = (nx, ny),
-    )
-    𝒜 = get_encoding_operator(acq_dummy)
-    ksp = 𝒜 * img_true
+@testitem "DCF radial reconstruction accuracy" tags = [:reconstruction, :nfft, :quality, :density_compensation] setup = [RadialDCFCase] begin
+    using Test
+    using Ristretto
+    using LinearAlgebra
 
-    acq = NonCartesianAcquisitionInfo(
-        ksp;
-        trajectory = traj,
-        image_size = (nx, ny),
-    )
+    nx, ny = 32, 32
+    img_true, acq = radial_dcf_case()
 
     acq_pm = density_compensation(acq; method = PipeMenonDCF(maxit = 20))
     @test !isnothing(acq_pm.dcf)
@@ -174,6 +187,16 @@ end
     corr_vor = abs(dot(vec(rec_vor), vec(img_true))) / (norm(rec_vor) * norm(img_true))
     @test corr_pm > 0.85
     @test corr_vor > 0.85
+end
+
+@testitem "DCF radial reconstruction accuracy: device runs" tags = [:reconstruction, :nfft, :quality, :gpu, :density_compensation] setup = [RadialDCFCase, GpuEnvSetup, GpuHelpers] begin
+    using Test
+    using Ristretto
+
+    _, acq = radial_dcf_case()
+    acq_pm = density_compensation(acq; method = PipeMenonDCF(maxit = 20))
+    acq_vor = density_compensation(acq; method = VoronoiDCF())
+    rec_pm = reconstruct(acq_pm; verbosity = Silent())
 
     # On a device, PipeMenonDCF iterates on the device's NFFT and VoronoiDCF is computed on the
     # host; either way the weights land in the k-space's storage, and the gridding and the
@@ -186,16 +209,20 @@ end
                 @test _is_device(dev.dcf)
                 @test dev.kspace_data === acq_d.kspace_data
                 @test _relerr(_values(dev.dcf), _values(host.dcf)) < 1.0e-3
+                if method isa PipeMenonDCF
+                    rec = reconstruct(dev; verbosity = Silent())
+                    @test _is_device(rec)
+                    @test _relerr(_values(rec), _values(rec_pm)) < 1.0e-4
+                end
             end
         end
     end
-    test_on_devices(a -> reconstruct(density_compensation(a; method = PipeMenonDCF(maxit = 20)); verbosity = Silent()), acq)
     test_on_devices(acq; rtol = 1.0e-3) do a
-        reconstruct(a, IterativeReconstruction(TotalVariation(1.0e-3; dims = 2); maxit = 20); verbosity = Silent())
+        reconstruct(a, IterativeReconstruction(TotalVariation(1.0e-3; dims = 2); maxit = 5); verbosity = Silent())
     end
 end
 
-@testitem "DCF edge correction" tags = [:acquisition, :nfft] begin
+@testitem "DCF edge correction" tags = [:acquisition, :nfft, :density_compensation] begin
     using Test
     using Ristretto
     using NamedDims

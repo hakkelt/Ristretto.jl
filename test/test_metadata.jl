@@ -114,7 +114,7 @@ end
     @test tags(acq) == Dict("site" => "A")
 end
 
-@testitem "reconstruct returns a ReconImage with the acquisition's header" tags = [:reconstruction] begin
+@testitem "reconstruct returns a ReconImage with the acquisition's header" tags = [:reconstruction, :recon_image] begin
     using Test
     using Ristretto
     using Ristretto: header, _spatial_ndims
@@ -140,7 +140,7 @@ end
     @test img .* 2 ≈ 2 .* Array(img)
 end
 
-@testitem "ReconImage: keyword indexing moves the offset" tags = [:reconstruction] begin
+@testitem "ReconImage: keyword indexing moves the offset" tags = [:reconstruction, :recon_image] begin
     using Test
     using Ristretto
     using Ristretto: header, _spatial_ndims
@@ -208,7 +208,7 @@ end
     @test header(ms2[slice = 3]).offset == h2.offset
 end
 
-@testitem "ReconImage moves to a device with its header" tags = [:gpu, :reconstruction] setup = [GpuEnvSetup, GpuHelpers] begin
+@testitem "ReconImage moves to a device with its header" tags = [:gpu, :reconstruction, :recon_image] setup = [GpuEnvSetup, GpuHelpers] begin
     using Test
     using Ristretto
     using Ristretto: header
@@ -223,7 +223,7 @@ end
     end
 end
 
-@testitem "ReconImage: array interface and spatial axes" tags = [:reconstruction] begin
+@testitem "ReconImage: array interface and spatial axes" tags = [:reconstruction, :recon_image] begin
     using Test
     import LinearAlgebra
     using Ristretto
@@ -310,7 +310,7 @@ end
     @test sprint(show, Header()) == "Header()"
 end
 
-@testitem "ReconImage: arithmetic returns the data, and the header is re-attached by wrapping" tags = [:reconstruction] begin
+@testitem "ReconImage: arithmetic returns the data, and the header is re-attached by wrapping" tags = [:reconstruction, :recon_image] begin
     using Test
     using Ristretto
     using Ristretto: header
@@ -335,4 +335,19 @@ end
     # Keyword indexing is what keeps the header.
     @test img[x = 2:5] isa ReconImage
     @test header(img[x = 2:5]).TE == 4.2
+end
+
+@testitem "Header from a NamedTuple; spacing that fits no image axis count" tags = [:acquisition] begin
+    using Test
+    using Ristretto
+    using Ristretto: CartesianAcquisitionInfo
+
+    h = Header((; TE = 3.0, protocol = "p"))
+    @test h.TE == 3.0
+    @test h[:protocol] == "p"
+
+    # A 3D image needs three spacings; the header is kept as given, with a warning.
+    @test_logs (:warn, r"spacing has 2 entries but the image has 3 axes") CartesianAcquisitionInfo(;
+        is3D = true, image_size = (8, 8, 4), header = Header(; spacing = (1.0, 1.0)),
+    )
 end

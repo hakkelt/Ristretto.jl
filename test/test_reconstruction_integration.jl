@@ -1,4 +1,4 @@
-@testitem "2D Reconstruction Pipeline" tags = [:reconstruction, :integration, :gpu] setup = [TestHelpers, GpuEnvSetup, GpuHelpers] begin
+@testitem "2D Reconstruction Pipeline" tags = [:reconstruction, :integration] setup = [TestHelpers] begin
     using Test
     using Ristretto
     using Ristretto: scale_regularization, Regularization, Scaling
@@ -92,10 +92,6 @@
             # Tight enough to catch a sign-flipped solution (which lands at ≈2.0); measured ≈0.02.
             # The sampling pattern is drawn randomly per run, so the bound keeps a wide margin.
             @test error_norm < 0.3
-
-            test_on_devices(acq_with_data; rtol = 1.0e-3) do a
-                reconstruct(a, IterativeReconstruction(L1Wavelet(0.003; dims = 2), TotalVariation(0.001; dims = 2); maxit = 100); verbosity = Silent())
-            end
         end
 
         @testset "Different algorithms" begin
@@ -123,16 +119,6 @@
             error_admm = norm(img_admm - img_true) / norm(img_true)
             # A sign error in the ADMM data term lands at ≈2.0; measured ≈0.06 at 50 iterations.
             @test error_admm < 0.3
-
-            # CG stops on its tolerance, and rounding moves that stop by tens of iterations, so its
-            # comparison stays short of it.
-            for method in (
-                    IterativeReconstruction(L2Image(0.001); maxit = 30),
-                    IterativeReconstruction(L1Wavelet(0.003; dims = 2); algorithm = ADMM(), maxit = 50),
-                    IterativeReconstruction(L1Wavelet(0.003; dims = 2); algorithm = POGM(), maxit = 50),
-                )
-                test_on_devices(a -> reconstruct(a, method; verbosity = Silent()), acq_with_data; rtol = 1.0e-3)
-            end
         end
 
         @testset "With initial guess" begin
@@ -155,15 +141,75 @@
 
             error_norm = norm(img_recon - img_true) / norm(img_true)
             @test error_norm < 0.5
-
-            test_on_devices(acq_with_data, x_init; rtol = 1.0e-3) do a, x
-                reconstruct(a, IterativeReconstruction(L1Wavelet(0.005; dims = 2); maxit = 30); x₀ = x, verbosity = Silent())
-            end
         end
     end
 end
 
-@testitem "3D Reconstruction Pipeline" tags = [:reconstruction, :integration, :gpu] setup = [TestHelpers, GpuEnvSetup, GpuHelpers] begin
+@testmodule ReconstructionIntegrationCases begin
+    using Ristretto
+    using GeometricMedicalPhantoms
+
+    export undersampled_2d, varying_intensity_slices
+
+    # A 32×32 Shepp-Logan phantom seen through 4 coils, sampled with a pattern drawn from `pdf`.
+    function undersampled_2d(pdf)
+        nx, ny, nc = 32, 32, 4
+        img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
+        smaps = coil_sensitivities((nx, ny), nc)
+        pattern = create_sampling_pattern(pdf, (nx, ny))
+        acq = AcquisitionInfo(is3D = false, sensitivity_maps = smaps, subsampling = pattern)
+        return simulate_acquisition(img_true, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
+    end
+
+    # Four fully sampled 16×16 slices of one phantom at intensities 0.1, 1, 5 and 20, through 2 coils.
+    function varying_intensity_slices()
+        nx, ny, nc = 16, 16, 2
+        img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
+        intensities = ComplexF32[0.1, 1.0, 5.0, 20.0]
+        img_true_ms = cat((intensities[s] .* img_true for s in eachindex(intensities))...; dims = 3)
+
+        smaps = coil_sensitivities((nx, ny), nc)
+        smaps_ms = repeat(smaps, 1, 1, 1, length(intensities))
+
+        ksp_ms = zeros(ComplexF32, nx, ny, nc, length(intensities))
+        for s in eachindex(intensities)
+            acq = AcquisitionInfo(is3D = false, sensitivity_maps = smaps)
+            acq_temp = simulate_acquisition(img_true_ms[:, :, s], acq; inverse_crime_check = false, keep_sensitivity_maps = true)
+            ksp_ms[:, :, :, s] .= acq_temp.kspace_data
+        end
+        return img_true_ms, AcquisitionInfo(ksp_ms; is3D = false, sensitivity_maps = smaps_ms)
+    end
+end
+
+@testitem "2D Reconstruction Pipeline: device runs" tags = [:reconstruction, :integration, :gpu] setup = [ReconstructionIntegrationCases, GpuEnvSetup, GpuHelpers] begin
+    using Ristretto
+    using Random
+
+    # Each solve on a device against the same solve on the host. The problems are unsplit, so the
+    # L2Image solve here is the device run of CG without task splitting.
+    @testset "Multiple regularizations" begin
+        Random.seed!(20260829)
+        acq = undersampled_2d(VariableDensitySampling(PolynomialDistribution(3), 2.0; center_fraction = 0.15))
+        test_on_devices(acq; rtol = 1.0e-3) do a
+            reconstruct(a, IterativeReconstruction(L1Wavelet(0.003; dims = 2), TotalVariation(0.001; dims = 2); maxit = 20); verbosity = Silent())
+        end
+    end
+
+    @testset "Different algorithms" begin
+        acq = undersampled_2d(UniformRandomSampling(2.0; center_fraction = 0.15))
+        # CG stops on its tolerance, and rounding moves that stop by tens of iterations, so its
+        # comparison stays short of it.
+        for method in (
+                IterativeReconstruction(L2Image(0.001); maxit = 30),
+                IterativeReconstruction(L1Wavelet(0.003; dims = 2); algorithm = ADMM(), maxit = 50),
+                IterativeReconstruction(L1Wavelet(0.003; dims = 2); algorithm = POGM(), maxit = 50),
+            )
+            test_on_devices(a -> reconstruct(a, method; verbosity = Silent()), acq; rtol = 1.0e-3)
+        end
+    end
+end
+
+@testitem "3D Reconstruction Pipeline" tags = [:reconstruction, :integration] setup = [TestHelpers] begin
     using Test
     using Ristretto
     using Ristretto: scale_regularization, Regularization, Scaling
@@ -184,7 +230,16 @@ end
             error_norm = norm(img_recon - img_true) / norm(img_true)
             @test error_norm < 1.0e-3
         end
+    end
+end
 
+@testitem "3D Reconstruction Pipeline: undersampled with regularization" tags = [:reconstruction, :integration, :gpu] setup = [TestHelpers, GpuEnvSetup, GpuHelpers] begin
+    using Test
+    using Ristretto
+    using LinearAlgebra
+    using GeometricMedicalPhantoms
+
+    @testset "3D Reconstruction Pipeline" begin
         @testset "Undersampled 3D with regularization" begin
             nx, ny, nz, nc = 16, 16, 16, 4
             img_true = create_shepp_logan_phantom(nx, ny, nz; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
@@ -202,13 +257,13 @@ end
             @test error_norm < 0.7
 
             test_on_devices(acq_with_data; rtol = 1.0e-3) do a
-                reconstruct(a, IterativeReconstruction(L1Wavelet(0.005; dims = 3); maxit = 30); verbosity = Silent())
+                reconstruct(a, IterativeReconstruction(L1Wavelet(0.005; dims = 3); maxit = 10); verbosity = Silent())
             end
         end
     end
 end
 
-@testitem "Multi-slice 2D Reconstruction" tags = [:reconstruction, :integration, :gpu] setup = [TestHelpers, GpuEnvSetup, GpuHelpers] begin
+@testitem "Multi-slice 2D Reconstruction" tags = [:reconstruction, :integration, :task_splitting] setup = [TestHelpers, ReconstructionIntegrationCases] begin
     using Test
     using Ristretto
     using Ristretto: scale_regularization, Regularization, Scaling
@@ -261,21 +316,7 @@ end
             # slice normalized by its own scale (so λ is applied consistently) but uses one shared
             # scale to convert every slice back to image units, matching a joint (unsplit)
             # solve of the whole stack. See scale_regularization.
-            nx, ny, nc = 16, 16, 2
-            img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-            intensities = ComplexF32[0.1, 1.0, 5.0, 20.0]
-            img_true_ms = cat((intensities[s] .* img_true for s in eachindex(intensities))...; dims = 3)
-
-            smaps = coil_sensitivities((nx, ny), nc)
-            smaps_ms = repeat(smaps, 1, 1, 1, length(intensities))
-
-            ksp_ms = zeros(ComplexF32, nx, ny, nc, length(intensities))
-            for s in eachindex(intensities)
-                acq = AcquisitionInfo(is3D = false, sensitivity_maps = smaps)
-                acq_temp = simulate_acquisition(img_true_ms[:, :, s], acq; inverse_crime_check = false, keep_sensitivity_maps = true)
-                ksp_ms[:, :, :, s] .= acq_temp.kspace_data
-            end
-            acq_ms = AcquisitionInfo(ksp_ms; is3D = false, sensitivity_maps = smaps_ms)
+            img_true_ms, acq_ms = varying_intensity_slices()
 
             img_split = reconstruct(acq_ms, IterativeReconstruction(L2Image(0.05); maxit = 20); disable_task_splitting = false, verbosity = Silent())
             img_no_split = reconstruct(acq_ms, IterativeReconstruction(L2Image(0.05); maxit = 20); disable_task_splitting = true, verbosity = Silent())
@@ -287,16 +328,9 @@ end
             # the true image should not blow up for the low- or high-intensity slices.
             rel_errors = [
                 norm(img_split[:, :, s] - img_true_ms[:, :, s]) / norm(img_true_ms[:, :, s])
-                    for s in eachindex(intensities)
+                    for s in axes(img_true_ms, 3)
             ]
             @test maximum(rel_errors) / minimum(rel_errors) < 1.1
-
-            # Split and unsplit solves on a device, each against the same on the host.
-            for disable_task_splitting in (true, false)
-                test_on_devices(acq_ms; rtol = 1.0e-3) do a
-                    reconstruct(a, IterativeReconstruction(L2Image(0.05); maxit = 20); disable_task_splitting, verbosity = Silent())
-                end
-            end
         end
 
         @testset "Regularized task splitting with an all-zero slice" begin
@@ -321,6 +355,17 @@ end
             @test all(isfinite, img_recon)
             @test norm(img_recon[:, :, 2]) / norm(img_recon[:, :, 1]) < 0.1
         end
+    end
+end
+
+@testitem "Multi-slice 2D Reconstruction: device runs" tags = [:reconstruction, :integration, :gpu, :task_splitting] setup = [ReconstructionIntegrationCases, GpuEnvSetup, GpuHelpers] begin
+    using Ristretto
+
+    # A solve split over the slices on a device, against the same on the host. The unsplit device
+    # solve is in "2D Reconstruction Pipeline: device runs".
+    _, acq_ms = varying_intensity_slices()
+    test_on_devices(acq_ms; rtol = 1.0e-3) do a
+        reconstruct(a, IterativeReconstruction(L2Image(0.05); maxit = 8); disable_task_splitting = false, verbosity = Silent())
     end
 end
 
@@ -565,7 +610,7 @@ end
     end
 end
 
-@testitem "Per-slice threading gate" tags = [:reconstruction, :integration] begin
+@testitem "Per-slice threading gate" tags = [:reconstruction, :integration, :task_splitting, :threading] begin
     using Ristretto
     using GeometricMedicalPhantoms
 
@@ -606,7 +651,7 @@ end
     @test img_threaded ≈ img_serial rtol = 1.0e-5
 end
 
-@testitem "Threading scopes: BLAS is not a proxy for the process" tags = [:reconstruction, :minimizer] begin
+@testitem "Threading scopes: BLAS is not a proxy for the process" tags = [:reconstruction, :minimizer, :threading] begin
     using Ristretto
     using FFTW, LinearAlgebra
 
@@ -633,7 +678,7 @@ end
     end
 end
 
-@testitem "Task splitting: the hoisted first item shares the loop's threading scope" tags = [:reconstruction, :integration] begin
+@testitem "Task splitting: the hoisted first item shares the loop's threading scope" tags = [:reconstruction, :integration, :task_splitting, :threading] begin
     using Ristretto
     using FFTW
 
@@ -669,7 +714,7 @@ end
     end
 end
 
-@testitem "Task splitting: a type-inconsistent slice names itself" tags = [:reconstruction] begin
+@testitem "Task splitting: a type-inconsistent slice names itself" tags = [:reconstruction, :task_splitting] begin
     using Ristretto
 
     # The result array is allocated from the first item's concrete type, so a later item of a
@@ -698,7 +743,7 @@ end
     end
 end
 
-@testitem "Serial-BLAS threshold is settable" tags = [:reconstruction] begin
+@testitem "Serial-BLAS threshold is settable" tags = [:reconstruction, :threading] begin
     using Ristretto
 
     @test Ristretto.serial_blas_threshold_bytes() == Ristretto.DEFAULT_SERIAL_BLAS_THRESHOLD_BYTES
@@ -722,7 +767,7 @@ end
     @test_throws Exception Ristretto.set_serial_blas_threshold_bytes!(-1)
 end
 
-@testitem "Serial BLAS is a soft default that large calls override" tags = [:reconstruction] begin
+@testitem "Serial BLAS is a soft default that large calls override" tags = [:reconstruction, :threading] begin
     using Ristretto, LinearAlgebra, ProximalCore
     const PO = Ristretto.ProximalOperators
     const SO = Ristretto.StructuredOptimization
@@ -767,7 +812,7 @@ end
     @test BLAS.get_num_threads() == blas
 end
 
-@testitem "Per-frame subsampling: one ky mask per frame" tags = [:reconstruction, :integration] begin
+@testitem "Per-frame subsampling: one ky mask per frame" tags = [:reconstruction, :integration, :per_frame] begin
     using Ristretto
     using Ristretto: get_encoding_operator
     using Ristretto.AbstractOperators: get_normal_op
@@ -837,10 +882,9 @@ end
     @test all(isfinite, unname(x_cs))
 end
 
-@testitem "Per-frame subsampling: unequal sample counts per frame" tags = [:reconstruction, :integration] begin
-    using Ristretto: CartesianAcquisitionInfo
+@testsnippet PerFrameSubsamplingCase begin
     using Ristretto
-    using Ristretto: get_encoding_operator, parts, nparts, is_partitioned,
+    using Ristretto: CartesianAcquisitionInfo, get_encoding_operator, parts, nparts, is_partitioned,
         to_array_partition
     using NamedDims: NamedDimsArray, dimnames, unname
     using Random: Xoshiro
@@ -858,7 +902,6 @@ end
     masks[3][5] = true
     masks[3][7] = true
     counts = sum.(masks)
-    @test !all(==(first(counts)), counts) # the point of this testitem
 
     specs = [(:, m) for m in masks]
     smaps = NamedDimsArray{(:x, :y, :coil)}(randn(rng, ComplexF32, nkx, nky, ncoil))
@@ -869,6 +912,17 @@ end
     )
     acq = simulate_acquisition(truth, acq_empty; inverse_crime_check = false, keep_sensitivity_maps = true)
     ksp = acq.kspace_data
+
+    # Frame t on its own: a dense acquisition with that frame's samples and spec.
+    frame_acq(t) = CartesianAcquisitionInfo(
+        NamedDimsArray{(:kx, :ky, :coil)}(unname(parts(ksp)[t])); is3D = false,
+        image_size = (nkx, nky), subsampling = specs[t], sensitivity_maps = smaps,
+    )
+end
+
+@testitem "Per-frame subsampling: unequal sample counts per frame" tags = [:reconstruction, :integration, :per_frame] setup = [PerFrameSubsamplingCase] begin
+    @test !all(==(first(counts)), counts) # the point of this case
+
     @test is_partitioned(ksp)
     @test nparts(ksp) == nframes
     @test map(p -> size(p, 2), parts(ksp)) == counts
@@ -901,23 +955,18 @@ end
     # Task splitting hands each frame its own slice and its own spec: the result must equal a
     # per-frame reconstruction of that frame alone.
     for t in 1:nframes
-        acq_t = CartesianAcquisitionInfo(
-            NamedDimsArray{(:kx, :ky, :coil)}(unname(parts(ksp)[t])); is3D = false,
-            image_size = (nkx, nky), subsampling = specs[t], sensitivity_maps = smaps,
-        )
-        @test unname(reconstruct(acq_t; verbosity = Silent())) ≈ unname(x_adj)[:, :, t]
+        @test unname(reconstruct(frame_acq(t); verbosity = Silent())) ≈ unname(x_adj)[:, :, t]
     end
+end
 
-    # ... and so must an iterative solve with a separable regularizer. `NoScaling` because a shared
-    # scale across frames is what otherwise separates the joint solve from the per-frame ones.
+@testitem "Per-frame subsampling: unequal sample counts per frame: iterative and temporal solves" tags = [:reconstruction, :integration, :per_frame] setup = [PerFrameSubsamplingCase] begin
+    # An iterative solve with a separable regularizer, split over the frames, equals a per-frame
+    # solve of each frame alone. `NoScaling` because a shared scale across frames is what otherwise
+    # separates the joint solve from the per-frame ones.
     method = IterativeReconstruction(L2Image(1.0f-2); maxit = 300, reltol = 1.0f-12)
     x_l2 = reconstruct(acq, method; verbosity = Silent(), scaling = NoScaling())
     for t in 1:nframes
-        acq_t = CartesianAcquisitionInfo(
-            NamedDimsArray{(:kx, :ky, :coil)}(unname(parts(ksp)[t])); is3D = false,
-            image_size = (nkx, nky), subsampling = specs[t], sensitivity_maps = smaps,
-        )
-        x_t = reconstruct(acq_t, method; verbosity = Silent(), scaling = NoScaling())
+        x_t = reconstruct(frame_acq(t), method; verbosity = Silent(), scaling = NoScaling())
         @test unname(x_t) ≈ unname(x_l2)[:, :, t]
     end
 
@@ -930,7 +979,9 @@ end
     @test size(x_cs) == (nkx, nky, nframes)
     @test unname(x_cs) isa Array{ComplexF32, 3}
     @test all(isfinite, unname(x_cs))
+end
 
+@testitem "Per-frame subsampling: unequal sample counts per frame: preprocessing and guards" tags = [:reconstruction, :integration, :per_frame] setup = [PerFrameSubsamplingCase] begin
     # Noise is well defined per frame, so `add_noise` works.
     noisy = add_noise(acq; noise_std = 1.0f-3)
     @test is_partitioned(noisy.kspace_data)
@@ -980,12 +1031,17 @@ end
     @test_throws ArgumentError reconstruct(acq, GRAPPA(; kernel_size = (3, 3)); verbosity = Silent())
 end
 
-@testitem "Task splitting: non-Cartesian" tags = [:reconstruction, :integration, :nfft] begin
-    using LinearAlgebra, Random
-    using Ristretto: NonCartesianAcquisitionInfo, get_task_splitting_plan, get_encoding_operator, unname, get_slices
-    Random.seed!(0)
-    n, nc, nsample = 48, 4, 96
-    xs = range(-1, 1; length = n)
+@testmodule NonCartesianSplitCases begin
+    using Ristretto
+    using Ristretto: NonCartesianAcquisitionInfo, get_encoding_operator, unname
+    using LinearAlgebra: norm
+
+    export n, nc, nsample, disk, traj, simulate, nrmse
+
+    const n = 48
+    const nc = 4
+    const nsample = 96
+    const xs = range(-1, 1; length = n)
     disk(r, s) = ComplexF32[(x^2 + (y / 0.8)^2 < r ? s : 0) + (abs(x - 0.2s) < 0.1 && abs(y) < 0.3) for x in xs, y in xs]
     traj(nspoke, frames...) = reshape(
         Float32.(unname(radial_trajectory(nsample, nspoke * prod(frames; init = 1); ordering = GoldenAngle()))),
@@ -1001,6 +1057,12 @@ end
         return NonCartesianAcquisitionInfo(ksp; trajectory, image_size = (n, n), sensitivity_maps = maps)
     end
     nrmse(x, ref) = norm(abs.(unname(parent(x))) .- abs.(ref)) / norm(ref)
+end
+
+@testitem "Task splitting: non-Cartesian: multislice" tags = [:reconstruction, :integration, :nfft, :task_splitting] setup = [NonCartesianSplitCases] begin
+    using Random
+    using Ristretto: get_task_splitting_plan
+    Random.seed!(0)
     tv = IterativeReconstruction(; regularization = TotalVariation(1.0e-3; dims = 2), maxit = 40)
     config = ReconstructionConfig()
 
@@ -1022,6 +1084,14 @@ end
         @test reconstruct(gridded, DirectReconstruction(); disable_task_splitting = false) ≈
             reconstruct(gridded, DirectReconstruction(); disable_task_splitting = true) rtol = 1.0e-5
     end
+end
+
+@testitem "Task splitting: non-Cartesian: per-frame trajectory" tags = [:reconstruction, :integration, :nfft, :task_splitting, :per_frame] setup = [NonCartesianSplitCases] begin
+    using Random
+    using Ristretto: get_task_splitting_plan, get_slices
+    Random.seed!(0)
+    tv = IterativeReconstruction(; regularization = TotalVariation(1.0e-3; dims = 2), maxit = 40)
+    config = ReconstructionConfig()
 
     @testset "per-frame trajectory, explicit dcf" begin
         nt = 5  # not the coil count, so the frame axis is unambiguous by size

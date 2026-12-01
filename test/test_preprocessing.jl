@@ -1,4 +1,4 @@
-@testitem "Prewhitening and noise covariance estimation" tags = [:acquisition, :encoding, :gpu] setup = [GpuEnvSetup, GpuHelpers] begin
+@testitem "Prewhitening and noise covariance estimation" tags = [:acquisition, :encoding, :gpu, :coil_compression] setup = [GpuEnvSetup, GpuHelpers] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -50,13 +50,13 @@
     test_on_devices(a -> prewhiten(a, Ψ_est), acq_noisy; backends = all_backends())
 end
 
-@testitem "Coil compression with SVDCompression" tags = [:acquisition, :encoding, :gpu] setup = [SyntheticCoils, GpuEnvSetup, GpuHelpers] begin
+@testsnippet CoilCompressionSetup begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
-    using LinearAlgebra
     using NamedDims
 
+    # A random image through eight coils, fully sampled.
     Nc = 8
     Nv = 4
     Nx, Ny = 16, 16
@@ -70,6 +70,10 @@ end
         sensitivity_maps = sens,
     )
     acq_sim = simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
+end
+
+@testitem "Coil compression with SVDCompression" tags = [:acquisition, :encoding, :coil_compression] setup = [SyntheticCoils, CoilCompressionSetup] begin
+    using LinearAlgebra
 
     acq_comp = compress_coils(acq_sim, Nv; method = SVDCompression())
     @test acq_comp isa CartesianAcquisitionInfo
@@ -108,16 +112,6 @@ end
     rec_geom = reconstruct(acq_geom, DirectReconstruction(); verbosity = Silent())
     @test isapprox(rec_geom, rec_orig; rtol = 0.05)
 
-    for method in (SVDCompression(), GeometricCompression())
-        test_on_devices(a -> compress_coils(a, Nv; method), acq_sim; backends = all_backends())
-    end
-    for method in (SVDCompression(), GeometricCompression())
-        test_on_devices(a -> compress_coils(a, coil_compression_matrix(a, Nv; method)), acq_sim; backends = all_backends())
-    end
-    test_on_devices(k -> compress_coils(k, C), acq_sim.kspace_data; backends = all_backends())
-    # A bare device array carries no names, so the k-space must be stated.
-    test_on_devices(k -> compress_coils(k, C_geom; image_space = false), acq_sim.kspace_data; backends = all_backends())
-
     # Preprocessing steps compose: each returns the acquisition alone.
     @test compress_coils(prewhiten(acq_sim, Matrix{ComplexF32}(I, Nc, Nc)), Nv) isa CartesianAcquisitionInfo
     @test_throws "n_virtual (9) must be between 1 and coil count (8)" compress_coils(acq_sim, Nc + 1)
@@ -125,7 +119,23 @@ end
     @test_throws "the compression matrix must have 2 dimensions" compress_coils(acq_sim.kspace_data, zeros(ComplexF32, Nv, Nc, Nx, 2))
 end
 
-@testitem "Sensitivity map estimation: SelfCalibrating, AdaptiveCombine, ESPIRiT" tags = [:acquisition, :encoding, :simulation, :gpu] setup = [SyntheticCoils, GpuEnvSetup, GpuHelpers] begin
+@testitem "Coil compression with SVDCompression: device runs" tags = [:acquisition, :encoding, :gpu, :coil_compression] setup = [SyntheticCoils, CoilCompressionSetup, GpuEnvSetup, GpuHelpers] begin
+    C = coil_compression_matrix(acq_sim, Nv; method = SVDCompression())
+    C_geom = coil_compression_matrix(acq_sim, Nv; method = GeometricCompression())
+    # `compress_coils(a, Nv; method)` runs on the CPU backends too; the calls that pass a
+    # compression matrix, whether computed from the device data or given, run on a real device only.
+    for method in (SVDCompression(), GeometricCompression())
+        test_on_devices(a -> compress_coils(a, Nv; method), acq_sim; backends = all_backends())
+    end
+    for method in (SVDCompression(), GeometricCompression())
+        test_on_devices(a -> compress_coils(a, coil_compression_matrix(a, Nv; method)), acq_sim)
+    end
+    test_on_devices(k -> compress_coils(k, C), acq_sim.kspace_data)
+    # A bare device array carries no names, so the k-space must be stated.
+    test_on_devices(k -> compress_coils(k, C_geom; image_space = false), acq_sim.kspace_data)
+end
+
+@testitem "Sensitivity map estimation: SelfCalibrating, AdaptiveCombine, ESPIRiT" tags = [:acquisition, :encoding, :simulation, :gpu, :sensitivity_maps] setup = [SyntheticCoils, GpuEnvSetup, GpuHelpers] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -188,7 +198,7 @@ end
     end
 end
 
-@testitem "Sensitivity estimation: batch dimensions get their own maps" tags = [:preprocessing, :acquisition, :simulation] setup = [SyntheticCoils] begin
+@testitem "Sensitivity estimation: batch dimensions get their own maps" tags = [:preprocessing, :acquisition, :simulation, :sensitivity_maps] setup = [SyntheticCoils] begin
     using Test
     using Ristretto
     using Ristretto: CartesianAcquisitionInfo
@@ -241,7 +251,7 @@ end
     end
 end
 
-@testitem "Sensitivity estimation: non-Cartesian data calibrates through gridding" tags = [:preprocessing, :acquisition, :nfft, :gpu] setup = [RadialCalibration, GpuEnvSetup, GpuHelpers] begin
+@testitem "Sensitivity estimation: non-Cartesian data calibrates through gridding" tags = [:preprocessing, :acquisition, :nfft, :gpu, :sensitivity_maps] setup = [RadialCalibration, GpuEnvSetup, GpuHelpers] begin
     using Test
     using Ristretto
     using Ristretto: NonCartesianAcquisitionInfo
@@ -286,7 +296,7 @@ end
     test_on_devices(a -> reconstruct(density_compensation(a); verbosity = Silent()), acq_maps)
 end
 
-@testitem "Sensitivity estimation: non-Cartesian batch dimensions and average_dims" tags = [:preprocessing, :acquisition, :nfft] setup = [RadialCalibration] begin
+@testitem "Sensitivity estimation: non-Cartesian batch dimensions and average_dims" tags = [:preprocessing, :acquisition, :nfft, :sensitivity_maps] setup = [RadialCalibration] begin
     using Test
     using Ristretto
     using Ristretto: NonCartesianAcquisitionInfo
@@ -320,7 +330,7 @@ end
     @test_throws ArgumentError estimate_sensitivities(acq; method, dcf = nothing)
 end
 
-@testitem "Sensitivity estimation: ESPIRiT maps are phase-referenced to the first coil" tags = [:preprocessing, :acquisition] begin
+@testitem "Sensitivity estimation: ESPIRiT maps are phase-referenced to the first coil" tags = [:preprocessing, :acquisition, :sensitivity_maps] begin
     using Test
     using Ristretto
     using NamedDims
@@ -348,7 +358,7 @@ end
     @test maximum(abs.(angle.(first_coil[nonzero]))) < 1.0f-4
 end
 
-@testitem "Sensitivity estimation: all-zero maps are reported, not returned silently" tags = [:preprocessing, :acquisition] begin
+@testitem "Sensitivity estimation: all-zero maps are reported, not returned silently" tags = [:preprocessing, :acquisition, :sensitivity_maps] begin
     using Test
     using Ristretto
     using NamedDims
@@ -376,7 +386,7 @@ end
     @test !iszero(unname(quiet))
 end
 
-@testitem "Sensitivity estimation: measured k-space smaller than image_size is zero-padded" tags = [:preprocessing, :acquisition] setup = [SyntheticCoils] begin
+@testitem "Sensitivity estimation: measured k-space smaller than image_size is zero-padded" tags = [:preprocessing, :acquisition, :sensitivity_maps] setup = [SyntheticCoils] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -416,7 +426,7 @@ end
     @test size(unpadded) == (Nx, measured, Nc)
 end
 
-@testitem "Sensitivity estimation returns centered maps" tags = [:preprocessing, :acquisition, :reconstruction] setup = [SyntheticCoils] begin
+@testitem "Sensitivity estimation returns centered maps" tags = [:preprocessing, :acquisition, :reconstruction, :sensitivity_maps] setup = [SyntheticCoils] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -464,7 +474,7 @@ end
     @test norm(α .* x - abs.(truth)) / norm(abs.(truth)) < 0.15
 end
 
-@testitem "Sensitivity estimation: coil axis need not be trailing" tags = [:preprocessing] begin
+@testitem "Sensitivity estimation: coil axis need not be trailing" tags = [:preprocessing, :sensitivity_maps] begin
     using Test
     using Ristretto
     using LinearAlgebra
@@ -485,7 +495,7 @@ end
 end
 
 @testitem "Sensitivity normalization makes the coil sum of squares one" tags = [
-    :preprocessing, :acquisition,
+    :preprocessing, :acquisition, :sensitivity_maps,
 ] begin
     using LinearAlgebra, Random
 
@@ -522,7 +532,7 @@ end
 end
 
 @testitem "Normalized sensitivity maps make the encoding operator a contraction" tags = [
-    :preprocessing, :acquisition, :encoding,
+    :preprocessing, :acquisition, :encoding, :sensitivity_maps,
 ] begin
     using LinearAlgebra, Random
     using Ristretto: get_encoding_operator
@@ -603,7 +613,7 @@ end
     @test_throws "have no coil axis" prewhiten(CartesianAcquisitionInfo(ksp[:, :, 1, 1]; is3D = false), ones(ComplexF32, 1, 1))
 end
 
-@testitem "Geometric coil compression of centered maps; Cartesian only" tags = [:preprocessing, :acquisition, :reconstruction] setup = [SyntheticCoils] begin
+@testitem "Geometric coil compression of centered maps; Cartesian only" tags = [:preprocessing, :acquisition, :reconstruction, :coil_compression] setup = [SyntheticCoils] begin
     using Test
     using Ristretto
     using Ristretto: CartesianAcquisitionInfo, NonCartesianAcquisitionInfo
@@ -643,7 +653,7 @@ end
     @test_throws "contain neither :x nor :kx" compress_coils(NamedDimsArray{(:a, :b, :coil)}(randn(ComplexF32, Nx, 4, Nc)), C_geom)
 end
 
-@testitem "ESPIRiT eigenvalues are on a [0, 1] scale and mask the background" tags = [:preprocessing, :acquisition] begin
+@testitem "ESPIRiT eigenvalues are on a [0, 1] scale and mask the background" tags = [:preprocessing, :acquisition, :sensitivity_maps] begin
     using Test
     using Ristretto
     using Ristretto: CartesianAcquisitionInfo
@@ -676,7 +686,7 @@ end
     @test espirit_support(32; method = ESPIRiT(eigenvalue_threshold = 0)).far == 0
 end
 
-@testitem "Sensitivity estimation: calibration window checks" tags = [:preprocessing, :acquisition] begin
+@testitem "Sensitivity estimation: calibration window checks" tags = [:preprocessing, :acquisition, :sensitivity_maps] begin
     using Test
     using Ristretto
     using Ristretto: _calibration_ranges
@@ -695,7 +705,7 @@ end
     )
 end
 
-@testitem "Noise covariance: coil axis defaults and errors" tags = [:preprocessing, :acquisition] begin
+@testitem "Noise covariance: coil axis defaults and errors" tags = [:preprocessing, :acquisition, :coil_compression] begin
     using Test
     using Ristretto
     using LinearAlgebra
@@ -713,7 +723,7 @@ end
     @test_throws "defaults to dimension 3, which the 1-dimensional data does not have" prewhiten(randn(ComplexF64, 8), ones(1, 1))
 end
 
-@testitem "Extra profiles follow the coil transforms and feed preprocessing" tags = [:preprocessing, :acquisition, :gpu] setup = [SyntheticCoils, GpuEnvSetup, GpuHelpers] begin
+@testitem "Extra profiles follow the coil transforms and feed preprocessing" tags = [:preprocessing, :acquisition, :gpu, :coil_compression] setup = [SyntheticCoils, GpuEnvSetup, GpuHelpers] begin
     using Ristretto: CartesianAcquisitionInfo
     using LinearAlgebra
     using NamedDims

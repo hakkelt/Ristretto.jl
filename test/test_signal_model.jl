@@ -1,4 +1,4 @@
-@testitem "Signal model operator: TemporalBasis forward and adjoint" tags = [:encoding, :reconstruction] begin
+@testitem "Signal model operator: TemporalBasis forward and adjoint" tags = [:encoding, :reconstruction, :signal_model] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -37,7 +37,7 @@
     @test isapprox(unname(c_adj), expected_c_adj; rtol = 1.0e-5, atol = 1.0e-5)
 end
 
-@testitem "build_encoding_operator with signal model" tags = [:encoding] begin
+@testitem "build_encoding_operator with signal model" tags = [:encoding, :signal_model] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -64,7 +64,7 @@ end
     @test dimnames(𝒜_model, 1) == (:kx, :ky, :time)
 end
 
-@testitem "KSpaceToImage signal model: dim queries and encoding operator" tags = [:encoding, :reconstruction] begin
+@testitem "KSpaceToImage signal model: dim queries and encoding operator" tags = [:encoding, :reconstruction, :signal_model] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -92,7 +92,7 @@ end
     @test dimnames(𝒜, 2) == (:kx, :ky, :coil)
 end
 
-@testitem "Subspace reconstruction with TemporalBasis identity and permutation" tags = [:reconstruction, :minimizer] begin
+@testitem "Subspace reconstruction with TemporalBasis identity and permutation" tags = [:reconstruction, :minimizer, :signal_model] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -126,7 +126,7 @@ end
     @test isapprox(rec_perm, img_true; rtol = 1.0e-4, atol = 1.0e-4)
 end
 
-@testitem "Signal model: non-trailing time dimension" tags = [:reconstruction, :minimizer] begin
+@testitem "Signal model: non-trailing time dimension" tags = [:reconstruction, :minimizer, :signal_model] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -167,7 +167,7 @@ end
     @test norm(unname(rec) .- imgs) / norm(imgs) < 1.0e-3
 end
 
-@testitem "a custom SignalModel implements the signal-model interface" tags = [:reconstruction] begin
+@testitem "a custom SignalModel implements the signal-model interface" tags = [:reconstruction, :signal_model] begin
     using Ristretto
     using Ristretto: SignalModel, get_encoding_operator
 
@@ -206,4 +206,16 @@ end
     @test Ristretto.get_affected_dims(L1Image(0.1), (:x, :y, :slice)) == ()
     @test Ristretto.get_affected_dims(Component(:a, LowRank(0.1; time_dim = :time)), (:x, :y, :time, :slice)) == [:x, :y, :time]
     @test_throws MethodError Ristretto.get_affected_dims(L1Image(0.1), nothing, (:x, :y))
+end
+
+@testitem "TemporalBasis: the variable has coefficients in place of time" tags = [:reconstruction, :signal_model] begin
+    using Ristretto: CartesianAcquisitionInfo
+    using Test
+    using Ristretto
+    using NamedDims
+
+    acq = CartesianAcquisitionInfo(NamedDimsArray{(:kx, :ky, :time)}(zeros(ComplexF32, 8, 8, 5)); is3D = false)
+    method = IterativeReconstruction(signal_model = TemporalBasis(randn(ComplexF32, 5, 2); time_dim = :time))
+    @test Ristretto.variable_dims(method, acq) == (:x, :y, :coeff)
+    @test Ristretto.variable_size(method, acq) == (8, 8, 2)
 end

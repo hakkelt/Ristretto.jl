@@ -1,7 +1,7 @@
-@testitem "Scaling rules" tags = [:reconstruction, :gpu] setup = [TestHelpers, GpuEnvSetup, GpuHelpers] begin
+@testsnippet ScalingRulesCase begin
     using Ristretto
-    using Ristretto: get_scale, get_encoding_operator, _measurement, _quantile_select!
-    using LinearAlgebra, Random, Statistics
+    using Ristretto: get_encoding_operator, _measurement
+    using Random
     using GeometricMedicalPhantoms
 
     nx, ny, nc = 32, 32, 4
@@ -15,17 +15,12 @@
     # Noisy data: on noiseless data the noise level is the FFT's rounding, which differs by library.
     noisy = AcquisitionInfo(acq; kspace_data = acq.kspace_data .+ 0.05f0 .* randn(Xoshiro(2), ComplexF32, size(acq.kspace_data)))
     noisy_x̂ = A' * _measurement(noisy.kspace_data)
-    @testset "a device acquisition gets the host's scale: $(backend.name)" for backend in fft_backends()
-        dacq = to_device(backend, noisy)
-        dA = get_encoding_operator(dacq; threaded = false)
-        dx̂ = dA' * _measurement(dacq.kspace_data)
-        for s in (
-                QuantileScaling(), BartScaling(), MaxScaling(), StdScaling(), NoiseLevelScaling(),
-                MeasurementBasedScaling(), KSpaceNormScaling(), SystemMatrixBasedScaling(),
-            )
-            @test get_scale(s, dacq, dx̂, dA) ≈ get_scale(s, noisy, noisy_x̂, A) rtol = 1.0e-4
-        end
-    end
+end
+
+@testitem "Scaling rules" tags = [:reconstruction] setup = [TestHelpers, ScalingRulesCase] begin
+    using Ristretto
+    using Ristretto: get_scale, get_encoding_operator, _measurement, _quantile_select!
+    using LinearAlgebra, Random, Statistics
 
     @testset "the default is QuantileScaling" begin
         @test ReconstructionConfig().scaling == QuantileScaling()
@@ -86,6 +81,24 @@
         c = 250.0f0
         x2 = reconstruct(AcquisitionInfo(acq; kspace_data = c .* acq.kspace_data), method; verbosity = Silent(), threaded = false)
         @test x2 ≈ c .* x1 rtol = 1.0e-5
+    end
+end
+
+@testitem "Scaling rules: device runs" tags = [:reconstruction, :gpu] setup = [ScalingRulesCase, GpuEnvSetup, GpuHelpers] begin
+    using Ristretto
+    using Ristretto: get_scale, get_encoding_operator, _measurement
+
+    isempty(fft_backends()) && @test_skip "no device backend"
+    @testset "a device acquisition gets the host's scale: $(backend.name)" for backend in fft_backends()
+        dacq = to_device(backend, noisy)
+        dA = get_encoding_operator(dacq; threaded = false)
+        dx̂ = dA' * _measurement(dacq.kspace_data)
+        for s in (
+                QuantileScaling(), BartScaling(), MaxScaling(), StdScaling(), NoiseLevelScaling(),
+                MeasurementBasedScaling(), KSpaceNormScaling(), SystemMatrixBasedScaling(),
+            )
+            @test get_scale(s, dacq, dx̂, dA) ≈ get_scale(s, noisy, noisy_x̂, A) rtol = 1.0e-4
+        end
     end
 end
 @testitem "a custom Scaling implements get_scale" tags = [:reconstruction] begin

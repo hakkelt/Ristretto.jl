@@ -124,3 +124,31 @@ end
         @test scaled_lr.time_dim == 3
     end
 end
+
+@testitem "Low-rank operator on a named image with batch dimensions" tags = [:regularization, :low_rank] setup = [RegTestSetup] begin
+    x = NamedDimsArray{(:x, :y, :time, :echo)}(rand(ComplexF32, 4, 4, 5, 2))
+    op = get_operator(LowRank(0.1; time_dim = :time), x; threaded = false)
+    @test op isa Ristretto.NamedDimsOp
+    @test dimnames(op) == ((:space, :time, :echo), (:x, :y, :time, :echo))
+    y = op * x
+    @test dimnames(y) == (:space, :time, :echo)
+    # One Casorati matrix (space × time) per echo.
+    for e in 1:2
+        @test unname(y)[:, :, e] == reshape(unname(x)[:, :, :, e], 16, 5)
+    end
+end
+
+@testitem "The SPIRiT consistency operator is copied with its own buffers" tags = [:regularization, :operators, :parallel_imaging] begin
+    using Test
+    using Ristretto
+    using Ristretto.AbstractOperators
+
+    op = Ristretto.SPIRiTConsistencyOp(rand(ComplexF32, 8, 8, 2, 2), 8, 8; threaded = false)
+    copied = AbstractOperators.copy_operator(op; threaded = false)
+    @test typeof(copied) == typeof(op)
+    @test copied.G_fft == op.G_fft && copied.G_fft !== op.G_fft
+    @test copied.acc !== op.acc
+    x = rand(ComplexF32, 8, 8, 2)
+    @test copied * x ≈ op * x
+    @test copied' * x ≈ op' * x
+end

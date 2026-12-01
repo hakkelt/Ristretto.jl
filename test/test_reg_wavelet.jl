@@ -1,6 +1,6 @@
 using TestItems
 
-@testitem "L1Wavelet Regularization" tags = [:regularization] setup = [RegTestSetup, WaveletHelpers] begin
+@testitem "L1Wavelet Regularization" tags = [:regularization, :wavelet] setup = [RegTestSetup, WaveletHelpers] begin
     @testset "constructor" begin
         reg = L1Wavelet(0.1; wavelet = WT.db4, levels = 3, dims = 2)
         @test reg.λ == 0.1
@@ -113,7 +113,7 @@ using TestItems
     end
 end
 
-@testitem "L1Wavelet Regularization, 3D transform" tags = [:regularization] setup = [RegTestSetup, WaveletHelpers] begin
+@testitem "L1Wavelet Regularization, 3D transform" tags = [:regularization, :wavelet] setup = [RegTestSetup, WaveletHelpers] begin
     @testset "constructor" begin
         reg = L1Wavelet(0.15; wavelet = WT.haar, levels = 1, dims = 3)
         @test reg.λ == 0.15
@@ -183,7 +183,7 @@ end
     end
 end
 
-@testitem "L1 wavelet operators follow threaded" tags = [:regularization] setup = [RegTestSetup] begin
+@testitem "L1 wavelet operators follow threaded" tags = [:regularization, :threading, :wavelet] setup = [RegTestSetup] begin
     using Ristretto: AbstractOperators
     # Large enough for the transform to thread when it is allowed to.
     for (reg, x) in (
@@ -198,7 +198,7 @@ end
     end
 end
 
-@testitem "spatial dims of the wavelet regularizers" tags = [:regularization, :reconstruction] setup = [RegTestSetup] begin
+@testitem "spatial dims of the wavelet regularizers" tags = [:regularization, :reconstruction, :wavelet] setup = [RegTestSetup] begin
     @testset "accepted forms of dims" begin
         @test L1Wavelet(0.1).dims === nothing
         @test L0Wavelet(threshold = 0.1).dims === nothing
@@ -238,8 +238,9 @@ end
         @test Ristretto.default_spatial_dims(default, acq2).regularization[1].dims == 2
         @test Ristretto.default_spatial_dims(default, acq3).regularization[1].dims == 3
         @test unname(reconstruct(acq2, default)) ≈ unname(reconstruct(acq2, with_dims(2)))
-        @test unname(reconstruct(acq3, default)) ≈ unname(reconstruct(acq3, with_dims(3)))
-        @test !(unname(reconstruct(acq3, default)) ≈ unname(reconstruct(acq3, with_dims(2))))
+        default3 = unname(reconstruct(acq3, default))
+        @test default3 ≈ unname(reconstruct(acq3, with_dims(3)))
+        @test !(default3 ≈ unname(reconstruct(acq3, with_dims(2))))
 
         components = IterativeReconstruction(Component(:a, L1Wavelet(1.0f-2)), Component(:b, L1Image(1.0f-2)))
         @test Ristretto.default_spatial_dims(components, acq3).regularization[1].regularizations[1].dims == 3
@@ -289,7 +290,7 @@ end
     end
 end
 
-@testitem "padded L1Wavelet: solve matches an ADMM reference" tags = [:regularization] setup = [RegTestSetup] begin
+@testitem "padded L1Wavelet: solve matches an ADMM reference" tags = [:regularization, :wavelet, :admm] setup = [RegTestSetup] begin
     using LinearAlgebra, Random
     # 15 is not a multiple of 2^levels, so the operator is WaveletOp * ZeroPad: KᴴK = I, but KKᴴ
     # is not diagonal, and the term has no closed-form prox.
@@ -320,7 +321,7 @@ end
 end
 
 
-@testitem "L1Wavelet padding = :free" tags = [:regularization, :gpu] setup = [RegTestSetup, GpuEnvSetup, GpuHelpers] begin
+@testitem "L1Wavelet padding = :free" tags = [:regularization, :gpu, :wavelet] setup = [RegTestSetup, GpuEnvSetup, GpuHelpers] begin
     using LinearAlgebra, Random
     using Ristretto.WaveletOperators: WaveletOp
 

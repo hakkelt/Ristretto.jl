@@ -15,7 +15,7 @@
     Aqua.test_ambiguities(Ristretto; recursive = false)
 end
 
-@testitem "ExplicitImports" tags = [:quality, :explicit_imports] begin
+@testitem "ExplicitImports" tags = [:quality, :explicit_imports, :slow] begin
     using ExplicitImports
     using Ristretto
 
@@ -122,7 +122,7 @@ end
     end
 end
 
-@testitem "JET test_package" tags = [:quality, :jet] begin
+@testitem "JET test_package" tags = [:quality, :jet, :slow] begin
     using JET
     using Ristretto
     using Ristretto: get_encoding_operator, get_fourier_operator, get_sensitivity_map_operator, get_subsampling_operator, calculate
@@ -202,7 +202,7 @@ end
     end
 end
 
-@testitem "JET exported API @test_call" tags = [:quality, :jet] begin
+@testitem "JET exported API @test_call" tags = [:quality, :jet, :slow] begin
     using JET
     using Ristretto
     using Ristretto: get_encoding_operator, get_fourier_operator, get_sensitivity_map_operator, get_subsampling_operator, calculate
@@ -257,7 +257,7 @@ end
     @test_call target_modules = (OWN_FRAMES,) KSpaceNormScaling(10)
 end
 
-@testitem "Benchmark case catalog smoke test" tags = [:quality] begin
+@testitem "Benchmark case catalog smoke test" tags = [:quality, :slow] begin
     using Ristretto
 
     # The case catalog and Ristretto's reconstruction of each method, at the reduced size, one method per

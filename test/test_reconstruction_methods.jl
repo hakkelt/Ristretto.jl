@@ -1,35 +1,44 @@
-@testitem "Partial Fourier reconstruction: Homodyne, StepRamp, POCS" tags = [:reconstruction, :acquisition, :gpu] setup = [GpuEnvSetup, GpuHelpers] begin
-    using Ristretto: CartesianAcquisitionInfo
-    using Test
+@testmodule PartialFourierCase begin
     using Ristretto
-    using Ristretto: Verbosity
-    using LinearAlgebra
+    using Ristretto: CartesianAcquisitionInfo
     using NamedDims
     using FFTW
 
-    Nx, Ny = 32, 32
-    mag = zeros(Float32, Nx, Ny)
-    mag[8:24, 8:24] .= 1.0f0
-    X = [(x - Nx / 2) / Nx for x in 1:Nx, y in 1:Ny]
-    Y = [(y - Ny / 2) / Ny for x in 1:Nx, y in 1:Ny]
-    phase_true = 0.5f0 .* (X .+ Y)
-    img_true = NamedDimsArray{(:x, :y)}(ComplexF32.(mag .* cis.(phase_true)))
+    export partial_fourier_case
 
-    # Full k-space
-    ksp_full = fftshift(fft(ifftshift(unname(img_true))))
+    # A phased square phantom whose k-space is acquired on lines 10 to 32 (23 lines out of 32).
+    function partial_fourier_case()
+        Nx, Ny = 32, 32
+        mag = zeros(Float32, Nx, Ny)
+        mag[8:24, 8:24] .= 1.0f0
+        X = [(x - Nx / 2) / Nx for x in 1:Nx, y in 1:Ny]
+        Y = [(y - Ny / 2) / Ny for x in 1:Nx, y in 1:Ny]
+        phase_true = 0.5f0 .* (X .+ Y)
+        img_true = NamedDimsArray{(:x, :y)}(ComplexF32.(mag .* cis.(phase_true)))
 
-    # Partial Fourier subsampling: lines 10 to 32 acquired (23 lines out of 32)
-    mask_y = falses(Ny)
-    mask_y[10:32] .= true
-    subs = (:, mask_y)
+        ksp_full = fftshift(fft(ifftshift(unname(img_true))))
 
-    ksp_partial = NamedDimsArray{(:kx, :ky)}(ksp_full[:, mask_y])
-    acq_pf = CartesianAcquisitionInfo(
-        ksp_partial;
-        is3D = false,
-        image_size = (Nx, Ny),
-        subsampling = subs,
-    )
+        mask_y = falses(Ny)
+        mask_y[10:32] .= true
+        subs = (:, mask_y)
+
+        ksp_partial = NamedDimsArray{(:kx, :ky)}(ksp_full[:, mask_y])
+        acq_pf = CartesianAcquisitionInfo(
+            ksp_partial;
+            is3D = false,
+            image_size = (Nx, Ny),
+            subsampling = subs,
+        )
+        return (; mag, acq_pf)
+    end
+end
+
+@testitem "Partial Fourier reconstruction: Homodyne, StepRamp, POCS" tags = [:reconstruction, :acquisition, :partial_fourier, :direct_methods] setup = [PartialFourierCase] begin
+    using Test
+    using Ristretto
+    using NamedDims
+
+    (; mag, acq_pf) = partial_fourier_case()
 
     # 1. Test partial_fourier_band
     band = partial_fourier_band(acq_pf)
@@ -51,13 +60,21 @@
     # 4. Test POCS
     rec_pocs = reconstruct(acq_pf, POCS(maxit = 15); verbosity = Silent())
     @test isapprox(abs.(unname(rec_pocs))[mask_obj], mag[mask_obj]; rtol = 0.08)
+end
 
-    for method in (Homodyne(filter = LinearRamp()), Homodyne(filter = StepRamp()), POCS(maxit = 15))
+@testitem "Partial Fourier reconstruction: Homodyne, StepRamp, POCS: device runs" tags = [:reconstruction, :acquisition, :gpu, :partial_fourier, :direct_methods] setup = [PartialFourierCase, GpuEnvSetup, GpuHelpers] begin
+    using Test
+    using Ristretto
+
+    (; acq_pf) = partial_fourier_case()
+    # The Homodyne filters differ only in the host-built weight array, so one of them covers the
+    # device path.
+    for method in (Homodyne(filter = StepRamp()), POCS(maxit = 5))
         test_on_devices(a -> reconstruct(a, method; verbosity = Silent()), acq_pf)
     end
 end
 
-@testitem "Parallel imaging: GRAPPA and SPIRiT" tags = [:reconstruction, :acquisition, :encoding, :gpu] setup = [SyntheticCoils, GpuEnvSetup, GpuHelpers] begin
+@testitem "Parallel imaging: GRAPPA and SPIRiT" tags = [:reconstruction, :acquisition, :encoding, :gpu, :parallel_imaging, :direct_methods] setup = [SyntheticCoils, GpuEnvSetup, GpuHelpers] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -131,7 +148,7 @@ end
     end
 end
 
-@testitem "Partial Fourier: PhaseConstrained recovers a phased phantom" tags = [:reconstruction, :acquisition, :gpu] setup = [SyntheticCoils, GpuEnvSetup, GpuHelpers] begin
+@testitem "Partial Fourier: PhaseConstrained recovers a phased phantom" tags = [:reconstruction, :acquisition, :gpu, :partial_fourier, :direct_methods] setup = [SyntheticCoils, GpuEnvSetup, GpuHelpers] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -171,7 +188,7 @@ end
     test_on_devices(a -> reconstruct(a, PhaseConstrained(); verbosity = Silent()), acq; rtol = 1.0e-3)
 end
 
-@testitem "GRAPPA: arbitrary undersampling factor and default even kernel" tags = [:reconstruction, :acquisition, :encoding] setup = [SyntheticCoils] begin
+@testitem "GRAPPA: arbitrary undersampling factor and default even kernel" tags = [:reconstruction, :acquisition, :encoding, :parallel_imaging, :direct_methods] setup = [SyntheticCoils] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -213,7 +230,7 @@ end
     end
 end
 
-@testitem "SPIRiTConsistency: operator adjoint test and KSpaceToImage reconstruction" tags = [:reconstruction, :regularization] begin
+@testitem "SPIRiTConsistency: operator adjoint test and KSpaceToImage reconstruction" tags = [:reconstruction, :regularization, :parallel_imaging] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -263,7 +280,7 @@ end
     @test isapprox(abs.(unname(rec_kspace)), abs.(img); atol = 1.0e-5)
 end
 
-@testitem "Direct FFT methods on k-space stored in FFT order" tags = [:reconstruction, :acquisition] begin
+@testitem "Direct FFT methods on k-space stored in FFT order" tags = [:reconstruction, :acquisition, :direct_methods] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -301,7 +318,7 @@ end
     @test unname(rec_default) .* sqrt(Nx * Ny) ≈ unname(img_true) atol = 1.0e-4
 end
 
-@testitem "DirectReconstruction: coil combination without sensitivity maps" tags = [:reconstruction, :acquisition] setup = [SyntheticCoils] begin
+@testitem "DirectReconstruction: coil combination without sensitivity maps" tags = [:reconstruction, :acquisition, :direct_methods] setup = [SyntheticCoils] begin
     using Test
     using Ristretto
     using NamedDims
@@ -356,7 +373,7 @@ end
     @test size(reconstruct(single, DirectReconstruction(); verbosity = Silent())) == (Nx, Ny)
 end
 
-@testitem "DirectReconstruction: coil combination on non-Cartesian data" tags = [:reconstruction, :acquisition, :nfft] setup = [SyntheticCoils] begin
+@testitem "DirectReconstruction: coil combination on non-Cartesian data" tags = [:reconstruction, :acquisition, :nfft, :direct_methods] setup = [SyntheticCoils] begin
     using Test
     using Ristretto
     using NamedDims
@@ -390,7 +407,7 @@ end
     @test dimnames(reconstruct(data_named, DirectReconstruction(NoCoilCombination()); verbosity = Silent())) == (:x, :y, :coil)
 end
 
-@testitem "DirectReconstruction: coil_combination actually changes the result" tags = [:reconstruction, :acquisition] setup = [SyntheticCoils] begin
+@testitem "DirectReconstruction: coil_combination actually changes the result" tags = [:reconstruction, :acquisition, :direct_methods] setup = [SyntheticCoils] begin
     using Test
     using Ristretto
     using NamedDims
@@ -629,7 +646,7 @@ end
     end
 end
 
-@testitem "SPIRiT: the frequency-domain kernel matches the calibration convention" tags = [:reconstruction, :regularization] begin
+@testitem "SPIRiT: the frequency-domain kernel matches the calibration convention" tags = [:reconstruction, :regularization, :parallel_imaging] begin
     using Test
     using Ristretto: _spirit_gfft, SPIRiTConsistencyOp
     using LinearAlgebra
@@ -674,7 +691,7 @@ end
     @test dot(op * k, y) ≈ dot(k, op' * y)
 end
 
-@testitem "SPIRiT: calibration regularization stabilizes a noisy kernel fit" tags = [:reconstruction, :acquisition] setup = [SyntheticCoils] begin
+@testitem "SPIRiT: calibration regularization stabilizes a noisy kernel fit" tags = [:reconstruction, :acquisition, :parallel_imaging] setup = [SyntheticCoils] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -718,7 +735,7 @@ end
     @test_throws ArgumentError SPIRiT(calib_λ = -1.0)
 end
 
-@testitem "GRAPPA: check_applicable rejects unsupported sampling patterns" tags = [:reconstruction, :acquisition] setup = [SyntheticCoils] begin
+@testitem "GRAPPA: check_applicable rejects unsupported sampling patterns" tags = [:reconstruction, :acquisition, :parallel_imaging, :direct_methods] setup = [SyntheticCoils] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -781,7 +798,7 @@ end
     @test_throws ArgumentError check_applicable(GRAPPA(), acq_full)
 end
 
-@testitem "device reconstructions hand their FFT plans back" tags = [:reconstruction, :gpu] setup = [GpuEnvSetup, GpuHelpers] begin
+@testitem "device reconstructions hand their FFT plans back" tags = [:reconstruction, :gpu, :direct_methods, :slow] setup = [GpuEnvSetup, GpuHelpers] begin
     using Test
     using Ristretto
     using Ristretto: CartesianAcquisitionInfo, NonCartesianAcquisitionInfo

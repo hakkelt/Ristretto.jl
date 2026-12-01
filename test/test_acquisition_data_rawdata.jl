@@ -462,7 +462,7 @@ end
     end
 end
 
-@testitem "AcquisitionInfo(::MRIBase.RawAcquisitionData) — non-Cartesian density compensation and batches" tags = [:extension, :acquisition, :nfft] setup = [RawAcqHelpers] begin
+@testitem "AcquisitionInfo(::MRIBase.RawAcquisitionData) — non-Cartesian density compensation and batches" tags = [:extension, :acquisition, :nfft, :density_compensation] setup = [RawAcqHelpers] begin
     using Ristretto
     using MRIBase: Profile, Limit
     using Ristretto: NonCartesianAcquisitionInfo, is_partitioned, parts

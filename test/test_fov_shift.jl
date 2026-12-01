@@ -171,7 +171,7 @@ end
     @test to_array_partition(s.kspace_data) ≈ get_encoding_operator(acq) * moved rtol = 1.0e-3
 end
 
-@testitem "shift_fov: per-frame non-Cartesian trajectory" tags = [:preprocessing, :acquisition, :nfft] setup = [FOVShiftCases] begin
+@testitem "shift_fov: per-frame non-Cartesian trajectory" tags = [:preprocessing, :acquisition, :nfft, :per_frame] setup = [FOVShiftCases] begin
     using Ristretto
     using Ristretto: NonCartesianAcquisitionInfo, get_encoding_operator
     using NamedDims
@@ -293,12 +293,19 @@ end
     @test shift_fov(v, (3, -2)) == circshift(copy(v), (3, -2))
 end
 
-@testitem "shift_fov: device storage" tags = [:preprocessing, :acquisition, :gpu] setup = [FOVShiftCases, GpuEnvSetup, GpuHelpers] begin
+@testitem "shift_fov: device storage" tags = [:preprocessing, :acquisition, :gpu, :slow] setup = [FOVShiftCases, GpuEnvSetup, GpuHelpers] begin
     using Ristretto
     using NamedDims
 
     x, acq = cartesian_case((16, 16); mask = [isodd(i) || i in 7:9 for i in 1:16])
     acq = AcquisitionInfo(acq; kspace_data = ComplexF32.(acq.kspace_data), sensitivity_maps = ComplexF32.(acq.sensitivity_maps))
-    test_on_devices(a -> unname(shift_fov(a, (2, -3)).kspace_data), acq; backends = all_backends())
-    test_on_devices(a -> unname(shift_fov(a, (0.5, 1.5)).sensitivity_maps), acq)
+    # A whole-voxel shift moves the maps by `circshift`, so it runs on the backends without an FFT,
+    # such as JLArrays. A fractional shift interpolates the maps by FFT and runs on a real device,
+    # where both the maps and the k-space are compared.
+    generic = filter(b -> b.name ∉ map(f -> f.name, fft_backends()), all_backends())
+    test_on_devices(a -> unname(shift_fov(a, (2, -3)).kspace_data), acq; backends = generic)
+    test_on_devices(acq) do a
+        shifted = shift_fov(a, (0.5, 1.5))
+        (unname(shifted.sensitivity_maps), unname(shifted.kspace_data))
+    end
 end

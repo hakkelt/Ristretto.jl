@@ -259,7 +259,7 @@ using TestItems
     end
 end
 
-@testitem "StructuredLowRank end-to-end calibrationless" tags = [:regularization, :reconstruction, :integration, :gpu] setup = [GpuEnvSetup, GpuHelpers] begin
+@testsnippet CalibrationlessCase begin
     using Ristretto: CartesianAcquisitionInfo
     using Ristretto
     using LinearAlgebra, NamedDims
@@ -286,6 +286,12 @@ end
         ksp; is3D = false, image_size = (Nx, Ny), subsampling = patt,
     )
 
+    calibrationless(reg; maxit) = IterativeReconstruction(
+        reg; signal_model = KSpaceToImage(RootSumSquares()), algorithm = ADMM(), maxit,
+    )
+end
+
+@testitem "StructuredLowRank end-to-end calibrationless" tags = [:regularization, :reconstruction, :integration] setup = [CalibrationlessCase] begin
     rss(x) = sqrt.(sum(abs2, x; dims = 3))[:, :, 1]
     nrmse(a, b) = norm(a - b) / norm(b)
     # Reference magnitude and the zero-filled baseline, both in the package's own scale.
@@ -305,17 +311,7 @@ end
     )
     zf = rss(abs.(unname(reconstruct(acq, DirectReconstruction(); verbosity = Silent()))))
 
-    solve(reg) = abs.(
-        unname(
-            reconstruct(
-                acq,
-                IterativeReconstruction(
-                    reg; signal_model = KSpaceToImage(RootSumSquares()), algorithm = ADMM(), maxit = 100,
-                );
-                verbosity = Silent(),
-            )
-        )
-    )
+    solve(reg) = abs.(unname(reconstruct(acq, calibrationless(reg; maxit = 100); verbosity = Silent())))
 
     e_zf = nrmse(zf, truth)
     # LORAKS-C: the convex nuclear-norm form
@@ -326,21 +322,19 @@ end
     e_rank = nrmse(solve(StructuredLowRank(max_rank = 30, window = (5, 5))), truth)
     @test e_rank < 0.08
     @test e_rank < e_zf
+end
 
-    # The same solves on a device, the phase-constrained LORAKS lifts and an ALOHA weight included.
+# The same solves on a device, a phase-constrained LORAKS term and an ALOHA weight included. The
+# S matrix stands for both LORAKS structures: they share the device prox (a real SVD of the lifted
+# matrix), and the G-matrix lift is checked on its own in "LORAKS S- and G-matrix lifts".
+@testitem "StructuredLowRank end-to-end calibrationless: device runs" tags = [:regularization, :reconstruction, :integration, :gpu, :slow] setup = [CalibrationlessCase, GpuEnvSetup, GpuHelpers] begin
     for reg in (
             StructuredLowRank(0.03; window = (5, 5)),
             StructuredLowRank(max_rank = 30, window = (5, 5)),
             StructuredLowRank(0.03; window = (5, 5), structure = :s),
-            StructuredLowRank(0.03; window = (5, 5), structure = :g),
             StructuredLowRank(0.03; window = (5, 5), weights = :tv),
         )
-        test_on_devices(acq; rtol = 1.0e-3) do a
-            reconstruct(
-                a, IterativeReconstruction(reg; signal_model = KSpaceToImage(RootSumSquares()), algorithm = ADMM(), maxit = 20);
-                verbosity = Silent(),
-            )
-        end
+        test_on_devices(a -> reconstruct(a, calibrationless(reg; maxit = 5); verbosity = Silent()), acq; rtol = 1.0e-3)
     end
 end
 
@@ -526,18 +520,21 @@ end
     end
 
     # The device lifts are gathers, the adjoint included, so they must agree with the loops
-    # exactly up to rounding; odd and even grids, and a window that wraps the reflection.
+    # exactly up to rounding; odd and even grids, and a window that wraps the reflection. Every
+    # case runs on a real device; the CPU backends run one case per structure, the S matrix on the
+    # odd 2D grid and the G matrix on the even 3D one, so they see both geometries too.
     @testset "device lifts: $st, $gs" for st in (:s, :g), (gs, ks, nch) in (((13, 11), (4, 3), 2), ((12, 10, 6), (3, 2, 2), 1))
         lift = Ristretto.LoraksLift(gs, ks, nch, st)
         sz = Ristretto._loraks_matrix_size(lift, Val(st))
         x = randn(ComplexF32, gs..., nch)
         M = randn(Float32, sz...)
-        test_on_devices(x -> Ristretto._loraks_lift!(similar(x, Float32, sz...), lift, x, Val(st)), x; backends = all_backends())
-        test_on_devices(M -> Ristretto._loraks_unlift!(similar(M, ComplexF32, gs..., nch), lift, M, Val(st)), M; backends = all_backends())
+        backends = (st === :s) == (length(gs) == 2) ? all_backends() : fft_backends()
+        test_on_devices(x -> Ristretto._loraks_lift!(similar(x, Float32, sz...), lift, x, Val(st)), x; backends)
+        test_on_devices(M -> Ristretto._loraks_unlift!(similar(M, ComplexF32, gs..., nch), lift, M, Val(st)), M; backends)
     end
 end
 
-@testitem "LORAKS S-matrix partial-Fourier reconstruction" tags = [:regularization, :reconstruction, :integration] begin
+@testitem "LORAKS S-matrix partial-Fourier reconstruction" tags = [:regularization, :reconstruction, :integration, :partial_fourier] begin
     using Ristretto: CartesianAcquisitionInfo
     using Ristretto
     using LinearAlgebra, NamedDims

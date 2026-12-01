@@ -202,3 +202,27 @@ end
         @test length(read(f["dataset/image_1/header"])) == 3
     end
 end
+
+@testitem "export: MRD images of real data" tags = [:export, :extension] begin
+    using Test
+    using Ristretto
+    using MRIFiles
+    using FileIO: save
+    using NamedDims
+
+    HDF5 = MRIFiles.HDF5
+    h = Header(; spacing = (2, 2, 4))
+    # ISMRMRD data types: 5 is float, 6 is double; image type 1 is magnitude.
+    for (data, T, data_type) in ((rand(Float64, 6, 4, 2), Float64, 6), (rand(1:9, 6, 4, 2), Float32, 5))
+        img = ReconImage(NamedDimsArray{(:x, :y, :z)}(data), h; spatial_ndims = 2)
+        path = save(ISMRMRDFile(joinpath(mktempdir(), "real.h5")), img)
+        HDF5.h5open(path) do f
+            stored = read(f["dataset/image_0/data"])
+            @test eltype(stored) == T
+            @test size(stored) == (6, 4, 1, 1, 2)
+            @test stored[:, :, 1, 1, 2] ≈ data[:, :, 2]
+            heads = read(f["dataset/image_0/header"])
+            @test all(hd -> hd.data_type == data_type && hd.image_type == 1, heads)
+        end
+    end
+end

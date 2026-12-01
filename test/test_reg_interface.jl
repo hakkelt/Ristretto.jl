@@ -94,3 +94,12 @@ end
     @test_throws "requires a scalar λ" SecondOrderTotalVariation([0.1, 0.2])
     @test_throws "requires a scalar λ" LowRank([0.1, 0.2])
 end
+
+@testitem "A Regularization subtype without the interface methods says which is missing" tags = [:regularization] setup = [RegTestSetup] begin
+    struct IncompleteRegularization <: Regularization end
+
+    reg = IncompleteRegularization()
+    @test_throws r"materialize not implemented for .*IncompleteRegularization" materialize(reg, Variable(4, 4); threaded = false)
+    @test_throws r"get_operator not implemented for .*IncompleteRegularization" get_operator(reg, rand(4, 4); threaded = false)
+    @test_throws r"get_affected_dims not implemented for .*IncompleteRegularization" get_affected_dims(reg, (:x, :y))
+end
