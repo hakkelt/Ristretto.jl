@@ -476,7 +476,7 @@ end
         end
     end
 
-    # RDFT/DCT/Conv/Xcorr *do* have a threaded path (FFTW threads their plans), so they
+    # RDFT/DCT/Conv/Xcorr *do* have a threaded path (their FFT plans are threaded), so they
     # answer the same request through their own `_copy_operator_impl` instead, replanning
     # if needed. Sized above MIN_BATCH_WORK_FOR_PARALLEL: the batch gate now has a size
     # component, so a batch over a 16-element operator deliberately stays serial (see the
@@ -558,16 +558,15 @@ end
     @test IDFT(8) isa AdjointOperator
     @test AbstractOperators.can_be_combined(DFT(ComplexF64, 8), IDFT(8))
 
-    # `Conv`/`Xcorr` plan their own FFTW transforms (DSPOperators does not depend on
-    # DSP.jl), so they follow the same counted-thread-pool contract as DFT above: below
-    # the size policy's threshold `threaded = true` is declined, above it it is granted.
+    # `Conv`/`Xcorr` plan their own FFTL transforms (DSPOperators does not depend on
+    # DSP.jl), so they follow the same plan-time thread contract as DFT above: below the
+    # size policy's threshold `threaded = true` is declined, above it it is granted.
     #
     # The above-threshold half of that contract is checked on `_dsp_fftw_num_threads`
-    # itself rather than on a constructed operator. `THRESHOLD_C2C` is 2^19 (measured; see
-    # its docstring), and these operators plan with `FFTW.MEASURE`, so building one at that
-    # size costs about a minute -- far too much for a contract test. The operator-level
-    # checks below therefore stay small and cover the *granted* path through `num_threads`,
-    # which bypasses the size policy by design.
+    # itself rather than on a constructed operator, which would need 2^19-element buffers
+    # (`THRESHOLD_C2C`, measured; see its docstring). The operator-level checks below stay
+    # small and cover the *granted* path through `num_threads`, which bypasses the size
+    # policy by design.
     let n_below = DSPOperators.THRESHOLD_C2C - 1, n_above = DSPOperators.THRESHOLD_C2C
         @test DSPOperators._dsp_fftw_num_threads(nothing, true, n_below, zeros(1)) == 1
         @test DSPOperators._dsp_fftw_num_threads(nothing, true, n_above, zeros(1)) ==

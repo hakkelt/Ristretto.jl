@@ -47,7 +47,7 @@ result = conv_op * signal
 ### 1. **Conv** - FFT-based Convolution Operator
 Implements 1D convolution using efficient FFT algorithms. Creates a `LinearOperator` that computes the convolution between an input signal and a filter kernel.
 
-- **Efficient computation**: Uses FFTW for fast convolution via the FFT algorithm
+- **Efficient computation**: Uses FFTL for fast convolution via the FFT algorithm
 - **Type flexibility**: Supports both real and complex-valued signals
 - **Automatic padding**: Handles dimension expansion automatically
 
