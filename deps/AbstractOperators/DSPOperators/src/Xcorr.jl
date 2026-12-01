@@ -13,11 +13,11 @@ Creates a `LinearOperator` which, when multiplied with an array `x::AbstractVect
 - `x::AbstractVector`: an input array whose `size` and `eltype` are used in place of
   `dim_in`/`domain_type`.
 - `h::AbstractVector`: the filter kernel to cross-correlate with.
-- `num_threads`: the number of FFTW threads to plan with. Defaults to the number of Julia
+- `num_threads`: the number of threads to plan the FFTs with. Defaults to the number of Julia
   threads available. `num_threads` wins if both it and `threaded` are given.
 - `threaded`: the package-wide spelling of the same choice: `true` (default) uses the
-  available Julia threads subject to the size policy, `false` forces one. FFTW is a counted
-  thread pool, so this is fixed when the plan is built and reported back by `is_threaded`.
+  available Julia threads subject to the size policy, `false` forces one. The thread count
+  is fixed when the plans are built and reported back by `is_threaded`.
 
 Examples
 ```jldoctest
@@ -49,14 +49,10 @@ struct Xcorr{
     buf_adj_c::Hc    # complex scratch buffer
     R_adj::P3        # rfft plan, fftlen_adj
     I_adj::P4        # irfft plan, fftlen_adj
-    # The thread count the FFTW plans were built with -- see `DFT.num_threads` in
+    # The thread count the plans were built with -- see `DFT.num_threads` in
     # FFTWOperators for why this is recorded rather than switchable.
     num_threads::Int
 end
-
-# FFT planning flags: FFTW.MEASURE only for CPU Arrays; no flags for GPU backends.
-_xcorr_plan_kwargs(::Type{<:Array}) = (flags = FFTW.MEASURE,)
-_xcorr_plan_kwargs(::Type) = (;)
 
 # Constructors
 function Xcorr(
@@ -71,30 +67,21 @@ function Xcorr(
     padlen = max(n, m)
     outlen = 2 * padlen - 1
 
-    plan_kw = _xcorr_plan_kwargs(H)
-
     fftlen_fwd = nextpow(2, outlen)
     fftlen_adj = fftlen_fwd
     nthr = _dsp_fftw_num_threads(num_threads, threaded, fftlen_fwd, h)
-
-    # Only the `plan_*` calls themselves consult FFTW's global thread count, so only they
-    # need to run inside `_dsp_with_fftw_threads` -- keeping the closures to that (rather
-    # than the surrounding buffer allocation and branching) matches every other FFTW-based
-    # operator in this codebase (see FFTWOperators' RDFT/DCT) and keeps JET's `@test_call`
-    # able to infer each closure's return type precisely.
 
     # Forward pass plans
     buf_fwd = similar(h, fftlen_fwd)
     if domain_type <: Real
         complex_type = Complex{domain_type}
         buf_fwd_c = similar(h, complex_type, fftlen_fwd ÷ 2 + 1)
-        R_fwd, I_fwd = _dsp_with_fftw_threads(nthr) do
-            plan_rfft(buf_fwd; plan_kw...), plan_irfft(buf_fwd_c, fftlen_fwd; plan_kw...)
-        end
+        R_fwd = plan_rfft(buf_fwd; threads = nthr)
+        I_fwd = plan_irfft(buf_fwd_c, fftlen_fwd; threads = nthr)
     else
         buf_fwd_c = similar(buf_fwd)
-        R_fwd = _dsp_with_fftw_threads(() -> plan_fft(buf_fwd; plan_kw...), nthr)
-        I_fwd = inv(R_fwd)
+        R_fwd = plan_fft(buf_fwd; threads = nthr)
+        I_fwd = plan_ifft(buf_fwd_c; threads = nthr)
     end
 
     # Adjoint pass: CPU uses tiled FIR — no FFT state needed.
@@ -102,13 +89,12 @@ function Xcorr(
     buf_adj = similar(h, fftlen_adj)
     if domain_type <: Real
         buf_adj_c = similar(h, Complex{domain_type}, fftlen_adj ÷ 2 + 1)
-        R_adj, I_adj = _dsp_with_fftw_threads(nthr) do
-            plan_rfft(buf_adj; plan_kw...), plan_irfft(buf_adj_c, fftlen_adj; plan_kw...)
-        end
+        R_adj = plan_rfft(buf_adj; threads = nthr)
+        I_adj = plan_irfft(buf_adj_c, fftlen_adj; threads = nthr)
     else
         buf_adj_c = similar(buf_adj)
-        R_adj = _dsp_with_fftw_threads(() -> plan_fft(buf_adj; plan_kw...), nthr)
-        I_adj = inv(R_adj)
+        R_adj = plan_fft(buf_adj; threads = nthr)
+        I_adj = plan_ifft(buf_adj_c; threads = nthr)
     end
 
     fill!(buf_fwd, zero(domain_type))
@@ -229,20 +215,13 @@ function _copy_operator_impl(
         op::Xcorr{T, H, Hc, P1, P2, P3, P4}; storage_type = nothing, threaded = nothing
     ) where {T, H, Hc, P1, P2, P3, P4}
     new_threaded = threaded === nothing ? is_threaded(op) : threaded
-    if storage_type === nothing && new_threaded == is_threaded(op)
-        # Plans are read-only during execution and safe to share; only the per-call
-        # scratch buffers (mutated by `mul!`) need a fresh allocation.
-        return Xcorr{T, H, Hc, P1, P2, P3, P4}(
-            op.dim_in, op.h,
-            op.fftlen_fwd, op.padlen, op.h_fft_conj, similar(op.buf_fwd), similar(op.buf_fwd_c), op.R_fwd, op.I_fwd,
-            op.fftlen_adj, op.h_fft_adj, similar(op.buf_adj), similar(op.buf_adj_c), op.R_adj, op.I_adj,
-            op.num_threads,
-        )
-    end
+    # A copy always gets plans of its own: a plan carries its work buffers, and a copy exists to
+    # run beside the original. Keeping the thread count keeps an explicit `num_threads` too.
+    num_threads = new_threaded == is_threaded(op) ? op.num_threads : nothing
     # `h` is the operator's actual filter data, not a scratch buffer, so a storage-type
     # change must carry its values over with `copyto!` rather than allocate uninitialized.
     new_h = storage_type === nothing ? op.h : copyto!(similar(storage_type{T}, size(op.h)), op.h)
-    return Xcorr(T, op.dim_in, new_h; threaded = new_threaded)
+    return Xcorr(T, op.dim_in, new_h; threaded = new_threaded, num_threads)
 end
 
 is_full_row_rank(L::Xcorr) = true
