@@ -52,7 +52,7 @@ unless they are named.
 
 ## Last verified
 
-On 2026-11-27 (Julia 1.13.1, 8 threads, login node) all 35 scripts ran to completion, the large
+On 2026-12-01 (Julia 1.13.4, 8 threads, login node) all 35 scripts ran to completion, the large
 files included.
 
 ## What is where
