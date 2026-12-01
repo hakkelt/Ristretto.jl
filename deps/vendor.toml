@@ -772,6 +772,18 @@ branch = "docs/fork-pages"
 parent = "master"
 pr = "hakkelt/ProximalAlgorithms.jl#18"
 
+# ADMM's inner CG stops on a residual relative to its warm start, not on an absolute one.
+[[ProximalAlgorithms.stack]]
+branch = "fix/admm-cg-relative-tol"
+parent = "master"
+pr = "hakkelt/ProximalAlgorithms.jl#20"
+
+# ADMM starts zᵢ at Bᵢ x0, so a warm start x0 is kept.
+[[ProximalAlgorithms.stack]]
+branch = "fix/admm-warm-start-z0"
+parent = "fix/admm-cg-relative-tol"
+pr = "hakkelt/ProximalAlgorithms.jl#19"
+
 # `pogm-algorithm` is deliberately absent: it added POGM as a `pogm::Bool` variant of
 # `FastForwardBackward`, and `master` (#100) supersedes it with a `src/algorithms/pogm.jl` of its
 # own. Merging it would only re-add the old path. The branch is still on the fork, unmerged.
