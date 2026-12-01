@@ -295,7 +295,7 @@ end
     # is not diagonal, and the term has no closed-form prox.
     b = randn(Xoshiro(1), 15, 15)
     λ = 0.3
-    reg = L1Wavelet(λ; dims = 2)
+    reg = L1Wavelet(λ; dims = 2, padding = :zero)
     K = get_operator(reg, b; threaded = false)
     @test K isa Compose
     @test !is_AAc_diagonal(K)
@@ -317,4 +317,60 @@ end
     @minimize ls(x - b) + materialize(reg, x; threaded = false)
     @test norm(~x - x_ref) / norm(x_ref) < 1.0e-2
     @test objective(~x) ≤ objective(x_ref) * (1 + 1.0e-3)
+end
+
+
+@testitem "L1Wavelet padding = :free" tags = [:regularization, :gpu] setup = [RegTestSetup, GpuEnvSetup, GpuHelpers] begin
+    using LinearAlgebra, Random
+    using Ristretto.WaveletOperators: WaveletOp
+
+    @test L1Wavelet(0.1).padding === :free
+    @test_throws "padding must be :free or :zero" L1Wavelet(0.1; padding = :symmetric)
+    @test scale_regularization(L1Wavelet(0.1; padding = :zero), 2).padding === :zero
+    @test bind_dimensions(L1Wavelet(0.1; padding = :zero), (:x, :y)).padding === :zero
+    @test repr(L1Wavelet(0.1; padding = :zero)) == "L1Wavelet(0.1; padding = :zero)"
+
+    # No padding needed: no margin variable, whatever the option.
+    _, aux = materialize_with_auxiliaries(L1Wavelet(0.1; dims = 2), Variable(Float64, 16, 12); threaded = false)
+    @test aux === ()
+    _, aux = materialize_with_auxiliaries(L1Wavelet(0.1; dims = 2, padding = :zero), Variable(Float64, 15, 13); threaded = false)
+    @test aux === ()
+
+    # ½‖x - b‖² + λ‖𝒲(𝒵x + ℳp)‖₁ over (x, p) is ½‖Cu - b‖² + λ‖𝒲u‖₁ over the padded image u,
+    # with C the crop to the image: ISTA on u, whose prox is 𝒲ᴴ soft(𝒲·), is the reference.
+    b = randn(Xoshiro(1), 15, 13)
+    λ = 0.3
+    reg = L1Wavelet(λ; dims = 2)
+    𝒲 = WaveletOp(Float64, wavelet(WT.db2), (16, 16), 2)
+    soft(z) = sign.(z) .* max.(abs.(z) .- λ, 0)
+    x_ref = let u = zeros(16, 16)
+        u[1:15, 1:13] .= b
+        for _ in 1:20000
+            g = zeros(16, 16)
+            g[1:15, 1:13] .= u[1:15, 1:13] .- b
+            u = 𝒲' * soft(𝒲 * (u .- g))
+        end
+        u[1:15, 1:13]
+    end
+
+    x = Variable(Float64, 15, 13)
+    term, aux = materialize_with_auxiliaries(reg, x; threaded = false)
+    @test length(aux) == 1 && size(~only(aux)) == (16, 16)
+    # The term keeps a closed-form prox, so the proximal-gradient algorithms accept it.
+    @test StructuredOptimization.is_proximable(term)
+    @minimize ls(x - b) + term with FISTA(maxit = 5000, tol = 1.0e-10)
+    @test norm(~x - x_ref) / norm(x_ref) < 1.0e-6
+
+    # Batch dimensions: one independent margin per slice, the same answer as slice by slice.
+    function solve_free(b)
+        x = Variable(zero(b))
+        term, _ = materialize_with_auxiliaries(reg, x; threaded = false)
+        @minimize ls(x - b) + term with FISTA(maxit = 3000, tol = 1.0f-7)
+        return ~x
+    end
+    B = randn(Xoshiro(2), ComplexF32, 15, 13, 3)
+    X = solve_free(B)
+    @test all(k -> norm(X[:, :, k] - solve_free(B[:, :, k])) <= 1.0e-5 * norm(X[:, :, k]), 1:3)
+
+    test_on_devices(solve_free, B; rtol = 1.0e-4)
 end

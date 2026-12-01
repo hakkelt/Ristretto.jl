@@ -75,6 +75,11 @@ L1Wavelet
 - Most MRI applications (anatomy has multi-scale features)
 - Standard compressed sensing reconstruction
 
+**Image sizes:** every spatial side has to be a multiple of `2^levels`, so another size is padded
+to the next multiple. With the default `padding = :free` the margin is an extra variable solved
+for with the image, the term keeps its exact prox, and `FISTA`/`POGM` solve it as they do an
+unpadded image. `padding = :zero` fills the margin with zeros, which needs `ADMM`.
+
 #### [Spatial dimensions: the `dims` keyword](@id spatial-dims)
 
 Every spatial regularizer — the wavelet, total-variation, edge-preserving and total generalized

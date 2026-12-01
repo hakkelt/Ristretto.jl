@@ -14,7 +14,7 @@ Not every term takes λ as its first positional argument.
 | ℓ₂ | `L2Image(λ)`, alias `Tikhonov` | Smooth, so it is handled together with the data term; with an array λ it still runs through CG/CGNR, which support a per-element λ. |
 | ℓ₁ | `L1Image(λ)` | λ is a scalar or an array of the image's size. |
 | ℓ₀ | `L0Image(; threshold \| count)` | Exactly one of the two. |
-| wavelet ℓ₁ | `L1Wavelet(λ; wavelet = WT.db2, levels = 2, dims = nothing)` | λ may be an array of the size of the wavelet coefficients. |
+| wavelet ℓ₁ | `L1Wavelet(λ; wavelet = WT.db2, levels = 2, dims = nothing, padding = :free)` | λ may be an array of the size of the wavelet coefficients. A side that is not a multiple of `2^levels` is padded: `:free` solves for the margin as an extra variable and keeps FISTA/POGM; `:zero` needs ADMM. |
 | wavelet ℓ₀ | `L0Wavelet(; threshold \| count, wavelet = WT.db2, levels = 2, dims = nothing)` | |
 | TV | `TotalVariation(λ; dims = nothing)` | Isotropic; scalar λ. |
 | anisotropic TV | `AnisotropicTotalVariation(λ; dims = nothing)` | |

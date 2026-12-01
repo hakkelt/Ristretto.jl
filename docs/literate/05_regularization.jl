@@ -200,6 +200,17 @@ jim(
     layout = (1, 2), size = (800, 350)
 )
 
+# Each level halves the image, so the transform needs every spatial side to be a multiple of
+# `2^levels`; the 128 × 128 image here is one for any level count up to 7. Any other image is
+# padded to the next multiple, and the `padding` keyword says what fills the margin:
+#
+# - `padding = :free` (the default) makes the margin an extra unknown, solved for alongside the
+#   image and dropped from the result. The padded image `(x, margin)` is then a one-to-one
+#   rearrangement, the term keeps its exact soft-thresholding prox, and `FISTA` and `POGM` work as
+#   on an unpadded image.
+# - `padding = :zero` fills the margin with zeros. The term then has no closed-form prox, and the
+#   reconstruction needs `ADMM`; the default algorithm list falls back to it.
+
 # ### `L1Wavelet` over three dimensions (`dims = 3`)
 #
 # **Problem:** $\min_x \tfrac12\|\mathcal{A}x - y\|_2^2 + \lambda\|\mathcal{W}_{3D}x\|_1$

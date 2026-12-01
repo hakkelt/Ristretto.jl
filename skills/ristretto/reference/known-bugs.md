@@ -4,15 +4,6 @@ Open problems in the source on 2026-12-01. Paths are relative to the repository.
 entry against the source before acting on it, and fix a bug in `deps/` code on the owning fork branch (`package-dev.md`), never in
 `deps/` itself.
 
-**`L1Wavelet` with `FISTA` or `POGM` fails when an image side is not a multiple of `2^levels`.** The
-operator is then `WaveletOp ∘ ZeroPad` (`src/regularization/wavelet_reg.jl`): 𝒦ᴴ𝒦 = I, but 𝒦𝒦ᴴ is not
-diagonal, so `‖𝒦x‖₁` has no closed-form prox and the solve stops with "Cannot parse problem for algorithm
-… FastForwardBackwardIteration … Regularization: (L1Wavelet…)" from `_solve_explaining_parse_errors`
-(`src/reconstruction/solve_core.jl`), on any device. The default algorithm list falls through to `ADMM`,
-which solves it (test item "padded L1Wavelet: solve matches an ADMM reference"). The comparison
-benchmark's real radial cine (USC speech spiral) hits it, because that benchmark runs L1-wavelet rows
-with `FISTA` at `levels = 3`.
-
 **`L1Wavelet` on a GPU needs Wavelets.jl from `master`.** `WaveletOp` runs on a device through
 Wavelets.jl's KernelAbstractions kernels, which no release has (0.10.2 is the latest). With the registered
 version every device solve with `L1Wavelet` fails with "Scalar indexing is disallowed" inside
