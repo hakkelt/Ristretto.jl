@@ -36,7 +36,7 @@ using NestedThreading: @budgeted_threads, capacity, with_threads_disabled, with_
 using .WaveletOperators: WaveletOp, WT, wavelet
 using .FFTWOperators: FFTWOperators, DFT, fftshift_op, ifftshift_op
 using RecursiveArrayTools: ArrayPartition
-using FFTW: FFTW, fft, ifft, fftshift, ifftshift
+using FFTL: fft, ifft, bfft!, rfft, plan_rfft, plan_irfft, fftshift, ifftshift
 using FastBroadcast: @..
 import PrecompileTools
 using ArgCheck: @argcheck

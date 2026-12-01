@@ -262,7 +262,7 @@ function _project_readouts(data::AbstractArray, xs, m0)
     N = size(data, 1)
     Y = similar(data, ComplexF64)
     @.. Y = data
-    FFTW.bfft!(Y, 1)  # Y[q + 1] = Σₘ data[m] exp(2πi q (m - 1) / N)
+    bfft!(Y, 1)  # Y[q + 1] = Σₘ data[m] exp(2πi q (m - 1) / N)
     bins = [mod(x, N) + 1 for x in xs]
     shift = [cispi(-2 * x * (m0 - 1) / N) / N for x in xs]
     P = similar(Y, length(xs), size(Y, 2), size(Y, 3))

@@ -124,7 +124,7 @@ OpenBLAS, NestedThreading shuts the pool's workers down (the `:blas` pool's `par
 otherwise they spin for `OPENBLAS_THREAD_TIMEOUT` on the cores the next FFT or `@threads` region
 needs.
 
-Only `:blas` and `:mkl` are narrowed. FFTW, NFFT and Polyester are left alone deliberately: each
+Only `:blas` and `:mkl` are narrowed. FFTs, NFFT and Polyester are left alone deliberately: each
 kernel that uses them decides for itself whether its own input is big enough to thread
 (`AbstractOperators.threading_threshold`, `ProximalOperators.should_thread`), and BLAS is the one
 pool with no equivalent per-call policy.

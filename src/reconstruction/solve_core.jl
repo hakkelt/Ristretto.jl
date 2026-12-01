@@ -158,7 +158,7 @@ BLAS is narrowed for the duration; nothing else is.
 
 Whether a *kernel* should thread is the operator's own call, made per input by
 `AbstractOperators.threading_threshold` and `ProximalOperators.should_thread`, so
-this scope leaves FFTW, NFFT and Polyester alone and lets them decide. BLAS is the
+this scope leaves FFTs, NFFT and Polyester alone and lets them decide. BLAS is the
 one pool with no such policy: an iterative solve drives it almost entirely through
 level-1 calls on one work item, which are memory-bandwidth-bound and gain nothing
 from a thread team, while each call still pays to start one. Narrowing any other

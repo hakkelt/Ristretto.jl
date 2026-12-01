@@ -431,6 +431,6 @@ function get_fully_sampled_region(dims, center_fraction)
 end
 
 function get_sidelobe_to_peak_ratio(mask)
-    psf = FFTW.ifft(mask .* 1.0)
+    psf = ifft(mask .* 1.0)
     return maximum(abs, @view(psf[2:end])) / abs(psf[1])
 end

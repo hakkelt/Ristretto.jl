@@ -396,7 +396,7 @@ it the exact gradient of the energy on the mesh. An iteration costs `O(nshots ·
 is the Euclidean one of the paper, solved approximately by a fixed number of primal-dual steps; a
 final tracking pass along each shot makes the result satisfy the constraints exactly.
 
-With `threaded = true` the projection of the shots and the gradient at the samples are split over Julia's threads, and the mesh FFTs use FFTW's threads once the mesh is large
+With `threaded = true` the projection of the shots and the gradient at the samples are split over Julia's threads, and the mesh FFTs are threaded once the mesh is large
 enough for them to pay. Each shot and each sample is computed exactly as in the serial loop, so the
 result is deterministic and the same for every thread count.
 
@@ -509,13 +509,12 @@ function _SparklingMesh(::Val{D}, G, extent, cutoff, decay; threaded::Bool = tru
     for I in CartesianIndices(K)
         K[I] = sqrt(sum(abs2, ntuple(e -> off(I[e]), D)))
     end
-    kernel_hat = FFTW.rfft(K)
+    kernel_hat = rfft(K)
     diff = similar(target)
     diff_hat = similar(kernel_hat)
-    # `ESTIMATE` picks the same plan in every run, so the result does not depend on timings.
-    num_threads = FFTWOperators._fftw_num_threads(:r2c, nothing, threaded, diff)
-    forward = FFTW.plan_rfft(diff; flags = FFTW.ESTIMATE, num_threads)
-    backward = FFTW.plan_irfft(diff_hat, P; flags = FFTW.ESTIMATE, num_threads)
+    threads = FFTWOperators._fftw_num_threads(:r2c, nothing, threaded, diff)
+    forward = plan_rfft(diff; threads)
+    backward = plan_irfft(diff_hat, P; threads)
     return _SparklingMesh(G, h, target, kernel_hat, diff, diff_hat, similar(target), forward, backward)
 end
 
