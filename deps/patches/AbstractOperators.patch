@@ -1,13 +1,13 @@
 diff --git a/deps/AbstractOperators/DSPOperators/src/DSPOperators.jl b/deps/AbstractOperators/DSPOperators/src/DSPOperators.jl
-index bc824fd..be6628f 100644
+index ec751ae..97d81d2 100644
 --- a/deps/AbstractOperators/DSPOperators/src/DSPOperators.jl
 +++ b/deps/AbstractOperators/DSPOperators/src/DSPOperators.jl
 @@ -1,11 +1,12 @@
  module DSPOperators
  
--using AbstractOperators, FFTW
+-using AbstractOperators, FFTL
 +using ..AbstractOperators
-+using FFTW
++using FFTL
  using AbstractFFTs: AbstractFFTs
  import LinearAlgebra: mul!
  import Base: size, ndims
@@ -77,16 +77,17 @@ index 6864901..fd53113 100644
  using Adapt
  using AbstractFFTs: AbstractFFTs, plan_fft!, plan_bfft!
 diff --git a/deps/AbstractOperators/NFFTOperators/src/NFFTOperators.jl b/deps/AbstractOperators/NFFTOperators/src/NFFTOperators.jl
-index f56f8b3..03403c9 100644
+index 41d44e9..ee1c7fa 100644
 --- a/deps/AbstractOperators/NFFTOperators/src/NFFTOperators.jl
 +++ b/deps/AbstractOperators/NFFTOperators/src/NFFTOperators.jl
-@@ -3,13 +3,13 @@ module NFFTOperators
+@@ -3,14 +3,14 @@ module NFFTOperators
  export NFFTOp
  
  using LinearAlgebra
 -using AbstractOperators
 +using ..AbstractOperators
  using FastBroadcast
+ using NestedThreading: @budgeted_threads, quiesce_foreign_pools
  import LinearAlgebra: mul!
  import Base: size
 -import NFFT: NFFT
@@ -98,7 +99,7 @@ index f56f8b3..03403c9 100644
      domain_type,
      codomain_type,
      fun_name,
-@@ -23,6 +23,7 @@ import AbstractOperators:
+@@ -24,6 +24,7 @@ import AbstractOperators:
      supports_threading,
      _resolve_threaded,
      is_thread_safe,
