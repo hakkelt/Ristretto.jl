@@ -87,7 +87,8 @@ to ADMM. FISTA and ISTA are used only when asked for. A tuple of candidates is a
   skips the estimate.
 - ADMM: Ristretto sets `cg_maxit = 10`. `rho`, if given, is relative to `‖𝒜‖²`, and the default penalty is
   adaptive (`SpectralRadiusApproximationPenalty`). Other keywords: `penalty_sequence`, `P`, `cg_tol`, `y0`,
-  `z0`. A warm start resets `z0` to zero, and the inner CG tolerance is absolute (`known-bugs.md`). A
+  `z0`. `z0` defaults to `Bᵢ x₀`, so a warm start `x₀` is kept, and `cg_tol` is relative to the residual of
+  each x-update's warm start. A
   research project found that the adaptive ρ oscillated on L+S while a fixed `ADMM(; rho = 0.1)` converged.
 - TGV needs ADMM; if the adaptive penalty does not settle, pass a fixed `rho` (the tests use
   `ADMM(rho = 1.0)`).

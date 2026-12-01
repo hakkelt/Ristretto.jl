@@ -38,12 +38,10 @@ on the device.
   `disable_task_splitting = false` to force it. On an A100 the split solve took 0.94 to 1.44 times as long
   as the unsplit one for multi-slice data and 4.2 times as long for a 30-frame cine CG-SENSE.
 
-## Known device problems (details in `known-bugs.md`)
+## Array parameters
 
-- `BoxConstraint` with array bounds, and `L2Image` with an array λ under a splitting algorithm, use
-  proximal steps whose device kernels capture an array; this is unverified on a device. An array λ
-  (`L1Image(Γ)`, `L2Image`, `L1Wavelet`, `TemporalTotalVariation`, `L1TemporalFourier`) and
-  `ReferencePrior`'s reference may be host arrays: `materialize` moves them to the variable's device.
-- An unconfirmed report has a Chambolle–Pock solve "through Ristretto defaults" applying the NFFT pair on
-  the host (0.8 s / 1.4 s per application), while a device `NFFTOp` built by hand ran in 13 / 39 ms.
-  Check `typeof` of the operator's storage before trusting a GPU timing.
+- An array λ (`L1Image(Γ)`, `L2Image`, `L1Wavelet`, `TemporalTotalVariation`, `L1TemporalFourier`),
+  `BoxConstraint`'s array bounds and `ReferencePrior`'s reference may be host arrays: `materialize`
+  moves them to the variable's device. `BoxConstraint` with array bounds and `L2Image` with an array λ
+  match the host result on a device under ADMM and FISTA.
+- Check `AbstractOperators.domain_array_type` of the encoding operator before trusting a GPU timing.

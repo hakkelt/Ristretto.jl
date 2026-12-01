@@ -69,8 +69,7 @@ A third-party spatial regularizer joins the same protocol through three public f
 image, `TemporalTotalVariation` one of the size of its temporal differences δₜx, and `L1Wavelet` one of
 the size of all the wavelet coefficients (`size(get_operator(reg, x), 1)`). Such a term reports every
 image dimension as coupled, so the reconstruction is not split into tasks, and a λ of the wrong size
-throws an `ArgumentError` naming the term. On a GPU, `L2Image` with an array λ under a splitting
-algorithm is unverified (`known-bugs.md`).
+throws an `ArgumentError` naming the term.
 
 ## λ scale
 
