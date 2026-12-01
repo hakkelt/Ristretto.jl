@@ -212,10 +212,15 @@ function prepare_initial_duals(::Val{N}, B, x0, y0, z0) where {N}
 		throw(ArgumentError("z0 must have the same length as g"))
 	end
 	if isnothing(z0)
-		# zᵢ = Bᵢ x0, so the first x-update starts from a consistent split and keeps a warm start
-		# (with zᵢ = 0 it solves (AᴴA + ∑ᵢ ρᵢ BᵢᴴBᵢ) x = Aᴴb and jumps away from x0). For x0 = 0 this
-		# is the zero start as before.
-		z0 = ntuple(i -> mul!(allocate_output(B[i], x0), B[i], x0), N)
+		# zᵢ = Bᵢ x0: the first x-update starts from a consistent split and keeps a warm start
+		# (zᵢ = 0 would make it solve (AᴴA + ∑ᵢ ρᵢ BᵢᴴBᵢ) x = Aᴴb and leave x0). For x0 = 0, z0 = 0.
+		# The buffer is kept rather than `mul!`'s return value, which an operator need not return,
+		# so z0 has the type of y0.
+		z0 = ntuple(N) do i
+			z = allocate_output(B[i], x0)
+			mul!(z, B[i], x0)
+			return z
+		end
 	end
 	return y0, z0
 end
