@@ -6,6 +6,7 @@ abstract type Regularization end
 Evaluate the value of a regularization term `reg` at a given point `x`. This function is useful for testing and debugging.
 """
 function calculate(reg, x; threaded = true)
+    _check_one_based("x", x)
     reg_bound = bind_dimensions(reg, dims_of(x))
     x_var = Variable(unname(x))
     t = materialize(reg_bound, x_var; threaded)

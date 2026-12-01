@@ -38,6 +38,7 @@ struct PartitionedArray{T, N, A <: AbstractArray{T}, D}
         @argcheck !isempty(parts) "PartitionedArray needs at least one part"
         M = ndims(first(parts))
         @argcheck all(p -> ndims(p) == M, parts) "every part must have the same number of dimensions"
+        foreach(p -> _check_one_based("every part", p), parts)
         @argcheck 1 <= ragged_dim <= M "ragged_dim ($ragged_dim) out of range for $(M)-dimensional parts"
         ref = size(first(parts))
         for p in parts

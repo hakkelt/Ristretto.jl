@@ -370,6 +370,7 @@ function estimate_sensitivities(
         coil_dim = nothing,
         image_size = nothing,
     )
+    _check_one_based("kspace", kspace)
     _is_device(kspace) &&
         return _on_host(k -> estimate_sensitivities(k; method, is3D, coil_dim, image_size), kspace, kspace)
     c_idx = _resolve_coil_dim(kspace, coil_dim; fallback = is3D ? 4 : 3)

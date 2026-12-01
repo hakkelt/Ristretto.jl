@@ -314,7 +314,10 @@ or range, e.g. `(:, [1, 3, 5])`.
 """
 to_displayable_mask(pattern, dims::Tuple{Vararg{Integer}}) = to_displayable_mask(pattern, map(Int, dims))
 
-to_displayable_mask(pattern, dims::NTuple{N, Int}) where {N} = _displayable_mask(pattern, dims)
+function to_displayable_mask(pattern, dims::NTuple{N, Int}) where {N}
+    _check_one_based("the sampling pattern", pattern)
+    return _displayable_mask(pattern, dims)
+end
 
 # `(:, keep)` says "every readout sample, the phase encodes `keep` selects", which is a statement
 # about a 2D array.

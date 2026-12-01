@@ -62,6 +62,7 @@ function estimate_snr(
         noise_box = nothing,
         corners = :all,
     )
+    _check_one_based("image", image)
     mag = _magnitude(image)
     signal, noise = _snr_regions(size(mag), signal_box, noise_box, corners)
     return RAYLEIGH_CORRECTION * mean(mag[signal]) / std(mag[noise])
@@ -86,6 +87,7 @@ function snr_masks(
         noise_box = nothing,
         corners = :all,
     )
+    _check_one_based("image", image)
     return _snr_regions(size(_magnitude(image)), signal_box, noise_box, corners)
 end
 

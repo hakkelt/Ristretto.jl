@@ -186,6 +186,7 @@ own. The weights are also left untouched rather than guessed at when a readout i
 both bands.
 """
 function correct_dcf_edges(dcf::AbstractArray{T}; edge_samples::Int = 3, fit_samples::Int = 8) where {T <: Real}
+    _check_one_based("dcf", dcf)
     @argcheck edge_samples >= 1 "`edge_samples` must be at least 1"
     @argcheck fit_samples >= 2 "`fit_samples` must be at least 2 for a line to be determined"
     nsamples = size(dcf, 1)

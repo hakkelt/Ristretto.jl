@@ -56,6 +56,7 @@ function normalize_sensitivity_maps(
         threshold::Real = 1.0e-4,
         coil_dim = nothing,
     )
+    _check_one_based("maps", maps)
     @argcheck 0 <= threshold < 1 "threshold ($threshold) must be in [0, 1)"
     c_idx = _resolve_coil_dim(maps, coil_dim)
     T = real(eltype(maps))

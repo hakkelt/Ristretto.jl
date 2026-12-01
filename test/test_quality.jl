@@ -284,3 +284,71 @@ end
         end
     end
 end
+
+@testitem "generic axes" tags = [:quality] begin
+    # Every array of a reconstruction is indexed from 1, so each entry point that takes an array
+    # refuses offset axes with a message naming the argument. A view keeps 1-based axes and must
+    # give the result of the array it shows.
+    using Ristretto
+    using OffsetArrays
+    using Random
+
+    off(a) = OffsetArray(a, ntuple(_ -> -2, ndims(a)))
+    # A view of a larger array holding the same values as a.
+    function viewof(a)
+        big = zeros(eltype(a), size(a) .+ 2)
+        big[map(n -> 2:(n + 1), size(a))...] .= a
+        return view(big, map(n -> 2:(n + 1), size(a))...)
+    end
+    msg = "must be indexed from 1"
+
+    rng = Xoshiro(1)
+    img = randn(rng, ComplexF64, 16, 16)
+    k4 = randn(rng, ComplexF64, 16, 16, 4)
+    maps = ComplexF64.(coil_sensitivities((16, 16), 4))
+    noise = randn(rng, ComplexF64, 200, 4)
+    Ψ = estimate_noise_covariance(noise)
+    C = coil_compression_matrix(k4, 2)
+    dcf = rand(rng, Float64, 40, 8)
+    mag = abs.(img)
+
+    @testset "offset axes are refused" begin
+        @test_throws msg estimate_noise_covariance(off(noise))
+        @test_throws msg prewhiten(off(k4), Ψ)
+        @test_throws msg prewhiten(k4, off(Ψ))
+        @test_throws msg coil_compression_matrix(off(k4), 2)
+        @test_throws msg compress_coils(off(k4), 2)
+        @test_throws msg compress_coils(off(k4), C)
+        @test_throws msg compress_coils(k4, off(C))
+        @test_throws msg estimate_sensitivities(off(k4))
+        @test_throws msg normalize_sensitivity_maps(off(maps))
+        @test_throws msg correct_dcf_edges(off(dcf))
+        @test_throws msg estimate_snr(off(mag))
+        @test_throws msg snr_masks(off(mag))
+        @test_throws msg add_noise(off(k4); noise_std = 0.1)
+        acq = AcquisitionInfo(nothing; image_size = (16, 16), is3D = false, sensitivity_maps = maps)
+        @test_throws msg simulate_acquisition(off(img), acq; inverse_crime_check = false)
+        mask = [isodd(i) for i in 1:16]
+        @test_throws msg to_displayable_mask((:, off(mask)), (16, 16))
+        @test_throws msg PartitionedArray([k4, off(k4)]; ragged_dim = 2)
+        for reg in (L1Image(0.1), TotalVariation(0.1), L1Wavelet(0.1))
+            @test_throws msg Ristretto.calculate(reg, off(real.(img)))
+        end
+    end
+
+    @testset "views give the result of the array" begin
+        @test estimate_noise_covariance(viewof(noise)) ≈ Ψ
+        @test prewhiten(viewof(k4), Ψ) ≈ prewhiten(k4, Ψ)
+        @test coil_compression_matrix(viewof(k4), 2) ≈ C
+        @test compress_coils(viewof(k4), C) ≈ compress_coils(k4, C)
+        @test estimate_sensitivities(viewof(k4)) ≈ estimate_sensitivities(k4)
+        @test normalize_sensitivity_maps(viewof(maps)) ≈ normalize_sensitivity_maps(maps)
+        @test correct_dcf_edges(viewof(dcf)) ≈ correct_dcf_edges(dcf)
+        @test estimate_snr(viewof(mag)) ≈ estimate_snr(mag)
+        @test snr_masks(viewof(mag)) == snr_masks(mag)
+        @test add_noise(viewof(k4); noise_std = 0.1, rng = Xoshiro(3)) ≈ add_noise(k4; noise_std = 0.1, rng = Xoshiro(3))
+        for reg in (L1Image(0.1), TotalVariation(0.1), L1Wavelet(0.1))
+            @test Ristretto.calculate(reg, viewof(real.(img))) ≈ Ristretto.calculate(reg, real.(img))
+        end
+    end
+end

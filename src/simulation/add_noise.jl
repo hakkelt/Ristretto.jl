@@ -48,6 +48,7 @@ function add_noise(
         signal_box = nothing,
         rng::AbstractRNG = Random.default_rng(),
     )
+    _check_one_based("kspace_data", kspace_data)
     σ = _resolve_noise_std(kspace_data, snr_db, noise_std, snr, signal_box)
     raw = kspace_data isa NamedDimsArray ? NamedDims.unname(kspace_data) : kspace_data
     T = eltype(raw)

@@ -187,6 +187,7 @@ function coil_compression_matrix(
         data::AbstractArray, n_virtual::Integer;
         method::CoilCompression = SVDCompression(), coil_dim = nothing,
     )
+    _check_one_based("data", data)
     c_idx = _resolve_coil_dim(data, coil_dim)
     Nc = size(data, c_idx)
     @argcheck 1 <= n_virtual <= Nc "n_virtual ($n_virtual) must be between 1 and coil count ($Nc)"
@@ -400,6 +401,8 @@ end
 _readout_centre(acq) = nothing
 
 function compress_coils(data::AbstractArray, C::AbstractMatrix; coil_dim = nothing, image_space = nothing)
+    _check_one_based("data", data)
+    _check_one_based("the compression matrix", C)
     c_idx = _resolve_coil_dim(data, coil_dim)
 
     Nc = size(data, c_idx)
@@ -421,6 +424,8 @@ function compress_coils(data::AbstractArray, C::AbstractMatrix; coil_dim = nothi
 end
 
 function compress_coils(data::AbstractArray, C::AbstractArray; coil_dim = nothing, image_space = nothing)
+    _check_one_based("data", data)
+    _check_one_based("the compression matrix", C)
     @argcheck ndims(C) == 3 "the compression matrix must have 2 dimensions (n_virtual, n_coils) or 3 (n_virtual, n_coils, n_readout), got $(ndims(C))"
     # Device data is compressed slice-wise on the host and moved back.
     if _is_device(data)

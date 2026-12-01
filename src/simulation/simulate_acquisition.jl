@@ -59,6 +59,7 @@ function simulate_acquisition(
         phantom, acq_info::CartesianAcquisitionInfo;
         inverse_crime_check::Bool = true, keep_sensitivity_maps::Union{Bool, Nothing} = nothing,
     )
+    _check_one_based("the phantom", phantom)
     grid = _simulation_grid(phantom, acq_info)
     _check_simulation_grid(grid, acq_info.image_size, inverse_crime_check)
     _check_simulation_maps(acq_info, grid)
@@ -77,6 +78,7 @@ function simulate_acquisition(
         phantom, acq_info::NonCartesianAcquisitionInfo;
         inverse_crime_check::Bool = true, keep_sensitivity_maps::Union{Bool, Nothing} = nothing,
     )
+    _check_one_based("the phantom", phantom)
     grid = _simulation_grid(phantom, acq_info)
     _check_simulation_grid(grid, acq_info.image_size, inverse_crime_check)
     _check_simulation_maps(acq_info, grid)

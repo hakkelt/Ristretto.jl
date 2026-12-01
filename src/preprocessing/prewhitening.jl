@@ -11,6 +11,7 @@ k-space or calibration acquisition.
   array, dimension 4 of an array with four or more dimensions and dimension 3 otherwise.
 """
 function estimate_noise_covariance(noise_data::AbstractArray; coil_dim = nothing)
+    _check_one_based("noise_data", noise_data)
     n = ndims(noise_data)
     c_idx = _resolve_coil_dim(noise_data, coil_dim; fallback = n == 2 ? 2 : (n >= 4 ? 4 : 3))
 
@@ -64,6 +65,8 @@ function prewhiten(acq::AcquisitionInfo)
 end
 
 function prewhiten(data::AbstractArray, Ψ::AbstractMatrix; coil_dim = nothing)
+    _check_one_based("data", data)
+    _check_one_based("the noise covariance", Ψ)
     c_idx = _resolve_coil_dim(data, coil_dim)
 
     Nc = size(data, c_idx)
