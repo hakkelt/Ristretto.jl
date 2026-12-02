@@ -137,6 +137,9 @@ function _get_full_kspace(acq::CartesianAcquisitionInfo)
     elseif ndims(raw_ksp) >= 2 && size(raw_ksp, 2) == count(any(mask; dims = 1)) && size(raw_ksp, 1) == spatial_sz[1]
         acq_y = _to_storage_of(raw_ksp, findall(vec(any(mask; dims = 1))))
         view(reshape(full_ksp, spatial_sz..., :), :, acq_y, :) .= reshape(raw_ksp, spatial_sz[1], length(acq_y), :)
+    elseif ndims(raw_ksp) >= 2 && size(raw_ksp, 1) == count(any(mask; dims = 2)) && size(raw_ksp, 2) == spatial_sz[2]
+        acq_x = _to_storage_of(raw_ksp, findall(vec(any(mask; dims = 2))))
+        view(reshape(full_ksp, spatial_sz..., :), acq_x, :, :) .= reshape(raw_ksp, length(acq_x), spatial_sz[2], :)
     else
         full_ksp = copy(raw_ksp)
     end

@@ -794,5 +794,7 @@ end
         NamedDimsArray{(:kx, :ky)}(kspace[lines, :]); is3D = false, image_size = (Nx, Ny), subsampling = (lines, :),
     )
     @test partial_fourier_band(stored).dim == 1
-    @test_broken reconstruct(stored, Homodyne(); verbosity = Silent()) isa ReconImage
+    for method in (Homodyne(), POCS(maxit = 10))
+        @test unname(reconstruct(stored, method; verbosity = Silent())) ≈ unname(reconstruct(acq, method; verbosity = Silent()))
+    end
 end

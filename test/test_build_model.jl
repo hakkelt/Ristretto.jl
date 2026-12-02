@@ -87,6 +87,10 @@ end
     method = IterativeReconstruction(
         Component(:a, L1Image(0.01)), Component(:b, L2Image(0.01)); fidelity = HardConsistency(), maxit = 5,
     )
-    # The default solver for this model, ADMM, rejects the two-variable problem.
-    @test_broken reconstruct(acq, method; verbosity = Silent()) isa ReconImage
+    # The default solver for this model is ADMM, whose least-squares target must be an array
+    # although the L2Image term has no displacement.
+    rec = reconstruct(acq, method; verbosity = Silent())
+    @test rec isa ReconImage
+    @test keys(components(rec)) == (:a, :b)
+    @test all(isfinite, unname(rec))
 end

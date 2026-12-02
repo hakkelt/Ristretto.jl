@@ -47,9 +47,10 @@ end
 
     @test domain_array_type(L) <: NamedDimsArray
     @test codomain_array_type(L) <: NamedDimsArray
-    # The allocated arrays should be instances of the declared array types.
-    @test_broken allocate_in_domain(L) isa domain_array_type(L)
-    @test_broken allocate_in_codomain(L) isa codomain_array_type(L)
+    # The allocated arrays are instances of the declared array types.
+    @test allocate_in_domain(L) isa domain_array_type(L)
+    @test allocate_in_codomain(L) isa codomain_array_type(L)
+    @test allocate_in_domain(L') isa codomain_array_type(L)
 
     # A codomain without names (a partitioned k-space) keeps the inner operator's array type.
     U = NamedDimsOp{(:x, :y), nothing}(DiagOp(Float64, (3, 4), 2.0))

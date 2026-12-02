@@ -71,11 +71,17 @@ function mul!(
     return mul!(unname(y), L.A.L', unname(b))
 end
 
-function domain_array_type(L::NamedDimsOp{D, C}) where {D, C}
-    return NamedDimsArray{D, domain_type(L.L), domain_array_type(L.L)}
+# The inner operator's array type may leave its dimension count open (`Array{T}`); it is narrowed to
+# the names' dimension count, and the parent stays a bound so that a parent of any subtype fits.
+function domain_array_type(L::NamedDimsOp{D}) where {D}
+    return _named_array_type(D, domain_type(L.L), domain_array_type(L.L))
 end
 function codomain_array_type(L::NamedDimsOp{D, C}) where {D, C}
-    return NamedDimsArray{C, codomain_type(L.L), codomain_array_type(L.L)}
+    return _named_array_type(C, codomain_type(L.L), codomain_array_type(L.L))
+end
+function _named_array_type(names, T, A)
+    N = length(names)
+    return NamedDimsArray{names, T, N, <:typeintersect(A, AbstractArray{T, N})}
 end
 # `C === nothing` means the codomain carries no dimension names — the partitioned k-space of an
 # unequal-per-frame acquisition, whose blocks are separate arrays rather than axes of one array.
