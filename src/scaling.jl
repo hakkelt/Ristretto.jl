@@ -8,8 +8,11 @@ fixed intensity.
 A new rule is a subtype with one method of [`get_scale`](@ref):
 
 ```julia
+using Ristretto
+using Statistics: median
+
 struct MedianScaling <: Ristretto.Scaling end
-Ristretto.get_scale(::MedianScaling, acq_data, x₀, 𝒜) = median(abs, unname(x₀))
+Ristretto.get_scale(::MedianScaling, acq_data, x₀, 𝒜) = median(abs.(unname(x₀)))
 ```
 """
 abstract type Scaling end
@@ -17,7 +20,7 @@ abstract type Scaling end
 """
     NoScaling() <: Scaling
 
-A scaling strategy that applies no scaling to the data.
+Do not scale the data (a factor of 1).
 """
 struct NoScaling <: Scaling end
 
@@ -25,25 +28,17 @@ struct NoScaling <: Scaling end
     QuantileScaling(p = 0.99) <: Scaling
 
 Scale by the `p`-quantile of `|x₀|`, where `x₀` is the adjoint of the encoding operator applied to
-the measured k-space data. The default.
+the measured k-space data, with `0 < p ≤ 1`. The default.
 
-A high quantile is the intensity of the object's bright tissue while ignoring the brightest
-`1 - p` of the voxels, so a few hot voxels (a k-space spike, fat, a vessel at inflow) do not move
-it; with `p = 0.99` the scale is unchanged until about 1 % of the voxels are outliers. It is the
-robust member of the family of intensity normalizations that divide by a statistic of the image:
-the maximum ([`MaxScaling`](@ref)), the standard deviation ([`StdScaling`](@ref)) and BART's
-90th-percentile-or-maximum rule ([`BartScaling`](@ref)).
+A high quantile is the intensity of the object's bright tissue, unaffected by the brightest `1 - p`
+of the voxels: with `p = 0.99` a few hot voxels (a k-space spike, fat, inflowing blood) do not move
+it until about 1 % of the voxels are outliers. It is the robust member of the normalizations by a
+statistic of the image: the maximum ([`MaxScaling`](@ref)), the standard deviation
+([`StdScaling`](@ref)) and BART's 90th-percentile-or-maximum rule ([`BartScaling`](@ref)).
 
 The quantile is computed on a deterministic subsample of at most `2^18` voxels taken at a prime
-stride, which does not alias with the grid, so its cost does not grow with the image. The rank
-error of the subsample is `√(p(1-p)/m)`, 0.02 percentile points at `p = 0.99`; on the benchmark
-cases the subsampled scale is within 1 % of the exact quantile.
-
-Chosen as the default on the benchmark harness: with one `λ` per penalty for every case (1- and
-8-coil 2D, radial, 3D, multi-slice, Cartesian and radial cine), the NRMSE it reaches is on
-average 9.9 % above each case's own best `λ` and at worst 45 % above it, against 12.0 % and 95 %
-for `BartScaling`, which on piecewise-constant images selects the maximum and then scales with a
-single hot voxel.
+stride, so its cost does not grow with the image; its rank error is `√(p(1-p)/m)` for `m` samples,
+0.02 percentile points at `p = 0.99`. `p = 1` gives the exact maximum.
 """
 struct QuantileScaling <: Scaling
     p::Float64
@@ -56,16 +51,11 @@ end
 """
     BartScaling() <: Scaling
 
-A scaling strategy that mimics the scaling used in BART's `pics`.
-This approach inspects the distribution of the absolute values of the initial guess `x₀`
-(obtained as the adjoint of the encoding operator applied to the measured k-space data)
-and selects either the 90th percentile or the maximum value, depending on the spread of the values.
-If the difference between the maximum and the 90th percentile is less than twice the difference
-between the 90th percentile and the median, the 90th percentile is used; otherwise, the maximum value is used.
-This helps to avoid scaling based on outliers in the data.
-
-The median and the 90th percentile are computed on the same subsample as
-[`QuantileScaling`](@ref)'s; the maximum is exact.
+Scale as BART's `pics` does: by the 90th percentile of `|x₀|`, where `x₀` is the adjoint of the
+encoding operator applied to the measured k-space data, when the maximum exceeds it by less than
+twice the gap between the 90th percentile and the median, and by the maximum otherwise. The median
+and the 90th percentile are computed on the same subsample as [`QuantileScaling`](@ref)'s; the
+maximum is exact.
 """
 struct BartScaling <: Scaling end
 
@@ -107,9 +97,8 @@ struct NoiseLevelScaling <: Scaling end
 """
     MeasurementBasedScaling() <: Scaling
 
-A scaling strategy that scales the data based on the average absolute value of the k-space measurements.
-This approach mimic the scaling of MeasurementBasedNormalization from RegularizedLeastSquares.jl
-(which is used by MRIReco.jl).
+Scale by the mean absolute value of the k-space samples, as `MeasurementBasedNormalization` in
+RegularizedLeastSquares.jl (used by MRIReco.jl) does.
 """
 struct MeasurementBasedScaling <: Scaling end
 
@@ -145,9 +134,8 @@ struct SystemMatrixBasedScaling <: Scaling end
 """
     FixedScaling(scale) <: Scaling
 
-A scaling strategy that applies a user-provided, constant scaling factor.
-Useful for reproducing a previous reconstruction or comparing reconstructions of
-different datasets with a common scale. `scale` must be positive.
+Scale by the constant `scale`, which must be positive: to reproduce an earlier reconstruction, or
+to put reconstructions of different datasets on one scale.
 """
 struct FixedScaling <: Scaling
     scale::Float64

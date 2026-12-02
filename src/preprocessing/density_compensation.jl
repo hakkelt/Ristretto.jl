@@ -1,9 +1,14 @@
 """
     DensityCompensation
 
-Abstract base type for k-space density compensation methods.
+Supertype of the density compensation methods accepted by [`density_compensation`](@ref):
+[`PipeMenonDCF`](@ref), [`VoronoiDCF`](@ref). A new method subtypes it and implements
+`density_compensation(method, trajectory, image_size; array_type)`.
 """
 abstract type DensityCompensation end
+
+density_compensation(method::DensityCompensation, trajectory, image_size; array_type = Array) =
+    throw(ArgumentError("$(typeof(method)) does not implement density_compensation(method, trajectory, image_size; array_type)"))
 
 """
     PipeMenonDCF(; maxit = 20, edge_correction = true, edge_samples = 3) <: DensityCompensation
@@ -69,7 +74,7 @@ function density_compensation(
     array_type = isnothing(ksp) ? Array : Base.typename(_array_type_of(ksp)).wrapper
     nframe = _frame_dims(acq)
     dcf = if nframe == 0
-        compute_dcf(acq.trajectory, acq.image_size, method; array_type)
+        density_compensation(method, acq.trajectory, acq.image_size; array_type)
     else
         _per_frame_dcf(acq.trajectory, acq.image_size, method, nframe; array_type)
     end
@@ -79,7 +84,7 @@ end
 # A per-frame trajectory's frames are separate acquisitions, each with its own sample density: the
 # weights are computed frame by frame, never over the samples of every frame pooled together.
 function _per_frame_dcf(trajectory::PartitionedArray, image_size, method, nframe::Int; array_type = Array)
-    dcfs = map(t -> compute_dcf(t, image_size, method; array_type), parts(trajectory))
+    dcfs = map(t -> density_compensation(method, t, image_size; array_type), parts(trajectory))
     names = isnothing(trajectory.dimnames) ? nothing : trajectory.dimnames[2:end]
     return PartitionedArray(dcfs; ragged_dim = ragged_dim(trajectory) - 1, dimnames = names)
 end
@@ -89,22 +94,28 @@ function _per_frame_dcf(trajectory, image_size, method, nframe::Int; array_type 
     sample_axes = ntuple(_ -> Colon(), nsample)
     dcf = similar(traj, size(traj)[2:end])
     for I in CartesianIndices(size(traj)[(nsample + 2):end])
-        dcf[sample_axes..., Tuple(I)...] = compute_dcf(traj[:, sample_axes..., Tuple(I)...], image_size, method; array_type)
+        dcf[sample_axes..., Tuple(I)...] = density_compensation(method, traj[:, sample_axes..., Tuple(I)...], image_size; array_type)
     end
     return trajectory isa NamedDimsArray ? NamedDimsArray{dimnames(trajectory)[2:end]}(dcf) : dcf
 end
 
 """
-    compute_dcf(trajectory::AbstractArray, image_size::Tuple, method::DensityCompensation; array_type = Array)
+    density_compensation(method::DensityCompensation, trajectory::AbstractArray, image_size::Tuple; array_type = Array)
 
-Compute density compensation factor weights for the given host trajectory and Cartesian image grid
-size, as a host array. [`PipeMenonDCF`](@ref) runs its iteration on an NFFT plan of `array_type`
-storage (a device array type to run it on the device); [`VoronoiDCF`](@ref) is computed on the host.
+Compute the density compensation weights of one trajectory for an image of size `image_size`: the
+method a new [`DensityCompensation`](@ref) subtype implements.
+
+`trajectory` is a real host array `(coordinate, sample axes...)` in cycles per pixel, possibly a
+`NamedDimsArray`. The result is a host array of size `size(trajectory)[2:end]` and element type `eltype(trajectory)`, named with
+`dimnames(trajectory)[2:end]` when the trajectory is named. `array_type` is the array type of the
+k-space, for a method that can compute on a device: [`PipeMenonDCF`](@ref) runs its iteration on
+an NFFT plan of that storage, [`VoronoiDCF`](@ref) ignores it. The acquisition method of
+`density_compensation` calls this once per frame and moves the result to the k-space's storage.
 """
-function compute_dcf(
+function density_compensation(
+        method::PipeMenonDCF,
         trajectory::AbstractArray{T},
-        image_size::Tuple,
-        method::PipeMenonDCF;
+        image_size::Tuple;
         array_type::Type = Array,
     ) where {T <: Real}
     traj_raw = trajectory isa NamedDimsArray ? unname(trajectory) : trajectory
@@ -127,10 +138,10 @@ function compute_dcf(
     return dcf_arr
 end
 
-function compute_dcf(
+function density_compensation(
+        method::VoronoiDCF,
         trajectory::AbstractArray{T},
-        image_size::Tuple,
-        method::VoronoiDCF;
+        image_size::Tuple;
         array_type::Type = Array,
     ) where {T <: Real}
     traj_raw = trajectory isa NamedDimsArray ? unname(trajectory) : trajectory
@@ -154,36 +165,24 @@ function compute_dcf(
 end
 
 """
-    correct_dcf_edges(dcf::AbstractArray; edge_samples = 3, fit_samples = 8)
+    correct_dcf_edges(dcf::AbstractArray{<:Real}; edge_samples = 3, fit_samples = 8)
 
-Replace the density compensation factors of the samples at the two ends of every readout by the
-trend of the samples just inside them, and return the corrected weights. The first dimension of
-`dcf` is the readout; every remaining dimension is treated as a separate readout.
+Replace the density compensation weights of the `edge_samples` samples at each end of every readout
+by a straight line fitted by least squares to the `fit_samples` weights just inside them, clamped at
+zero, and return the corrected weights. The first dimension of `dcf` is the readout; every other
+dimension indexes separate readouts. Throws an `ArgumentError` if `edge_samples < 1` or
+`fit_samples < 2`; `dcf` is returned as is when a readout is shorter than
+`2 * (edge_samples + fit_samples)` samples.
 
-The ends of a readout are where a density estimate stops being a density estimate, and both
-estimators Ristretto ships show it:
+Both estimators fail at the ends of a readout: [`VoronoiDCF`](@ref) gives the outermost sample the
+area of a cell clipped against `bounds`, [`PipeMenonDCF`](@ref) rings over the last few samples, and
+where readouts start at the center of k-space their near-coincident samples make the DC weight a
+spike or a hole. The fit runs along each readout rather than against k-space radius, so a trajectory
+whose density differs between readouts at the same radius (golden-angle radial) keeps its
+per-readout weights.
 
-- A sample at the end of a readout has no neighbour beyond it. [`VoronoiDCF`](@ref)'s cell there is
-  unbounded, so what it is actually given is the area of the clip against `bounds` — on a radial
-  trajectory the outermost sample of each spoke comes out about 50% too heavy. [`PipeMenonDCF`](@ref)'s
-  iteration sees the same one-sided neighbourhood and rings over the last few samples. Left alone
-  those weights amplify the noisiest, highest-frequency samples of the acquisition.
-- Where a readout starts or turns at the centre of k-space, the samples of every readout pile up on
-  nearly the same point, and how an estimator treats near-coincident samples decides the DC weight —
-  a spike or a hole there is a scaling error on the brightest part of the image.
-
-The correction fits `fit_samples` weights just inside each end against sample index by least squares
-and evaluates the fit at the `edge_samples` positions being replaced, so a ramp stays a ramp instead
-of jumping. Fitting along the readout rather than against k-space radius is what keeps it honest on
-a trajectory whose density is not a function of radius alone: a golden-angle radial acquisition has
-a different angular gap either side of every spoke, so its true weights differ from spoke to spoke
-at the same radius, and a fit pooled over spokes would replace each end with the average of all of
-them.
-
-Switch it off with `edge_correction = false` on [`PipeMenonDCF`](@ref) or [`VoronoiDCF`](@ref) when
-the weights at the ends are meant to be discontinuous, or to see what the estimator produced on its
-own. The weights are also left untouched rather than guessed at when a readout is too short to hold
-both bands.
+Switch it off with `edge_correction = false` on `PipeMenonDCF` or `VoronoiDCF` when the weights at
+the ends are meant to be discontinuous.
 """
 function correct_dcf_edges(dcf::AbstractArray{T}; edge_samples::Int = 3, fit_samples::Int = 8) where {T <: Real}
     _check_one_based("dcf", dcf)

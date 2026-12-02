@@ -818,3 +818,33 @@ end
         end
     end
 end
+
+@testitem "preprocessing methods defined outside the package" tags = [:preprocessing, :density_compensation, :coil_compression, :sensitivity_maps] begin
+    using LinearAlgebra
+
+    struct UnitDCF <: Ristretto.DensityCompensation end
+    Ristretto.density_compensation(::UnitDCF, traj, image_size; array_type = Array) = ones(eltype(traj), size(traj)[2:end])
+    struct KeepFirstCoils <: Ristretto.CoilCompression end
+    Ristretto.coil_compression_matrix(::KeepFirstCoils, data, n_virtual, coil_dim) =
+        Matrix{eltype(data)}(I, n_virtual, size(data, coil_dim))
+    struct FlatMaps <: Ristretto.SensitivityEstimation end
+    Ristretto.estimate_sensitivities(::FlatMaps, kspace, coil_dim, is3D) =
+        fill(eltype(kspace)(1 / sqrt(size(kspace, coil_dim))), size(kspace))
+    struct FixedDelay <: Ristretto.GradientDelay end
+    Ristretto.estimate_gradient_delays(::FixedDelay, traj, ksp, image_width) = (dx = 0.1, dy = -0.2, dxy = 0.05)
+    struct Unimplemented <: Ristretto.CoilCompression end
+
+    traj = radial_trajectory(32, 16)
+    ksp_radial = NamedDimsArray{(:sample, :spoke, :coil)}(randn(ComplexF32, 32, 16, 3))
+    radial = AcquisitionInfo(ksp_radial; trajectory = traj, image_size = (16, 16))
+    @test all(==(1), unname(density_compensation(radial; method = UnitDCF()).dcf))
+    @test estimate_gradient_delays(radial; method = FixedDelay()) == (dx = 0.1, dy = -0.2, dxy = 0.05)
+
+    ksp = randn(ComplexF64, 16, 16, 4)
+    cartesian = AcquisitionInfo(NamedDimsArray{(:kx, :ky, :coil)}(ksp))
+    @test unname(compress_coils(cartesian, 2; method = KeepFirstCoils()).kspace_data) ≈ ksp[:, :, 1:2]
+    @test_throws "does not implement coil_compression_matrix" compress_coils(cartesian, 2; method = Unimplemented())
+    maps = estimate_sensitivities(cartesian; method = FlatMaps()).sensitivity_maps
+    @test unname(maps) ≈ fill(0.5, 16, 16, 4)
+    @test dimnames(maps) == (:x, :y, :coil)
+end

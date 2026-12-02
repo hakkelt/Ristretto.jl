@@ -1,18 +1,23 @@
 """
-	BlockNuclearNorm(λ, block_size, spatial_size, num_frames, num_batch; threaded = true, shift = :none, rng = Random.default_rng())
+    BlockNuclearNorm(λ, block_size, spatial_size, num_frames, num_batch; threaded = true, shift = :none, rng = Random.default_rng())
 
-Proximable function implementing the sum of nuclear norms of the Casorati matrices of a set of
-non-overlapping spatial blocks: `f(x) = λ ∑_b ‖𝓧_b‖_*`, where `𝓧_b` is the `(∏ block_size) × num_frames`
-matrix formed by the voxels of block `b`.
+Proximable function `λ ∑_b ‖𝓧_b‖_*`: the sum of the nuclear norms of the Casorati matrices of
+non-overlapping spatial blocks, the function behind [`LocallyLowRank`](@ref). `𝓧_b` is the
+`prod(block_size) × num_frames` matrix of the voxels of block `b`. The blocks permute the voxels, so
+the proximal operator is one singular value thresholding per block.
 
-This is the function behind [`LocallyLowRank`](@ref); it is applied to the image itself (identity operator),
-because the block decomposition is a permutation of the voxels and the prox therefore decouples exactly into
-one singular value thresholding per block.
-
-`shift` controls where the tiling grid starts (see [`LocallyLowRank`](@ref)): `:none` anchors it at the first
-voxel, `:fixed` draws one random origin at construction, and `:random` draws a new origin before every prox
-evaluation. For the two shifted variants the grid wraps circularly, which stays a permutation of the voxels
-only if every spatial extent is divisible by the corresponding block edge, so that is required.
+# Arguments
+- `λ`: a non-negative weight.
+- `block_size`: block edge per spatial dimension, an `NTuple{N, Int}`.
+- `spatial_size`: the size of the `N` spatial dimensions, an `NTuple{N, Int}`.
+- `num_frames`: the number of frames, the columns of every Casorati matrix.
+- `num_batch`: the number of independent images; the input is reshaped to
+  `(spatial_size..., num_frames, num_batch)` and every batch index is tiled separately.
+- `threaded`: process blocks in parallel.
+- `shift`: the origin of the tiling grid: `:none` the first voxel, `:fixed` one random origin drawn
+  at construction, `:random` a new origin before every proximal evaluation. A shifted grid wraps
+  around the image, so every spatial extent must be divisible by its block edge.
+- `rng`: the random number generator the origins are drawn from.
 """
 struct BlockNuclearNorm{R <: Real, N, RNG}
     λ::R
@@ -57,7 +62,7 @@ ProximalCore.is_smooth(::Type{<:BlockNuclearNorm}) = false
 ProximalCore.is_separable(::Type{<:BlockNuclearNorm}) = false
 
 """
-	_block_ranges(spatial_size, block_size)
+    _block_ranges(spatial_size, block_size)
 
 Return the tuple of index ranges of every block of the (possibly incomplete at the boundary) tiling of
 `spatial_size` with blocks of size `block_size`.
@@ -202,64 +207,53 @@ _block_stack_perm(::Val{N}) where {N} =
     (ntuple(i -> 2i - 1, Val(N))..., 2N + 1, ntuple(i -> 2i, Val(N))..., 2N + 2)
 
 """
-	LocallyLowRank(λ; block_size, time_dim=nothing, coil_dim=:coil, shift=:none, rng=Random.default_rng())
-	LLR(λ; block_size, time_dim=nothing, coil_dim=:coil, shift=:none, rng=Random.default_rng())
+    LocallyLowRank(λ; block_size, time_dim = nothing, coil_dim = :coil, shift = :none, rng = Random.default_rng())
+    LLR(λ; block_size, time_dim = nothing, coil_dim = :coil, shift = :none, rng = Random.default_rng())
 
-Create a locally low-rank (LLR) regularization term with parameter `λ`. `LLR` is an exported alias:
-BART, RegularizedLeastSquares.jl and the literature all use the acronym, and the two names are the
-same type. The image is tiled into
-non-overlapping spatial blocks, and the nuclear norm of the Casorati matrix of every block is penalized:
-`λ ∑_b ‖𝓧_b‖_*`, where the rows of `𝓧_b` are the voxels of block `b` and its columns are the frames along
-`time_dim`.
+Create the locally low-rank regularization `λ ∑_b ‖𝓧_b‖_*`: the image is tiled into non-overlapping
+spatial blocks, and the nuclear norm of each block's Casorati matrix (voxels × frames along
+`time_dim`) is penalized. `LLR` is an alias of the same type.
 
 # Arguments
-- `λ`: Regularization parameter, must be a scalar.
-- `block_size`: Edge length of the blocks. Either an `Integer` (same length in every spatial dimension) or a
-  tuple with one entry per spatial dimension (the dimensions before `time_dim`, not counting a coil axis).
-  Typical values are 4-16.
-- `time_dim`: (optional) Dimension holding the frames / contrasts. Can be an `Integer` (1-based index) or a
-  `Symbol` (dimension name). If not provided, it will be inferred as the dimension named `:time` if `x` is a
-  `NamedDimsArray`.
-- `coil_dim`: (optional) Coil axis of an image reconstructed without sensitivity maps, which keeps one image
-  per coil. Can be an `Integer` or a `Symbol`; the default `:coil` finds the dimension named `:coil` and is
-  ignored when there is none. A coil axis before `time_dim` is never split into blocks: every block holds all
-  coils, and their voxels are stacked into one Casorati matrix (see Notes). To get one independent matrix
-  per coil instead, give a `block_size` tuple that includes an entry of `1` for the coil axis; a tuple with an
-  entry for every dimension before `time_dim` is taken as given. A coil axis after `time_dim` is a batch
-  dimension, so every coil is regularized separately.
-- `shift`: (optional) Where the tiling grid starts. `:none` (default) anchors it at the first voxel, `:fixed`
-  draws one random origin when the term is materialized, and `:random` draws a new origin before every
-  proximal evaluation. See the notes on block artifacts below.
-- `rng`: (optional) Random number generator used to draw the grid origin for `shift in (:fixed, :random)`.
+- `λ`: a non-negative scalar.
+- `block_size`: block edge, an `Integer` for every spatial dimension or a tuple with one entry per
+  dimension before `time_dim` (a coil axis among them excluded). Typical values are 4 to 16.
+- `time_dim`: the dimension holding the frames, an `Integer` index or a `Symbol` name. By default
+  the dimension named `:time` of a named image.
+- `coil_dim`: the coil axis of an image reconstructed without sensitivity maps, an `Integer` or a
+  `Symbol`; the default `:coil` is ignored when no dimension has that name. A coil axis before
+  `time_dim` is not split into blocks: every block stacks all coils into one Casorati matrix. A
+  `block_size` tuple with an entry for every dimension before `time_dim` is used as given, so an
+  entry of `1` on the coil axis gives one matrix per coil. A coil axis after `time_dim` is a batch
+  dimension.
+- `shift`: the origin of the block grid. `:none` (default) starts at the first voxel, `:fixed` draws
+  one random origin when the term is materialized, and `:random` draws a new one before every
+  proximal evaluation. A shifted grid wraps around the image, so every spatial extent must be
+  divisible by its block edge.
+- `rng`: the random number generator the grid origins are drawn from.
 
 # Notes
-- LLR exploits that a *local* neighbourhood has far fewer independent temporal dynamics than the whole
-  image, so it is a strictly stronger prior than the globally low-rank [`LowRank`](@ref) whenever the
-  dynamics vary across the field of view. Introduced for dynamic MRI and parameter mapping by
-  Trzasko & Manduca, *Local versus global low-rank promotion in dynamic MRI series reconstruction*,
-  ISMRM 2011, and Zhang, Pauly & Levesque, *Accelerating parameter mapping with a locally low rank
+- The proximal operator is exact: one singular value thresholding per block.
+- A fixed grid can leave block artifacts; `shift = :random` averages them out over the iterations
+  but changes the objective at every iteration. Use it with `ISTA`, `FISTA` or `ADMM`, passed as
+  `algorithm`: the reconstruction rejects `POGM`, which the default algorithms include, and
+  line-search algorithms (`PANOC`, `PANOCplus`, `ZeroFPR`) can stall. `shift = :fixed` keeps the objective
+  fixed but only moves the artifacts.
+- Stacking coils raises the singular values roughly by the square root of the number of coils, so a
+  `λ` tuned on single-coil data acts weaker on many coils.
+- Each iteration costs one SVD of a `prod(block_size) × n_frames` matrix per block.
+- Trzasko & Manduca, *Local versus global low-rank promotion in dynamic MRI series reconstruction*,
+  ISMRM 2011; Zhang, Pauly & Levesque, *Accelerating parameter mapping with a locally low rank
   constraint*, Magn Reson Med 2015.
-- The prox is exact: since the blocks tile the image without overlap, the block decomposition is a
-  permutation of the voxels and the proximal operator decouples into one singular value thresholding per
-  block. This stays true for a shifted grid, which wraps around the image and is therefore still a
-  permutation — but only when every spatial extent is divisible by the block edge, which is checked.
-- A single fixed grid can leave visible block artifacts at the block boundaries. The usual remedy in the
-  literature is to shift the grid randomly between iterations (`shift=:random`), which averages the artifacts
-  out. That makes the objective change from iteration to iteration, so it is no longer the same optimization
-  problem at every step: use it only with `ISTA`, `FISTA` or `ADMM`. Line-search algorithms (`PANOC`,
-  `PANOCplus`, `ZeroFPR`) compare objective values across iterations, and so does the adaptive restart of
-  `POGM`, the default algorithm. On a moving objective the line searches can stall or fail, and POGM may
-  restart and shorten its step for no reason, so `IterativeReconstruction` refuses POGM, the default
-  algorithms included, with this term: pass `algorithm` explicitly. `shift=:fixed` keeps a single grid — the objective stays stationary and every algorithm remains
-  valid — but merely moves the artifacts instead of removing them; it is mostly useful for averaging over
-  independent runs.
-- Coil images without sensitivity maps are the same object weighted by smooth coil sensitivities, so within
-  one block they share their temporal dynamics. Stacking the coils into one Casorati matrix keeps its rank
-  close to that of a single coil while multiplying the number of rows, which separates signal from noise
-  better than thresholding every coil on its own. The singular values grow roughly with the square root of
-  the number of coils, so `λ` tuned on single-coil data acts weaker on many coils.
-- Cost is dominated by one SVD of a `(∏ block_size) × n_frames` matrix per block and iteration, so small
-  blocks are cheaper but capture less spatial correlation.
+
+# Examples
+```julia
+using Random
+
+reg = LocallyLowRank(1e-2; block_size = 8)                  # 8 × 8 (× 8) blocks
+reg = LocallyLowRank(1e-2; block_size = (8, 4), time_dim = :time)
+reg = LLR(1e-2; block_size = 8, shift = :random, rng = Random.Xoshiro(1))
+```
 """
 struct LocallyLowRank{T, B, D, C, RNG} <: Regularization
     λ::T
@@ -282,6 +276,7 @@ struct LocallyLowRank{T, B, D, C, RNG} <: Regularization
     end
 end
 
+"Alias for [`LocallyLowRank`](@ref)."
 const LLR = LocallyLowRank
 
 get_operator(::LocallyLowRank, x::AbstractArray; threaded::Bool = true) = identity_operator(x)

@@ -66,9 +66,14 @@ using TestItems
 
     @testset "scale_regularization" begin
         @test Ristretto.scale_regularization(NonNegative(), 2.5) isa NonNegative
+        # Bounds are in image units: the task-splitting factor leaves them alone, and the
+        # data scale divides them.
         scaled = Ristretto.scale_regularization(BoxConstraint(0.5, 1.0), 2.0)
-        @test scaled.lower ≈ 1.0
-        @test scaled.upper ≈ 2.0
+        @test scaled.lower ≈ 0.5
+        @test scaled.upper ≈ 1.0
+        converted = Ristretto._to_solver_units(BoxConstraint(0.5, 1.0), 2.0)
+        @test converted.lower ≈ 0.25
+        @test converted.upper ≈ 0.5
     end
 end
 

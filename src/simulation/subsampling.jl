@@ -1,11 +1,28 @@
+"""
+    Subsampling
+
+Abstract supertype of the Cartesian sampling schemes [`create_sampling_pattern`](@ref) draws
+patterns from: [`UniformRandomSampling`](@ref), [`VariableDensitySampling`](@ref),
+[`PoissonDiskSampling`](@ref), [`RegularLatticeSampling`](@ref) and
+[`PartialFourierSampling`](@ref).
+
+A new random scheme is a subtype with the fields `acceleration` and `center_fraction` and a
+method `Ristretto.construct_weights(s, dims)` returning nonnegative sampling weights of size
+`dims`: `create_sampling_pattern` fully samples the center band and draws the remaining
+`prod(dims) / acceleration` positions without replacement, with probability proportional to the
+weights. A scheme that draws its pattern another way instead defines
+`Ristretto._create_sampling_pattern(s, dims, center_region, rng)`, returning a `Bool` mask of size
+`dims` (`center_region` is a tuple of index ranges to sample fully, or `nothing`), together with
+a `center_fraction` field. Both functions are internal and may change.
+"""
 abstract type Subsampling end
 
 """
-    UniformRandomSampling(acceleration; center_fraction = 0.1)
+    UniformRandomSampling(acceleration; center_fraction = 0.1) <: Subsampling
 
-Create a uniform random sampling pattern with the specified acceleration factor and center fraction.
-The `acceleration` parameter controls the overall undersampling factor, while the `center_fraction` parameter
-specifies the fraction of low-frequency k-space positions to be fully sampled.
+Uniform random sampling: a fully sampled center band holding the fraction `center_fraction` of
+the k-space positions, and the rest drawn with equal probability, `1/acceleration` of all positions
+in total. Requires `acceleration >= 1` and `0 <= center_fraction < 1`.
 """
 struct UniformRandomSampling <: Subsampling
     acceleration::Float64
@@ -17,13 +34,18 @@ struct UniformRandomSampling <: Subsampling
     end
 end
 
+"""
+    VariableDensityDistribution
+
+Abstract supertype of the sampling densities of [`VariableDensitySampling`](@ref):
+[`GaussianDistribution`](@ref) and [`PolynomialDistribution`](@ref).
+"""
 abstract type VariableDensityDistribution end
 """
-    GaussianDistribution(std::Float64=1/3)
+    GaussianDistribution(std = 1/3) <: VariableDensityDistribution
 
-Create a Gaussian variable density distribution with the specified standard deviation `std`.
-The sampling probability follows a Gaussian profile centered at k-space center:
-    W(r) = exp(-0.5 * (r / std)^2), where r is the normalized distance from the k-space center.
+Gaussian sampling density `W(r) = exp(-r² / (2 std²))`, with `r` the distance from the k-space
+center normalized to 1 at the edge of each axis. `std` must be positive.
 """
 struct GaussianDistribution <: VariableDensityDistribution
     std::Float64
@@ -34,11 +56,10 @@ struct GaussianDistribution <: VariableDensityDistribution
 end
 
 """
-    PolynomialDistribution(p::Float64=4)
+    PolynomialDistribution(p = 4) <: VariableDensityDistribution
 
-Create a Polynomial variable density distribution with the specified exponent `p`.
-The sampling probability is proportional to power of the distance from the k-space center:
-    W(r) = (1 - r)^p, where r is the normalized distance from the k-space center.
+Polynomial sampling density `W(r) = (1 - r)^p`, with `r` the normalized distance from the k-space
+center, clamped to 1. `p` must be positive.
 """
 struct PolynomialDistribution <: VariableDensityDistribution
     p::Float64
@@ -49,12 +70,13 @@ struct PolynomialDistribution <: VariableDensityDistribution
 end
 
 """
-    VariableDensitySampling(distribution::VariableDensityDistribution, acceleration; center_fraction = 0.1)
+    VariableDensitySampling(distribution::VariableDensityDistribution, acceleration; center_fraction = 0.1) <: Subsampling
 
-Create a variable density random sampling pattern based on the specified distribution, acceleration factor,
-and center fraction. The `distribution` parameter can be either `GaussianDistribution` or `PolynomialDistribution`.
-The `acceleration` parameter controls the overall undersampling factor, while the `center_fraction` parameter
-specifies the fraction of low-frequency k-space positions to be fully sampled.
+Variable-density random sampling: a fully sampled center band holding the fraction
+`center_fraction` of the k-space positions, and the rest drawn with probability proportional to
+`distribution` ([`GaussianDistribution`](@ref) or [`PolynomialDistribution`](@ref)),
+`1/acceleration` of all positions in total. Requires `acceleration >= 1` and
+`0 <= center_fraction < 1`.
 """
 struct VariableDensitySampling{D <: VariableDensityDistribution} <: Subsampling
     distribution::D
@@ -68,11 +90,14 @@ struct VariableDensitySampling{D <: VariableDensityDistribution} <: Subsampling
 end
 
 """
-    PoissonDiskSampling(acceleration; center_fraction = 0.1)
+    PoissonDiskSampling(acceleration; center_fraction = 0.1) <: Subsampling
 
-Create a Poisson disk sampling pattern with the specified acceleration factor and center fraction.
-The `acceleration` parameter controls the overall undersampling factor, while the `center_fraction` parameter
-specifies the fraction of low-frequency k-space positions to be fully sampled.
+Poisson-disk sampling of a 2D plane: a fully sampled center band holding the fraction
+`center_fraction` of the positions, and the rest placed by dart throwing at a minimum distance from
+each other, up to `1/acceleration` of all positions in total (fewer when the throws run out).
+[`create_sampling_pattern`](@ref) accepts it for 2D `dims` with `subsample_freq_encoding = true`,
+or 3D `dims` with `subsample_freq_encoding = false` (a ky–kz pattern). Requires `acceleration >= 1`
+and `0 <= center_fraction < 1`.
 """
 struct PoissonDiskSampling <: Subsampling
     acceleration::Float64
@@ -85,27 +110,20 @@ struct PoissonDiskSampling <: Subsampling
 end
 
 """
-    RegularLatticeSampling(acceleration::Real; center_fraction=0.0)
+    RegularLatticeSampling(acceleration::Real; center_fraction = 0.0) <: Subsampling
 
-Regular (equispaced) undersampling: every `acceleration`-th phase encode is acquired, optionally
-with a fully sampled autocalibration (ACS) band in the centre. This is the pattern GRAPPA and
-every product parallel-imaging sequence use, and unlike the random generators it is
-deterministic, so a single realisation is the pattern.
+Regular (equispaced) undersampling: every `acceleration`-th phase encode, starting with the first,
+plus an optional fully sampled autocalibration (ACS) band in the center. The pattern is
+deterministic.
 
-- `acceleration` must be a whole number. Over two subsampled dimensions (a 3D acquisition) it is
-  factored into a stride per dimension, as close to equal as its divisors allow — `4` becomes
-  2×2, `3` becomes 3×1.
-- `center_fraction` is the fraction of k-space positions held in the fully sampled ACS band, the
-  same meaning it has for the random generators. The default of `0` is a pure regular lattice;
-  GRAPPA and SPIRiT need a non-zero value to calibrate on.
+- `acceleration` must be a whole number `>= 1`. Over two subsampled dimensions (a 3D acquisition)
+  it is factored into one stride per dimension, as close to equal as its divisors allow: `4`
+  becomes 2×2, `3` becomes 3×1.
+- `center_fraction` (in `[0, 1)`) is the fraction of k-space positions in the ACS band. The default
+  `0` gives a pure lattice; GRAPPA and SPIRiT need a nonzero value to calibrate on. The ACS band
+  adds samples on top of the lattice, so the net acceleration is then below `acceleration`.
 
-The net acceleration is `acceleration` only when `center_fraction` is at its default: the ACS
-band adds samples on top of the lattice.
-
-Partial Fourier is a separate scheme, not a modifier of this one — see
-[`PartialFourierSampling`](@ref).
-
-See also [`create_sampling_pattern`](@ref).
+For partial Fourier, use [`PartialFourierSampling`](@ref).
 """
 struct RegularLatticeSampling <: Subsampling
     acceleration::Float64
@@ -119,16 +137,11 @@ struct RegularLatticeSampling <: Subsampling
 end
 
 """
-    PartialFourierSampling(fraction::Real)
+    PartialFourierSampling(fraction::Real) <: Subsampling
 
 Partial-Fourier truncation: every phase encode of the first `fraction` of the last subsampled
-dimension is acquired, and nothing past it. It exploits the Hermitian symmetry of k-space rather
-than parallel imaging, so it is a scheme of its own and not a modifier of
-[`RegularLatticeSampling`](@ref) — combining a lattice with a truncated band would leave a
-pattern neither a homodyne/POCS reconstruction nor a GRAPPA kernel handles as intended.
-
-`fraction` must be in `(0, 1]` and, for the acquired band to cover the k-space centre at all,
-above `0.5`. The net acceleration is `1 / fraction`.
+dimension is acquired, and nothing past it. `fraction` must be in `(0.5, 1]`, so that the acquired
+band covers the k-space center. The net acceleration is `1 / fraction`.
 
 See also [`create_sampling_pattern`](@ref), [`Homodyne`](@ref), [`POCS`](@ref).
 """
@@ -143,9 +156,9 @@ end
 """
     _center_fraction(subsampling::Subsampling) -> Float64
 
-The fraction of k-space every generator keeps fully sampled in the centre. All but
+The fraction of k-space every generator keeps fully sampled in the center. All but
 [`PartialFourierSampling`](@ref) carry it as a field; partial Fourier has no calibration band, so
-its centre band is empty.
+its center band is empty.
 """
 _center_fraction(subsampling::Subsampling) = subsampling.center_fraction
 _center_fraction(::PartialFourierSampling) = 0.0
@@ -186,21 +199,30 @@ function _create_sampling_pattern(subsampling::PartialFourierSampling, dims, cen
 end
 
 """
-    create_sampling_pattern(subsampling::Subsampling, dims; subsample_freq_encoding = false, number_of_trials = 5, rng = Random.default_rng())
+    create_sampling_pattern(subsampling::Subsampling, dims; subsample_freq_encoding = false,
+                            number_of_trials = 5, rng = Random.default_rng())
 
-Create a k-space sampling pattern for the given subsampling strategy and k-space size `dims`
-(a 2- or 3-tuple). Unless `number_of_trials == 1`, several candidate patterns are generated and
-the one with the lowest sidelobe-to-peak ratio of the point spread function is kept.
+Draw a Cartesian sampling pattern from `subsampling` for k-space of size `dims` (a 2- or 3-tuple).
 
-By default the frequency-encoding (first) dimension is fully sampled: the pattern is generated
-over `dims[2:end]` and returned as `(:, mask)`, ready to be used as the `subsampling` argument
-of `AcquisitionInfo`. With `subsample_freq_encoding = true` all dimensions are subsampled and a
-`Bool` mask of size `dims` is returned instead.
+By default the frequency-encoding (first) dimension is fully sampled: the pattern is drawn over
+`dims[2:end]` and returned as `(:, mask)`, ready to be the `subsampling` of
+[`AcquisitionInfo`](@ref). With `subsample_freq_encoding = true` every dimension is subsampled and
+a `Bool` mask of size `dims` is returned.
 
-Every random draw comes from `rng`, so a seeded generator (`Random.Xoshiro(1)`) reproduces the
-pattern.
+`number_of_trials` patterns are drawn and the one whose point spread function has the lowest
+sidelobe-to-peak ratio is kept; the deterministic schemes and [`PoissonDiskSampling`](@ref) draw
+one. Every random draw comes from `rng`, so a seeded generator reproduces the pattern.
+[`to_displayable_mask`](@ref) converts either return form into a full-size mask.
 
-See also [`to_displayable_mask`](@ref) to convert either return form into a full-size mask.
+# Examples
+
+```julia
+using Random: Xoshiro
+pattern = create_sampling_pattern(RegularLatticeSampling(2; center_fraction = 0.1), (64, 64))  # (:, ky_mask)
+ksp = rand(ComplexF32, 64, count(pattern[2]))       # the acquired lines only
+acq = AcquisitionInfo(ksp; subsampling = pattern, image_size = (64, 64))
+mask = create_sampling_pattern(PoissonDiskSampling(4), (64, 64); subsample_freq_encoding = true, rng = Xoshiro(1))
+```
 """
 create_sampling_pattern(subsampling::Subsampling, dims::Tuple{Vararg{Integer}}; kwargs...) =
     create_sampling_pattern(subsampling, map(Int, dims); kwargs...)
@@ -305,12 +327,16 @@ end
 """
     to_displayable_mask(pattern, dims)
 
-Convert a sampling pattern into a `Bool` mask of size `dims` suitable for display. Accepts every
-form a [`CartesianAcquisitionInfo`](@ref)'s `subsampling` takes: a plain `Bool` mask (returned as
-is), the `(:, mask)` form [`create_sampling_pattern`](@ref) returns when the frequency-encoding
-dimension is fully sampled (a 2D acquisition, so `dims` must be two-dimensional for it), and a
-per-axis tuple with one selector per dimension of `dims` — `:`, a `Bool` vector, or an index vector
-or range, e.g. `(:, [1, 3, 5])`.
+Convert a sampling pattern into a `Bool` mask of size `dims` for display. Accepted forms:
+
+- a `Bool` mask of size `dims` (returned as is), alone or in a one-element tuple;
+- `(:, mask)`, the form [`create_sampling_pattern`](@ref) returns, with `mask` of size `dims[2:end]`;
+- `(mask, sz)` in 3D, a kx–ky `Bool` matrix and a kz selector (`:` or a vector);
+- a per-axis tuple with one selector per dimension of `dims`: `:`, a `Bool` vector, or an index
+  vector or range, e.g. `(:, [1, 3, 5])`.
+
+Other patterns, such as index lists of `CartesianIndex`es or linear indices and per-frame arrays
+of patterns, throw an `ArgumentError`.
 """
 to_displayable_mask(pattern, dims::Tuple{Vararg{Integer}}) = to_displayable_mask(pattern, map(Int, dims))
 

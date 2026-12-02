@@ -1,28 +1,32 @@
 """
-	CoilCombination
+    CoilCombination
 
-Abstract supertype for multi-coil combination strategies.
+Supertype of the coil combinations [`AdjointSensitivity`](@ref), [`RootSumSquares`](@ref) and
+[`NoCoilCombination`](@ref), accepted as `coil_combination` by [`DirectReconstruction`](@ref),
+[`GRAPPA`](@ref), [`SPIRiT`](@ref), [`Homodyne`](@ref), [`POCS`](@ref),
+[`PhaseConstrained`](@ref) and [`KSpaceToImage`](@ref).
 """
 abstract type CoilCombination end
 
 """
-	AdjointSensitivity <: CoilCombination
+    AdjointSensitivity() <: CoilCombination
 
-Combines multi-coil data using the adjoint sensitivity encoding operator (sensitivity-weighted sum).
+Combine the coil images weighted by the conjugate sensitivity maps, `Σ_c conj(S_c) x_c`, as the
+adjoint of the sensitivity-map operator does. Requires sensitivity maps.
 """
 struct AdjointSensitivity <: CoilCombination end
 
 """
-	RootSumSquares <: CoilCombination
+    RootSumSquares() <: CoilCombination
 
-Combines multi-coil data using root sum of squares across coil channels.
+Combine the coil images by root sum of squares, `sqrt(Σ_c |x_c|²)`. Needs no sensitivity maps.
 """
 struct RootSumSquares <: CoilCombination end
 
 """
-	NoCoilCombination <: CoilCombination
+    NoCoilCombination() <: CoilCombination
 
-Leaves individual coil channels uncombined.
+Keep one image per coil: the result has a coil axis, also when sensitivity maps are present.
 """
 struct NoCoilCombination <: CoilCombination end
 
@@ -49,12 +53,13 @@ Regularizers act on the variable, not on the image.
 abstract type SignalModel end
 
 """
-	KSpaceToImage(coil_combination = RootSumSquares())
+    KSpaceToImage(coil_combination = RootSumSquares())
 
-Signal model for a k-space-domain reconstruction: the optimization variable is the full
-multi-channel k-space, the encoding operator during the solve is just the subsampling operator
-`𝒫`, and the recovered k-space is mapped to an image afterwards by an inverse Fourier transform
-followed by `coil_combination` (see `_kspace_to_image`). Used by `SPIRiT(; iterative = true)`.
+Signal model of a k-space-domain reconstruction: the optimization variable is the full
+multi-channel k-space, the encoding operator of the solve is the subsampling operator `𝒫` alone,
+and the solved k-space becomes the image by an inverse Fourier transform followed by
+`coil_combination`. Regularizers act on the k-space, as [`StructuredLowRank`](@ref) and
+[`SPIRiTConsistency`](@ref) do; `SPIRiT(; iterative = true)` uses this model.
 """
 struct KSpaceToImage{C <: CoilCombination} <: SignalModel
     coil_combination::C

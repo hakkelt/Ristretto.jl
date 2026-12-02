@@ -1,27 +1,21 @@
 """
-	TemporalTotalVariation(λ; time_dim=nothing)
+    TemporalTotalVariation(λ; time_dim = nothing)
 
-Create a temporal total variation regularization term with parameter `λ`. The regularization term is given by
-`λ‖δₜx‖₁`, where `δₜ` is the forward finite difference operator along the temporal dimension specified by
-`time_dim`. If `time_dim` is not provided, it will be inferred as the dimension named `:time` if `x` is a
-`NamedDimsArray`.
+Create the temporal total variation `λ‖δₜx‖₁`, where `δₜ` is the forward finite difference along
+`time_dim`.
 
 # Arguments
-- `λ`: Regularization parameter, can be a scalar or an array matching the size of `δₜx`
-  (i.e. the size of `x` with the temporal dimension reduced by one). An array `λ` covers the
-  whole image, so the reconstruction is then not split into tasks over batch dimensions.
-- `time_dim`: (optional) Dimension along which to take the differences. Can be an `Integer` (1-based index)
-or a `Symbol` (dimension name). If not provided, it will be inferred as the dimension named `:time` if `x` is a
-`NamedDimsArray`.
+- `λ`: a non-negative scalar, or an array of the size of `δₜx` (the image size with `time_dim`
+  shortened by one). An array `λ` covers the whole image, so the reconstruction is not split into
+  tasks over batch dimensions.
+- `time_dim`: the temporal dimension, an `Integer` index or a `Symbol` name. By default the
+  dimension named `:time` of a named image. It needs at least two frames.
 
 # Notes
-- This is the anisotropic (ℓ₁) temporal TV used in the compressed-sensing dynamic MRI literature
-  (e.g. Feng et al., *Golden-angle radial sparse parallel MRI*, Magn Reson Med 2014). Unlike
-  [`L1TemporalFourier`](@ref) it does not assume periodic or smooth temporal dynamics, so it copes better with
-  irregular motion; unlike [`LowRank`](@ref) it makes no assumption about the number of temporal basis
-  functions.
-- It is frequently combined with [`LowRank`](@ref) (the "L+S"-style models, see [`Component`](@ref)) or with
-  spatial regularizers such as [`TotalVariation`](@ref).
+- Unlike [`L1TemporalFourier`](@ref), it does not assume periodic or smooth dynamics, and unlike
+  [`LowRank`](@ref), it does not assume few temporal basis functions. It is often combined with
+  `LowRank` in an L+S model (see [`Component`](@ref)).
+- Feng et al., *Golden-angle radial sparse parallel MRI*, Magn Reson Med 2014.
 """
 struct TemporalTotalVariation{T, D} <: Regularization
     λ::T

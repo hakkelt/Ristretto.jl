@@ -1,26 +1,19 @@
 """
-	JointSparsity(λ; group_dim)
+    JointSparsity(λ; group_dim)
 
-Create a joint-sparsity (group-sparsity, ℓ₂,₁ mixed norm) regularization term with parameter `λ`.
-The regularization term is given by `λ ∑ᵢ ‖xᵢ‖₂`, where the groups `xᵢ` collect, for every position along
-all other dimensions, the entries of `x` along the dimension `group_dim`.
+Create the joint-sparsity (ℓ₂,₁ mixed norm) regularization `λ ∑ᵢ ‖xᵢ‖₂`, where each group `xᵢ` holds
+the entries of `x` along `group_dim` at one position of all other dimensions. Entries are driven to
+zero jointly across `group_dim`, which suits images of the same anatomy at several contrasts,
+echoes, diffusion directions or velocity encodings.
 
 # Arguments
-- `λ`: Regularization parameter, must be a scalar.
-- `group_dim`: Dimension defining the groups. Can be an `Integer` (1-based index) or a `Symbol` (dimension name,
-  requires `x` to be a `NamedDimsArray`).
+- `λ`: a non-negative scalar.
+- `group_dim`: the dimension forming the groups, an `Integer` index or a `Symbol` name (the latter
+  requires a `NamedDimsArray` image).
 
 # Notes
-- The ℓ₂,₁ norm enforces a *common support*: entries are driven to zero jointly across `group_dim` instead of
-  independently, which is the right prior when the same anatomy is imaged with several contrasts, echoes,
-  diffusion directions or velocity encodings. See Majumdar & Ward, *Joint reconstruction of multiecho MR
-  images using correlated sparsity*, Magn Reson Imaging 2011, and Huang et al., *Fast multi-contrast MRI
-  reconstruction*, Magn Reson Imaging 2014.
-- Applied to a sparsifying transform of the image it becomes the multi-contrast analogue of
-  [`L1Wavelet`](@ref); applied directly in image domain it is the multi-channel analogue of
-  [`L1Image`](@ref).
-- [`TotalVariation`](@ref) uses the same mixed norm, with the groups formed
-  by the gradient directions instead of an image dimension.
+- Majumdar & Ward, *Joint reconstruction of multiecho MR images using correlated sparsity*,
+  Magn Reson Imaging 2011.
 """
 struct JointSparsity{T, D} <: Regularization
     λ::T
@@ -46,11 +39,10 @@ function _group_dim(reg::JointSparsity, dims)
 end
 
 """
-	_joint_sparsity_shape(x, group_dim)
+    _joint_sparsity_shape(x, group_dim)
 
-Collapse `size(x)` into the `(leading, group, trailing)` triple used to expose the group dimension as the
-second dimension of a (possibly batched) matrix. Reshaping to this shape is free: it only regroups the
-column-major layout.
+The `(leading, group, trailing)` sizes that put the group dimension of `x` second. Reshaping `x` to
+them only regroups the column-major layout.
 """
 function _joint_sparsity_shape(x::AbstractArray, group_dim::Int)
     leading = prod(size(x)[1:(group_dim - 1)]; init = 1)

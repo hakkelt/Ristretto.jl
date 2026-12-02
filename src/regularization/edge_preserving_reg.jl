@@ -1,37 +1,27 @@
 """
-	EdgePreservingRoughness(λ; δ = 0.01, dims = nothing)
+    EdgePreservingRoughness(λ; δ = 0.01, dims = nothing)
 
-Create an edge-preserving roughness penalty for 2D or 3D images: `λ ∑_voxels ∑_d ψ_δ(∂_d x)`, where `ψ_δ` is the
-Huber potential
+Create the edge-preserving roughness penalty `λ ∑_voxels ∑_d ψ_δ(∂_d x)` over the first-order finite
+differences along the two or three spatial dimensions, where `ψ_δ` is the Huber potential
 
-	ψ_δ(t) = t²/(2δ)      if |t| ≤ δ
-	ψ_δ(t) = |t| − δ/2    otherwise,
-
-applied to every first-order finite difference along the two or three spatial dimensions.
+    ψ_δ(t) = t²/(2δ)      if |t| ≤ δ
+    ψ_δ(t) = |t| − δ/2    otherwise.
 
 # Arguments
-- `λ`: Regularization parameter, must be a scalar.
-- `δ`: (optional) Width of the quadratic region, i.e. the gradient magnitude above which a difference counts
-  as an edge. Should be set relative to the image intensity scale — a good starting point is a small
-  percentile of the gradient magnitudes of a preliminary reconstruction. Default `0.01`.
-- `dims`: the dimensions the term acts on, as for [`L1Wavelet`](@ref): by default the spatial dimensions
-  the acquisition encodes.
+- `λ`: a non-negative scalar.
+- `δ`: the difference magnitude above which a difference counts as an edge, in image intensity
+  units; a small percentile of the gradient magnitudes of a preliminary reconstruction is a good
+  start. Must be positive.
+- `dims`: the dimensions the term acts on, as for [`L1Wavelet`](@ref): by default the spatial
+  dimensions the acquisition encodes.
 
 # Notes
-- This is the classical edge-preserving roughness penalty of statistical image reconstruction (Fessler,
-  *Statistical image reconstruction methods for transmission tomography*, Handbook of Medical Imaging 2000;
-  Charbonnier et al., *Deterministic edge-preserving regularization in computed imaging*, IEEE TIP 1997). It
-  interpolates between the two terms this package already offers: as `δ → ∞` it approaches
-  `λ/(2δ)‖∇x‖²`, a quadratic roughness penalty in the spirit of [`L2Image`](@ref), and as `δ → 0` it
-  approaches the anisotropic total variation `λ‖∇x‖₁`. Small differences are therefore penalized
-  quadratically (which suppresses noise without the amplitude bias of an ℓ₁ term) while large ones are
-  penalized only linearly (which preserves edges).
-- Unlike [`TotalVariation`](@ref), the penalty is differentiable everywhere, so gradient-based algorithms
-  can use it directly instead of taking a proximal step. That also means it does not produce the exactly
-  piecewise-constant, staircased solutions of TV.
-- The Huber potential is applied to each directional difference separately (an anisotropic penalty), matching
-  the usual formulation of roughness penalties; [`TotalVariation`](@ref) instead couples the directions
-  through a per-voxel ℓ₂ norm.
+- Small differences are penalized quadratically and large ones linearly: as `δ → ∞` the term
+  approaches the quadratic roughness `λ/(2δ)‖∇x‖²`, as `δ → 0` the anisotropic total variation
+  `λ‖∇x‖₁`.
+- The penalty is smooth, so gradient-based algorithms use it directly. It acts on each directional
+  difference separately, unlike [`TotalVariation`](@ref), which couples the directions per voxel.
+- Charbonnier et al., *Deterministic edge-preserving regularization in computed imaging*, IEEE TIP 1997.
 """
 struct EdgePreservingRoughness{T, S, D} <: Regularization
     λ::T
@@ -60,12 +50,14 @@ end
 
 get_affected_dims(reg::EdgePreservingRoughness, image_dims) = image_dims[1:_spatial_ndims(reg, image_dims)]
 
-# ψ_δ is not homogeneous, because δ is an absolute intensity threshold rather than a weight. It obeys
-# `ψ_{cδ}(c t) = c ψ_δ(t)`, so an image scaled by `factor` needs δ scaled by the same factor, and λ then
-# scales linearly exactly as it does for the ℓ₁-type terms (see the scale_regularization docstring).
+# δ is an intensity threshold in image units, converted by `_to_solver_units`. Since
+# `ψ_{cδ}(c t) = c ψ_δ(t)`, λ scales linearly, as for the ℓ₁-type terms.
 function scale_regularization(reg::EdgePreservingRoughness, factor::Real)
-    return EdgePreservingRoughness(reg.λ * factor; δ = reg.δ * factor, dims = reg.dims)
+    return EdgePreservingRoughness(reg.λ * factor; δ = reg.δ, dims = reg.dims)
 end
+
+_to_solver_units(reg::EdgePreservingRoughness, scale) =
+    EdgePreservingRoughness(reg.λ; δ = reg.δ / scale, dims = reg.dims)
 
 bind_dimensions(reg::EdgePreservingRoughness, image_dims) = _with_dims(reg, _spatial_ndims(reg, image_dims))
 default_spatial_dims(reg::EdgePreservingRoughness, n::Int) = reg.dims === nothing ? _with_dims(reg, n) : reg

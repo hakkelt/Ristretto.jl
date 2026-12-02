@@ -8,6 +8,15 @@ using FileIO: FileIO, File, @format_str
 # LPS to RAS: the first two patient axes point the other way.
 const _LPS_TO_RAS = [-1.0 0 0 0; 0 -1 0 0; 0 0 1 0; 0 0 0 1]
 
+"""
+    save(file, img::ReconImage; sidecar::Bool = true)
+
+Write `img` as a NIfTI-1 file, called through FileIO after `using FileIO, NIfTI`:
+`save("recon.nii", img)`, or `save(File{format"NIfTI"}("recon.nii.gz"), img)` for a compressed
+file. The affine is converted from the header's LPS geometry to RAS, and complex images stay
+complex. With `sidecar = true` a BIDS-style JSON file with the sequence parameters, the other
+header entries and the tags is written next to it (`recon.json`). Returns the path.
+"""
 function fileio_save(f::File{format"NIfTI"}, img::ReconImage; sidecar::Bool = true)
     path = FileIO.filename(f)
     (; vol, spacing, affine) = _export_geometry(img)

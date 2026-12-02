@@ -38,10 +38,13 @@ using TestItems
         @test Ristretto.get_affected_dims(ReferencePrior(0.1, x), 1:2) == (1, 2)
     end
 
-    @testset "scale_regularization scales λ and the reference" begin
+    @testset "λ follows the task-splitting factor, the reference the data scale" begin
         x_ref = randn(4, 4)
         scaled = Ristretto.scale_regularization(ReferencePrior(0.2, x_ref), 2.5)
         @test scaled.λ ≈ 0.5
-        @test scaled.reference ≈ x_ref .* 2.5
+        @test scaled.reference == x_ref
+        converted = Ristretto._to_solver_units(ReferencePrior(0.2, x_ref), 2.5)
+        @test converted.λ ≈ 0.2
+        @test converted.reference ≈ x_ref ./ 2.5
     end
 end

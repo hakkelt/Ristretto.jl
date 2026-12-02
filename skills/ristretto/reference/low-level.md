@@ -93,3 +93,19 @@ abstract `Ristretto.SignalModel` and implements (docstring in
 Regularizers act on the variable, not on the image. A custom scaling rule subtypes `Ristretto.Scaling` and
 implements one method, `Ristretto.get_scale(::MyScaling, acq, x₀, 𝒜)`, returning a positive factor; the
 data are divided by it and the image multiplied by it (`src/scaling.jl`).
+Terms holding quantities in image units (`ReferencePrior`'s reference, `BoxConstraint`'s bounds,
+`EdgePreservingRoughness`'s `δ`) are divided by the same factor before the solve.
+
+## Custom preprocessing methods
+
+Each preprocessing step dispatches on a public supertype. A new method subtypes it and adds one method
+to an exported function, with the method object first:
+
+| supertype | implement | return |
+|---|---|---|
+| `Ristretto.DensityCompensation` | `density_compensation(m, trajectory, image_size; array_type)` | host weights, `size(trajectory)[2:end]`, `eltype(trajectory)` |
+| `Ristretto.CoilCompression` | `coil_compression_matrix(m, data, n_virtual, coil_dim)` | `(n_virtual, n_coils)` matrix, or `(n_virtual, n_coils, n_readout)` per readout position |
+| `Ristretto.SensitivityEstimation` | `estimate_sensitivities(m, kspace, coil_dim, is3D)` | maps of `kspace`'s size and eltype, in FFT order; `kspace` is one unnamed, centered host slab |
+| `Ristretto.GradientDelay` | `estimate_gradient_delays(m, traj, ksp, image_width)` | `(dx, dy, dxy)` in cycles per pixel |
+
+The user-facing forms (`density_compensation(acq; method = m)` and the rest) then accept the new method.

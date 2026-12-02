@@ -1,16 +1,17 @@
 """
-    POCS <: DirectMethod
+    POCS(; maxit = 20, reltol = 1e-4, coil_combination = nothing)
 
-Projection Onto Convex Sets (Haacke et al. 1991) for partial Fourier image reconstruction.
-Alternates between data consistency in acquired k-space and phase consistency in image space.
+Projection onto convex sets for partial Fourier reconstruction (Haacke et al. 1991): alternate
+between consistency with the acquired k-space samples and the phase estimated from the symmetric
+band around the k-space center.
 
-# Fields
-- `maxit`: Maximum number of projection iterations (default `20`).
-- `reltol`: Relative change in k-space at which the iteration stops early; `0` runs the full
-  `maxit` iterations (default `1e-4`).
-- `coil_combination`: how the coil images are combined: `AdjointSensitivity()` (needs sensitivity
-  maps), `RootSumSquares()` or `NoCoilCombination()`. The default, `nothing`, resolves against the
-  acquisition: `AdjointSensitivity()` with maps, `NoCoilCombination()` without.
+# Keywords
+- `maxit`: the maximum number of projection iterations.
+- `reltol`: the relative change in k-space at which the iteration stops early; `0` runs all `maxit`
+  iterations.
+- `coil_combination`: `AdjointSensitivity()` (needs sensitivity maps), `RootSumSquares()` or
+  `NoCoilCombination()`. `nothing` (default) resolves to `AdjointSensitivity()` with sensitivity
+  maps and `NoCoilCombination()` without.
 """
 struct POCS{C <: Union{Nothing, CoilCombination}} <: DirectMethod
     maxit::Int

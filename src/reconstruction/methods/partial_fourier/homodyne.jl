@@ -1,14 +1,16 @@
 """
-    Homodyne{F <: PartialFourierFilter, C <: CoilCombination} <: DirectMethod
+    Homodyne(; filter = LinearRamp(), coil_combination = nothing)
 
-Direct Homodyne reconstruction (Noll et al. 1991) for partial Fourier acquisitions.
-Weights k-space with an asymmetric Homodyne filter and restores low-frequency phase.
+Homodyne reconstruction of a partial Fourier acquisition (Noll et al. 1991): weight the k-space
+with an asymmetric filter, demodulate each coil image by the phase estimated from the symmetric
+band around the k-space center, and keep the real part.
 
-# Fields
-- `filter`: Filter profile across the symmetric band (`LinearRamp()` or `StepRamp()`).
-- `coil_combination`: how the coil images are combined: `AdjointSensitivity()` (needs sensitivity
-  maps), `RootSumSquares()` or `NoCoilCombination()`. The default, `nothing`, resolves against the
-  acquisition: `AdjointSensitivity()` with maps, `NoCoilCombination()` without.
+# Keywords
+- `filter`: the [`PartialFourierFilter`](@ref) across the symmetric band, [`LinearRamp`](@ref) or
+  [`StepRamp`](@ref).
+- `coil_combination`: `AdjointSensitivity()` (needs sensitivity maps), `RootSumSquares()` or
+  `NoCoilCombination()`. `nothing` (default) resolves to `AdjointSensitivity()` with sensitivity
+  maps and `NoCoilCombination()` without.
 """
 struct Homodyne{F <: PartialFourierFilter, C <: Union{Nothing, CoilCombination}} <: DirectMethod
     filter::F

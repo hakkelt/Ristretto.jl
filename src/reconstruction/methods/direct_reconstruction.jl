@@ -1,15 +1,16 @@
 """
-	DirectReconstruction{C} <: DirectMethod
+    DirectReconstruction(; coil_combination = nothing)
+    DirectReconstruction(coil_combination)
 
-Direct non-iterative reconstruction (e.g. adjoint encoding 𝒜'y or gridding).
+Reconstruct without iterating: the adjoint of the encoding operator applied to the k-space (a
+zero-filled inverse FFT on a Cartesian grid, an adjoint NFFT on a non-Cartesian one), with the coils
+combined by `coil_combination`.
 
-# Fields
-- `coil_combination::C`: Coil combination strategy. The default, `nothing`, resolves against the
-  acquisition (see `lower`): `AdjointSensitivity()` when it carries sensitivity maps, and
-  `NoCoilCombination()` when it does not, because without maps the coil axis is a batch dimension
-  and there is nothing to combine. `RootSumSquares()` combines the channels of a map-less
-  acquisition; naming `AdjointSensitivity()` there is an error. `NoCoilCombination()` on an
-  acquisition with maps returns the per-coil images, with a coil axis.
+`coil_combination` is a [`CoilCombination`](@ref) or `nothing` (default), which resolves to
+`AdjointSensitivity()` when the acquisition carries sensitivity maps and to `NoCoilCombination()`
+otherwise, since without maps the coil axis is a batch dimension. `RootSumSquares()` combines the
+channels of an acquisition without maps; `AdjointSensitivity()` on one throws. `NoCoilCombination()`
+on an acquisition with maps returns the per-coil images, with a coil axis.
 """
 struct DirectReconstruction{C <: Union{Nothing, CoilCombination}} <: DirectMethod
     coil_combination::C

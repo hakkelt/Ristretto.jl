@@ -1,14 +1,13 @@
 """
     estimate_noise_covariance(noise_data::AbstractArray; coil_dim = nothing)
 
-Estimate the inter-coil noise covariance matrix ``\\Psi \\in \\mathbb{C}^{N_c \\times N_c}`` from a pure-noise
-k-space or calibration acquisition.
+Estimate the inter-coil noise covariance matrix ``\\Psi \\in \\mathbb{C}^{N_c \\times N_c}`` from pure-noise
+samples, and return it as an `N_c × N_c` matrix: `flat * flat' / nsamples`, `flat` the data with the
+coil axis first and every other axis flattened.
 
-# Arguments
-- `noise_data`: Multi-coil noise acquisition array.
-- `coil_dim`: (optional) Dimension index or name of the receiver coils. By default it is the
-  `:coil` dimension of named data, else the last dimension of a 2-dimensional `(samples, coils)`
-  array, dimension 4 of an array with four or more dimensions and dimension 3 otherwise.
+`coil_dim` is the index or name of the coil axis. By default it is the `:coil` dimension of named
+data, else dimension 2 of a `(samples, coils)` matrix, dimension 4 of an array with four or more
+dimensions and dimension 3 otherwise.
 """
 function estimate_noise_covariance(noise_data::AbstractArray; coil_dim = nothing)
     _check_one_based("noise_data", noise_data)
@@ -30,23 +29,32 @@ end
 """
     prewhiten(acq::AcquisitionInfo)
     prewhiten(acq::AcquisitionInfo, Ψ::AbstractMatrix)
-    prewhiten(data::AbstractArray, Ψ::AbstractMatrix; coil_dim = nothing)
+    prewhiten(data, Ψ::AbstractMatrix; coil_dim = nothing)
 
-Prewhitens multi-coil k-space data (and sensitivity maps if present) using the noise covariance matrix ``\\Psi``.
-Applies ``L^{-1}`` where ``\\Psi = L L^*`` is the Cholesky factorization of the noise covariance.
+Prewhiten multi-coil k-space data, and sensitivity maps if present, with the noise covariance
+``\\Psi``: apply ``L^{-1}`` along the coil axis, where ``\\Psi = L L^*`` is the Cholesky factorization.
+Returns the whitened acquisition or array.
 
-An acquisition's [`extra_profiles`](@ref) are whitened with the same matrix and kept, so the noise
-groups afterwards hold white noise of unit variance. Without `Ψ`, the covariance is estimated with
-[`estimate_noise_covariance`](@ref) from the samples of all the acquisition's `:noise` groups
-together; an acquisition without one throws.
+An acquisition's [`extra_profiles`](@ref) are whitened with the same matrix, so its `:noise` groups
+afterwards hold white noise of unit variance. Without `Ψ`, the covariance is estimated with
+[`estimate_noise_covariance`](@ref) from all the acquisition's `:noise` groups together; an
+acquisition without one throws. `data` may be a [`PartitionedArray`](@ref), whose frames are
+whitened with the same matrix.
 
-Frames holding different numbers of samples (a [`PartitionedArray`](@ref)) are whitened frame by
-frame with the same matrix; `data` may be one too.
+For an acquisition the coil axes are the `:coil` dimensions, else the axis after the sample axes of
+the k-space and after the spatial axes of the maps. For an array, `coil_dim` names or indexes the coil
+axis; by default it is the `:coil` dimension of named data, else dimension 4 of data with four or
+more dimensions and dimension 3 otherwise.
 
-For an acquisition the coil axes of the k-space and of the maps are their `:coil` dimensions, else
-the axis that follows the sample axes of the k-space and the spatial axes of the maps. For an array,
-`coil_dim` names or indexes the coil axis; by default it is the `:coil` dimension of named data,
-else dimension 4 of data with four or more dimensions and dimension 3 otherwise.
+# Examples
+```julia
+using Random
+Random.seed!(0)
+noise = randn(ComplexF32, 256, 4)                    # (samples, coils)
+Ψ = estimate_noise_covariance(noise)
+ksp = NamedDimsArray{(:kx, :ky, :coil)}(randn(ComplexF32, 32, 32, 4))
+whitened = prewhiten(AcquisitionInfo(ksp), Ψ)
+```
 """
 function prewhiten(acq::AcquisitionInfo, Ψ::AbstractMatrix)
     whitened_ksp = prewhiten(acq.kspace_data, Ψ; coil_dim = _kspace_coil_dim(acq))

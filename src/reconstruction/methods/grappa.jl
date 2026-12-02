@@ -1,40 +1,32 @@
 """
-    GRAPPA{C <: CoilCombination} <: DirectMethod
+    GRAPPA(; kernel_size = (4, 3), calib_size = (24, 24), calibration = nothing,
+           calib_λ = 1.0e-4, coil_combination = RootSumSquares())
 
-Generalized Autocalibrating Partially Parallel Acquisitions (Griswold et al. 2002, MRM 47:1202-1210).
-A direct parallel imaging method that synthesizes missing k-space lines via localized multi-channel convolution
-calibrated from fully sampled central autocalibration signal (ACS) lines. Handles arbitrary integer
-undersampling factors `R` along `ky`: the stride is detected from the sampling mask and a separate kernel
-is fitted for each of the `R - 1` missing-line positions.
+Generalized autocalibrating partially parallel acquisitions (Griswold et al. 2002, MRM
+47:1202-1210): synthesize each missing k-space line by a multi-channel convolution of its acquired
+neighbors, with kernels fitted on fully sampled calibration data. One kernel is fitted per
+missing-line offset of the stride `R`, which is read from the sampling mask.
 
-# Fields
-- `kernel_size`: `(Kx, Ky_src)` — number of `kx` taps and number of source `ky` lines (spaced `R`
-  apart) used per fitted kernel (default: `(4, 3)`).
-- `calib_size`: largest calibration window, centered on the k-space center (default: `(24, 24)`).
-  The kernel is fitted on the fully sampled part of this window, so a window larger than the ACS
-  block is clipped to it.
+# Keywords
+- `kernel_size`: `(Kx, Ky)`, the number of `kx` taps and of source `ky` lines (spaced `R` apart)
+  per kernel.
+- `calib_size`: the largest calibration window, centered on the k-space center; the kernel is
+  fitted on its fully sampled part.
 - `calibration`: what the kernel is fitted on: `:kspace`, the fully sampled block around the
   k-space center, or `:extra_profiles`, the acquisition's `:calibration` profiles (see
-  [`extra_profiles`](@ref)) placed on the k-space grid, one block per slice. The profiles are only
-  fitted on, never used as data. An acquisition that carries calibration profiles must name one;
-  without them the default `nothing` means `:kspace`.
-- `calib_λ`: relative Tikhonov regularization of the kernel fit (default: `1.0e-4`), scaled by
-  `‖S‖²/n` of the source matrix `S` as in [`SPIRiT`](@ref); `0` is the plain least-squares fit.
-- `coil_combination`: how the synthesized channels are combined: `RootSumSquares()` (default),
-  `AdjointSensitivity()` (needs sensitivity maps) or `NoCoilCombination()`.
+  [`extra_profiles`](@ref)), one block per slice and used for the fit only. An acquisition that
+  carries calibration profiles must name one; without them `nothing` means `:kspace`.
+- `calib_λ`: relative Tikhonov regularization of the kernel fit, scaled by `‖S‖²/n` of the source
+  matrix `S`; `0` is the plain least-squares fit.
+- `coil_combination`: `RootSumSquares()`, `AdjointSensitivity()` (needs sensitivity maps) or
+  `NoCoilCombination()`.
 
-# Sampling-pattern requirements
-
-Because one kernel per missing-line offset is fitted and then applied everywhere, the phase-encoding
-pattern must be *regular*: a fixed stride `R`, fully sampled readout (`kx`) lines and a contiguous
-ACS block around the k-space center (or in the calibration profiles) with enough calibration patches
-for the kernel.
-`check_applicable(::GRAPPA, acq)` — which [`reconstruct`](@ref) calls before doing any work — rejects
-everything else, including random and variable-density masks, for which no GRAPPA kernel exists. Use
-[`SPIRiT`](@ref) or an [`IterativeReconstruction`](@ref) on those.
-
-GRAPPA reconstructs 2D k-space. Trailing axes after the coil axis (frames, slices) are reconstructed
-one at a time, each with a kernel calibrated on its own data.
+The phase-encoding pattern must be regular: a fixed stride `R`, fully sampled `kx` lines and a
+contiguous calibration block with enough patches for the kernel. [`reconstruct`](@ref) rejects
+anything else, random and variable-density masks included, with an `ArgumentError`; use
+[`SPIRiT`](@ref) or an [`IterativeReconstruction`](@ref) for those. GRAPPA reconstructs 2D k-space;
+the axes after the coil axis (frames, slices) are reconstructed one at a time, each with kernels
+calibrated on its own data.
 """
 struct GRAPPA{C <: CoilCombination} <: DirectMethod
     kernel_size::Tuple{Int, Int}

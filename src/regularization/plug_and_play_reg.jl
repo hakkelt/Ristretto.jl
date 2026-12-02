@@ -1,13 +1,20 @@
 """
-	DenoiserProx(denoiser, strength, complex_handling, spatial_size, num_batch)
+    DenoiserProx(denoiser, strength, complex_handling, spatial_size, num_batch)
 
-Proximable function whose proximal operator is an arbitrary image denoiser, as used by plug-and-play priors.
+Proximable function whose proximal operator is the image denoiser `denoiser`, the function behind
+[`PlugAndPlay`](@ref). The input is reshaped to `(spatial_size..., num_batch)` and `denoiser(image, σ)`
+is called on every batch slice with `σ = strength * sqrt(γ)`, `γ` being the step size.
 
-This is the function behind [`PlugAndPlay`](@ref). It is *not* the proximal operator of any function that is
-known in closed form, so `DenoiserProx(...)(x)` returns `NaN`: the value of the implicit prior is unavailable.
-Solvers that only need the prox and do not require it to belong to a convex function (`ISTA`, `ADMM`) work
-with it; `FISTA` requires its proximable term to be convex and rejects it at parse time, and solvers that
-compare objective values across iterations (`PANOC`, `PANOCplus`, `ZeroFPR`) do not work either.
+# Arguments
+- `denoiser`: a callable `denoiser(image, σ)` returning a denoised copy of `image`.
+- `strength`: a non-negative real scaling the noise level `σ`.
+- `complex_handling`: `:magnitude`, `:split` or `:native`, as for [`PlugAndPlay`](@ref).
+- `spatial_size`: the size of one image handed to the denoiser.
+- `num_batch`: the number of such images in the input.
+
+The implicit prior has no known value, so evaluating the function returns `NaN`. It is not marked
+convex: `ISTA` and `ADMM` accept it, `FISTA` and `POGM` reject it, and algorithms that compare
+objective values (`PANOC`, `PANOCplus`, `ZeroFPR`) do not work.
 """
 struct DenoiserProx{D, R <: Real, N}
     denoiser::D
@@ -70,56 +77,43 @@ function _denoise(f::DenoiserProx, slice::AbstractArray{<:Complex}, σ)
 end
 
 """
-	PlugAndPlay(denoiser; complex_handling, strength = 1, dims = nothing)
+    PlugAndPlay(denoiser; complex_handling, strength = 1, dims = nothing)
 
-Create a plug-and-play regularization term: the proximal operator of the regularizer is replaced by an
-off-the-shelf image `denoiser`, so that any denoiser can act as an implicit image prior in an iterative
-reconstruction.
+Create a plug-and-play regularization: the proximal operator of the regularizer is replaced by the
+image denoiser `denoiser`, which acts as an implicit prior.
 
 # Arguments
-- `denoiser`: A callable `denoiser(image, σ)` returning a denoised copy of `image`, where `σ` is the noise
-  standard deviation to remove. It is called once per batch slice (see `dims`).
-- `strength`: (optional) Scales the noise level handed to the denoiser: the prox at step size `γ` calls the
-  denoiser with `σ = strength * sqrt(γ)`. This is the tuning knob that plays the role of `λ` in an explicit
-  penalty; larger values denoise more aggressively.
-- `complex_handling`: How to apply the denoiser to a complex image; there is no default, since the right
-  choice depends on what the denoiser was trained on. `:magnitude` denoises the magnitude and keeps the
-  phase, `:split` denoises the real and imaginary parts separately, and `:native` passes the complex
-  array to the denoiser unchanged. A real image is passed unchanged whatever the choice.
-- `dims`: (optional) the leading dimensions forming one image for the denoiser, as for
-  [`L1Wavelet`](@ref): by default the spatial dimensions the acquisition encodes, so a 2D denoiser
-  for a 2D acquisition and a 3D one for a 3D acquisition. Every dimension after them is looped over.
+- `denoiser`: a callable `denoiser(image, σ)` returning a denoised copy of `image`, `σ` being the
+  noise standard deviation to remove. It is called once per image (see `dims`).
+- `complex_handling`: required, since the right choice depends on what the denoiser expects.
+  `:magnitude` denoises the magnitude and keeps the phase, `:split` denoises the real and imaginary
+  parts separately, and `:native` passes the complex image unchanged. A real image is always passed
+  unchanged.
+- `strength`: a non-negative real; the prox at step size `γ` calls the denoiser with
+  `σ = strength * sqrt(γ)`. It plays the role of `λ`: larger values denoise more.
+- `dims`: the leading dimensions that form one image for the denoiser, as for [`L1Wavelet`](@ref):
+  by default the spatial dimensions the acquisition encodes. The remaining dimensions are looped
+  over.
 
 # Notes
-- Plug-and-play priors were introduced by Venkatakrishnan, Bouman & Wohlberg, *Plug-and-play priors for model
-  based reconstruction*, GlobalSIP 2013, and applied to MRI by, among others, Ahmad et al., *Plug-and-play
-  methods for magnetic resonance imaging*, IEEE Signal Process Mag 2020. Common choices of `denoiser` are
-  BM3D and learned denoisers (DnCNN and successors).
-- The implicit prior has no value function, so the objective reported by the solvers is `NaN` and any
-  convergence check based on the objective is meaningless. Convergence is a fixed-point property here, not a
-  descent property. Use `ISTA` or `ADMM`; `FISTA` requires its proximable term to be convex (`is_convex`
-  is deliberately `false` here, since a generic denoiser is not provably convex) and rejects it at parse
-  time, and the line-search algorithms (`PANOC`, `PANOCplus`, `ZeroFPR`) require objective values and will
-  not work either.
-- Convergence guarantees for plug-and-play require the denoiser to be non-expansive (and, for the strongest
-  results, a proximal operator of a convex function itself). Ordinary denoisers satisfy neither exactly, so
-  the iteration can in principle stall or oscillate; in practice a moderate `strength` and a bounded number
-  of iterations is what makes it work.
-- No denoiser is bundled with this package. Anything callable works, e.g.
-  `PlugAndPlay((img, σ) -> bm3d(img, σ); complex_handling = :magnitude, strength = 0.05)` with BM3D.jl,
-  or a wrapper around a neural network.
-- A soft-thresholding "denoiser" that thresholds at `σ²` has the proximal operator of
-  `L1Image(strength^2)` under `:magnitude` handling, which makes it a useful sanity check: an `ISTA`
-  reconstruction with it matches one with `L1Image(strength^2)` to rounding error, whatever the data
-  `scaling`. The two differ when task splitting rescales the terms of one slice: `strength`, a noise
-  level, is multiplied by the factor, so the threshold `strength²` by its square, while the `λ` of
-  `L1Image` is multiplied by the factor itself.
+- The objective reported by the solvers is `NaN`, so convergence checks based on it are meaningless.
+  Use `ISTA` or `ADMM`: the term is not marked convex, so `FISTA` and `POGM` reject it,
+  and the line-search algorithms (`PANOC`, `PANOCplus`, `ZeroFPR`) need objective values.
+- Convergence is guaranteed only for a non-expansive denoiser; with an ordinary one, keep `strength`
+  moderate and the number of iterations bounded.
+- No denoiser is bundled; any callable works, such as BM3D or a wrapped neural network.
+- Venkatakrishnan, Bouman & Wohlberg, *Plug-and-play priors for model based reconstruction*,
+  GlobalSIP 2013; Ahmad et al., *Plug-and-play methods for magnetic resonance imaging*,
+  IEEE Signal Process Mag 2020.
 
-# Example
+# Examples
+Under `:magnitude` handling, a soft-thresholding denoiser at `σ²` gives the proximal operator of
+`L1Image(strength^2)`, except when task splitting rescales the terms: `strength` is then multiplied
+by the scaling factor, the `λ` of `L1Image` by the same factor, not its square.
+
 ```julia
-julia> soft_threshold(img, σ) = sign.(img) .* max.(abs.(img) .- σ^2, 0);
-
-julia> reg = PlugAndPlay(soft_threshold; complex_handling = :magnitude, strength = sqrt(0.1));
+soft_threshold(img, σ) = sign.(img) .* max.(abs.(img) .- σ^2, 0)
+reg = PlugAndPlay(soft_threshold; complex_handling = :magnitude, strength = sqrt(0.1))
 ```
 """
 struct PlugAndPlay{D, T, S} <: Regularization

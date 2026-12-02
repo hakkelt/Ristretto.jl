@@ -1,25 +1,25 @@
 """
-	DataFidelity
+    DataFidelity
 
-Abstract supertype for data consistency loss terms.
+Supertype of the data terms accepted as `fidelity` by [`IterativeReconstruction`](@ref):
+[`L2Loss`](@ref), [`HardConsistency`](@ref) and [`NoFidelity`](@ref).
 """
 abstract type DataFidelity end
 
 """
-	L2Loss <: DataFidelity
+    L2Loss() <: DataFidelity
 
-Standard squared Euclidean loss: ‖𝒜x - y‖₂².
+The least-squares data term ½‖𝒜x − y‖₂², the default.
 """
 struct L2Loss <: DataFidelity end
 
 """
-	HardConsistency(; maxit = 50, tol = 1e-6) <: DataFidelity
+    HardConsistency(; maxit = 50, tol = 1e-6) <: DataFidelity
 
-Hard data consistency indicator constraint: {x | 𝒜x = y}.
-Projections onto the constraint are evaluated via `ProximalOperators.IndAffineCG` (built by `hard_consistency_prox`). When `is_AAc_diagonal(𝒜)`
-is true (single-coil Cartesian, or a `KSpaceToImage` signal model), projection is evaluated directly in closed form;
-otherwise an inner Conjugate Gradient solver with maximum iterations `maxit` and relative
-tolerance `tol` is used.
+Hard data consistency: the indicator of `{x | 𝒜x = y}`. Its projection is computed in closed form
+when `𝒜𝒜ᴴ` is diagonal (single-coil Cartesian, or a [`KSpaceToImage`](@ref) signal model), and
+otherwise by an inner conjugate-gradient solve with at most `maxit` iterations and relative
+tolerance `tol`.
 """
 Base.@kwdef struct HardConsistency{R <: Real} <: DataFidelity
     maxit::Int = 50
@@ -27,8 +27,9 @@ Base.@kwdef struct HardConsistency{R <: Real} <: DataFidelity
 end
 
 """
-	NoFidelity <: DataFidelity
+    NoFidelity() <: DataFidelity
 
-No data consistency term (e.g. for pure regularization or custom models).
+No data term: the objective is the regularization alone, so at least one regularization term is
+required.
 """
 struct NoFidelity <: DataFidelity end

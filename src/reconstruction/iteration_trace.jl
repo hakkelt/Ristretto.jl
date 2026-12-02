@@ -1,49 +1,43 @@
 """
-    IterationTrace([reduction])
+    IterationTrace(reduction = identity)
 
-Collector for [`IterativeReconstruction`](@ref)'s `on_iteration` callback: records one entry per
-solver iteration, so that a single `reconstruct` call yields both a convergence-vs-iteration and a
-convergence-vs-wall-clock curve.
-
-`reduction` is applied to the current image estimate and its result is what gets stored. The
-default, `identity`, keeps every intermediate image — convenient but `maxit` images' worth of
-memory, so for a convergence curve pass the metric instead:
-
-```julia
-trace = IterationTrace(x -> nrmse(x, reference))
-```
+Collector for the `on_iteration` callback of [`IterativeReconstruction`](@ref): records one entry
+per solver iteration, for convergence curves against iteration count and solver time. What is
+stored is `reduction(x)` of the current estimate; the default keeps every intermediate image, so
+pass a metric for long runs.
 
 # Fields
-- `iterations::Vector{Int}` — 1-based index of each recorded iteration.
-- `times::Vector{Float64}` — seconds since the solve started, from the monotonic `time_ns` clock.
-  The clock starts after the encoding operator and the operator-norm estimate are built, so it
-  times the solver and not the setup.
-- `values::Vector` — `reduction(x)` per iteration. Concretely typed after the first entry.
-- `metrics::Vector{NamedTuple}` — the algorithm-specific part of each callback payload
-  (`objective`, `primal_residual`, `residual_norm`, …); see [`IterativeReconstruction`](@ref) for
-  which algorithm supplies which.
-- `slices::Vector{String}` — the slab each entry came from, empty unless the reconstruction was
-  split into tasks.
+- `iterations::Vector{Int}`: the 1-based iteration of each entry.
+- `times::Vector{Float64}`: seconds since the solve started (monotonic clock), excluding the
+  operator build and the operator-norm estimate.
+- `values::Vector`: `reduction(x)` per entry, concretely typed once the first entry is in.
+- `metrics::Vector{NamedTuple}`: the algorithm-specific fields of each callback payload (see
+  [`IterativeReconstruction`](@ref)).
+- `slices::Vector{String}`: the slab of each entry; empty unless the reconstruction was split into
+  tasks.
 
-# Thread safety
+Entries are appended under a lock, so one trace can serve the concurrent slabs of a split
+reconstruction; the entries are then in the order the slabs reached them, so group by `slices`
+before plotting.
 
-Under task splitting the slabs solve concurrently and the callback fires from several tasks at
-once. Every entry is appended under the trace's own lock, so the vectors stay consistent, but the
-*order* of entries is then the order the tasks happened to reach them: group by `slices` before
-plotting a split run.
-
-# Example
+# Examples
 ```julia
-using Ristretto
+using Ristretto, Random
+
+Random.seed!(0)
+kspace = randn(ComplexF32, 32, 32, 4)     # (kx, ky, coil)
+smaps = randn(ComplexF32, 32, 32, 4)
+acq = AcquisitionInfo(kspace; is3D = false, sensitivity_maps = smaps)
+reference = reconstruct(acq)
 
 nrmse(x, ref) = sqrt(sum(abs2, x .- ref) / sum(abs2, ref))
-
 trace = IterationTrace(x -> nrmse(x, reference))
-x̂ = reconstruct(
-    acq, IterativeReconstruction(L1Wavelet(0.01); algorithm = FISTA(), maxit = 60, on_iteration = trace)
+reconstruct(
+    acq,
+    IterativeReconstruction(L1Image(0.01); algorithm = FISTA(), maxit = 20, on_iteration = trace),
 )
 
-trace.iterations   # 1:60
+trace.iterations   # iteration numbers
 trace.times        # seconds into the solve
 trace.values       # NRMSE at each iteration
 ```

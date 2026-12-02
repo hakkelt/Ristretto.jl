@@ -9,8 +9,8 @@
         kwargs...,
     )
 
-Computes Monte Carlo pseudo-replica noise propagation (Robson et al. 2008, MRM 60:895-907).
-Reconstructs `replicas` realizations of the k-space data, each with complex Gaussian noise of
+Estimate noise propagation through a reconstruction by Monte Carlo pseudo-replicas (Robson et al.,
+MRM 60:895-907, 2008). Reconstructs `replicas` realizations of the k-space data, each with complex Gaussian noise of
 standard deviation `noise_std` added, and returns `(; mean, std, snr, g_factor)`: the voxel-wise
 mean and standard deviation over the replicas, the SNR map `abs.(mean) ./ std`, and the g-factor
 map.
@@ -31,8 +31,21 @@ the fully sampled acquisition over that of `acq`.
 For frames holding different numbers of samples (a [`PartitionedArray`](@ref) k-space), `R` is
 counted per frame.
 
-`kwargs` are passed on to [`reconstruct`](@ref). `scaling` must be fixed (`FixedScaling()` or
-`NoScaling()`, the default here) so that the noise variance is the same for every replica.
+`kwargs` are passed on to [`reconstruct`](@ref). `scaling` must be a `FixedScaling(scale)` or
+`NoScaling()` (the default here), so that every replica is scaled the same; any other scaling
+throws an `ArgumentError`. `replicas` must be at least 2.
+
+# Examples
+
+```julia
+using Random: Xoshiro
+phantom = zeros(ComplexF32, 51, 51)
+phantom[15:37, 15:37] .= 1
+pattern = create_sampling_pattern(RegularLatticeSampling(2; center_fraction = 0.2), (32, 32))
+acq = simulate_acquisition(phantom, AcquisitionInfo(; subsampling = pattern, image_size = (32, 32)))
+result = pseudo_replica(acq; replicas = 8, noise_std = 0.01, rng = Xoshiro(1))
+result.g_factor
+```
 """
 function pseudo_replica(
         acq::AcquisitionInfo,

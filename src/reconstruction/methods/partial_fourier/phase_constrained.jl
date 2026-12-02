@@ -1,16 +1,18 @@
 """
-    PhaseConstrained <: DirectMethod
+    PhaseConstrained(; coil_combination = nothing, maxit = 25, tol = 1e-6)
 
-Phase-constrained reconstruction for partial Fourier MRI (Margosian et al. 1986).
+Phase-constrained partial Fourier reconstruction (Margosian et al. 1986): solve for a real-valued
+image, with the phase estimated from the symmetric band around the k-space center, by conjugate
+gradients on the normal equations.
 
-# Fields
-- `coil_combination`: how the coil images are combined. With `AdjointSensitivity()` (needs
-  sensitivity maps) one real image is solved for from all coils; with `RootSumSquares()` or
-  `NoCoilCombination()` each coil is solved for on its own. The default, `nothing`, resolves against
-  the acquisition: `AdjointSensitivity()` with maps, `NoCoilCombination()` without.
-- `maxit`: Maximum inner conjugate-gradient iterations (default `25`).
-- `tol`: Relative conjugate-gradient stopping threshold: the iteration stops once the residual of
-  the normal equations has fallen to `tol` times its initial norm (default `1e-6`).
+# Keywords
+- `coil_combination`: with `AdjointSensitivity()` (needs sensitivity maps) one real image is
+  solved for from all coils; with `RootSumSquares()` or `NoCoilCombination()` each coil is solved
+  for on its own. `nothing` (default) resolves to `AdjointSensitivity()` with sensitivity maps and
+  `NoCoilCombination()` without.
+- `maxit`: the maximum number of conjugate-gradient iterations.
+- `tol`: the relative stopping threshold, non-negative: the iteration stops once the residual of
+  the normal equations has fallen to `tol` times its initial norm.
 """
 struct PhaseConstrained{C <: Union{Nothing, CoilCombination}} <: DirectMethod
     coil_combination::C

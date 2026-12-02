@@ -1,16 +1,14 @@
 """
-    L1TemporalFourier(λ; time_dim=nothing)
+    L1TemporalFourier(λ; time_dim = nothing)
 
-Create a temporal Fourier regularization term with parameter `λ`. The regularization term is given by `λ‖𝓕ₜ{x}‖₁`,
-where `𝓕ₜ` is the discrete Fourier transform along the temporal dimension specified by `time_dim`. If `time_dim`
-is not provided, it will be inferred as the dimension named `:time` if `x` is a `NamedDimsArray`.
+Create the temporal Fourier sparsity regularization `λ‖𝓕ₜx‖₁`, where `𝓕ₜ` is the discrete Fourier
+transform along `time_dim`.
 
 # Arguments
-- `λ`: Regularization parameter, can be a scalar or an array of the same size as `x`. An array
-  `λ` covers the whole image, so the reconstruction is then not split into tasks over batch
-  dimensions.
-- `time_dim`: (optional) Dimension along which to apply the Fourier transform. Can be an `Integer` (1-based index)
-or a `Symbol` (dimension name). If not provided, it will be inferred as the dimension named `:time` if `x` is a `NamedDimsArray`.
+- `λ`: a non-negative scalar, or an array of the size of the image. An array `λ` covers the whole
+  image, so the reconstruction is not split into tasks over batch dimensions.
+- `time_dim`: the temporal dimension, an `Integer` index or a `Symbol` name. By default the
+  dimension named `:time` of a named image.
 """
 struct L1TemporalFourier{T, D} <: Regularization
     λ::T

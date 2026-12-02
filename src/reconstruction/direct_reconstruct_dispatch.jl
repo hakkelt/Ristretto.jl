@@ -313,22 +313,16 @@ function check_applicable(method::Union{GRAPPA, SPIRiT, Homodyne, POCS, PhaseCon
 end
 
 """
-    _direct_reconstruct_coil_combined(acq_data, method::DirectReconstruction, 𝒜)
+    _direct_reconstruct_coil_combined(acq_data, method::DirectReconstruction, 𝒜; threaded = true)
 
-`DirectReconstruction`'s own coil combination: `𝒜' * kspace_data` bakes in `AdjointSensitivity`
-combination whenever sensitivity maps are present (via `_compose_with_sensitivity`) and cannot
-express `RootSumSquares` or `NoCoilCombination`, so those are dispatched explicitly here, the same
-way the shared `_kspace_to_image` helper (used by GRAPPA/SPIRiT/`KSpaceToImage`) does -- but from a
-freshly-built sensitivity-free encoding operator rather than assuming `kspace_data` is already a
-complete (zero-filled) grid, since `DirectReconstruction` also runs on subsampled data. The
-non-Cartesian method below does the same from the gridding adjoint.
+`DirectReconstruction`'s coil combination. `𝒜' * kspace_data` combines with `AdjointSensitivity`
+whenever sensitivity maps are present, so `RootSumSquares` and `NoCoilCombination` are computed from
+a sensitivity-free encoding operator built here, as `_kspace_to_image` does for GRAPPA, SPIRiT and
+`KSpaceToImage`, but from the operator's adjoint rather than a complete grid, since the data may be
+subsampled. The non-Cartesian method does the same with the gridding adjoint.
 
-`AdjointSensitivity` is `𝒜'` itself and reuses the operator it is handed. Rebuilding a
-sensitivity-free operator for it gives the same image bit for bit, but costs a second operator
-build per slice. In a task-split reconstruction (12 slices, 30 cine frames) those builds made up
-half of all allocations, and at 8-16 threads the slices spent 30-70 % of the time in GC.
-Measured on the torso cine adjoint (EPYC 7763), reusing `𝒜'` took 47.6 → 27.4 ms at 1 thread
-and 55.0 → 11.6 ms at 16.
+`AdjointSensitivity` is `𝒜'` itself and reuses the operator it is handed: a second operator build
+per slice gives the same image and, in a split reconstruction, dominates the allocations.
 """
 function _direct_reconstruct_coil_combined(
         acq_data::CartesianAcquisitionInfo, method::DirectReconstruction, 𝒜; threaded::Bool = true,

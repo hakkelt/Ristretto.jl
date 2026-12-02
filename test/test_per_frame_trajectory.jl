@@ -121,7 +121,7 @@ end
 
 @testitem "Per-frame trajectory: simulation, DCF and reconstruction" tags = [:acquisition, :nfft, :reconstruction, :density_compensation, :per_frame] setup = [PerFrameTrajectory] begin
     using Ristretto
-    using Ristretto: NonCartesianAcquisitionInfo, compute_dcf
+    using Ristretto: NonCartesianAcquisitionInfo
     using NamedDims
 
     n, ns, nsp, nc, nt = 32, 64, 24, 4, 6
@@ -151,7 +151,7 @@ end
     # One set of density weights per frame, each from that frame's samples alone.
     acqd = density_compensation(acq)
     @test size(acqd.dcf) == (ns, nsp, nt)
-    @test parent(acqd.dcf)[:, :, 2] ≈ compute_dcf(traj[:, :, :, 2], (n, n), PipeMenonDCF())
+    @test parent(acqd.dcf)[:, :, 2] ≈ density_compensation(PipeMenonDCF(), traj[:, :, :, 2], (n, n))
 
     xg = reconstruct(acqd, DirectReconstruction(); verbosity = Silent())
     @test dimnames(xg) == (:x, :y, :time)

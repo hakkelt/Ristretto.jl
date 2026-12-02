@@ -125,6 +125,48 @@ end
     end
 end
 
+@testitem "image-unit quantities follow the data scale" tags = [:regularization, :reconstruction, :task_splitting] begin
+    using Ristretto: scale_regularization, _to_solver_units
+    using LinearAlgebra, Random
+
+    @testset "conversion" begin
+        x_ref = rand(4, 4)
+        @test _to_solver_units(ReferencePrior(0.1, x_ref), 4.0).reference ≈ x_ref ./ 4
+        @test scale_regularization(ReferencePrior(0.1, x_ref), 2.0).reference == x_ref
+        box = _to_solver_units(BoxConstraint(1.0, 2.0), 4.0)
+        @test (box.lower, box.upper) == (0.25, 0.5)
+        @test scale_regularization(BoxConstraint(1.0, 2.0), 3.0).upper == 2.0
+        @test _to_solver_units(EdgePreservingRoughness(0.1; δ = 2.0), 4.0).δ == 0.5
+        @test scale_regularization(EdgePreservingRoughness(0.1; δ = 2.0), 3.0).δ == 2.0
+        @test _to_solver_units(L1Image(0.1), 4.0).λ == 0.1
+        c = _to_solver_units(Component(:a, ReferencePrior(0.1, x_ref)), 2.0)
+        @test only(c.regularizations).reference ≈ x_ref ./ 2
+    end
+
+    Random.seed!(1)
+    n, nc = 16, 3
+    smaps = randn(ComplexF64, n, n, nc)
+    config = ReconstructionConfig(; scaling = QuantileScaling(), verbosity = Silent())
+
+    @testset "ReferencePrior" begin
+        acq = AcquisitionInfo(randn(ComplexF64, n, n, nc); sensitivity_maps = smaps, is3D = false)
+        x_ref = 1.0e3 .* randn(ComplexF64, n, n)
+        method = IterativeReconstruction(ReferencePrior(1.0e6, x_ref); algorithm = ADMM(), maxit = 30)
+        @test Array(reconstruct(acq, method; config)) ≈ x_ref rtol = 1.0e-6
+    end
+
+    @testset "BoxConstraint, split = $split" for split in (false, true)
+        ksp = NamedDimsArray{(:kx, :ky, :coil, :slice)}(randn(ComplexF64, n, n, nc, 2))
+        maps = NamedDimsArray{(:x, :y, :coil)}(smaps)
+        acq = AcquisitionInfo(ksp; sensitivity_maps = maps)
+        method = IterativeReconstruction(
+            BoxConstraint(0.0, 0.01; complex_handling = :real), L1Image(1.0e-3); algorithm = ADMM(), maxit = 20,
+        )
+        img = reconstruct(acq, method; config = ReconstructionConfig(config; disable_task_splitting = !split))
+        @test maximum(real, Array(img)) ≈ 0.01 rtol = 1.0e-3
+    end
+end
+
 @testitem "Low-rank operator on a named image with batch dimensions" tags = [:regularization, :low_rank] setup = [RegTestSetup] begin
     x = NamedDimsArray{(:x, :y, :time, :echo)}(rand(ComplexF32, 4, 4, 5, 2))
     op = get_operator(LowRank(0.1; time_dim = :time), x; threaded = false)

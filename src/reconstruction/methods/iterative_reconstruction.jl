@@ -1,88 +1,71 @@
 """
-	IterativeReconstruction{R, A, F<:DataFidelity, M, C} <: IterativeMethod
+    IterativeReconstruction(regs...; algorithm = DEFAULT_ALGORITHMS, fidelity = L2Loss(),
+                            signal_model = nothing, exact_opnorm = false, maxit = 100,
+                            reltol = 1e-4, on_iteration = nothing)
+    IterativeReconstruction(; regularization = (), kwargs...)
 
-Configures an iterative reconstruction problem with regularization terms, solver algorithms,
-data fidelity, and signal modeling options.
+Reconstruct by solving an optimization problem, by default ½‖𝒜x − y‖² + R(x), with a proximal
+or Krylov algorithm.
 
-# Fields
-- `regularization::R`: Tuple of regularization terms (`Regularization` or `Component`).
-- `algorithm::A`: Solver algorithm or tuple of candidate algorithms.
-- `fidelity::F`: Data fidelity term (default `L2Loss()`).
-- `signal_model`: [`SignalModel`](@ref) mapping the optimization variable to the image (default `nothing`);
-  e.g. `TemporalBasis` for subspace reconstruction or `KSpaceToImage` for a k-space-domain solve.
-- `exact_opnorm::Bool`: Compute `‖𝒜‖` with a fully converged iteration (`opnorm`) rather than with
-  `AbstractOperators.estimate_opnorm` (default `false`). That iteration converges from below
-  and stops short, so the result is a slight *under*-estimate and `Lf` comes out slightly too
-  small, the unsafe direction for a step size; FISTA and POGM therefore keep their secant
-  safeguard (`lipschitz_safeguard`), which shortens a step that turns out too long, unless the
-  operator's norm has a closed form. The default estimate errs upwards instead. Use this when the
-  number itself is wanted, not to make a step size safer.
+# Arguments
+- `regs`: regularization terms, or [`Component`](@ref)s for an image decomposition; mixing the two
+  throws an `ArgumentError`. With none, the problem is unregularized least squares (CG-SENSE).
 
-`𝒜` is left at its natural norm and `Lf = n‖𝒜‖²` is passed to the algorithm instead, so the problem
-solved is `½‖𝒜x - y‖² + R(x)`: `λ` weights the regularizer in the data's own units and the result
-comes back in them. See "Operator norm, step size and λ" in `docs/src/high-level/methods.md`.
-The estimate is skipped when nothing would read it: a pure unregularized CG/CGNR solve, ADMM, and
-an algorithm that already carries its step constant (`FISTA(; Lf)`, `POGM(; Lf)`,
-`DouglasRachford(; gamma)`, `VuCondat(; beta_f)`), which is how to reuse a known `‖𝒜‖`.
-- `maxit::Union{Nothing, Int}`: Maximum solver iterations (default `100`). An `algorithm` constructed
-  with its own `maxit` (`algorithm = FISTA(maxit = 500)`) runs that many instead, and setting
-  `maxit` on both throws an `ArgumentError`. `nothing` defers to the `algorithm`'s `maxit`, its
-  own default included.
-- `reltol::Union{Nothing, Float64}`: Stopping tolerance (default `1e-4`), **relative** — hence the
-  name: the absolute threshold handed to the solver is `max(10*eps, reltol * maximum(abs, x₀))`,
-  where `x₀` is the initial guess. `ProximalAlgorithms`' own `tol` is absolute, which is why this
-  one is not called `tol`. An `algorithm` constructed with its own `tol` (or `stop`) stops by that
-  criterion instead, and setting `reltol` as well throws an `ArgumentError`. `0` disables the
-  tolerance test (CG and CGNR still stop at an exact solution, where their recurrence would
-  divide by a zero residual) and `nothing` defers to the `algorithm`'s own stopping criterion.
+# Keywords
+- `algorithm`: a solver (`FISTA()`, `POGM()`, `ADMM()`, `CG()`, …) or a tuple of candidates, of
+  which the first the problem parses into runs. The default is
+  `(CG(), CGNR(), LBFGS(), POGM(), ADMM(), DouglasRachford())`.
+- `fidelity`: [`L2Loss`](@ref) (default), [`HardConsistency`](@ref) or [`NoFidelity`](@ref).
+- `signal_model`: a [`SignalModel`](@ref) mapping the optimization variable to the image, such as
+  [`TemporalBasis`](@ref) or [`KSpaceToImage`](@ref); `nothing` (default) optimizes the image.
+- `exact_opnorm`: compute `‖𝒜‖` with a converged iteration instead of the default upper estimate.
+  The converged value is a slight underestimate; use it when the number itself is wanted.
+- `maxit`: iteration limit (default `100`); `nothing` uses the algorithm's own.
+- `reltol`: relative stopping tolerance (default `1e-4`): the solver's absolute tolerance is
+  `max(10*eps, reltol * maximum(abs, x₀))`, with `x₀` the initial guess. `0` disables the test;
+  `nothing` uses the algorithm's own criterion.
+- `on_iteration`: `nothing` (default) or a callback `f(info)` called once per iteration (see below).
 
-- `on_iteration::C`: `nothing` (default) or a callback invoked once per solver iteration; see
-  "Observing the iterations" below.
+An algorithm constructed with its own `maxit` or `tol` (`FISTA(maxit = 500)`) runs by it; setting
+the same limit on the method too throws an `ArgumentError`. A `LocallyLowRank` or
+`MultiScaleLowRank` term with `shift = :random` cannot be solved by `POGM`, which the default tuple
+contains: pass another `algorithm` or `shift`.
 
-`maxit` and `reltol` are keyword-only on every constructor; regularization terms are the only
-positional arguments.
+Step constants (`Lf`, Douglas–Rachford's `gamma`, `VuCondat`'s `beta_f`) are filled in from an
+estimate of `‖𝒜‖` unless set on the algorithm, and `ADMM` runs with `cg_maxit = 10` unless given;
+see "Operator norm, step size and λ" in the manual's Reconstruction Methods page.
 
 # Observing the iterations
-
-`on_iteration = f` makes the solver call `f(info)` once per iteration, with a single `NamedTuple`
-carrying at least
-
-- `iteration::Int` — 1-based count of completed iterations,
-- `x` — the current image estimate, already inverse-scaled and re-wrapped as a `NamedDimsArray`
-  (or a `ReconImage` holding the components on the `Component` path), i.e. in the same units and shape as the value
-  `reconstruct` will return,
-- `elapsed_ns::UInt64` — nanoseconds since the solve started, from the monotonic `time_ns` clock,
-- `slice::String` — present only when the reconstruction was split into tasks, naming the slab.
-
-Algorithm-dependent fields are present only where the algorithm actually computes them, and are
-*absent* rather than `nothing` when it does not:
+`f(info)` receives a `NamedTuple` with `iteration::Int` (1-based), `x` (the current estimate in the
+units and shape `reconstruct` returns), `elapsed_ns::UInt64` (since the solve started) and, under
+task splitting, `slice::String`; plus the fields the algorithm computes, absent where it does not:
 
 | algorithm | extra fields |
 |---|---|
-| `POGM` / `FISTA` / `ISTA` (forward-backward) | `objective`, `smooth_value`, `nonsmooth_value`, `stepsize`, `fixed_point_residual` |
+| `POGM` / `FISTA` / `ISTA` | `objective`, `smooth_value`, `nonsmooth_value`, `stepsize`, `fixed_point_residual` |
 | `DouglasRachford` | `objective`, `smooth_value`, `nonsmooth_value`, `fixed_point_residual` |
 | `ADMM` | `primal_residual`, `dual_residual`, `iterate_change` |
 | `CG` / `CGNR` | `residual_norm` |
 | `ChambollePock` | `primal_change`, `dual_change` (`‖x - x⁻‖∞`, `‖y - y⁻‖∞`) |
 | `NCG` / `LBFGS` | `objective`, `stepsize`, `gradient_norm` |
 
-For the forward-backward family, `smooth_value` (and with it `objective`) is evaluated from the
-residual at the solver's current point, at the cost of one more application of the encoding
-operator per iteration; the value the solver itself carries is not reliable in Float32 near the
-solution.
+`smooth_value` costs one more application of `𝒜` per iteration. Split tasks may call `f`
+concurrently, so it must be thread-safe; [`IterationTrace`](@ref) is.
 
-Use [`IterationTrace`](@ref) rather than writing a collector by hand. The callback fires from the
-solver task, so under task splitting several slabs may call it concurrently — `IterationTrace`
-takes a lock; a hand-written callback must be thread-safe itself.
-
-When `on_iteration === nothing` nothing is installed in the solver loop at all: the hook is
-dispatched away at compile time, so an unobserved reconstruction pays neither a branch nor an
-allocation for this feature.
-
+# Examples
 ```julia
-trace = IterationTrace(x -> nrmse(x, reference))
-reconstruct(acq, IterativeReconstruction(L1Wavelet(0.01); maxit = 60, on_iteration = trace))
-trace.iterations, trace.times, trace.values  # for an NRMSE-vs-iteration / -vs-time plot
+using Ristretto
+
+# ℓ₁ penalty solved by FISTA, with its own iteration limit and tolerance
+method = IterativeReconstruction(L1Wavelet(2.0f-3); algorithm = FISTA(), maxit = 50, reltol = 1.0e-5)
+
+# Two penalties; the algorithm is chosen from the default tuple
+method = IterativeReconstruction(L1Wavelet(2.0f-3), TotalVariation(1.0f-3); maxit = 50)
+
+# Image decomposition: one variable per component, the image is their sum
+method = IterativeReconstruction(
+    Component(:smooth, L2Image(0.01)), Component(:sparse, L1Image(0.05)); maxit = 30,
+)
 ```
 """
 struct IterativeReconstruction{R <: Tuple, A, F <: DataFidelity, M <: Union{Nothing, SignalModel}, C} <: IterativeMethod

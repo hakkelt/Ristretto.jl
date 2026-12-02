@@ -1,31 +1,22 @@
 """
-	SecondOrderTotalVariation(λ; dims = nothing)
+    SecondOrderTotalVariation(λ; dims = nothing)
 
-Create a second-order Total Variation regularization term with parameter `λ`: `λ‖∇²x‖_{2,1}`, the sum
-over voxels of the Euclidean norm of the second derivatives along the spatial dimensions, obtained by
-applying the finite-difference gradient twice. A 2D term has four of them,
-`λ ∑_voxels ‖(∂ₓₓx, ∂ₓᵧx, ∂ᵧₓx, ∂ᵧᵧx)‖₂`, and a 3D term nine.
+Create the second-order total variation `λ‖∇²x‖₂,₁`: the sum over voxels of the Euclidean norm of all
+second finite differences along the spatial dimensions, four in 2D
+(`∂ₓₓx, ∂ₓᵧx, ∂ᵧₓx, ∂ᵧᵧx`) and nine in 3D.
 
 # Arguments
-- `λ`: Regularization parameter, must be a scalar.
-- `dims`: the dimensions the term acts on, as for [`L1Wavelet`](@ref): by default the spatial dimensions
-  the acquisition encodes.
+- `λ`: a non-negative scalar.
+- `dims`: the dimensions the term acts on, as for [`L1Wavelet`](@ref): by default the spatial
+  dimensions the acquisition encodes. The other dimensions are regularized independently.
 
 # Notes
-- First-order TV ([`TotalVariation`](@ref)) penalizes any deviation from a *piecewise constant* image and
-  therefore produces staircasing on smooth intensity ramps — a well known artifact on, e.g., coil-shading or
-  slow tissue transitions. Second-order TV penalizes deviations from a *piecewise linear* image instead, so
-  ramps cost nothing and staircasing disappears; the price is that genuine edges are blurred more than by
-  first-order TV, because a jump is now penalized through its (large) second derivative.
-- In practice second-order TV is rarely used alone. Combining it with first-order TV, either as a plain sum
-  or as the infimal convolution of the two (see the *Infimal convolution TV* section of the regularization
-  documentation), keeps the edge preservation of first-order TV and the ramp fidelity of the second-order
-  term; that combination is also the motivation behind [total generalized variation](@ref
-  TotalGeneralizedVariation). See Chambolle & Lions, *Image recovery via total variation minimization and
-  related problems*, Numer Math 1997, and Bredies, Kunisch & Pock, *Total generalized variation*,
-  SIAM J Imaging Sci 2010.
-- Dimensions beyond the spatial ones are treated as batch dimensions: each 2D slice or 3D volume is
-  regularized independently.
+- It favors piecewise-linear images: ramps cost nothing, so there is no staircasing, but edges are
+  blurred more than by [`TotalVariation`](@ref). It is usually combined with first-order TV, as a sum
+  or an infimal convolution (see the regularization documentation), or replaced by
+  [`TotalGeneralizedVariation`](@ref).
+- Chambolle & Lions, *Image recovery via total variation minimization and related problems*,
+  Numer Math 1997.
 """
 struct SecondOrderTotalVariation{T, D} <: Regularization
     λ::T
@@ -68,11 +59,10 @@ function _sotv_operator(::Val{N}, x::AbstractArray; threaded::Bool = true) where
 end
 
 """
-	get_operator(reg::SecondOrderTotalVariation, x; threaded=true)
+    get_operator(reg::SecondOrderTotalVariation, x; threaded = true)
 
-Return the operator computing all second derivatives of `x`. The gradient operator is applied twice: the
-first application appends a direction axis, and the second is batched over that axis (and over any
-non-spatial dimension of `x`), so the result carries two direction axes as its two trailing dimensions.
+Return the operator computing all second finite differences of `x`: the gradient applied twice, the
+second time batched over the direction axis of the first, so the codomain ends in two direction axes.
 """
 function get_operator(reg::SecondOrderTotalVariation, x::AbstractArray; threaded::Bool = true)
     N = _spatial_ndims(reg, dims_of(x))

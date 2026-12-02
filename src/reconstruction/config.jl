@@ -1,54 +1,46 @@
 """
-    ReconstructionConfig(; kwargs...)
+    ReconstructionConfig(; scaling = QuantileScaling(), verbosity = Silent(),
+                         threaded = Threads.nthreads() > 1, task_executor = nothing,
+                         disable_inverse_scale_output = false, disable_task_splitting = nothing)
+    ReconstructionConfig(config::ReconstructionConfig; kwargs...)
 
-Method-independent run settings for `reconstruct`: scaling, output, threading and
-automatic task splitting.
+Run settings of [`reconstruct`](@ref) that leave the problem unchanged. The second form copies
+`config` with the given fields replaced. Given to the second form or to `reconstruct`, a parameter
+of the method (`maxit`, `reltol`, `algorithm`, `on_iteration`) throws an `ArgumentError` that says
+where it belongs, as does any unknown keyword.
 
-Anything that only a particular method can act on — iteration counts, tolerances, the solver
-algorithm — belongs on that method's constructor instead, not here. `ReconstructionConfig` rejects such
-keywords rather than silently ignoring them.
-
-Fields (with defaults):
-- `scaling::Scaling = QuantileScaling()` — scaling applied to operators/data (see also `NoScaling`,
-  `BartScaling`, `MaxScaling`, `StdScaling`, `NoiseLevelScaling`, `MeasurementBasedScaling`,
-  `KSpaceNormScaling`, `SystemMatrixBasedScaling`, `FixedScaling`)
-- `verbosity::Verbosity = Silent()` — output mode: `Silent()`, `ProgressBar()` or `Verbose()`
-- `threaded::Bool = (Threads.nthreads() > 1)` — enable threaded execution when available. A
-  reconstruction whose k-space is in device (GPU) memory never threads: the device kernels are
-  the parallelism.
-- `task_executor::Union{Nothing,ReconstructionExecutor} = nothing` — override executor for task
-  splitting. `MultiThreadingExecutor` is rejected for a device reconstruction.
-- `disable_inverse_scale_output::Bool = false` — skip rescaling the final output
-- `disable_task_splitting::Union{Nothing,Bool} = nothing` — disable automatic task splitting.
-  `nothing` picks the default for where the k-space lives: splitting on the host,
+# Keywords
+- `scaling`: the rule that picks the factor the data are divided by before an iterative solve:
+  [`QuantileScaling`](@ref) (default), [`NoScaling`](@ref), [`BartScaling`](@ref),
+  [`MaxScaling`](@ref), [`StdScaling`](@ref), [`NoiseLevelScaling`](@ref),
+  [`MeasurementBasedScaling`](@ref), [`KSpaceNormScaling`](@ref),
+  [`SystemMatrixBasedScaling`](@ref) or [`FixedScaling`](@ref).
+- `verbosity`: [`Silent`](@ref) (default), [`ProgressBar`](@ref) or [`Verbose`](@ref), or one of
+  the symbols `:silent`, `:progress`, `:verbose`.
+- `threaded`: let the reconstruction use Julia's threads. Always off when the k-space is in device
+  memory.
+- `task_executor`: how the tasks of a split reconstruction run, `SequentialExecutor()` or
+  `MultiThreadingExecutor()`; `nothing` chooses per reconstruction. `MultiThreadingExecutor()`
+  throws for k-space in device memory.
+- `disable_inverse_scale_output`: return the image in the scaled units of the solve.
+- `disable_task_splitting`: `true` solves the acquisition as one problem. `nothing` splits on the
+  host, except a non-Cartesian acquisition reconstructed without regularization, and follows
   [`DEVICE_DISABLES_TASK_SPLITTING`](@ref) on a device.
-- `slice_id::Union{Nothing, String} = nothing` — set by the task-splitting machinery to name the
-  slab currently being solved, and surfaced to an `on_iteration` callback as its `slice` field.
-  Not meant to be passed by hand.
+- `slice_id`: set by task splitting to name the slab being solved (the `slice` field of an
+  `on_iteration` payload); not meant to be passed.
 
-`verbosity` also accepts the symbols `:verbose`, `:progress` and `:silent`, which are normalized
-to the corresponding [`Verbosity`](@ref) via `as_verbosity`.
-
-Constructors:
-- `ReconstructionConfig(; kwargs...)` — build from defaults, override selected fields
-- `ReconstructionConfig(config::ReconstructionConfig; kwargs...)` — extend an existing config overriding selected fields
-
-Examples
+# Examples
 ```julia
-using Ristretto
+using Ristretto, Random
 
-# Default config
-conf = ReconstructionConfig()
+Random.seed!(0)
+kspace = randn(ComplexF32, 32, 32, 4)     # (kx, ky, coil)
+smaps = randn(ComplexF32, 32, 32, 4)
+acq = AcquisitionInfo(kspace; is3D = false, sensitivity_maps = smaps)
 
-# A reconstruction is silent by default; ask for a progress bar or the textual log
-conf = ReconstructionConfig(; verbosity = ProgressBar())
-conf = ReconstructionConfig(; verbosity = Verbose())
-
-# Extend an existing config
-conf2 = ReconstructionConfig(conf; disable_task_splitting = true)
-
-# Iteration control belongs to the method, not the config
-x̂ = reconstruct(acq, IterativeReconstruction(reg; maxit = 50, reltol = 1e-6); config = conf2)
+config = ReconstructionConfig(; verbosity = ProgressBar())
+config = ReconstructionConfig(config; disable_task_splitting = true, verbosity = :silent)
+img = reconstruct(acq, IterativeReconstruction(L1Wavelet(2.0f-3), TotalVariation(1.0f-3); maxit = 20); config)
 ```
 """
 struct ReconstructionConfig
@@ -105,13 +97,13 @@ launches, operator build and scaling pass.
 const DEVICE_DISABLES_TASK_SPLITTING = true
 
 """
-    resolve_config(config, acq_data) -> ReconstructionConfig
+    resolve_config(config, acq_data, method) -> ReconstructionConfig
 
-`config` with the settings that depend on the acquisition and the method made concrete: on a
-device `threaded` is off and `disable_task_splitting = nothing` becomes
-[`DEVICE_DISABLES_TASK_SPLITTING`](@ref); on the host `nothing` becomes `false`, except for a
-non-Cartesian acquisition reconstructed without regularization (see
-[`_splitting_buys_nothing`](@ref)).
+Return `config` with the settings that depend on the acquisition and the method made concrete: on
+a device `threaded` is off and `disable_task_splitting = nothing` becomes
+[`DEVICE_DISABLES_TASK_SPLITTING`](@ref); on the host `nothing` becomes `false`, except where
+splitting would only repeat work (`_splitting_buys_nothing`). Throws an `ArgumentError` for a
+`MultiThreadingExecutor` on device data.
 """
 function resolve_config(config::ReconstructionConfig, acq_data, method)
     device = _is_device(acq_data)
@@ -138,12 +130,11 @@ _task_splitting_disabled(config::ReconstructionConfig, acq_data, method) = somet
 """
     _splitting_buys_nothing(acq_data, method) -> Bool
 
-Whether splitting `acq_data` into slices would only repeat work. Solved whole, a non-Cartesian
-batch builds its trajectory's NFFT plans and the Toeplitz kernel of its normal operator once;
-split, every slice builds them again. That pays only where splitting changes the solution, through
-the per-slice λ compensation of a regularized reconstruction: split, a gridding reconstruction ran
-1.25-2.2x and an unregularized CG-SENSE 1.8-2.9x slower on the 8-slice radial benchmark case
-(1-16 threads), while the regularized primal-dual and POGM solves ran faster.
+Whether splitting `acq_data` into slices would only repeat work. A non-Cartesian batch solved
+whole builds its NFFT plans and the Toeplitz kernel of its normal operator once, and once per
+slice when split. Splitting changes the solution only through the per-slice λ compensation of a
+regularized reconstruction, so it is skipped for non-Cartesian direct and unregularized
+reconstructions.
 """
 _splitting_buys_nothing(acq_data, method) = false
 _splitting_buys_nothing(::NonCartesianAcquisitionInfo, method::IterativeReconstruction) = isempty(method.regularization)

@@ -1,68 +1,39 @@
 """
     CHAMBOLLE_POCK_DATA_STEP
 
-The dual step of the data block of a `ChambollePock` reconstruction, in units of the inverse
-curvature of the data term, per unit density-compensation weight (see
+The dual step of the data block of a preconditioned `ChambollePock` reconstruction, in units of the
+inverse curvature of the data term per unit density-compensation weight (see
 [`_ChambollePockPreconditioner`](@ref)). With the product of the steps fixed, it sets their ratio.
 
-The best value depends on the regularization weight λ. The regularization block's dual is bounded
-by λ, so a weaker penalty wants a smaller data step and a stronger one a larger step. Measured on
-every benchmark case with a PDHG row (2D 1- and 8-coil, multislice and 3D Cartesian, 2D and
-multislice radial with `TotalVariation`/`AnisotropicTotalVariation`; Cartesian cine with
-`TemporalTotalVariation`), at a tenth, one and ten times each case's calibrated λ, distance after
-200 iterations to a 1500-iteration solution:
-
-| λ | best | 0.3 | 1 |
-|---|---|---|---|
-| 10× | 1, 2-4× closer than 0.3 | slower; NRMSE to the truth within 1e-3 of the best | best |
-| 1× | 1, 1.3-4× closer than 0.3 | NRMSE to the truth within 1e-3 of the best | best |
-| 0.1× | 0.1 | close on most cases; NRMSE 0.043 against 0.008 on the cine, 0.021 against 0.016 on 2D TV | fails: NRMSE 0.09-0.24 against 0.008-0.035 |
-
-0.3 is the one value that does not fail at any of these weights: too large a step stalls the
-solve, too small a step only slows it. The calibrated λ itself differs some twentyfold between the
-radial and the Cartesian cases, so the crossover follows λ relative to the scale of each problem,
-not λ itself, and no rule of λ alone picks the step. For a weak penalty pass smaller steps, for a
-strong one larger: give `ChambollePock` its own `tau` and `sigma`, or `ratio`, and the
-preconditioning is not applied.
+The best value grows with the regularization weight λ relative to the problem's scale: too large a
+step stalls the solve, too small a step only slows it. 0.3 converges for λ from a tenth to ten
+times a well-chosen weight, where 1 fails for the weak penalties. For a much weaker or stronger
+penalty give `ChambollePock` its own `tau` and `sigma`, or `ratio`; the preconditioning is then
+not applied.
 """
 const CHAMBOLLE_POCK_DATA_STEP = 0.3
 
 """
     _ChambollePockPreconditioner
 
-The block-diagonal preconditioning (Pock & Chambolle, ICCV 2011) a `ChambollePock`
-reconstruction runs with when its step sizes are left to `reconstruct`.
+The block-diagonal preconditioning (Pock & Chambolle, ICCV 2011) of a `ChambollePock`
+reconstruction whose step sizes are left to `reconstruct`.
 
-Chambolle-Pock stacks every term into ``h(Kx)`` with ``K = [𝒜; D₁; …]``. One scalar dual step for
-all blocks lets the largest-norm block, ``𝒜``, dictate it: the data dual then barely moves, and a
-non-Cartesian ``𝒜'𝒜``, whose spectrum spans the sampling density, converges slowest of all. Two
-changes fix that without touching the objective:
+Chambolle-Pock stacks every term into ``h(Kx)`` with ``K = [𝒜; D₁; …]``, and one scalar dual step
+for all blocks lets the largest-norm block, ``𝒜``, dictate it, so the data dual barely moves. Two
+changes balance the blocks without changing the objective:
 
-- the data term is written as ``½‖W^{-1/2}(c W^{1/2}𝒜x - c W^{1/2}y)/c‖²`` — the same function of
-  ``x`` — with ``W`` the density-compensation weights (normalised to a largest weight of 1; all ones
-  on a Cartesian grid) and ``c = ‖[D₁; …]‖ / ‖W^{1/2}𝒜‖``, so the data block of ``K`` has the norm of
+- the data term is written as ``½‖W^{-1/2}(c W^{1/2}𝒜x - c W^{1/2}y)/c‖²``, the same function of
+  ``x``, with ``W`` the density-compensation weights (scaled to a largest weight of 1; all ones on
+  a Cartesian grid) and ``c = ‖[D₁; …]‖ / ‖W^{1/2}𝒜‖``, so the data block of ``K`` has the norm of
   the regularization blocks and its dual step, in the units of the original data term, is
   ``σ c² W`` per sample;
 - the steps are ``σ = a‖W^{1/2}𝒜‖² / ‖D‖²`` and ``τ = 0.99 / (2a‖W^{1/2}𝒜‖²)``, so the data block
   takes the per-sample dual step ``a W`` and the step budget ``τσ‖K‖² < 1`` is split evenly between
   the data and the regularization blocks.
 
-`a` is [`CHAMBOLLE_POCK_DATA_STEP`](@ref). Against Vũ-Condat on the two 2D 8-coil cases
-(anisotropic TV, default λ; NRMSE after 25 / 50 / 200 iterations):
-
-| | radial | Cartesian |
-|---|---|---|
-| Vũ-Condat | 0.32 / 0.23 / 0.070 | 0.40 / 0.36 / 0.150 |
-| Chambolle-Pock, preconditioned | 0.028 / 0.0165 / 0.0163 | 0.083 / 0.072 / 0.067 |
-
-On radial data an iteration costs about three Vũ-Condat iterations — the data block applies the
-NFFT and its adjoint where Vũ-Condat applies the Toeplitz normal operator — and the setup (density
-compensation when the acquisition carries none, `AbstractOperators.estimate_opnorm` of
-``W^{1/2}𝒜``) about 0.4 s on that case; 50 iterations reached in 1.2 s what 200 Vũ-Condat
-iterations (1.1 s) did not.
-
-`steps` is filled in by `_build_model`, which is where the regularization
-operators first exist.
+`a` is [`CHAMBOLLE_POCK_DATA_STEP`](@ref). `steps` is filled in by `_build_model`, where the
+regularization operators first exist.
 """
 mutable struct _ChambollePockPreconditioner{W}
     const weights::W

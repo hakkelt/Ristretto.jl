@@ -10,7 +10,9 @@ shift by `f` times the axis length in voxels, `f * N` for an axis of `N` voxels.
 rounded, so `0.5FOV` moves an odd axis by a whole number of voxels and a half, by Fourier
 interpolation, and `0.2FOV` or `FOV / 3` works on any axis.
 
+# Examples
 ```julia
+acq = AcquisitionInfo(NamedDimsArray{(:kx, :ky, :coil)}(rand(ComplexF32, 32, 32, 4)))
 shift_fov(acq, (0, 0.5FOV))       # half the field of view along y
 shift_fov(acq, (-0.25FOV, 3))     # a quarter back along x, three voxels along y
 ```
@@ -51,41 +53,35 @@ for 3D, `z`). An entry is a number of voxels, fractions allowed, or a multiple o
 A positive entry moves the image content toward higher indices.
 
 The k-space samples are multiplied by the phase ramp ``\exp(-2\pi i\, k \cdot \Delta)``, ``k`` in
-cycles per voxel and ``\Delta`` in voxels: the grid frequencies of a Cartesian acquisition, the trajectory of a non-Cartesian one, each frame of a
-[`PartitionedArray`](@ref) from its own trajectory or sampling pattern. The encoding operator is
-unchanged.
+cycles per voxel and ``\Delta`` in voxels, each frame of a [`PartitionedArray`](@ref) with its own
+trajectory or sampling pattern. The encoding operator, trajectory, density compensation and sampling
+pattern are unchanged. On a Cartesian grid the translation is circular: content leaving one side of
+the field of view comes back on the other. Non-Cartesian content moved across the edge leaves the
+field of view.
 
-- On a Cartesian grid the translation is circular: for whole voxels the reconstruction of the
-  result is `circshift(image, shift)` of the reconstruction of `acq`, and content leaving one
-  side of the field of view comes back on the other.
-- Non-Cartesian samples off the grid are translated without wrapping: content moved across the edge
-  of the field of view leaves it. The result agrees with the circular one as long as the object
-  stays inside the field of view.
-
-Sensitivity maps are translated with the image, by `circshift` for whole voxels and Fourier
+Sensitivity maps are translated with the image, by `circshift` for whole voxels and by Fourier
 interpolation otherwise. The interpolation rings at sharp edges, such as those of masked ESPIRiT
-maps, so maps estimated from the acquisition itself are better estimated after the shift than
-shifted with it. The [`extra_profiles`](@ref) groups other than `:noise` get the phase ramp too,
-at the k-space positions given by their trajectory or, for Cartesian groups, by their `ky`/`kz`
-counters and `center_sample`, taking their readout to have the field of view of the k-space. The trajectory, density compensation and sampling pattern stay as
-they are.
+maps, so maps estimated from the acquisition are better estimated after the shift. The
+[`extra_profiles`](@ref) groups other than `:noise` get the phase ramp too; a Cartesian group is
+taken to have the field of view of the k-space.
 
-The header is left as it is by default: the shift then corrects where the anatomy appears, and the
-recorded geometry already describes the result. With `update_offset = true` the field of view
-itself is moved instead: the header's `offset` changes so that every structure keeps its patient
-coordinates, which needs the voxel spacing (or the field of view) in the header. The positions in
-raw-data headers are never applied automatically.
+The header is unchanged by default. With `update_offset = true` its `offset` moves so that every
+structure keeps its patient coordinates; this needs the voxel spacing or the field of view in the
+header, and throws an `ArgumentError` without them.
 
-The array method translates an image-shaped array the same way, along its leading
-`length(shift)` axes: an initial guess, a reference image, a bound. It is always circular. A
-[`ReconImage`](@ref) gives back its shifted data without the header, whose geometry no longer
-describes it; wrap it again (`ReconImage(shifted, header(img))`) to keep the header anyway.
+The array method translates an image-shaped array (an initial guess, a reference image) circularly
+along its leading `length(shift)` axes. A [`ReconImage`](@ref) gives back its shifted data without
+the header; wrap it again (`ReconImage(shifted, header(img))`) to keep the header.
 
+# Examples
 ```julia
-shifted = shift_fov(acq, (0, 20))           # 20 voxels along y
-shifted = shift_fov(acq, (0.5, 0, -3))      # half a voxel along x, three back along z
-shifted = shift_fov(acq, (0, 0.5FOV))       # half the field of view along y
-x0 = shift_fov(x0, (0, 20))                 # an initial guess moved with the data
+using Random
+Random.seed!(0)
+acq = AcquisitionInfo(NamedDimsArray{(:kx, :ky, :coil)}(rand(ComplexF32, 32, 32, 4)))
+shifted = shift_fov(acq, (0, 20))             # 20 voxels along y
+shifted = shift_fov(acq, (0.5, -3))           # half a voxel along x, three back along y
+shifted = shift_fov(acq, (0, 0.5FOV))         # half the field of view along y
+x0 = shift_fov(zeros(ComplexF32, 32, 32), (0, 20))   # an initial guess moved with the data
 ```
 """
 function shift_fov(acq::AcquisitionInfo, shift; update_offset::Bool = false)

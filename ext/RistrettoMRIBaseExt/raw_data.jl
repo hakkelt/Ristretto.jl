@@ -92,89 +92,53 @@ function _profile_group((kind, ns, nc, c, dt, has_traj), ps, (centre1, centre2),
 end
 
 """
-    AcquisitionInfo(raw::MRIBase.RawAcquisitionData; sensitivity_maps=nothing)
+    AcquisitionInfo(raw::MRIBase.RawAcquisitionData; sensitivity_maps = nothing)
 
-Build an `AcquisitionInfo` directly from an ISMRMRD `RawAcquisitionData` (as returned by
-`MRIFiles.RawAcquisitionData`/`MRITestData.load_raw`), without hand-assembling k-space arrays
-from `raw.profiles`.
+Build an acquisition from ISMRMRD raw data (as read by `MRIFiles.RawAcquisitionData` or
+`MRITestData.load_raw`). `sensitivity_maps` is attached as given; raw data carries none.
 
-Derived automatically:
-- **Encoding matrix / image size** from `raw.params["encodedSize"]`.
-- **Header** ([`Header`](@ref Ristretto.Header)): `fov` and `spacing` from `encodedFOV`, `TE`,
-  `TR`, `TI` and `flip_angle` from the sequence parameters, `field_strength` from
-  `H1resonanceFrequency_Hz`, and `orientation`, `offset` and the slice spacing (`spacing[3]`) from the profiles'
-  `position`, `read_dir`, `phase_dir` and `slice_dir` (LPS, as MRD stores them).
-- **Cartesian vs. non-Cartesian dispatch**, from `raw.params["trajectory"]`: `"cartesian"`
-  (case-insensitive) builds a [`CartesianAcquisitionInfo`](@ref); anything else builds a
-  [`NonCartesianAcquisitionInfo`](@ref) from the profiles' `traj` and `data`, one `:readout`
-  per profile of a batch in acquisition order. A trajectory row beyond the encoding dimensions
-  becomes the density compensation (`dcf`). When the trajectory differs between batches (a
-  golden-angle cine, say), it keeps those batch axes as frame axes,
-  `(:coord, :sample, :readout, :time)`, instead of one trajectory for all. When the frames (the
-  last batch axis) hold different numbers of profiles, k-space, trajectory and density compensation
-  are [`PartitionedArray`](@ref)s, one part per frame; a count that varies along any other batch
-  axis throws.
-- **`is3D`**, from whether `kspace_encode_step_2` actually varies (`enc_lim_kspace_encoding_step_2`)
-  — a multi-slice 2D acquisition has `encodedSize[3] > 1` but a *singleton* `kspace_encode_step_2`,
-  so it stays 2D with slices as a `:z` batch dimension (see below), not a 3D encoding.
-- **Coil dimension** (`:coil`), from `head.active_channels`.
-- **The subsampling pattern actually present in the profiles** (not merely "fully sampled"): the
-  readout, phase-encode and (if 3D) partition-encode axes are each reduced to the tightest
-  `AcquisitionInfo` subsampling spec that reproduces them — `Colon()` when everything in
-  `encodedSize` is present, an `OrdinalRange` when the present samples form one contiguous block
-  (e.g. an asymmetric-echo/partial-Fourier readout), or a `BitArray` mask otherwise (e.g. an
-  accelerated ky pattern). `kspace_data` itself stores only the samples that were actually
-  acquired — it is not zero-padded to `encodedSize`.
-- **Slices/contrasts/repetitions/etc. as batch dimensions**: any of `slice`, `contrast`,
-  `phase`, `repetition`, `set`, `average` that takes more than one distinct value across the
-  profiles becomes a batch dimension, named respectively `:z`, `:contrast`, `:time`,
-  `:repetition`, `:set`, `:average`, with `:z` the first batch dimension. A counter that never
-  varies contributes no dimension. For non-Cartesian data, a `repetition` counter that is distinct
-  in every profile counts profiles, not repetitions, and contributes none either. `is3D`
-  acquisitions with more than one slice (multi-slab 3D) are not supported (`:z` cannot coexist with 3D k-space) —
-  filter `raw.profiles` yourself and construct a `CartesianAcquisitionInfo` slab-by-slab instead.
+- **Kind:** `raw.params["trajectory"]` equal to `"cartesian"` (any case) gives a
+  [`CartesianAcquisitionInfo`](@ref), anything else a [`NonCartesianAcquisitionInfo`](@ref) built
+  from the profiles' `traj` and `data`, one `:readout` per profile in acquisition order. A
+  trajectory row beyond the encoding dimensions becomes the `dcf`. A trajectory that differs
+  between batches keeps those batch axes as frame axes (`(:coord, :sample, :readout, :time)`);
+  frames with different numbers of profiles give [`PartitionedArray`](@ref)s, and a count that
+  varies along any other batch axis throws.
+- **Grid:** `image_size` from `encodedSize`. The acquisition is 3D only when
+  `kspace_encode_step_2` varies; a multi-slice 2D acquisition stays 2D with a `:z` batch axis.
+- **Subsampling:** the samples present along the readout, phase- and partition-encode axes, each as
+  `:` (all of `encodedSize`), a range (one contiguous block, as for an asymmetric echo) or a
+  `Bool` mask. `kspace_data` holds only the acquired samples.
+- **Axes:** `:coil` from `active_channels`; then, for each of `slice`, `contrast`, `phase`,
+  `repetition`, `set` and `average` that takes more than one value, a batch axis named `:z`,
+  `:contrast`, `:time`, `:repetition`, `:set` or `:average`, `:z` first. A non-Cartesian
+  `repetition` counter distinct in every profile adds no axis. Multi-slab 3D (3D with more than one
+  slice) is not supported: filter `raw.profiles` and build one acquisition per slab.
+- **Header** ([`Header`](@ref Ristretto.Header)): `fov` and `spacing` from `encodedFOV`; `TE`,
+  `TR`, `TI`, `flip_angle`; `field_strength` from `H1resonanceFrequency_Hz`; `orientation`,
+  `offset` and the slice spacing from the profiles' `position` and direction vectors (LPS); and
+  `:sample_time_us`, the readout dwell time, when the file gives one.
 
-Profiles that are not image k-space are kept as the acquisition's [`extra_profiles`](@ref Ristretto.extra_profiles),
-one [`ProfileGroup`](@ref Ristretto.ProfileGroup) per kind and readout shape: noise
-(`ACQ_IS_NOISE_MEASUREMENT`, kind `:noise`), parallel-imaging calibration
-(`ACQ_IS_PARALLEL_CALIBRATION`, `:calibration`),
-phase correction (`:phase_correction`), navigators (`:navigator`), dummy scans (`:dummy_scan`),
-feedback (`:rt_feedback`, `:hp_feedback`) and phase stabilization (`:phase_stabilization`,
-`:phase_stabilization_reference`). Their samples are trimmed by `discard_pre`/`discard_post`, their
-encode steps stored as offsets from the encoding centre. Calibration profiles that are also imaging
-profiles (`ACQ_IS_PARALLEL_CALIBRATION_AND_IMAGING`) are both: they stay in the k-space and are
-copied into the `:calibration` group, which so holds the whole calibration block. A profile flagged
-both phase correction (or another kind) and calibration is filed under that other kind only. A separate calibration scan
-(`calibrationMode = "separate"` in the MRD header) numbers its lines in a grid of its own, so its
-offsets are taken from the middle of the lines it covers instead. [`prewhiten(acq)`](@ref Ristretto.prewhiten)
-reads the noise groups, and [`estimate_sensitivities`](@ref Ristretto.estimate_sensitivities) the
-calibration groups when asked to (`calibration = :extra_profiles`). The readout dwell time of the
-image profiles is recorded in the header as `:sample_time_us` when the file gives one.
+Profiles that are not image k-space become [`extra_profiles`](@ref Ristretto.extra_profiles), one
+[`ProfileGroup`](@ref Ristretto.ProfileGroup) per kind and readout shape: `:noise`,
+`:calibration`, `:phase_correction`, `:navigator`, `:dummy_scan`, `:rt_feedback`,
+`:hp_feedback`, `:phase_stabilization` and `:phase_stabilization_reference`, from the ISMRMRD flags
+of the same meaning. Their samples are trimmed by `discard_pre`/`discard_post` and their encode
+steps stored as offsets from the encoding center (for a separate calibration scan, from the middle
+of the lines it covers). Profiles flagged `ACQ_IS_PARALLEL_CALIBRATION_AND_IMAGING` stay in the
+k-space and are also copied into the `:calibration` group. A profile flagged both calibration and
+another kind is filed under the other kind only. [`prewhiten`](@ref Ristretto.prewhiten) reads the
+noise groups and [`estimate_sensitivities`](@ref Ristretto.estimate_sensitivities) the calibration
+groups (`calibration = :extra_profiles`).
 
-Two Cartesian image profiles on the same k-space line (the same encode steps and counters) are an
-`ArgumentError` naming both profiles and their flags, since only one could be stored.
+Two Cartesian image profiles on the same k-space line (the same encode steps and counters) throw an
+`ArgumentError` naming both.
 
-Not derivable, so it must be passed explicitly if needed:
-- `sensitivity_maps`: `RawAcquisitionData` carries no coil sensitivity information.
-
-## FFT-shift convention
-
-`AcquisitionInfo` expects k-space with the DC component at index `N ÷ 2 + 1` of each Fourier axis
-of length `N`, odd and even `N` alike (see "FFT Shift Conventions" in
-`docs/src/high-level/acquisition_info.md`). A profile's `kspace_encode_step_1` (and, if 3D,
-`kspace_encode_step_2`) is an index into the *encoded* matrix starting at 0, with the true k=0 line
-at `encoding_limits.center` — not necessarily `encodedSize ÷ 2` (partial-Fourier / asymmetric
-acquisitions in particular need not center their limits). Likewise a profile's readout samples are
-indexed from 0 with the true k=0 sample at `head.center_sample`, again not necessarily the middle
-of the acquired samples (asymmetric echo). This constructor places every sample at
-`raw_index - center + N ÷ 2` (1-based: `+1`) along its axis before handing anything to
-`CartesianAcquisitionInfo`, so the result already follows that convention and needs no `fftshift`.
-Placing sample/line `i` at raw position `i + 1` instead would shift the reconstructed image by
-`center - N ÷ 2` samples along the affected axis.
-
-The image is centered in the field of view, as on the scanner, so `reconstruct` returns it
-centered in the frame. The slice or slab `position` in the header is recorded but never applied:
-anatomy that lies off center is moved with [`shift_fov`](@ref Ristretto.shift_fov).
+Every sample is placed so that the DC sits at index `N ÷ 2 + 1` of each Fourier axis of length `N`,
+reading the k = 0 line from `encoding_limits.center` and the k = 0 readout sample from
+`head.center_sample` rather than assuming the middle, so the result needs no `fftshift`. The image
+is centered in the field of view; the slice or slab `position` is recorded in the header but not
+applied, so move off-center anatomy with [`shift_fov`](@ref Ristretto.shift_fov).
 """
 function Ristretto.AcquisitionInfo(raw::RawAcquisitionData; sensitivity_maps = nothing)
     trajectory_name = lowercase(String(get(raw.params, "trajectory", "cartesian")))

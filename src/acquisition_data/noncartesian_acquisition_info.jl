@@ -1,63 +1,56 @@
 """
     NonCartesianAcquisitionInfo(
-            kspace_data;
-            trajectory,
-            dcf=nothing,
-            sensitivity_maps=nothing,
-            image_size,
-            header=nothing,
-            frame_dims=nothing,
-            extra_profiles=ProfileGroup[],
+        kspace_data;
+        trajectory,
+        dcf = nothing,
+        sensitivity_maps = nothing,
+        image_size,
+        header = nothing,
+        frame_dims::Union{Nothing, Integer} = nothing,
+        extra_profiles = nothing,
     )
+    NonCartesianAcquisitionInfo(; kspace_data = nothing, kwargs...)
+    NonCartesianAcquisitionInfo(acq::NonCartesianAcquisitionInfo; kwargs...)
 
-Container for non-Cartesian MRI acquisition settings. The trajectory coordinates place the
-k-space center. The image is centered in the field of view (its origin at voxel `N ÷ 2 + 1`), as
-for Cartesian data; sensitivity maps, initial guesses and prior images are centered images too.
+A non-Cartesian acquisition: k-space samples at the coordinates of `trajectory`, reconstructed on
+an image of size `image_size` (required). Usually built through [`AcquisitionInfo`](@ref), which
+also describes `header`, `extra_profiles` and the centering convention.
 
-`header` is the metadata: a [`Header`](@ref), stored as given, or keywords for one as a
-`NamedTuple` or another dictionary. An empty header is created when none is given.
-
-`extra_profiles` holds the [`ProfileGroup`](@ref)s carried next to the k-space (noise and
-calibration scans, say), each with the coil count of the k-space; see [`extra_profiles`](@ref).
-
-The trajectory stores coordinate axes in its first dimension. Its remaining
-dimensions must match the non-coil k-space sample layout.
+`trajectory` holds the 2 or 3 coordinates of each sample along its first axis (named `:coord` or
+`:dim`), normalized to `[-0.5, 0.5)`; its remaining axes are the sample layout, and the leading
+k-space axes must match them (by name when both are `NamedDimsArray`s, which named k-space
+requires). The coil axis and any batch axes follow. The k-space element type must be
+`Complex{eltype(trajectory)}`. Inconsistent sizes or names throw an `ArgumentError`.
 
 # Per-frame trajectories
 
-A trajectory may also carry trailing *frame* axes, one trajectory per frame: a golden-angle
-radial series whose spokes rotate from frame to frame is `(:coord, :sample, :spoke, :time)` for
-k-space `(:sample, :spoke, :coil, :time)`. A trajectory axis after the sample axes is a frame axis
-when it matches the trailing k-space axes — by name for a `NamedDimsArray`, by size otherwise —
-and each frame is then encoded with its own NFFT (see [`get_fourier_operator`](@ref)). A
-trajectory without frame axes is shared by every batch element, as before.
+A trajectory may carry trailing frame axes, one trajectory per frame: `(:coord, :sample, :spoke,
+:time)` for k-space `(:sample, :spoke, :coil, :time)` (a golden-angle radial series whose spokes
+rotate from frame to frame). A trajectory axis after the sample axes is a frame axis when it matches
+the trailing k-space axes, by name for `NamedDimsArray`s and by size otherwise, and each frame is
+then encoded with its own NFFT. A trajectory without frame axes is shared by every batch element.
 
-When both readings fit, the trajectory is read as shared, over more sample axes. That happens for
-plain arrays whose trailing size also matches the axis right after the samples (a coil count equal
-to the frame count), and for single-coil k-space without a coil axis, whose names then equal the
-trajectory's (`(:sample, :spoke, :time)` for `(:coord, :sample, :spoke, :time)`). `frame_dims`
-states the number of trailing frame axes instead (`frame_dims = 1` there). The count is stored
-with the acquisition: copies, preprocessing and the per-task acquisitions of task splitting keep
-it rather than reading the layout again.
+When both readings fit, the trajectory is read as shared: for plain arrays whose coil count equals
+the frame count, and for single-coil k-space without a coil axis, whose names then equal the
+trajectory's. Pass `frame_dims` (the number of trailing frame axes) to choose. The count is stored
+with the acquisition, so copies and the acquisitions derived from it keep it.
 
 # Frames with different numbers of samples
 
-When the frames of a dynamic series hold different numbers of samples (5 spokes in one frame, 7 in
-the next), `kspace_data`, `trajectory` and `dcf` are each a [`PartitionedArray`](@ref) with one
-part per frame, ragged along the same sample axis: k-space parts `(:sample, :spoke, :coil)` with
-dimnames `(:sample, :spoke, :coil, :time)`, trajectory parts `(:coord, :sample, :spoke)` with
-dimnames `(:coord, :sample, :spoke, :time)`, dcf parts `(:sample, :spoke)`. The partition axis is
-the one frame axis (`frame_dims` is 1); each frame is encoded with its own NFFT, and the encoding
-operator's codomain is an `ArrayPartition`, one block per frame. Density compensation, sensitivity
-estimation, simulation, reconstruction, prewhitening, coil compression, gradient delay estimation
-and `pseudo_replica` work on this layout, in host memory.
+When the frames hold different numbers of samples, `kspace_data`, `trajectory` and `dcf` are each
+a [`PartitionedArray`](@ref) with one part per frame, ragged along the same sample axis: k-space
+parts `(:sample, :spoke, :coil)` with dimnames `(:sample, :spoke, :coil, :time)`, trajectory parts
+`(:coord, :sample, :spoke)` with dimnames `(:coord, :sample, :spoke, :time)`, dcf parts
+`(:sample, :spoke)`. The partition axis is the one frame axis (`frame_dims` is 1). Preprocessing,
+simulation, reconstruction and `pseudo_replica` accept this layout in host memory.
 
-`dcf` is forwarded to `NFFTOp` unchanged and follows its contract: `nothing` (the default)
-applies **no** density compensation, so the encoding operator's adjoint is the true adjoint; an
-array matching the trajectory sample dimensions (and its frame dimensions, for a per-frame
-trajectory) makes that adjoint a density-compensated approximate inverse — the gridding
-reconstruction — instead. Compute one with [`density_compensation`](@ref), which returns a copy of
-the acquisition carrying it.
+# Density compensation
+
+`dcf` is `nothing` (the default) or a real array of the trajectory's element type and sample
+shape (including its frame axes). `nothing` applies no density compensation, so the encoding
+operator's adjoint is the true adjoint; a `dcf` makes that adjoint a density-compensated
+approximate inverse (gridding) instead. [`density_compensation`](@ref) returns a copy of the
+acquisition carrying one.
 """
 struct NonCartesianAcquisitionInfo{K, T, D, S, I} <: AcquisitionInfo
     kspace_data::K
@@ -215,8 +208,8 @@ function _trajectory_frame_dims_count(traj, ksp)
 end
 
 # `s` describes the trajectory's non-coordinate axes and `k` the k-space's, as names or sizes. The
-# shared reading — every trajectory axis is a sample axis — wins whenever it fits, so a trajectory
-# that meant that before per-frame trajectories existed still means it. Otherwise the trajectory is
+# shared reading (every trajectory axis is a sample axis) wins whenever it fits, so a trajectory
+# whose axes all lead the k-space is never split into frames. Otherwise the trajectory is
 # `(samples..., frames...)` with the samples leading the k-space and the frames ending it; `0` when
 # neither fits, leaving the constructor's shape check to report the mismatch.
 function _frame_dims_count(s::Tuple, k::Tuple)

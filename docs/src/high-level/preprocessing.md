@@ -199,6 +199,33 @@ correct_gradient_delays
 - Radial projection acquisitions (such as golden-angle or 3D stack-of-stars) suffering from trajectory delay artifacts.
 - Golden-angle or 360° data: either estimator; 180° orderings or few spokes: `RING`.
 
+## Custom Methods
+
+Each step dispatches on a public abstract type: [`DensityCompensation`](@ref Ristretto.DensityCompensation),
+[`CoilCompression`](@ref Ristretto.CoilCompression), [`SensitivityEstimation`](@ref Ristretto.SensitivityEstimation)
+and [`GradientDelay`](@ref Ristretto.GradientDelay). A new method subtypes one of them and adds a method,
+with the method object first, to the function that does the computation:
+
+| Supertype | Implement |
+|---|---|
+| `Ristretto.DensityCompensation` | `density_compensation(method, trajectory, image_size; array_type)` |
+| `Ristretto.CoilCompression` | `coil_compression_matrix(method, data, n_virtual, coil_dim)` |
+| `Ristretto.SensitivityEstimation` | `estimate_sensitivities(method, kspace, coil_dim, is3D)` |
+| `Ristretto.GradientDelay` | `estimate_gradient_delays(method, trajectory, kspace, image_width)` |
+
+The docstrings above give what each receives and returns. The acquisition-level forms, such as
+`estimate_sensitivities(acq; method)`, then accept the new method unchanged:
+
+```julia
+struct FlatMaps <: Ristretto.SensitivityEstimation end
+
+# One unnamed slab in, maps of the same size and element type out (FFT order).
+Ristretto.estimate_sensitivities(::FlatMaps, kspace, coil_dim::Integer, is3D) =
+    fill!(similar(kspace), one(eltype(kspace)) / sqrt(size(kspace, coil_dim)))
+
+acq = estimate_sensitivities(acq; method = FlatMaps())
+```
+
 ## References
 
 - Kellman, P., & McVeigh, E. R. (2005). *Image reconstruction in SNR units: A general method for SNR measurement.* Magnetic Resonance in Medicine, 54(6), 1439-1447. <https://doi.org/10.1002/mrm.20713> — [`prewhiten`](@ref).

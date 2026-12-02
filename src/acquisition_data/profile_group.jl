@@ -8,37 +8,41 @@ const _PROFILE_KINDS = (
     ProfileGroup(kind::Symbol, samples; counters = (;), flags = nothing, center_sample = nothing,
                  sample_time_us = nothing, trajectory = nothing)
 
-Profiles an acquisition carries next to its image k-space: data the reconstruction does not
-encode but that preprocessing reads, such as a noise scan or a parallel-imaging calibration block.
-An acquisition keeps them as a vector of groups, see [`extra_profiles`](@ref).
+Profiles an acquisition carries next to its image k-space that the reconstruction does not encode
+but preprocessing reads, such as a noise scan or a parallel-imaging calibration block, all of one
+`kind` and one shape. Attach them with the `extra_profiles` keyword of [`AcquisitionInfo`](@ref)
+and read them with [`extra_profiles`](@ref).
 
-A group holds profiles of one `kind` and one shape:
-
-- `samples`: a complex array `(sample, coil, profile)`. Its coil count must be the coil count of
-  the acquisition's k-space.
-- `counters`: one integer vector per profile counter, each of length `profile`, as a
-  `NamedTuple` with the keys `ky`, `kz`, `slice`, `contrast`, `phase`, `repetition`, `set`,
-  `average` and `segment`. `ky` and `kz` are the
-  phase- and partition-encoding lines as offsets from the k-space centre (`0` is the line through
-  DC); the others are the ISMRMRD counters of the same name. Counters not given are zero.
-- `flags`: the ISMRMRD flags of each profile, as `UInt64` bit fields; zero when not given.
-- `center_sample`: the 0-based index of the sample at the k-space centre along the readout, the
-  same for every profile, or `nothing` when unknown.
+- `samples`: a complex array `(sample, coil, profile)`, with the coil count of the acquisition's
+  k-space.
+- `counters`: a `NamedTuple` of integer vectors, one entry per profile, with any of the keys `ky`,
+  `kz`, `slice`, `contrast`, `phase`, `repetition`, `set`, `average` and `segment`; missing
+  ones are zero. `ky` and `kz` are offsets from the k-space center (`0` is the line through DC);
+  the others are the ISMRMRD counters of the same name.
+- `flags`: the ISMRMRD flags of each profile as `UInt64` bit fields; zero when not given.
+- `center_sample`: the 0-based readout index of the k-space center, the same for every profile,
+  or `nothing` when unknown.
 - `sample_time_us`: the readout dwell time in µs, or `nothing` when unknown.
-- `trajectory`: `(coord, sample, profile)` for non-Cartesian profiles, `nothing` otherwise. It
-  stays a host array, like the acquisition's trajectory.
+- `trajectory`: a host array `(coord, sample, profile)` for non-Cartesian profiles, `nothing`
+  otherwise.
 
-`kind` names what the profiles are. [`AcquisitionInfo(raw)`](@ref AcquisitionInfo) uses
-`:noise`, `:calibration`, `:phase_correction`, `:navigator`, `:dummy_scan`, `:rt_feedback`,
-`:hp_feedback`, `:phase_stabilization` and `:phase_stabilization_reference` for the ISMRMRD flags
-of the same meaning; any other
-symbol may be used for data of another kind. Profiles of one kind that differ in sample count, coil
-count, centre sample or dwell time are separate groups.
+[`AcquisitionInfo(raw)`](@ref AcquisitionInfo) uses the kinds `:noise`, `:calibration`,
+`:phase_correction`, `:navigator`, `:dummy_scan`, `:rt_feedback`, `:hp_feedback`,
+`:phase_stabilization` and `:phase_stabilization_reference`; any other symbol may name data of
+another kind. Inconsistent sizes throw an `ArgumentError`.
 
-Steps that change the coils of an acquisition (`prewhiten`, `compress_coils`, `Adapt.adapt`)
-apply the same transform to its groups. A copy made with `AcquisitionInfo(acq; ...)` shares the
-vector unless `extra_profiles` is passed, so attach or remove groups that way rather than by
-mutating the vector.
+`prewhiten`, `compress_coils` and `Adapt.adapt` apply their coil transform to the groups too. A
+copy made with `AcquisitionInfo(acq; ...)` shares the vector of groups unless `extra_profiles` is
+passed, so attach or remove groups that way rather than by mutating the vector.
+
+# Examples
+
+```julia
+noise = ProfileGroup(:noise, randn(ComplexF32, 64, 4, 10))   # 10 noise readouts, 4 coils
+ksp = rand(ComplexF32, 64, 64, 4)
+acq = AcquisitionInfo(ksp; image_size = (64, 64), extra_profiles = [noise])
+extra_profiles(acq, :noise)
+```
 """
 struct ProfileGroup{S <: AbstractArray{<:Complex, 3}, T <: Union{Nothing, AbstractArray{<:Real, 3}}}
     kind::Symbol

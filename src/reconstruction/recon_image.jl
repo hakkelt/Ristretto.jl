@@ -1,39 +1,45 @@
 """
-    ReconImage(data, header = Header(); components = nothing, spatial_ndims) <: AbstractArray
+    ReconImage(data, header = Header(); components = nothing, spatial_ndims = nothing) <: AbstractArray
 
-The result of [`reconstruct`](@ref): the image `data` (a `NamedDimsArray` when the k-space was
-named, on the host or a device) together with a copy of the acquisition's [`header`](@ref), which
-carries the geometry (`fov`, `spacing`, `orientation`, `offset`), the sequence
-parameters and the tags (see [`Header`](@ref)). The first `spatial_ndims` axes of `data` are the
-image axes. When it is not given, it is the length of the header's `fov`, or else the number of
-leading axes named `:x`, `:y`, `:z`, or else the length of its `spacing`; a multi-slice 2D image
-whose header has no `fov` therefore needs it. A `fov` without a `spacing` gives the spacing.
+Image returned by [`reconstruct`](@ref): `data` (a `NamedDimsArray` when the k-space was named, on
+the host or a device) with a copy of the acquisition's [`header`](@ref), which carries the geometry,
+the sequence parameters and the tags (see [`Header`](@ref)).
 
-It is an `AbstractArray` that behaves as `data`: positional indexing, `size` (also by dimension
-name, `size(img, :x)`), broadcasting and `Array(img)` all act on the image. `parent(img)` returns `data` and `dimnames(img)` its dimension
-names. Keyword indexing names the dimensions, as for a `NamedDimsArray`, and keeps the header with
-its geometry updated to the part selected:
+The first `spatial_ndims` axes of `data` are spatial. Left at `nothing`, it is the length of the
+header's `fov`; without a `fov`, the number of leading axes named `:x`, `:y`, `:z`; for a plain
+array, the length of the header's `spacing` (2 without one). A multi-slice 2D image whose header
+has no `fov` therefore needs it.
 
-```julia
-img[z = 5]            # one slice: offset moved to it, the slice axis dropped from the geometry
-img[x = 33:96]        # a crop: offset moved to x = 33, fov shrinks
-view(img; time = 1)   # non-spatial axes leave the geometry alone
-```
+A `ReconImage` behaves as `data` for positional indexing, `size` (also `size(img, :x)`),
+broadcasting and `Array(img)`; `parent(img)` returns `data`. Keyword indexing (`img[z = 5]`,
+`view(img; time = 1)`) keeps the header and updates its geometry to the selection. Arithmetic and
+broadcasting return the plain array without the header; wrap the result again to keep it.
 
-Arithmetic and broadcasting return the plain array type of `data` (`abs.(img)`, `2 .* img` and
-`img1 .- img2` are a `NamedDimsArray` or an `Array`, without the header), since an operation on
-the values does not in general keep the geometry or the sequence parameters valid. To keep the
-header on a result of the same shape, wrap it again:
+With [`Component`](@ref)s, `data` is their sum: `img.lowrank` is the component named `lowrank`,
+`components(img)` all of them as a `NamedTuple`, and [`drop_components`](@ref) releases them.
+
+# Examples
 
 ```julia
-magnitude = ReconImage(abs.(img), header(img))
+data = NamedDimsArray{(:x, :y, :z)}(rand(ComplexF32, 64, 64, 8))
+img = ReconImage(data, Header(; fov = (220.0, 220.0, 40.0)))
+img[z = 5]        # one slice, header fov (220.0, 220.0)
+img[x = 33:48]    # a crop, header fov (55.0, 220.0, 40.0)
+magnitude = ReconImage(abs.(img), Ristretto.header(img))
 ```
 
-A reconstruction with [`Component`](@ref)s returns the sum of the components as `data` and keeps
-the components themselves, as arrays shaped like `data` and described by the image's header:
-`img.lowrank` is the component named `lowrank`, `components(img)` all of them as a `NamedTuple`.
-Keyword indexing selects the same part of every component; [`drop_components`](@ref) releases
-them.
+# Saving
+
+Each file format is a package extension, called through FileIO's `save` (see the Export page):
+
+| call | format | load | keywords |
+|---|---|---|---|
+| `save("recon.nii", img)`, `save(File{format"NIfTI"}("recon.nii.gz"), img)` | NIfTI-1 | `using FileIO, NIfTI` | `sidecar = true`: write a BIDS-style JSON sidecar |
+| `save("recon.dcm", img)` | DICOM MR series, one file per slice and non-image index | `using FileIO, DICOM` | `series_description = "Ristretto"`, `series_number = 1` |
+| `save(ISMRMRDFile("recon.h5"), img)` | MRD (ISMRMRD HDF5) images | `using FileIO, MRIFiles` | `group = "image_0"` |
+
+The header must give the voxel size (`spacing` or `fov`); otherwise saving throws an
+`ArgumentError`.
 """
 struct ReconImage{T, N, A <: AbstractArray{T, N}, C <: Union{Nothing, NamedTuple}} <: AbstractArray{T, N}
     data::A
@@ -112,7 +118,8 @@ _map_components(f, img::ReconImage) = (c = getfield(img, :components); isnothing
 """
     components(img::ReconImage) -> NamedTuple
 
-The components of a reconstruction with [`Component`](@ref)s, by name.
+Return the components of a reconstruction with [`Component`](@ref)s, by name. Throws an
+`ArgumentError` when `img` holds none.
 """
 function components(img::ReconImage)
     c = getfield(img, :components)
@@ -123,7 +130,7 @@ end
 """
     drop_components(img::ReconImage) -> ReconImage
 
-`img` without its components: the same image data and a copy of its header, so that the
+Return `img` without its components: the same image data and a copy of its header, so that the
 components can be garbage-collected once nothing else refers to them.
 """
 drop_components(img::ReconImage) = ReconImage(parent(img), copy(header(img)), nothing, _spatial_ndims(img))
@@ -131,7 +138,7 @@ drop_components(img::ReconImage) = ReconImage(parent(img), copy(header(img)), no
 """
     total_image(img::ReconImage)
 
-The image itself, without the header: the sum of the components for a reconstruction with
+Return the image data without the header: the sum of the components for a reconstruction with
 [`Component`](@ref)s.
 """
 total_image(img::ReconImage) = parent(img)

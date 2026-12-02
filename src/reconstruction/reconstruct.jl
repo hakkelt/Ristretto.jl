@@ -1,42 +1,56 @@
 """
-	reconstruct(
-		acq_data::AcquisitionInfo,
-		[method::ReconstructionMethod = DirectReconstruction()];
-		[x₀], kwargs...)
+    reconstruct(acq_data::AcquisitionInfo, method::ReconstructionMethod = DirectReconstruction();
+                x₀ = nothing, config = ReconstructionConfig(), kwargs...) -> ReconImage
 
-Performs MRI reconstruction from k-space data using the specified reconstruction method.
+Reconstruct an image from the k-space of `acq_data` with `method`.
 
 # Arguments
-- `acq_data::AcquisitionInfo`: The acquisition information containing k-space data, sensitivity maps, and other parameters.
-- `method::ReconstructionMethod = DirectReconstruction()`: The reconstruction method (e.g. `DirectReconstruction()`, `IterativeReconstruction(...)`).
+- `acq_data`: the acquisition: k-space data, sensitivity maps, sampling and geometry.
+- `method`: [`DirectReconstruction`](@ref) (default), [`IterativeReconstruction`](@ref),
+  [`GRAPPA`](@ref), [`SPIRiT`](@ref), [`Homodyne`](@ref), [`POCS`](@ref) or
+  [`PhaseConstrained`](@ref).
 
-# Keyword arguments
-- `x₀::Union{Nothing,AbstractArray,Tuple,NamedTuple}=nothing`: Optional initial guess for the image (default is 𝒜' * y),
-  of the size of the variable ([`variable_size`](@ref)). Only an iterative reconstruction takes one;
-  a direct method throws an `ArgumentError` when it is given.
-- `config::ReconstructionConfig`: an existing [`ReconstructionConfig`](@ref) to extend; the keywords below override its fields.
-- `scaling::Scaling = QuantileScaling()`: scaling applied to operators/data (see [`ReconstructionConfig`](@ref) for the others)
-- `verbosity::Verbosity = Silent()`: output mode — [`Silent`](@ref), [`ProgressBar`](@ref) or [`Verbose`](@ref)
-- `threaded::Bool = (Threads.nthreads() > 1)`: enable threaded execution when available
-- `task_executor::Union{Nothing,ReconstructionExecutor} = nothing`: override executor for task splitting
-- `disable_inverse_scale_output::Bool = false`: skip rescaling the final output
-- `disable_task_splitting::Union{Nothing,Bool} = nothing`: disable automatic task splitting;
-  `nothing` splits on the host and follows `DEVICE_DISABLES_TASK_SPLITTING` on a device
+# Keywords
+- `x₀`: the initial guess of an iterative reconstruction, of the variable's size
+  (`Ristretto.variable_size`), or a `Tuple` or `NamedTuple` of arrays, one per [`Component`](@ref).
+  `nothing` (default) starts from `𝒜'y`, rescaled. A direct method throws an `ArgumentError` when
+  given one.
+- `config`: a [`ReconstructionConfig`](@ref) to start from.
+- `kwargs`: fields of [`ReconstructionConfig`](@ref) (`scaling`, `verbosity`, `threaded`,
+  `task_executor`, `disable_inverse_scale_output`, `disable_task_splitting`), which override those
+  of `config`. `maxit`, `reltol`, `algorithm` and `on_iteration` belong to the method and throw an
+  `ArgumentError` here.
 
-# Where it runs
-The reconstruction runs where `acq_data`'s k-space lives. Move an acquisition to a GPU with
-`Adapt.adapt(CuArray, acq)` (or any other device array type); the result is then a device array
-too. `x₀`, if given, must be in the same memory as the k-space. See the "GPU reconstruction"
-page of the manual for what runs on the device and what is staged through the host.
+The reconstruction runs where the k-space lives: an acquisition moved to a GPU with
+`Adapt.adapt(CuArray, acq)` gives a device image, and `x₀` must be in the same memory. GRAPPA and
+SPIRiT run on a host copy and move the image back. See the "GPU reconstruction" page of the manual.
 
-Iteration control is *not* accepted here: `maxit`, `reltol` and `algorithm` are properties of the
-method and are passed to its constructor, e.g.
-`reconstruct(acq, IterativeReconstruction(reg; maxit = 50, reltol = 1e-6))` or
-`reconstruct(acq, POCS(; maxit = 20))`. Passing them to `reconstruct` throws.
+Returns a [`ReconImage`](@ref): the image (a `NamedDimsArray` when the k-space is named) with a copy
+of the acquisition's [`header`](@ref), and the components of a decomposition.
 
-# Returns
-- A [`ReconImage`](@ref): the reconstructed image (a `NamedDimsArray` inside if the k-space was
-  named) with a copy of the acquisition's [`header`](@ref).
+# Examples
+```julia
+using Ristretto, Random
+
+Random.seed!(0)
+kspace = randn(ComplexF32, 32, 32, 4)     # (kx, ky, coil)
+smaps = randn(ComplexF32, 32, 32, 4)
+acq = AcquisitionInfo(kspace; is3D = false, sensitivity_maps = smaps)
+
+img = reconstruct(acq)                    # 𝒜'y, coils combined with the maps
+
+config = ReconstructionConfig(; verbosity = Silent())
+img = reconstruct(acq, IterativeReconstruction(L1Wavelet(2.0f-3), TotalVariation(1.0f-3); maxit = 20); config)
+size(img), Array(img)
+
+method = IterativeReconstruction(
+    Component(:smooth, L2Image(0.01)), Component(:sparse, L1Image(0.05)); maxit = 20,
+)
+img = reconstruct(acq, method)
+total_image(img)          # the sum of the components
+img.sparse                # one component
+components(img)           # all of them, as a NamedTuple
+```
 """
 function reconstruct(
         acq_data::AcquisitionInfo,
@@ -184,9 +198,11 @@ function _reconstruct(
 
     if method isa IterativeReconstruction
         bound_regs = bind_dimensions(method.regularization, get_image_dims(acq_data))
+        # The solver works on k-space divided by `scale`.
+        solver_regs = scale == 1 ? bound_regs : _to_solver_units(bound_regs, scale)
         preconditioner = _chambolle_pock_preconditioner(method, acq_data; density_weights)
         build = (𝒜, y; x₀) -> _build_model(
-            𝒜, y, bound_regs;
+            𝒜, y, solver_regs;
             threaded = config.threaded, x₀,
             fidelity = method.fidelity, preconditioner,
         )
@@ -275,8 +291,9 @@ function _reconstruct_components(
         @argcheck !isnothing(scale_override) "scale_override is required when x₀s is supplied."
         scale_override
     end
+    solver_components = scale == 1 ? components : _to_solver_units(components, scale)
     build = (𝒜, y; x₀) -> build_model(
-        𝒜, y, components;
+        𝒜, y, solver_components;
         threaded = config.threaded, x₀s = x₀,
         fidelity = method.fidelity,
     )

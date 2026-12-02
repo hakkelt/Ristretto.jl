@@ -77,11 +77,11 @@ end
 """
     _per_casorati(f, op)
 
-`f` (a function of one Casorati matrix) applied to every Casorati matrix in the codomain of `op`.
-Without batch dimensions the codomain is the single `(space, time)` matrix and `f` is returned as
-is. With batch dimensions it is `(space, time, batch...)`, and the penalty is the sum of `f` over
-the `(space, time)` slices -- one matrix per batch index, as the docstring promises -- rather than
-`f` of the whole array, which neither the nuclear norm nor the rank ball defines.
+`f`, a function of one Casorati matrix, applied to every Casorati matrix in the codomain of `op`.
+Without batch dimensions the codomain is one `(space, time)` matrix and `f` is returned as is.
+With batch dimensions it is `(space, time, batch...)`, and the result is the sum of `f` over the
+`(space, time)` slices, one matrix per batch index, since neither the nuclear norm nor the rank
+ball is defined on the whole array.
 """
 function _per_casorati(f, op)
     sz = size(op, 1)

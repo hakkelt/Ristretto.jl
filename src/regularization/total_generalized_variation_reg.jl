@@ -1,41 +1,29 @@
 """
-	TotalGeneralizedVariation(λ; ratio = 2.0, dims = nothing)
+    TotalGeneralizedVariation(λ; ratio = 2.0, dims = nothing)
 
-Create a second-order total generalized variation (TGV²) regularization term for 2D or 3D images:
+Create the second-order total generalized variation (TGV²) for 2D or 3D images:
 
-	TGV(x) = min_w  λ‖∇x − w‖₂,₁ + λ ⋅ ratio ⋅ ‖ℰw‖₂,₁
+    TGV(x) = min_w  λ‖∇x − w‖₂,₁ + λ ⋅ ratio ⋅ ‖ℰw‖₂,₁
 
-where `w` is an auxiliary vector field and `ℰw = ½(∇w + ∇wᵀ)` is its symmetrized gradient. The minimization
-over `w` is not carried out separately: `w` becomes a variable of the reconstruction problem and is solved
-for jointly with the image (see [`materialize_with_auxiliaries`](@ref)).
+where `w` is an auxiliary vector field and `ℰw = ½(∇w + ∇wᵀ)` its symmetrized gradient. `w` becomes a
+variable of the reconstruction problem and is solved for with the image (see
+[`materialize_with_auxiliaries`](@ref)).
 
 # Arguments
-- `λ`: Regularization parameter, must be a scalar.
-- `ratio`: (optional) Weight of the second-order term relative to the first, i.e. `α₀/α₁` in the usual
-  notation. The value `2.0` recommended by Knoll et al. is the default and works well across a wide range of
-  images; the result is not very sensitive to it.
-- `dims`: the dimensions the term acts on, as for [`L1Wavelet`](@ref): by default the spatial dimensions
-  the acquisition encodes.
+- `λ`: a non-negative scalar.
+- `ratio`: the weight of the second-order term relative to the first (`α₀/α₁`), positive. The
+  default `2.0` follows Knoll et al.; the result is not very sensitive to it.
+- `dims`: the dimensions the term acts on, as for [`L1Wavelet`](@ref): by default the spatial
+  dimensions the acquisition encodes. The other dimensions are regularized independently.
 
 # Notes
-- TGV is the standard answer to the staircasing artifact of total variation. Where
-  [`TotalVariation`](@ref) forces the image towards piecewise constant and
-  [`SecondOrderTotalVariation`](@ref) forces it towards piecewise linear (blurring genuine edges), TGV
-  balances the two automatically: `w` takes over the smooth part of the gradient, so `∇x − w` stays small on
-  ramps, while at an edge `w` cannot follow the jump and the first-order term acts exactly as TV does. It
-  preserves edges *and* reproduces smooth intensity variation. Introduced by Bredies, Kunisch & Pock,
-  *Total generalized variation*, SIAM J Imaging Sci 2010, and brought to MRI by Knoll, Bredies, Pock &
-  Stollberger, *Second order total generalized variation (TGV) for MRI*, Magn Reson Med 2011.
-- As `ratio → ∞` the auxiliary field is driven to a constant and TGV degenerates to plain total variation, so
-  TV is a limiting case rather than a different model.
-- The auxiliary field adds one vector per voxel, which is the price of the improved model: its memory cost is
-  `N × length(image)` for an `N`-dimensional term, since `w` has two components per voxel in 2D and three in
-  3D. The symmetrized gradient has `N(N+1)/2` independent components (3 in 2D, 6 in 3D).
-- Only splitting algorithms handle the coupled two-variable term set: use `ADMM`. The first-order term
-  couples the two variables through `∇x − w`, which the proximal-gradient algorithms cannot separate.
-  Convergence is sensitive to ADMM's penalty parameter on this term; if the adaptive default does not
-  settle, pass a fixed `rho` (`ADMM(rho = 1.0)` is what the tests here use).
-- Dimensions beyond the spatial ones are batch dimensions, regularized independently.
+- TGV preserves edges like [`TotalVariation`](@ref) and reproduces smooth ramps without
+  staircasing. As `ratio → ∞` it becomes plain total variation.
+- `w` costs `N × length(image)` extra values for an `N`-dimensional term.
+- Use `ADMM`: the proximal-gradient algorithms cannot separate the coupling `∇x − w`. If the
+  adaptive penalty parameter does not settle, pass a fixed one, e.g. `ADMM(rho = 1.0)`.
+- Bredies, Kunisch & Pock, *Total generalized variation*, SIAM J Imaging Sci 2010; Knoll, Bredies,
+  Pock & Stollberger, *Second order total generalized variation (TGV) for MRI*, Magn Reson Med 2011.
 """
 struct TotalGeneralizedVariation{T, S, D} <: Regularization
     λ::T
@@ -60,12 +48,11 @@ function _tgv_operator(reg::TotalGeneralizedVariation, ::Val{N}, x::AbstractArra
 end
 
 """
-	get_operator(reg::TotalGeneralizedVariation, x; threaded=true)
+    get_operator(reg::TotalGeneralizedVariation, x; threaded = true)
 
-Return the gradient operator of the first-order part of the TGV term, collapsed to the
-`(length(x), N)` shape the auxiliary field `w` lives in, `N` being the spatial dimensionality of the term.
-The second-order part uses AbstractOperators' `SymmetrizedVariation`, which is built in
-[`materialize_with_auxiliaries`](@ref) because it acts on `w` rather than on `x`.
+Return the gradient operator of the first-order TGV term, collapsed to the `(length(x), N)` shape of
+the auxiliary field `w`, `N` being the number of spatial dimensions of the term. The symmetrized
+gradient acting on `w` is built by [`materialize_with_auxiliaries`](@ref).
 """
 function get_operator(reg::TotalGeneralizedVariation, x::AbstractArray; threaded::Bool = true)
     N = _spatial_ndims(reg, dims_of(x))
@@ -88,17 +75,12 @@ function materialize(reg::TotalGeneralizedVariation, x::Variable; threaded::Bool
 end
 
 """
-	_tgv_symmetrized_operator(T, spatial_size, batch; threaded)
+    _tgv_symmetrized_operator(T, spatial_size, batch; threaded, array_type = Array{T})
 
-Return the symmetrized-gradient operator acting on the auxiliary field in its flat `(voxels, N)` layout,
-`N = length(spatial_size)`.
-
-The field is stored flat, exactly as `Variation` stores its output, so that `∇x − w` is a plain difference of
-two matrices and `NormL21` (which is two-dimensional) can be applied to both terms. `SymmetrizedVariation`
-however acts on one spatial grid at a time, so with batch dimensions present the flat layout has to be
-unfolded into `(voxels_per_slice, N, batch)`, the operator applied per slice, and the result folded back.
-Folding the batch into a spatial extent instead would be wrong: the differences would then run across slice
-boundaries. The codomain has `N(N+1)/2` components — the independent entries of the symmetric matrix `ℰw`.
+The symmetrized gradient of the auxiliary field in its flat `(voxels, N)` layout,
+`N = length(spatial_size)`, with `N(N+1)/2` output components. With `batch > 1` the field is
+unfolded into `(voxels_per_slice, N, batch)` and the operator applied per slice, so that no
+difference runs across slice boundaries.
 """
 function _tgv_symmetrized_operator(
         ::Type{T}, spatial_size::NTuple{N, Int}, batch::Int; threaded::Bool, array_type::Type = Array{T}

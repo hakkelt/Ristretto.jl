@@ -1,31 +1,54 @@
 """
     CartesianAcquisitionInfo(
-            kspace_data;
-            is3D::Union{Bool,Nothing}=nothing,
-            sensitivity_maps=nothing,
-            image_size=nothing,
-            subsampling=nothing,
-            header=nothing,
-            extra_profiles=ProfileGroup[],
+        kspace_data;
+        is3D::Union{Bool, Nothing} = nothing,
+        image_size = nothing,
+        sensitivity_maps = nothing,
+        subsampling = nothing,
+        header = nothing,
+        extra_profiles = nothing,
     )
+    CartesianAcquisitionInfo(; kspace_data = nothing, kwargs...)
+    CartesianAcquisitionInfo(acq::CartesianAcquisitionInfo; kwargs...)
 
-Configuration container for Cartesian MRI acquisition and encoding settings.
+A Cartesian acquisition: k-space samples on the grid of an image of size `image_size`, the
+acquired ones selected by `subsampling`. Usually built through [`AcquisitionInfo`](@ref), which
+also describes `header`, `extra_profiles` and the centering convention.
 
-The image is centered in the field of view (origin at voxel `N ÷ 2 + 1` of `N`) and the k-space DC
-sits at the center (index `N ÷ 2 + 1`, where `fftshift` puts it), along each spatial axis.
-Data stored in FFT order (DC at index 1) has to be `fftshift`ed along its spatial k-space axes
-first; sensitivity maps, initial guesses and prior images are centered images too.
+`kspace_data` holds the sample axes first, then the coil axis (when there are sensitivity maps),
+then any batch axes (slices, frames, ...). `image_size` is `(nx, ny)` or `(nx, ny, nz)`; when
+not given it is read from `subsampling`, the k-space or the sensitivity maps. `is3D` is read
+from `image_size` or from a `:kz` axis of named k-space; give it when neither is available.
+Inconsistent sizes or names throw an `ArgumentError`.
 
-`header` is the metadata: a [`Header`](@ref), stored as given, or keywords for one as a
-`NamedTuple` or another dictionary. An empty header is created when none is given.
+# Subsampling
 
-`extra_profiles` holds the [`ProfileGroup`](@ref)s carried next to the k-space (noise and
-calibration scans, say), each with the coil count of the k-space; see [`extra_profiles`](@ref).
+`nothing` means fully sampled. Otherwise `subsampling` selects samples of the full k-space, and
+`kspace_data` holds only those. The accepted forms, with the leading dimension names named
+k-space must have for each:
 
-`subsampling` may be a single pattern shared by the whole acquisition, or an *array of patterns*,
-one per batch element (a different ky mask per frame). In the latter case `kspace_data` is a dense
-array as long as every frame selects the same number of samples; when the counts differ it is a
-[`PartitionedArray`](@ref) instead, holding one array per frame.
+| form | sample axes of named k-space |
+|---|---|
+| `nothing` | `(:kx, :ky)` / `(:kx, :ky, :kz)` |
+| 2D: a `Bool` matrix, a vector of `CartesianIndex{2}`, or a vector of linear indices | `(:kxy,)` |
+| 2D: `(sx, sy)`, each `:`, a `Bool` vector, an index vector or a range | `(:kx, :ky)` |
+| 3D: a `Bool` 3-array, a vector of `CartesianIndex{3}`, or a vector of linear indices | `(:kxyz,)` |
+| 3D: `(sx, s_yz)`, `s_yz` a `Bool` matrix, an index vector or a vector of `CartesianIndex{2}` | `(:kx, :kyz)` |
+| 3D: `(s_xy, sz)`, `s_xy` a `Bool` matrix | `(:kxy, :kz)` |
+| 3D: `(sx, sy, sz)` | `(:kx, :ky, :kz)` |
+
+[`create_sampling_pattern`](@ref) returns the `(:, mask)` form by default. `subsampling` may
+also be an array of such patterns, one per batch element (a different ky mask per frame). The
+k-space is then a dense array when every pattern selects the same number of samples, and a
+[`PartitionedArray`](@ref), one array per frame, when the counts differ.
+
+# Dimension names
+
+With named k-space, the sample axes above are followed by `:coil` (required when there are
+sensitivity maps), then `:z` for a 2D multislice acquisition, then any other batch axes. 2D
+k-space has no `:kz` axis and 3D k-space no `:z` axis. Named k-space needs named sensitivity
+maps: `(:x, :y, :coil)` in 2D, `(:x, :y, :coil, :z)` for 2D multislice (one map per slice), and
+`(:x, :y, :z, :coil)` in 3D. The maps' element type must equal the k-space's.
 """
 struct CartesianAcquisitionInfo{K, I, S, Sub} <: AcquisitionInfo
     kspace_data::K

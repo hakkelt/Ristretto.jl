@@ -1,59 +1,45 @@
 """
     estimate_snr(image; signal_box = nothing, noise_box = nothing, corners = :all) -> Real
 
-Signal-to-noise ratio of a magnitude image, measured the way a clinical acceptance test measures it
-(NEMA MS 1; Dietrich et al., *Measurement of SNR in MR images*, J. Magn. Reson. Imaging 26:375-385,
-2007, their method 1): the mean signal in a box at the centre of the image, divided by the standard
-deviation of the background in boxes placed in its corners, times the Rayleigh correction factor
-`sqrt(2 - π/2) ≈ 0.6551`:
+Measure the signal-to-noise ratio of a magnitude image as a clinical acceptance test does (NEMA
+MS 1; Dietrich et al., J. Magn. Reson. Imaging 26:375-385, 2007, method 1): the mean signal in a
+box at the center of the image over the standard deviation of the background in boxes at its
+corners, times the Rayleigh correction `sqrt(2 - π/2) ≈ 0.6551` for the magnitude of
+signal-free complex Gaussian noise:
 
 ```math
-\\mathrm{SNR} = 0.6551 \\; \\frac{\\overline{S}_{\\text{centre box}}}{\\sigma_{\\text{corner boxes}}}
+\\mathrm{SNR} = 0.6551 \\; \\frac{\\overline{S}_{\\text{center box}}}{\\sigma_{\\text{corner boxes}}}
 ```
 
-The correction is what makes the result an SNR rather than a ratio of two differently-distributed
-statistics: a corner box contains no signal, so the magnitude of complex Gaussian noise there is
-Rayleigh-distributed and its standard deviation is `0.6551 σ`, not the `σ` the ratio wants.
+The boxes are placed by size alone, without segmentation, so the caller must check that the signal
+box lies in uniform tissue and the corners in noise-only background; [`snr_masks`](@ref) returns
+both regions for display. The background must be unfiltered noise: after a parallel-imaging
+reconstruction or any filtering of the background the result is not an SNR, and
+[`pseudo_replica`](@ref) applies instead. A noiseless image gives `Inf`.
 
-Both regions are boxes of a size the caller gives in **voxels**. Nothing is segmented and no
-threshold is applied: where the two regions sit is a property of the measurement, not of the image
-it is measured in. That is what makes the number comparable between images — a threshold moves with
-the noise it is supposed to be measuring, and reads high by tens of percent once the noise stops
-being small — and it is also what makes it the caller's responsibility to check that the boxes land
-where they should. [`snr_masks`](@ref) returns the two regions so they can be displayed.
+# Keywords
 
-# Keyword arguments
+- `signal_box`: side of the centered signal box in voxels, an `Integer` for every dimension or a
+  `Tuple` with one per dimension. `nothing` (the default) uses an eighth of each image dimension.
+- `noise_box`: side of each corner box, in the same forms and with the same default. Boxes span
+  every dimension, so a 3D volume is read in its eight corners.
+- `corners`: `:all` (the default), or an `Integer` or collection of `Integer`s selecting corners
+  by index in `1:2^ndims(image)`, the first dimension varying fastest (in 2D: 1 = low-low,
+  2 = high-low, 3 = low-high, 4 = high-high). Leave out corners that hold anything but noise
+  (wrap-around, flow artifacts): they make the estimate read low.
 
-- `signal_box` — the size of the centred signal box, in voxels: an `Integer` for the same side in
-  every dimension, or a `Tuple` of `Integer`s for one side per dimension. `nothing` (the default)
-  uses an eighth of each image dimension. Make it small enough to stay inside uniform tissue: the
-  mean over a box straddling an edge is not a signal level.
-- `noise_box` — the size of each corner box, in voxels, in the same two forms. `nothing` (the
-  default) uses an eighth of each image dimension. Boxes are taken in every dimension, so a 3D
-  volume is read in its eight corners rather than in the four corners of one slice.
-- `corners` — which corners to use. `:all` (the default) pools every corner; an `Integer` or a
-  collection of `Integer`s selects corners by index, counted `1:2^ndims(image)` with the first
-  dimension varying fastest (in 2D: 1 = low-low, 2 = high-low, 3 = low-high, 4 = high-high). Use it
-  when part of the field of view is not signal-free — a wrapped shoulder, a coil close to the edge,
-  a flow artefact — since a corner that contains anything but noise makes the estimate read low.
-
-The background must *be* noise. On data from a parallel-imaging reconstruction, or with any
-filtering that has touched the air around the object, the corner standard deviation is no longer the
-noise level and the number is not an SNR; the multiple-acquisition estimator [`pseudo_replica`](@ref)
-is the one to reach for there.
-
-Measured against `add_noise(; snr)` on a uniform box, the estimate is unbiased to well under a
-percent from SNR 5 upwards, and reads about 10% high at SNR 2, where the Rician bias on the signal
-mean stops being negligible.
-
-A noiseless image has a corner standard deviation of zero, and the ratio is then `Inf`.
+Boxes that do not fit, or a signal box overlapping a corner box, throw an `ArgumentError`.
 
 # Examples
+
 ```julia
-noisy = add_noise(phantom; snr = 20)
-estimate_snr(noisy)                                        # ≈ 20
-estimate_snr(noisy; signal_box = 24, noise_box = 16)
-estimate_snr(noisy; noise_box = (16, 16), corners = (1, 2))  # only the two corners at low y
+using Random: Xoshiro
+phantom = zeros(ComplexF32, 64, 64)
+phantom[20:44, 20:44] .= 1
+noisy = add_noise(phantom; snr = 20, rng = Xoshiro(1))
+estimate_snr(noisy)                                          # ≈ 20
+estimate_snr(noisy; signal_box = 12, noise_box = 8)
+estimate_snr(noisy; noise_box = (8, 8), corners = (1, 2))    # only the two corners at low y
 ```
 """
 function estimate_snr(
@@ -76,10 +62,9 @@ const RAYLEIGH_CORRECTION = sqrt(2 - π / 2)
 """
     snr_masks(image; signal_box = nothing, noise_box = nothing, corners = :all) -> (signal, noise)
 
-The two boolean masks [`estimate_snr`](@ref) measures over, returned so that the regions a reported
-SNR was taken from can be displayed rather than described. `signal` is the centred signal box;
-`noise` is the union of the selected corner boxes. The keyword arguments are [`estimate_snr`](@ref)'s,
-and mean the same thing.
+Return the two `Bool` masks [`estimate_snr`](@ref) measures over, for display: `signal` is the
+centered signal box and `noise` the union of the selected corner boxes. The keywords are those of
+[`estimate_snr`](@ref).
 """
 function snr_masks(
         image::AbstractArray;

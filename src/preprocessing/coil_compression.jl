@@ -1,7 +1,9 @@
 """
     CoilCompression
 
-Abstract type representing receiver coil compression algorithms.
+Supertype of the coil compression methods accepted by [`compress_coils`](@ref) and
+[`coil_compression_matrix`](@ref): [`SVDCompression`](@ref), [`GeometricCompression`](@ref). A new
+method subtypes it and implements `coil_compression_matrix(method, data, n_virtual, coil_dim)`.
 """
 abstract type CoilCompression end
 
@@ -141,30 +143,28 @@ function _dominant_coil_vectors(flat::AbstractMatrix, n::Int)
 end
 
 """
-    coil_compression_matrix(acq::AcquisitionInfo, n_virtual; method = SVDCompression(), coil_dim = nothing)
-    coil_compression_matrix(data::AbstractArray, n_virtual; method = SVDCompression(), coil_dim = nothing)
+    coil_compression_matrix(acq::AcquisitionInfo, n_virtual; method = SVDCompression())
+    coil_compression_matrix(data, n_virtual; method = SVDCompression(), coil_dim = nothing)
 
 Compute the matrix that compresses the coils of multi-coil k-space data to `n_virtual` channels,
 without applying it. [`compress_coils`](@ref) applies it, to these data or to others acquired with
 the same coil array (a calibration scan and the scan it calibrates, say).
 
-For `SVDCompression` the matrix has size `(n_virtual, n_coils)`; for `GeometricCompression`, which
-has one matrix per position along the readout, `(n_virtual, n_coils, n_readout)`.
+The matrix has size `(n_virtual, n_coils)` for `SVDCompression`, and `(n_virtual, n_coils, n_readout)`,
+one per readout position, for `GeometricCompression`.
 
 For an acquisition the coil axis is the `:coil` dimension of named k-space, else the one that
-follows the sample axes. For an array, `coil_dim` names or indexes it; by default it is the
-`:coil` dimension of named data, else dimension 4 of data with four or more dimensions and
-dimension 3 otherwise.
+follows the sample axes. For an array, `coil_dim` names or indexes it; by default it is the `:coil`
+dimension of named data, else dimension 4 of data with four or more dimensions and dimension 3
+otherwise. `n_virtual` must lie between 1 and the coil count.
 
-`GeometricCompression` is defined for Cartesian k-space only, whose first axis is a fully sampled
-readout; a non-Cartesian acquisition, or named data with a `:sample` axis, throws. An acquisition
-whose readout is stored as a range of the encoded one (an asymmetric echo) gets one matrix per
-encoded readout position, fitted with the positions outside the range zero; `compress_coils`
-applies them the same way and keeps the stored range.
+`GeometricCompression` needs Cartesian k-space whose first axis is a fully sampled readout; a
+non-Cartesian acquisition, or named data with a `:sample` axis, throws. When an acquisition stores
+only a range of the encoded readout (an asymmetric echo), the matrices cover every encoded readout
+position, fitted with zeros outside the stored range.
 
-For frames holding different numbers of samples (a [`PartitionedArray`](@ref), as `data` or as
-the acquisition's k-space) the matrix is computed from all frames, concatenated along their ragged
-axis.
+For a [`PartitionedArray`](@ref), as `data` or as the acquisition's k-space, the matrix is computed
+from all frames together.
 """
 function coil_compression_matrix(
         acq::AcquisitionInfo, n_virtual::Integer;
@@ -191,16 +191,16 @@ function coil_compression_matrix(
     c_idx = _resolve_coil_dim(data, coil_dim)
     Nc = size(data, c_idx)
     @argcheck 1 <= n_virtual <= Nc "n_virtual ($n_virtual) must be between 1 and coil count ($Nc)"
-    return _coil_compression_matrix(method, data, Int(n_virtual), c_idx)
+    return coil_compression_matrix(method, data, Int(n_virtual), c_idx)
 end
 
-function _coil_compression_matrix(::SVDCompression, data::AbstractArray, n_virtual::Int, c_idx::Int)
+function coil_compression_matrix(::SVDCompression, data::AbstractArray, n_virtual::Integer, c_idx::Integer)
     Nc = size(data, c_idx)
     flat_data = reshape(permutedims(unname(data), _front_perm(c_idx, ndims(data))), Nc, :)
     return Matrix(_dominant_coil_vectors(flat_data, n_virtual)') # (n_virtual, Nc)
 end
 
-function _coil_compression_matrix(method::GeometricCompression, data::AbstractArray, n_virtual::Int, c_idx::Int)
+function coil_compression_matrix(method::GeometricCompression, data::AbstractArray, n_virtual::Integer, c_idx::Integer)
     data isa NamedDimsArray && :sample ∈ dimnames(data) &&
         throw(ArgumentError("GeometricCompression compresses along a fully sampled Cartesian readout; data with a :sample axis $(dimnames(data)) are non-Cartesian, use SVDCompression"))
     # The per-readout spectra are formed on the host.
@@ -230,52 +230,54 @@ function _coil_compression_matrix(method::GeometricCompression, data::AbstractAr
     return C
 end
 
-_coil_compression_matrix(method::CoilCompression, data, n_virtual, c_idx) =
-    throw(ArgumentError("Unknown coil compression method: $(typeof(method))"))
+"""
+    coil_compression_matrix(method::CoilCompression, data::AbstractArray, n_virtual::Integer, coil_dim::Integer)
+
+Compute the compression matrix of `method` for `data`, whose coil axis is dimension `coil_dim`:
+the method a new [`CoilCompression`](@ref) subtype implements. `data` may be a `NamedDimsArray`
+and may live on a device; `1 ≤ n_virtual ≤ size(data, coil_dim)` has been checked.
+
+Return an `(n_virtual, n_coils)` matrix that [`compress_coils`](@ref) applies to every sample, or
+an `(n_virtual, n_coils, n_readout)` array of one matrix per position along the first axis
+(applied in the hybrid x-k space along it, as [`GeometricCompression`](@ref) does).
+"""
+coil_compression_matrix(method::CoilCompression, data, n_virtual, coil_dim) =
+    throw(ArgumentError("$(typeof(method)) does not implement coil_compression_matrix(method, data, n_virtual, coil_dim)"))
 
 """
     compress_coils(acq::AcquisitionInfo, n_virtual::Integer; method = SVDCompression())
-    compress_coils(data::AbstractArray, n_virtual::Integer; method = SVDCompression(), coil_dim = nothing)
+    compress_coils(data, n_virtual::Integer; method = SVDCompression(), coil_dim = nothing)
     compress_coils(acq::AcquisitionInfo, C::AbstractArray)
-    compress_coils(data::AbstractArray, C::AbstractArray; coil_dim = nothing, image_space = nothing)
+    compress_coils(data, C::AbstractArray; coil_dim = nothing, image_space = nothing)
 
-Compress multi-coil k-space data to fewer virtual channels and return the compressed acquisition
-(or array). An acquisition's sensitivity maps, if it has any, and its [`extra_profiles`](@ref) are compressed
-with the same matrix.
+Compress multi-coil data to `n_virtual` virtual channels and return the compressed acquisition (or
+array). An acquisition's sensitivity maps and [`extra_profiles`](@ref) are compressed with the same
+matrix; `data` may be an array or a [`PartitionedArray`](@ref), whose frames share one matrix.
 
-Frames holding different numbers of samples (a [`PartitionedArray`](@ref), as `data` or as the
-acquisition's k-space) are compressed frame by frame with one matrix for all of them.
+With a channel count `n_virtual` the matrix is computed from the k-space by `method`
+([`SVDCompression`](@ref) or [`GeometricCompression`](@ref)). With a matrix `C` from
+[`coil_compression_matrix`](@ref) that matrix is applied: `(n_virtual, n_coils)` for the whole data
+set, `(n_virtual, n_coils, n_readout)` for one per readout position. The coil axis is found as in
+`coil_compression_matrix`; in sensitivity maps it is the axis after the spatial ones.
 
-With a channel count `n_virtual` the compression matrix is computed from the data by `method`
-([`SVDCompression`](@ref) or [`GeometricCompression`](@ref)). With a matrix `C`, as returned by
-[`coil_compression_matrix`](@ref), that matrix is applied: `(n_virtual, n_coils)` for one matrix for
-the whole data set, `(n_virtual, n_coils, n_readout)` for one per readout position.
+A per-readout matrix acts along the readout in hybrid space: k-space is inverse-transformed along
+it first, image-space data (sensitivity maps, taken to be centered along the readout) is not.
+`image_space` says which `data` is; by default it is `true` for names containing `:x` and `false`
+for `:kx`, and other names or an unnamed array throw. Per-readout compression is Cartesian only. It
+applies to an extra profile group only when the group samples the k-space readout (same sample
+count, and same center sample and dwell time where both record them); any other group throws, and
+must be removed first or compressed with `SVDCompression`.
 
-For an acquisition the coil axes of the k-space and of the maps are taken from their `:coil`
-dimension, else from the acquisition's layout: in k-space the coil axis follows the sample axes, in
-the maps it follows the spatial image axes. For an array, `coil_dim` names or indexes the coil
-axis; by default it is the `:coil` dimension of named data, else dimension 4 of data with four or
-more dimensions and dimension 3 otherwise.
-
-A per-readout matrix is applied along the readout of k-space after an inverse Fourier transform
-along it, and directly to image-space data such as sensitivity maps. `image_space` (`true` or
-`false`) says which `data` is; by default it is read from the dimension names (image space when
-`:x` is present, k-space when `:kx` is present), and other names, or an unnamed array, with a
-per-readout matrix throw. The acquisition methods and `compress_coils(data, n_virtual)` set it
-themselves. Image-space data is taken to be centered along the readout, as Ristretto's sensitivity
-maps are. Per-readout compression is defined for Cartesian data
-only; a non-Cartesian acquisition throws. It applies to an extra profile group only when the group
-samples the readout of the k-space: the same sample count, and the same centre sample and dwell
-time (the header's `:sample_time_us`) where both the group and the acquisition record them. A
-group on another readout, such as a noise scan of another length, throws; compress with
-`SVDCompression` instead, or remove the group from the acquisition first.
-
-# Example
+# Examples
 ```julia
-acq = compress_coils(acq, 8)                      # compute and apply
+using Random
+Random.seed!(0)
+ksp = NamedDimsArray{(:kx, :ky, :coil)}(rand(ComplexF32, 32, 32, 8))
+acq = AcquisitionInfo(ksp)
+compressed = compress_coils(acq, 4)                        # compute and apply
 
-C = coil_compression_matrix(calibration, 8)       # compute once ...
-acq = compress_coils(acq, C)                      # ... apply to another scan
+C = coil_compression_matrix(acq, 4; method = GeometricCompression())   # compute once ...
+compressed = compress_coils(acq, C)                        # ... apply, here or to another scan
 ```
 """
 function compress_coils(

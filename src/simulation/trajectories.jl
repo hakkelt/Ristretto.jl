@@ -385,20 +385,14 @@ distribution is pulled towards a target density while the samples repel each oth
 The target density is the isotropic, radially decaying one of Lazarus et al.: `1` up to radius
 `cutoff · extent`, then `(cutoff · extent/|k|)^decay`, restricted to the cube `|k|∞ < extent`.
 
-Each iteration takes a gradient step on the SPARKLING energy — attraction to the target minus
-repulsion between samples, both with the kernel `|x - y|` — and projects every shot back onto the
-constraints: it starts on `k = 0`, moves at most `max_step` between samples (gradient amplitude),
-and its step changes by at most `max_curvature` between samples (slew rate), all in the normalized
-units of the trajectory. The gradient comes from a particle-mesh evaluation on a `grid_size^ndims`
-grid: the two densities are deposited by cloud-in-cell and convolved with the kernel by FFT, and
-the resulting potential is differentiated through each sample's cloud-in-cell weights, which makes
-it the exact gradient of the energy on the mesh. An iteration costs `O(nshots · nsamples + grid_size^ndims log grid_size)`. The projection
-is the Euclidean one of the paper, solved approximately by a fixed number of primal-dual steps; a
-final tracking pass along each shot makes the result satisfy the constraints exactly.
+Each of the `iterations` takes a gradient step on the SPARKLING energy (attraction to the target
+minus repulsion between samples), evaluated on a `grid_size^ndims` mesh, and projects every shot
+onto the constraints: it starts on `k = 0`, moves at most `max_step` between samples (gradient
+amplitude), and its step changes by at most `max_curvature` between samples (slew rate), all in
+the normalized units of the trajectory. The result satisfies the constraints exactly.
 
-With `threaded = true` the projection of the shots and the gradient at the samples are split over Julia's threads, and the mesh FFTs are threaded once the mesh is large
-enough for them to pay. Each shot and each sample is computed exactly as in the serial loop, so the
-result is deterministic and the same for every thread count.
+`threaded = true` splits the work over Julia's threads; the result is deterministic and the same
+for every thread count.
 
 Returned as a `NamedDimsArray` with dimension names `(:coord, :sample, :shot)`.
 """

@@ -1,9 +1,23 @@
 """
     SensitivityEstimation
 
-Abstract type representing coil sensitivity estimation algorithms.
+Supertype of the sensitivity estimation methods accepted by [`estimate_sensitivities`](@ref):
+[`SelfCalibrating`](@ref), [`AdaptiveCombine`](@ref), [`ESPIRiT`](@ref). A new method subtypes it and
+implements `estimate_sensitivities(method, kspace, coil_dim, is3D)`.
 """
 abstract type SensitivityEstimation end
+
+"""
+    estimate_sensitivities(method::SensitivityEstimation, kspace::AbstractArray, coil_dim::Integer, is3D::Bool)
+
+Estimate the sensitivity maps of one slab: the method a new [`SensitivityEstimation`](@ref)
+subtype implements. `kspace` is an unnamed host array with the `is3D ? 3 : 2` spatial axes first,
+centered (k = 0 at index `n ÷ 2 + 1`) and already zero-padded to the image size, and the coil axis
+at `coil_dim`; batch axes have been split off. Return maps of the same size and element type, in
+FFT order (image origin at index 1): the calling methods shift them to the centered convention and restore names.
+"""
+estimate_sensitivities(method::SensitivityEstimation, kspace, coil_dim, is3D) =
+    throw(ArgumentError("$(typeof(method)) does not implement estimate_sensitivities(method, kspace, coil_dim, is3D)"))
 
 """
     SelfCalibrating(; calib_size = 24)
@@ -68,56 +82,43 @@ end
 
 """
     estimate_sensitivities(acq::CartesianAcquisitionInfo; method = SelfCalibrating(), calibration = nothing)
-    estimate_sensitivities(acq::NonCartesianAcquisitionInfo; method = SelfCalibrating(), dcf = acq.dcf, average_dims = (:time,), threaded = true, calibration = nothing)
+    estimate_sensitivities(acq::NonCartesianAcquisitionInfo; method = SelfCalibrating(), dcf = isnothing(acq.dcf) ? :auto : acq.dcf, average_dims = (:time,), threaded = true, calibration = nothing)
     estimate_sensitivities(kspace::AbstractArray; method = SelfCalibrating(), is3D = false, coil_dim = nothing, image_size = nothing)
 
-Estimates coil sensitivity maps from multi-coil k-space data using the specified method.
-When passed an `AcquisitionInfo`, returns a new `AcquisitionInfo` with the `sensitivity_maps` field populated,
-sized to match `acq.image_size` (the k-space is zero-padded, centered, if it only covers the measured extent
-of a subsampled acquisition). Passing `image_size` explicitly has the same effect for the raw-array method.
+Estimate coil sensitivity maps from multi-coil k-space with `method` ([`SelfCalibrating`](@ref),
+[`AdaptiveCombine`](@ref) or [`ESPIRiT`](@ref)). The acquisition methods return a copy of `acq` with
+`sensitivity_maps` set, sized to `acq.image_size` (k-space that covers only the measured extent of a
+subsampled acquisition is zero-padded, centered); the array method returns the maps, padded the same
+way to `image_size` when it is given.
 
-K-space with batch dimensions past the coil axis (`:z` slices, `:time` frames, `:contrast`, ...)
-is estimated slab by slab — coil sensitivities differ from slice to slice — and the maps come
-back in the k-space's own layout, e.g. `(:x, :y, :coil, :z)` for multi-slice data.
+The maps are centered in the field of view, like the images Ristretto reconstructs; maps stored in
+FFT order must be `fftshift`ed before they are attached to an acquisition. K-space with batch axes
+after the coil axis (`:z` slices, `:time` frames, `:contrast`) gets one set of maps per slab, in the
+k-space's own layout, e.g. `(:x, :y, :coil, :z)` for multislice data.
 
-## Calibration profiles
+`calibration` chooses the source when the acquisition carries `:calibration`
+[`extra_profiles`](@ref): `:kspace` for the k-space, `:extra_profiles` for the calibration
+profiles, placed on the encoded grid with repeated lines averaged, one set of maps per slice
+(Cartesian only). It must be given when such profiles exist and may be left out otherwise.
 
-An acquisition may carry parallel-imaging calibration profiles next to its k-space, as
-`:calibration` [`extra_profiles`](@ref) (an MRD file's `ACQ_IS_PARALLEL_CALIBRATION` profiles). The
-maps can then come from either, and `calibration` must say which: `:kspace` estimates them from the
-k-space as above, `:extra_profiles` from the calibration profiles, placed on the encoded k-space grid
-(their readout centred by the group's `center_sample`, a line acquired several times averaged), one
-set of maps per slice. Without calibration profiles `calibration` may be left out and the k-space is
-used. `:extra_profiles` is supported for Cartesian acquisitions only.
+A non-Cartesian acquisition is gridded first: a density-compensated NFFT adjoint gives one image per
+coil, which an FFT puts back on a Cartesian grid of `acq.image_size` for the estimator. `dcf` weights
+the gridding; `nothing` throws. Batch axes named in `average_dims` are averaged before calibration,
+because a single frame of a dynamic series is usually too undersampled to calibrate from while the
+coils do not move between frames; `average_dims = ()` gives one set of maps per frame. Integers
+indexing the gridded image array work in place of names and are the only form for unnamed k-space.
 
-## Non-Cartesian acquisitions
+# Examples
+```julia
+using Random
+Random.seed!(0)
+ksp = NamedDimsArray{(:kx, :ky, :coil)}(rand(ComplexF32, 64, 64, 4))
+acq = estimate_sensitivities(AcquisitionInfo(ksp); method = ESPIRiT())
 
-Every estimator here reads a calibration window out of a Cartesian grid, which non-Cartesian
-samples are not. The `NonCartesianAcquisitionInfo` method therefore grids first: a
-density-compensated NFFT adjoint gives one image per coil, a spatial FFT puts those back on a
-Cartesian grid of `acq.image_size`, and the estimator runs on that. `dcf` is what weights the
-gridding — `acq.dcf` when the acquisition carries one (vendor weights, or the output of
-[`density_compensation`](@ref)), otherwise `:auto`, which lets NFFTOperators estimate it.
-Gridding without any density compensation would hand the estimator a k-space centre weighted by
-how densely the trajectory samples it, so `nothing` is rejected.
-
-Batch dimensions are treated as for Cartesian data — one set of maps per slab — except for those
-named in `average_dims` (`(:time,)` by default), which are averaged over before calibration — on
-the samples, which the shared trajectory and the linearity of gridding make equivalent to
-averaging the images, at one gridding pass instead of one per frame. A single frame of a
-real-time or cine non-Cartesian series is usually far too
-undersampled to calibrate from, while the coils do not move between frames, so the temporal mean
-is both the better-conditioned and the physically correct calibration input. Pass
-`average_dims = ()` to get one set of maps per frame instead; integers (indexing the gridded
-image array) work in place of names, and are the only form available for unnamed k-space.
-
-## FFT-shift convention
-
-The maps are centered in the field of view, like the images Ristretto reconstructs, so the
-raw-array method's maps can be attached to an acquisition as they are. Maps rolled by half the FOV
-relative to the images they multiply do not shift the reconstruction, they make every
-sensitivity-weighted reconstruction wrong; maps from elsewhere in FFT order must be `fftshift`ed
-before they are attached.
+calib = ProfileGroup(:calibration, rand(ComplexF32, 64, 4, 24); counters = (; ky = collect(-12:11)), center_sample = 32)
+acq = AcquisitionInfo(ksp; extra_profiles = [calib])
+acq = estimate_sensitivities(acq; calibration = :extra_profiles)
+```
 """
 function estimate_sensitivities(
         acq::CartesianAcquisitionInfo;
@@ -402,9 +403,9 @@ the k-space had. K-space without batch dimensions goes straight to the estimator
 """
 function _estimate_sensitivities_batched(kspace::AbstractArray, method, c_idx, is3D::Bool, image_size)
     function estimate(slab)
-        slab_maps = _estimate_sensitivities_core(
-            isnothing(image_size) ? slab : _pad_kspace_to_image_size(slab, image_size, c_idx),
-            method, c_idx, is3D,
+        slab_maps = estimate_sensitivities(
+            method, isnothing(image_size) ? slab : _pad_kspace_to_image_size(slab, image_size, c_idx),
+            c_idx, is3D,
         )
         if iszero(slab_maps) && !iszero(slab)
             # All-zero maps are not an estimate, they are a silent wrong answer: every
@@ -446,7 +447,7 @@ end
 
 Zero-pad `kspace`, centered, so its spatial dimensions (all dimensions but `c_idx`) match
 `image_size`. A no-op when they already match. Assumes `kspace`'s own measured extent is
-already centered on its k-space DC, as `_estimate_sensitivities_core` does when locating the
+already centered on its k-space DC, as `estimate_sensitivities(method, kspace, coil_dim, is3D)` does when locating the
 calibration window.
 """
 function _pad_kspace_to_image_size(kspace::AbstractArray{T, N}, image_size, c_idx) where {T, N}
@@ -488,10 +489,10 @@ function _calibration_ranges(spatial_dims::Tuple, calib_size)
     end
 end
 
-function _estimate_sensitivities_core(
-        kspace::AbstractArray{T, N},
+function estimate_sensitivities(
         method::SelfCalibrating,
-        c_idx::Int,
+        kspace::AbstractArray{T, N},
+        c_idx::Integer,
         is3D::Bool,
     ) where {T, N}
     # Move the coil axis to the trailing position; `inv_perm` restores the layout.
@@ -533,10 +534,10 @@ function _estimate_sensitivities_core(
     return permutedims(sens_trailing, inv_perm)
 end
 
-function _estimate_sensitivities_core(
-        kspace::AbstractArray{T, N},
+function estimate_sensitivities(
         method::AdaptiveCombine,
-        c_idx::Int,
+        kspace::AbstractArray{T, N},
+        c_idx::Integer,
         is3D::Bool,
     ) where {T, N}
     # Move the coil axis to the trailing position; `inv_perm` restores the layout.
@@ -578,10 +579,10 @@ function _estimate_sensitivities_core(
     return permutedims(sens_trailing, inv_perm)
 end
 
-function _estimate_sensitivities_core(
-        kspace::AbstractArray{T, N},
+function estimate_sensitivities(
         method::ESPIRiT,
-        c_idx::Int,
+        kspace::AbstractArray{T, N},
+        c_idx::Integer,
         is3D::Bool,
     ) where {T, N}
     # Move the coil axis to the trailing position; `inv_perm` restores the layout.

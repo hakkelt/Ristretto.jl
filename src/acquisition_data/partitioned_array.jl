@@ -1,33 +1,31 @@
 """
     PartitionedArray(parts; ragged_dim, dimnames = nothing)
 
-Per-frame arrays whose frames hold **different numbers of samples**, kept as one array per frame
-instead of as a single dense array: k-space data, and for a non-Cartesian acquisition also its
-trajectory and density compensation.
+Per-frame arrays whose frames hold different numbers of samples, kept as one array per frame:
+k-space data, and for a non-Cartesian acquisition also its trajectory and density compensation.
+`parts[t]` is frame `t`. Every part must have the same element type, the same number of
+dimensions and the same size along every dimension except `ragged_dim`. The partition itself is
+one more dimension after those of the parts (the frame axis, `:time` in the usual layout), so
+`dimnames`, when given, names the part dimensions plus the partition dimension; parts that are not
+`NamedDimsArray`s are wrapped with the part names.
 
-A dense `kspace_data` array can only hold a per-frame sampling pattern when every frame selects
-the same number of samples, because the sample axis has one length for the whole array. When the
-per-frame masks have different counts — a genuinely variable-density dynamic acquisition, rather
-than a shifted mask of fixed size — the data no longer fits in a rectangle, and this container
-holds it instead: `parts[t]` is frame `t`'s own k-space, with its own sample count.
+It is not an `AbstractArray`: `size(p)` and `size(p, ragged_dim)` throw, while `size(p, d)` along
+any other dimension, `eltype`, `ndims` and `length` (the total sample count) work. Read the parts
+with `parts`, `nparts` and `ragged_dim`, and test for the layout with [`is_partitioned`](@ref).
+[`reconstruct`](@ref) of a partitioned acquisition returns an ordinary dense image.
 
-Every part must have the same element type, the same number of dimensions, and the same size in
-every dimension **except one**, the *ragged* dimension. The partition itself is the last k-space
-dimension (`:time`, in the usual dynamic layout).
+See [`CartesianAcquisitionInfo`](@ref) and [`NonCartesianAcquisitionInfo`](@ref) for the
+layouts they accept.
 
-This is deliberately **not** an `AbstractArray`: there is no honest `size` for it, and giving it
-one would let code that assumes a rectangle keep running and return a plausible wrong answer.
-Code that must handle both layouts asks with [`is_partitioned`](@ref), `ragged_dim`, `nparts` and
-`parts`; everything else gets a `MethodError` it can act on.
+# Examples
 
-`reconstruct` accepts a partitioned acquisition and still returns an ordinary dense `Array` — the
-*image* size is the same for every frame, so only the measurement side is ragged.
-
-A non-Cartesian acquisition whose frames hold different numbers of samples uses the same container
-for its trajectory and density compensation too, one part per frame, ragged along the same sample
-axis as the k-space (see [`NonCartesianAcquisitionInfo`](@ref)).
-
-See also [`CartesianAcquisitionInfo`](@ref).
+```julia
+# Two frames of 2D k-space: 5 and 7 of 32 phase-encode lines, 4 coils
+lines1 = falses(32); lines1[1:2:10] .= true
+lines2 = falses(32); lines2[1:2:14] .= true
+ksp = PartitionedArray([rand(ComplexF32, 32, 5, 4), rand(ComplexF32, 32, 7, 4)]; ragged_dim = 2)
+acq = AcquisitionInfo(ksp; subsampling = [(:, lines1), (:, lines2)], image_size = (32, 32))
+```
 """
 struct PartitionedArray{T, N, A <: AbstractArray{T}, D}
     parts::Vector{A}
@@ -82,8 +80,25 @@ single dense array.
 is_partitioned(::PartitionedArray) = true
 is_partitioned(::Any) = false
 
+"""
+    parts(p::PartitionedArray) -> Vector
+
+The per-frame arrays of `p`, in frame order. The vector is `p`'s own, not a copy.
+"""
 parts(p::PartitionedArray) = p.parts
+
+"""
+    nparts(p::PartitionedArray) -> Int
+
+The number of parts (frames) of `p`, which is also `size(p, ndims(p))`.
+"""
 nparts(p::PartitionedArray) = length(p.parts)
+
+"""
+    ragged_dim(p::PartitionedArray) -> Int
+
+The dimension of the parts along which their sizes differ.
+"""
 ragged_dim(p::PartitionedArray) = p.ragged_dim
 
 Base.eltype(::PartitionedArray{T}) where {T} = T

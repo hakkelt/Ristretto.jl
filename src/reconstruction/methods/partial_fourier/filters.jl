@@ -1,30 +1,38 @@
 """
     PartialFourierFilter
 
-Abstract type representing k-space weighting filters for Homodyne reconstruction.
+Supertype of the k-space weightings accepted as `filter` by [`Homodyne`](@ref):
+[`LinearRamp`](@ref) and [`StepRamp`](@ref).
 """
 abstract type PartialFourierFilter end
 
 """
-    LinearRamp <: PartialFourierFilter
+    LinearRamp() <: PartialFourierFilter
 
-Smooth linear transition ramp across the symmetric partial Fourier overlap band.
+Homodyne weighting that falls linearly from 2 to 0 across the symmetric band around the k-space
+center, toward the unacquired side; 2 on the rest of the acquired side.
 """
 struct LinearRamp <: PartialFourierFilter end
 
 """
-    StepRamp <: PartialFourierFilter
+    StepRamp() <: PartialFourierFilter
 
-Step transition filter (hard cutoff) across the partial Fourier transition boundary.
+Homodyne weighting with a step: 1 across the symmetric band around the k-space center, 2 on the
+rest of the acquired side, 0 on the unacquired side.
 """
 struct StepRamp <: PartialFourierFilter end
 
 """
-    partial_fourier_band(acq::CartesianAcquisitionInfo)
+    partial_fourier_band(acq::CartesianAcquisitionInfo) -> NamedTuple
 
-Analyzes the subsampling mask of a Cartesian acquisition to identify the asymmetric
-partial Fourier acquisition dimension and returns a named tuple:
-`(dim, symmetric_range, acquired_range, total_size)`.
+Find the partially acquired dimension of a Cartesian acquisition from its sampling mask and return
+`(dim, symmetric_range, acquired_range, total_size)`: the dimension, the band acquired
+symmetrically around the k-space center `N ÷ 2 + 1`, the acquired range and the dimension's size.
+
+Only dimensions 1 and 2 are inspected. `dim` is the one of them whose acquired range is truncated
+when the other is fully sampled, and 2 otherwise (neither or both truncated). Throws an
+`ArgumentError` when the acquisition has no sampling mask or the acquired range does not extend
+past the k-space center on both sides.
 """
 function partial_fourier_band(acq::CartesianAcquisitionInfo)
     _reject_partitioned(acq.kspace_data, "partial-Fourier band detection")

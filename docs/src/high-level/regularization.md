@@ -42,6 +42,7 @@ The simplest form of regularization, penalizing large pixel values. `L2Image` is
 
 ```@docs
 L2Image
+Tikhonov
 ```
 
 **When to use:**
@@ -301,6 +302,7 @@ Instead of one Casorati matrix for the whole image, penalizes the nuclear norm o
 
 ```@docs
 LocallyLowRank
+LLR
 ```
 
 **When to use:**
@@ -696,6 +698,7 @@ leading image dimensions, also takes the `dims` keyword of the built-in spatial 
 `check_spatial_dims`, `resolve_spatial_dims` and `default_spatial_dims`.
 
 ```@docs
+Ristretto.Regularization
 Ristretto.get_operator
 Ristretto.scale_regularization
 Ristretto.bind_dimensions

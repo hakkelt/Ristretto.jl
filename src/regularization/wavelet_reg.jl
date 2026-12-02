@@ -1,38 +1,39 @@
 """
-	L1Wavelet(λ; wavelet = WT.db2, levels = 2, dims = nothing, padding = :free)
+    L1Wavelet(λ; wavelet = WT.db2, levels = 2, dims = nothing, padding = :free)
 
-L1 wavelet regularization `λ‖𝒲x‖₁`, where `𝒲` is a 2D or 3D wavelet transform over the spatial
-dimensions of the image, applied separately for every index of the other dimensions.
+Create the ℓ₁ wavelet regularization `λ‖𝒲x‖₁`, where `𝒲` is a 2D or 3D wavelet transform over the
+spatial dimensions, applied separately at every index of the other dimensions.
 
 # Arguments
-- `λ`: regularization weight, a real number, or an array of the size of the wavelet coefficients
-  (`size(get_operator(reg, x), 1)`) to weight every coefficient separately. An array `λ` covers
-  the whole image, so the reconstruction is then not split into tasks over batch dimensions.
-- `wavelet`: the wavelet, a `WT` constant. Default `WT.db2` (Daubechies 2).
-- `levels`: number of decomposition levels. Default `2`.
+- `λ`: a non-negative scalar, or an array of the size of the wavelet coefficients
+  (`size(Ristretto.get_operator(reg, x), 1)`). An array `λ` covers the whole image, so the
+  reconstruction is not split into tasks over batch dimensions.
+- `wavelet`: the wavelet, a `WT` constant. Default `WT.db2`.
+- `levels`: the number of decomposition levels. Default `2`.
 - `dims`: the dimensions the transform acts on.
-  - `nothing` (default): the spatial dimensions the acquisition encodes — a 2D transform for a 2D
-    acquisition, also a multi-slice one, and a 3D transform for a 3D acquisition;
-  - `2` or `3`: the first two or three dimensions of the image;
-  - a tuple of names or indices, which must be the leading dimensions of the image:
-    `dims = (:x, :y)` transforms a 3D volume slice by slice, `dims = (:x, :y, :z)` applies a
-    3D transform across the slices of a multi-slice acquisition.
+  - `nothing` (default): the spatial dimensions the acquisition encodes, so a 2D transform for a 2D
+    or multi-slice acquisition and a 3D one for a 3D acquisition. Outside `reconstruct` this is a
+    2D transform for an image with two dimensions or a named image without `:z`; any other image
+    needs `dims`.
+  - `2` or `3`: the first two or three dimensions of the image.
+  - a tuple of names or indices, which must be the leading dimensions of the image.
+- `padding`: how a spatial size that is not a multiple of `2^levels` is extended to the next
+  multiple (other sizes are not padded).
+  - `:free` (default): the margin is an extra variable solved for with the image, so the penalty is
+    `λ‖𝒲(𝒵x + ℳp)‖₁` minimized over the margin `p` too. For an orthogonal wavelet, such as the
+    default, the term keeps its closed-form proximal operator, so `FISTA` and `POGM` solve it
+    directly.
+  - `:zero`: the margin is zero, `λ‖𝒲𝒵x‖₁`. The term has no closed-form proximal operator and
+    needs a splitting algorithm such as `ADMM`. The zero margin adds an edge at the image border
+    that the penalty pays for.
 
-  Outside `reconstruct` there is no acquisition to read this from: the default is a 2D transform
-  for an image with two dimensions and for a named image without a `:z` dimension, and any other
-  image needs `dims` given.
-- `padding`: how an image whose spatial size is not a multiple of `2^levels` is extended to the
-  next multiple before the transform. Images of a multiple of `2^levels` are not padded at all.
-  - `:free` (default): the padded margin is an extra variable, solved for alongside the image and
-    discarded afterwards, so the penalty is `λ‖𝒲(𝒵x + ℳp)‖₁` minimized over the margin `p` too.
-    `[𝒵 ℳ]` maps `(x, p)` onto the padded grid one to one, so the term keeps the closed-form
-    proximal operator of an orthogonal wavelet and the proximal-gradient algorithms (`FISTA`,
-    `POGM`) solve it directly.
-  - `:zero`: the margin is zero, `λ‖𝒲𝒵x‖₁`. `𝒲𝒵` is not orthogonal, so the term has no
-    closed-form proximal operator and needs a splitting algorithm such as `ADMM`.
-
-  A zero margin puts an edge at the image border that the penalty also pays for; a free margin
-  continues the image as smoothly as the penalty prefers.
+# Examples
+```julia
+reg = L1Wavelet(5e-3)                                   # the acquisition's spatial dimensions
+reg = L1Wavelet(5e-3; wavelet = WT.db4, levels = 3, dims = 3)
+reg = L1Wavelet(5e-3; dims = (:x, :y))                  # a 3D volume, slice by slice
+reg = L1Wavelet(5e-3; dims = (:x, :y, :z))              # 3D across the slices of a multi-slice scan
+```
 """
 struct L1Wavelet{T, W, D} <: Regularization
     λ::T

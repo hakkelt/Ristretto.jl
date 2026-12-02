@@ -4,50 +4,48 @@
     simulate_acquisition(phantom, acq_info::NonCartesianAcquisitionInfo;
                          inverse_crime_check = true, keep_sensitivity_maps = nothing)
 
-Simulate the k-space an acquisition described by `acq_info` would measure from `phantom`.
+Simulate the k-space `acq_info` would measure from `phantom`, and return a copy of `acq_info`
+holding it as `kspace_data`.
 
-`acq_info.image_size` is the grid the data will be reconstructed on; the phantom's spatial size
-is the grid it is simulated on, and must be at least as large along every spatial axis. Both
-grids cover the same field of view. When the phantom is finer, its full k-space is computed on
-its own grid and only the frequencies the reconstruction grid can represent are kept (Cartesian),
-or the trajectory is sampled at the same physical frequencies on the phantom grid
-(non-Cartesian), scaled and phase-shifted to the reconstruction grid's voxel size and origin.
-The non-Cartesian simulation then uses a more accurate NFFT than a reconstruction does, so the
-data do not share its gridding error.
+`phantom` is a plain array or a `NamedDimsArray` with its spatial axes first and any batch axes
+(slices, frames, ...) after them. Its spatial size is the grid the data are simulated on and must
+be at least `acq_info.image_size`, the reconstruction grid, along every spatial axis; both cover the
+same field of view. Only the frequencies the reconstruction grid represents are kept, scaled and
+phase-shifted to its voxel size and origin; a non-Cartesian simulation uses a more accurate NFFT
+than a reconstruction. The sensitivity maps of `acq_info`, if any, act on the phantom, so their
+spatial size must be the phantom's.
 
-Simulating with the operator that later reconstructs the data is the *inverse crime*
-[Kaipio & Somersalo]: the data are exactly consistent with the model, so reconstructions look
-better than they would on measured data. With `inverse_crime_check = true` a phantom of the
-reconstruction's size gets a warning, and so does an integer multiple of it, which leaves a
-point-sampled phantom partly consistent with the model; each is checked per spatial axis, so a
-phantom that is finer in-plane only is still reported for its other axes. Rasterize the phantom area-sampled
-(GeometricMedicalPhantoms' `supersample` keyword) on a grid about 1.6 times finer per axis, e.g.
-202² for a 128² reconstruction: in a study of the Shepp–Logan phantom its simulation error is
-then at the noise level of 30 dB SNR data [Guerquin-Kern et al.]. Score reconstructions against
-the same object rasterized area-sampled at `image_size`, not against a point-sampled one. Pass
-`inverse_crime_check = false` where the consistency is what a test checks.
-
-# Arguments
-- `phantom`: The object, a standard array or a `NamedDimsArray`, with its spatial axes first and
-  any batch axes (frames, slices, ...) after them.
-- `acq_info`: The acquisition: sampling pattern or trajectory, reconstruction grid
-  (`image_size`) and, optionally, coil sensitivity maps. Maps act on the phantom, so their spatial
-  size must be the phantom's.
+Simulating on the reconstruction grid itself is the *inverse crime* (Kaipio & Somersalo): the data
+fit the model exactly, so reconstructions look better than on measured data. A phantom grid that is
+an integer multiple of the reconstruction grid partly does the same for a point-sampled phantom. Use
+an area-sampled phantom (Guerquin-Kern et al.) on a grid about 1.6 times finer per axis (202² for a 128² reconstruction),
+and score reconstructions against the same object area-sampled at `image_size`.
 
 # Keywords
-- `inverse_crime_check::Bool = true`: warn when the phantom grid equals the reconstruction grid,
-  or is an integer multiple of it, along any spatial axis.
-- `keep_sensitivity_maps::Union{Bool, Nothing} = nothing`: `true` returns the sensitivity maps,
-  resampled to the reconstruction grid. Otherwise the returned acquisition carries none, since
-  the maps that simulated the data are themselves a part of the inverse crime; estimate them from
-  the data (`estimate_sensitivities`) instead. Without maps, a reconstruction of unnamed data
-  treats the coil axis as a batch axis, so the default `nothing` logs an info message when maps
-  are dropped; `false` drops them silently.
 
-# Returns
-- A copy of `acq_info` with the simulated k-space in `kspace_data`.
+- `inverse_crime_check::Bool = true`: warn when the phantom grid equals the reconstruction grid,
+  or is an integer multiple of it, along any spatial axis. Pass `false` where the consistency is
+  intended.
+- `keep_sensitivity_maps::Union{Bool, Nothing} = nothing`: `true` returns the sensitivity maps
+  resampled to the reconstruction grid. Otherwise the result carries none, since reusing them is
+  part of the inverse crime; estimate them from the data with [`estimate_sensitivities`](@ref).
+  The default `nothing` logs an info message when maps are dropped, `false` drops them silently.
+
+# Examples
+
+```julia
+using Random: Xoshiro
+phantom = zeros(ComplexF32, 101, 101)                  # finer than the 64×64 reconstruction grid
+phantom[30:72, 35:67] .= 1
+smaps = coil_sensitivities((101, 101), 4)              # on the phantom grid
+pattern = create_sampling_pattern(RegularLatticeSampling(2; center_fraction = 0.1), (64, 64))
+acq = AcquisitionInfo(; subsampling = pattern, sensitivity_maps = smaps, image_size = (64, 64))
+simulated = simulate_acquisition(phantom, acq; keep_sensitivity_maps = true)
+noisy = add_noise(simulated; snr_db = 30, rng = Xoshiro(1))
+```
 
 # References
+
 - Kaipio, J., & Somersalo, E. (2007). *Statistical inverse problems: discretization, model
   reduction and inverse crimes.* J Comput Appl Math, 198(2), 493-504.
   https://doi.org/10.1016/j.cam.2005.09.027

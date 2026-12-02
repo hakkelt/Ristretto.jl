@@ -37,6 +37,16 @@ import .AbstractOperators:
 
 import NamedDims: dimnames, unname
 
+"""
+    NamedDimsOp{D, C}(L::AbstractOperator)
+
+Wrap the operator `L` with dimension names: `D` names the axes of its domain and `C` those of its
+codomain (`nothing` for a codomain that is not one array, such as the `ArrayPartition` of
+partitioned k-space). Applying it to a `NamedDimsArray` checks that the names match and throws an
+`ArgumentError` otherwise; plain arrays pass through to `L`. Composing two named operators checks
+that the inner names agree and throws a `DimensionMismatch` otherwise. Traits, size and operator
+norm are those of `L`; `parent` and `unname` return `L`, and `dimnames(op)` returns `(C, D)`.
+"""
 struct NamedDimsOp{D, C, O <: AbstractOperators.AbstractOperator} <: AbstractOperators.AbstractOperator
     L::O
 end

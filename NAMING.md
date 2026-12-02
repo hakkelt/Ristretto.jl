@@ -172,6 +172,7 @@ surface, which Rule 6.2 governs.
 subtype, or implement.
 
 - every abstract supertype without a constructor (Rule 4.1's list);
+- `RadialOrdering` and `SpiralVariant`, the option supertypes of the trajectory generators;
 - `CartesianAcquisitionInfo` and `NonCartesianAcquisitionInfo`, the two concrete acquisition types
   `AcquisitionInfo(...)` dispatches to;
 - the regularizer interface: `get_operator`, `materialize`, `materialize_with_auxiliaries`,
@@ -181,6 +182,11 @@ subtype, or implement.
 - the method interface hook a new method may override: `check_applicable`;
 - `spirit_kernel`, the calibration step of `SPIRiT` that a hand-built `SPIRiTConsistency` model needs;
 - the scaling interface: `get_scale`, the one function a custom `Scaling` implements;
+- the preprocessing interface, one method-first form of an exported function per supertype:
+  `density_compensation(method, trajectory, image_size)`,
+  `coil_compression_matrix(method, data, n_virtual, coil_dim)`,
+  `estimate_sensitivities(method, kspace, coil_dim, is3D)` and
+  `estimate_gradient_delays(method, traj, ksp, image_width)`;
 - the signal-model interface a custom `SignalModel` implements: `model_encoding_operator`,
   `apply_signal_model`, `variable_size`, `output_dims` (and `get_affected_dims`);
 - low-level operator construction, documented under `docs/src/low-level/`:
@@ -188,7 +194,10 @@ subtype, or implement.
   `get_subsampling_operator`, `get_subsampled_fourier_operator`, `build_encoding_operator`,
   `signal_model_operator`, `model_encoding_operator`, `NamedDimsOp`, `DFT`, `DEFAULT_ALGORITHMS`;
 - the operator and proximal functions this package defines and documents there for use in a
-  hand-built model: `BlockNuclearNorm`, `DenoiserProx`.
+  hand-built model: `BlockNuclearNorm`, `DenoiserProx`;
+- the accessors of the acquisition data: `header`, and for frames of different sizes
+  `is_partitioned`, `parts`, `nparts`, `ragged_dim`, `to_array_partition`;
+- `DEVICE_DISABLES_TASK_SPLITTING`, the task-splitting default on a device.
 
 Every `public` name carries a docstring and appears in the API reference. `public` is a promise of
 stability, so do not mark something public merely because it happens to be useful internally.

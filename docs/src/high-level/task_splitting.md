@@ -47,6 +47,12 @@ Both are run settings: they go to `reconstruct` or to a `ReconstructionConfig`. 
 memory are not split unless `disable_task_splitting = false` is given explicitly (see
 [GPU Reconstruction](gpu.md#gpu-task-splitting)).
 
+```@docs
+SequentialExecutor
+MultiThreadingExecutor
+Ristretto.ReconstructionExecutor
+```
+
 ## Split and Unsplit Results Differ Slightly
 
 A split run tests the stopping criterion per task, so each slice stops at its own iteration count.

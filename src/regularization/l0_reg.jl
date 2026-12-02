@@ -8,33 +8,26 @@ function _check_l0_args(threshold, count, name::String)
 end
 
 """
-	L0Image(; threshold=nothing, count=nothing)
+    L0Image(; threshold = nothing, count = nothing)
 
-Create an `ℓ₀` regularization term on the image domain directly (no transform). Exactly one of
-`threshold` or `count` must be given.
+Create an ℓ₀ regularization on the image itself. Exactly one of `threshold` and `count` is given;
+both or neither is an `ArgumentError`.
 
 # Arguments
-- `threshold`: penalty form. The term is `λ‖x‖₀`, the number of non-zero voxels weighted by `λ = threshold`.
-  Its proximal operator is hard thresholding: coefficients with magnitude below `sqrt(2γλ)` are set to
-  zero and the surviving ones are left untouched.
-- `count`: constraint form. The image is required to have at most `count` non-zero voxels. Its proximal
-  operator keeps the `count` largest-magnitude voxels and zeroes the rest.
+- `threshold`: penalty form `λ‖x‖₀` with `λ = threshold ≥ 0`. Its proximal operator is hard
+  thresholding at `sqrt(2γλ)`, so a `λ` taken from an ℓ₁ term does not give comparable sparsity.
+  This is BART's `-R N`.
+- `count`: constraint form: at most `count > 0` non-zero voxels. Its proximal operator keeps the
+  `count` largest magnitudes. The count is over the whole array, batch dimensions included, so this
+  form disables task splitting.
 
 # Notes
-- `threshold` and `count` are mutually exclusive; passing both, or neither, is an `ArgumentError`.
-- Penalty form: hard thresholding does not shrink the coefficients it keeps, so unlike the `ℓ₁` terms
-  ([`L1Image`](@ref), [`L1Wavelet`](@ref)) it introduces no amplitude bias in the retained features — at
-  the price of a non-convex objective, for which the solvers only guarantee a stationary point. It is
-  BART's `-R N` (NIHT in the image domain). The threshold is `sqrt(2γλ)`, not `γλ` as for the `ℓ₁`
-  terms, so a `λ` transplanted from an `ℓ₁` term will not give a comparable amount of sparsity.
-- Constraint form: the sparsity analogue of [`LowRank`](@ref)`(; max_rank)` — instead of tuning a penalty weight whose
-  relation to the resulting sparsity is indirect, the sparsity itself is prescribed. It is the thresholding
-  step of iterative hard thresholding (Blumensath & Davies, *Iterative hard thresholding for compressed
-  sensing*, ACHA 2009). The count is over the entire coefficient array, including all batch dimensions;
-  because a per-sub-problem budget would not be the same constraint, this term blocks task splitting —
-  reconstruct slice by slice explicitly if a per-slice budget is what is wanted.
-- Because the term is non-convex (either form), use it with a good starting point (e.g. the zero-filled
-  reconstruction or an `ℓ₁` solution) and prefer `ISTA`/`FISTA`; results depend on the initialization.
+- Hard thresholding does not shrink the values it keeps, so unlike [`L1Image`](@ref) it adds no
+  amplitude bias.
+- The term is non-convex in both forms: use `ISTA` or `ADMM` (`FISTA` and `POGM` reject a non-convex
+  term), start from a good estimate such as an ℓ₁ solution, and expect a stationary point that
+  depends on it.
+- Blumensath & Davies, *Iterative hard thresholding for compressed sensing*, ACHA 2009.
 """
 struct L0Image{T} <: Regularization
     threshold::Union{T, Nothing}
@@ -76,23 +69,19 @@ function materialize(reg::L0Image, x::Variable{T}; threaded::Bool) where {T}
 end
 
 """
-	L0Wavelet(; threshold = nothing, count = nothing, wavelet = WT.db2, levels = 2, dims = nothing)
+    L0Wavelet(; threshold = nothing, count = nothing, wavelet = WT.db2, levels = 2, dims = nothing)
 
-`ℓ₀` regularization in a 2D or 3D wavelet domain. Exactly one of `threshold` or `count` must be
-given.
+Create an ℓ₀ regularization in a 2D or 3D wavelet domain: the penalty `threshold ⋅ ‖𝒲x‖₀`, or the
+constraint of at most `count` non-zero wavelet coefficients. Exactly one of the two is given.
 
 # Arguments
-- `threshold`: penalty form. The term is `λ‖𝒲x‖₀`, the number of non-zero wavelet coefficients weighted by
-  `λ = threshold`. Its proximal operator is hard thresholding (see [`L0Image`](@ref) for details).
-- `count`: constraint form. The image is required to have at most `count` non-zero coefficients in the
-  wavelet domain. Its proximal operator keeps the `count` largest-magnitude coefficients and zeroes the rest.
-- `wavelet`, `levels`, `dims`: the wavelet, the number of decomposition levels and the dimensions the
-  transform acts on, as for [`L1Wavelet`](@ref).
+- `threshold`, `count`: as for [`L0Image`](@ref), on the wavelet coefficients.
+- `wavelet`, `levels`, `dims`: the wavelet, the number of decomposition levels and the dimensions
+  the transform acts on, as for [`L1Wavelet`](@ref).
 
 # Notes
-See [`L0Image`](@ref) for the shared penalty/constraint semantics, references and the task-splitting
-caveat of the `count` form (which applies regardless of domain, since the budget couples the whole
-coefficient array).
+- See [`L0Image`](@ref): the term is non-convex (use `ISTA` or `ADMM`), and the `count` form
+  disables task splitting.
 """
 struct L0Wavelet{T, W, D} <: Regularization
     threshold::Union{T, Nothing}

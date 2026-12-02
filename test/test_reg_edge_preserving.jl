@@ -80,24 +80,20 @@ using TestItems
             Ristretto.calculate(reg, unname(x); threaded = false)
     end
 
-    @testset "scale_regularization rescales the intensity threshold too" begin
-        # δ is an absolute intensity, not a weight, so scaling the image by `factor` has to scale δ by the
-        # same factor for the term to keep its meaning.
+    @testset "λ follows the task-splitting factor, δ the data scale" begin
         original = EdgePreservingRoughness(0.2; δ = 0.1, dims = 2)
         scaled = Ristretto.scale_regularization(original, 2.5)
         @test scaled.λ ≈ 0.5
-        @test scaled.δ ≈ 0.25
+        @test scaled.δ ≈ 0.1
 
-        # The invariant `scale_regularization` has to satisfy: on an image scaled by `factor`, the scaled
-        # term must equal `factor²` times the original term on the original image -- `factor²` being how the
-        # least-squares data term itself scales, so the balance between the two is preserved. The ℓ₁-type
-        # terms satisfy the same identity.
+        # δ is an intensity in image units: on the image divided by the data scale, the converted
+        # term switches from quadratic to linear at the same image intensity, so it equals the
+        # original term divided by the scale.
+        converted = Ristretto._to_solver_units(original, 2.5)
+        @test converted.λ ≈ 0.2
+        @test converted.δ ≈ 0.04
         x = randn(6, 6)
-        @test Ristretto.calculate(scaled, x .* 2.5) ≈
-            2.5^2 * Ristretto.calculate(original, x)
-        l1_original, l1_scaled = L1Image(0.2), Ristretto.scale_regularization(L1Image(0.2), 2.5)
-        @test Ristretto.calculate(l1_scaled, x .* 2.5) ≈
-            2.5^2 * Ristretto.calculate(l1_original, x)
+        @test Ristretto.calculate(converted, x ./ 2.5) ≈ Ristretto.calculate(original, x) / 2.5
     end
 end
 

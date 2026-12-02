@@ -7,6 +7,14 @@ _mrd_eltype(::Type{T}) where {T <: Union{Float32, Float64, ComplexF32, ComplexF6
 _mrd_eltype(::Type{<:Complex}) = ComplexF32
 _mrd_eltype(::Type) = Float32
 
+"""
+    save(f::ISMRMRDFile, img::ReconImage; group::AbstractString = "image_0")
+
+Write `img` as MRD (ISMRMRD HDF5) images under `/dataset/<group>`, after `using FileIO, MRIFiles`:
+`save(ISMRMRDFile("recon.h5"), img)`. A 3D image is one MRD image and a 2D image one per slice;
+each index of the non-image axes is another image. An existing file keeps its other contents,
+including its XML header; only a group of the same name is replaced. Returns the path.
+"""
 function FileIO.save(f::ISMRMRDFile, img::ReconImage; group::AbstractString = "image_0")
     path = f.filename
     (; vol, extra_names, nd, orientation, spacing, thickness, affine) = _export_geometry(img)

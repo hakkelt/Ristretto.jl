@@ -1,64 +1,42 @@
 """
-Fourier transform operators for MRI reconstruction.
-
-This module provides functions for creating Fourier transform operators that convert
-between image space and k-space (frequency domain) representations in MRI data.
-"""
-
-"""
     get_fourier_operator(ksp; is3D, threaded = true)
+    get_fourier_operator(ksp::NamedDimsArray; is3D = (:kz ∈ dimnames(ksp)), threaded = true)
     get_fourier_operator(info::CartesianAcquisitionInfo; threaded = true)
     get_fourier_operator(info::NonCartesianAcquisitionInfo; threaded = true, reltol = DEFAULT_NFFT_RELTOL)
-    get_fourier_operator(ksp, image_size, trajectory; dcf = nothing, threaded = true, reltol = DEFAULT_NFFT_RELTOL)
+    get_fourier_operator(ksp, image_size, trajectory; dcf = nothing, frame_dims = nothing, threaded = true, reltol = DEFAULT_NFFT_RELTOL)
+    get_fourier_operator(ksp::PartitionedArray, image_size, trajectory::PartitionedArray; dcf = nothing, frame_dims = nothing, threaded = true, reltol = DEFAULT_NFFT_RELTOL)
 
-Create the Fourier encoding operator for MRI data.
-
-This function dispatches on its arguments and returns either a Cartesian
-DFT-backed operator or a non-Cartesian NFFT-backed operator. For Cartesian
-acquisitions it transforms between image space and regularly sampled k-space.
-For non-Cartesian acquisitions it maps images on a Cartesian grid to
-trajectory-sampled k-space.
+Build the Fourier operator that maps an image to k-space: a `DFT` for Cartesian data, an `NFFTOp`
+for non-Cartesian data.
 
 The image is centered in the field of view, its origin at voxel `N ÷ 2 + 1` along each spatial
 axis of `N` voxels, and Cartesian k-space has its DC at index `N ÷ 2 + 1` (where `fftshift` puts
 it).
 
-For named-dimension Cartesian arrays, 2D versus 3D is inferred from the
-presence of `:kz`. For plain arrays, the `is3D` keyword must be given.
-For non-Cartesian inputs, dispatch is selected by passing
-`NonCartesianAcquisitionInfo` or the explicit `(ksp, image_size, trajectory)`
-arguments.
+Cartesian: `is3D` is required for a plain array. A `NamedDimsArray` must start with `:kx, :ky` (and
+`:kz` in 3D, from which `is3D` is inferred), and the result is a `NamedDimsOp` whose image axes are
+`:x, :y` (`:z`) followed by the k-space's remaining names. The `CartesianAcquisitionInfo` method
+builds the transform over the full grid, also for a subsampled acquisition.
 
-# Arguments with explicit Cartesian types
-- `ksp`: Cartesian k-space data array (`NamedDimsArray` or `AbstractArray`)
-- `is3D::Bool`: keyword, whether the Cartesian data is 3D. Required for a plain array; inferred from
-  `:kz` for a `NamedDimsArray`
-- `threaded::Bool`: Whether to use multi-threading for FFT/NFFT construction
+Non-Cartesian: the first axis of `trajectory` holds the coordinates and the next ones match the
+sample axes of `ksp`; trailing trajectory axes are frame axes, one trajectory per frame, whose number
+`frame_dims` gives (read from the layout when `nothing`). The axes of `ksp` after the samples
+(coils, slabs, frames) are the operator's batch, and frame `t` of the image is transformed with frame
+`t`'s nodes. For frames holding different numbers of samples (`PartitionedArray` k-space and
+trajectory, see [`PartitionedArray`](@ref)) the operator is a `VCAT` of one `NFFTOp` per frame; its
+codomain has one block per frame and carries no dimension names, `frame_dims` must be `nothing` or
+1, and an array `dcf` must be partitioned the same way.
 
-# Arguments with explicit non-Cartesian types
-- `ksp`: Non-Cartesian k-space data array
-- `image_size::Tuple`: Cartesian image grid size used for the NFFT domain
-- `trajectory`: Sampling trajectory; its leading dimension stores coordinates
-- `dcf`: Density compensation, forwarded to `NFFTOp` unchanged: `nothing` (the default) applies
-  none, so the resulting operator's adjoint is the true adjoint; `:auto` estimates it with
-  NFFTOperators' iterative sample density compensation method; an array matching the trajectory
-  sample layout is used as given. See `NFFTOp`'s docstring for the full contract and why `:auto`
-  or an explicit array makes the adjoint a density-compensated approximate inverse, not the true
-  adjoint.
-- `reltol`: the NFFT's relative accuracy, forwarded to `NFFTOp`/NFFT.jl, which picks the window
-  and the oversampling that reach it at the least cost. The default is
-  `DEFAULT_NFFT_RELTOL`.
+# Keywords
+- `threaded = true`: thread the construction and application of the operator.
+- `dcf = nothing`: density compensation, forwarded to `NFFTOp`. `nothing` applies none, so `op'`
+  is the true adjoint of `op`, which operator-norm estimation and CG/CGNR require. `:auto`
+  estimates it iteratively and an array is used as given; both make `op'` a density-compensated
+  approximate inverse (a gridding reconstruction) instead of the adjoint.
+- `reltol = DEFAULT_NFFT_RELTOL`: the relative accuracy NFFT.jl is asked for; it picks the cheapest
+  window and oversampling that reach it. A smaller value gives a more accurate, slower transform.
 
-# Returns
-- A Fourier encoding operator backed by `DFT` for Cartesian data or `NFFTOp`
-  for non-Cartesian data.
-
-# Method Variants
-- **NamedDimsArray (Cartesian)**: infers 2D vs 3D from `:kz`
-- **AbstractArray (Cartesian)**: requires the `is3D` keyword
-- **CartesianAcquisitionInfo**: extracts Cartesian settings from the acquisition struct
-- **NonCartesianAcquisitionInfo**: constructs an NFFT-backed operator from trajectory metadata
-- **(ksp, image_size, trajectory)**: explicit non-Cartesian constructor
+See also [`NonCartesianAcquisitionInfo`](@ref).
 """
 function get_fourier_operator(info::CartesianAcquisitionInfo; threaded::Bool = true)
     @argcheck !isnothing(info.kspace_data) "The provided CartesianAcquisitionInfo does not contain k-space data, which is required to build the Fourier operator."
@@ -150,31 +128,6 @@ function get_fourier_operator(
     return NamedDimsOp{image_dimnames, ksp_dimnames}(𝒩)
 end
 
-"""
-    get_fourier_operator(ksp::AbstractArray, image_size::Tuple, trajectory::AbstractArray;
-                          dcf = nothing, frame_dims = nothing, threaded = true,
-                          reltol = DEFAULT_NFFT_RELTOL)
-
-Non-Cartesian (NFFT-backed) Fourier operator. `reltol` is the relative accuracy NFFT.jl is asked
-for; it chooses the window and the oversampling that reach it at the least cost. The default,
-`DEFAULT_NFFT_RELTOL`, is far below what a reconstruction
-notices; a smaller value gives a more accurate and slower transform.
-
-`dcf` (density compensation) is forwarded to `NFFTOp` unchanged: `nothing` (the default) applies
-none, so `op'` is the *true* adjoint of `op` (required by anything that assumes the adjoint
-relationship, e.g. operator-norm estimation, CG/CGNR); `:auto` estimates it with NFFTOperators'
-iterative sample density compensation method; an array is used as given. Both `:auto` and an
-explicit array make `op'` a density-compensated approximate inverse instead of the true adjoint —
-useful for a quick direct (gridding) reconstruction, wrong as the adjoint fed to an
-adjoint-assuming algorithm. See `NFFTOp`'s docstring (`deps/AbstractOperators/NFFTOperators`) for
-the full contract.
-
-The operator is one `NFFTOp` for the whole stack, in host and device memory alike: the axes
-after the samples (coils, slabs, frames) are its batch. A trajectory with trailing frame axes (one
-trajectory per frame, see [`NonCartesianAcquisitionInfo`](@ref); `frame_dims` gives their number,
-read from the layout when `nothing`) transforms frame `t` of the image with frame `t`'s nodes.
-Its Toeplitz normal operator is built once for all frames and kept.
-"""
 function get_fourier_operator(
         ksp::AbstractArray,
         image_size::Tuple,
@@ -243,26 +196,20 @@ end
 """
     DEFAULT_NFFT_RELTOL
 
-Ristretto's default NFFT accuracy, the `reltol` of `get_fourier_operator`/`get_encoding_operator`
-when none is given. NFFT.jl takes it as a bound on the relative error of a transform and picks the
-cheapest window and oversampling that meet it; the error it reaches is several times below the
-bound (1.25e-4 at `reltol = 1e-3` for a 2D radial transform in `ComplexF32`).
-
-Reconstruction accuracy starts to depend on the NFFT near 1e-3 transform error: on the radial
-Shepp-Logan case of `benchmark/`, TV with ADMM is 1% worse at an NFFT error of 7e-4 than with a
-near-exact transform. At an error of 5e-5 the magnitude NRMSE against the phantom of CG-SENSE,
-L1-wavelet and TV reconstructions moves by at most 0.13% of the NRMSE itself.
+Default `reltol` of [`get_fourier_operator`](@ref) and [`get_encoding_operator`](@ref): the bound on
+the relative error of an NFFT that NFFT.jl is asked to meet (the error reached is usually several
+times smaller). It must stay at or below about 1e-3, the transform error at which reconstruction
+accuracy starts to depend on the NFFT.
 """
 const DEFAULT_NFFT_RELTOL = 1.0e-3
 
 """
     _axis_dft_op(template, dims::Tuple; kspace_shift = false, threaded = true)
 
-Bare `BACKWARD`-normalized `DFT` over `dims` of an array shaped like `template`, optionally with an
-`fftshift` on the k-space (codomain) side. `op * x` is `fft(x, dims)` (or `fftshift(fft(x, dims), dims)`
-with `kspace_shift`); `op' * k` is the matching inverse (`ifft(ifftshift(k, dims), dims)`). Used where
-only a subset of axes is transformed (readout-only coil compression, spatial-only sensitivity maps),
-so `get_fourier_operator` — which assumes a full Cartesian layout — does not apply.
+`BACKWARD`-normalized `DFT` over `dims` of an array shaped like `template`, for transforms over a
+subset of axes that `get_fourier_operator` does not cover. `op * x` is `fft(x, dims)`, or
+`fftshift(fft(x, dims), dims)` with `kspace_shift`; `op' * k` is the matching inverse,
+`ifft(ifftshift(k, dims), dims)`.
 """
 function _axis_dft_op(
         template::AbstractArray, dims::Tuple;

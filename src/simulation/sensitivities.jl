@@ -1,49 +1,19 @@
 """
     coil_sensitivities([T = ComplexF32,] dims, ncoils) -> Array{T}
 
-Generate simulated sensitivity maps for multi-coil MRI receivers.
+Simulate sensitivity maps of `ncoils` receiver coils spaced evenly on the circle inscribed in the
+field of view. Each map is a Gaussian falloff with the distance from its coil times a linear phase ramp, and
+the maps are normalized so that their root-sum-of-squares is ≈ 1 at every voxel.
 
-# Physics Background
-In parallel MRI, multiple receiver coils are arranged around the imaging subject, each with
-spatially varying sensitivity profiles. This function simulates realistic coil sensitivity
-maps based on the physical principles of electromagnetic reception.
+`dims` is `(nx, ny)` or `(nx, ny, nz)`; in 3D the 2D maps are repeated along `z`. `T` must be a
+complex type. Returns an unnamed `Array{T}` of size `(dims..., ncoils)`, the coil axis last.
 
-# Physical Model
-The sensitivity maps are constructed using:
+# Examples
 
-1. **Spatial Arrangement**: Coils are positioned in a circular array around the field of view,
-   with centers at angles `2π(i-1)/nc` for coil `i`, mimicking typical clinical coil arrays.
-
-2. **Magnitude Profile**: Each coil's sensitivity decreases with distance from its center
-   following a Gaussian profile `exp(-r²/(2σ²))`, where `r` is the distance from the coil
-   center. This reflects the physical reality that receiver coils are most sensitive to signal
-   sources near them, with sensitivity falling off smoothly with distance.
-
-3. **Phase Variation**: A linear phase ramp `exp(im(0.5x + 0.3y))` is applied to simulate
-   phase variations due to:
-   - B₀ field inhomogeneities
-   - Receiver electronics phase offsets
-   - Geometric positioning effects
-
-4. **Scaling**: The maps are normalized using the root-sum-of-squares across all coils,
-   ensuring that `√(Σᵢ|sᵢ(x,y)|²) ≈ 1` at each spatial location. This preserves signal
-   intensity while maintaining spatial encoding information.
-
-# Arguments
-- `T`: (optional) complex element type of the maps. Default `ComplexF32`.
-- `dims`: image size, `(nx, ny)` or `(nx, ny, nz)`. In 3D the 2D maps are repeated along `z`.
-- `ncoils`: number of coils.
-
-# Returns
-- `Array{T}` of size `(dims..., ncoils)`: one complex-valued sensitivity profile per slice along
-  the last dimension.
-
-# Example
 ```julia
-smaps = coil_sensitivities((128, 128), 8)              # 128×128×8 ComplexF32
+smaps = coil_sensitivities((128, 128), 8)               # 128×128×8 ComplexF32
 smaps = coil_sensitivities(ComplexF64, (64, 64, 16), 4) # 64×64×16×4 ComplexF64
 ```
-
 """
 coil_sensitivities(dims::Tuple{Vararg{Integer}}, ncoils::Integer) =
     coil_sensitivities(ComplexF32, dims, ncoils)

@@ -1,14 +1,13 @@
 """
-	TotalVariation(λ; dims = nothing)
+    TotalVariation(λ; dims = nothing)
 
-Create a Total Variation regularization term with parameter `λ`. The regularization term is given by
-`λ‖Δx‖_{2,1}`, where `Δ` is the finite difference operator computing gradients along the two or three
-spatial dimensions of the image.
+Create the (isotropic) total variation `λ‖∇x‖₂,₁`: the sum over voxels of the Euclidean norm of the
+finite-difference gradient along the two or three spatial dimensions.
 
 # Arguments
-- `λ`: Regularization parameter, must be a scalar.
-- `dims`: the dimensions the term acts on, as for [`L1Wavelet`](@ref): by default the spatial dimensions
-  the acquisition encodes.
+- `λ`: a non-negative scalar.
+- `dims`: the dimensions the term acts on, as for [`L1Wavelet`](@ref): by default the spatial
+  dimensions the acquisition encodes.
 """
 struct TotalVariation{T, D} <: Regularization
     λ::T
@@ -56,23 +55,19 @@ bind_dimensions(reg::TotalVariation, image_dims) = _with_dims(reg, _spatial_ndim
 default_spatial_dims(reg::TotalVariation, n::Int) = reg.dims === nothing ? _with_dims(reg, n) : reg
 
 """
-	AnisotropicTotalVariation(λ; dims = nothing)
+    AnisotropicTotalVariation(λ; dims = nothing)
 
-Create an anisotropic Total Variation regularization term with parameter `λ`. The regularization
-term is `λ‖Δx‖_1`, the sum of the absolute finite differences along each spatial dimension
-separately: `λ(‖Δˣx‖_1 + ‖Δʸx‖_1)` for a 2D term and `λ(‖Δˣx‖_1 + ‖Δʸx‖_1 + ‖Δᶻx‖_1)` for a 3D one.
+Create the anisotropic total variation `λ‖∇x‖₁`: the sum of the absolute finite differences along
+each spatial dimension separately, `λ(‖Δˣx‖₁ + ‖Δʸx‖₁)` in 2D and `λ(‖Δˣx‖₁ + ‖Δʸx‖₁ + ‖Δᶻx‖₁)` in 3D.
 
-Unlike [`TotalVariation`](@ref), which sums the ℓ₂ norm of the gradient *vector* at each pixel,
-this term treats the directional derivatives independently. The penalty is therefore separable, so
-its proximal map is plain soft thresholding of the difference coefficients — cheaper, and usable by
-a proximal-gradient algorithm. The price is that the penalty is no longer rotation invariant: it is
-smallest for edges aligned with the sampling grid, so it favours horizontal and vertical structure
-and can leave a faint blocky, axis-aligned texture on diagonal edges.
+Unlike [`TotalVariation`](@ref), the penalty is separable, so its proximal map on the differences is
+soft thresholding. It is not rotation invariant: it favors edges aligned with the grid and can leave
+a blocky texture on diagonal edges.
 
 # Arguments
-- `λ`: Regularization parameter, must be a scalar.
-- `dims`: the dimensions the term acts on, as for [`L1Wavelet`](@ref): by default the spatial dimensions
-  the acquisition encodes.
+- `λ`: a non-negative scalar.
+- `dims`: the dimensions the term acts on, as for [`L1Wavelet`](@ref): by default the spatial
+  dimensions the acquisition encodes.
 """
 struct AnisotropicTotalVariation{T, D} <: Regularization
     λ::T

@@ -1,30 +1,18 @@
 """
-	HankelLowRankProx{RANK, R, H, A, W, K}(λ, max_rank, H, invmult, nbatch, threaded, w, keep)
+    HankelLowRankProx{RANK, R, H, A, W, K}(λ, max_rank, H, invmult, nbatch, threaded, w, keep)
 
-Proximable function behind [`StructuredLowRank`](@ref). It is applied to the multi-channel
-k-space variable directly (identity operator), the way `BlockNuclearNorm` is applied to the
-image.
+Proximable function behind `StructuredLowRank(; structure = :c)`, applied to the multi-channel
+k-space variable `(grid..., channels, batch)` directly. `RANK = true` is the rank constraint
+`rank(𝓗 kᵦ) ≤ max_rank` (a non-convex indicator), `RANK = false` the penalty `λ‖𝓗 kᵦ‖_*` (convex).
 
-Each prox evaluation is one Cadzow step per batch slab: lift the slab into the block-Hankel
-matrix `M = 𝓗 * kᵦ`, low-rank it (singular-value soft-thresholding for the penalty form, hard
-rank truncation for the constraint form), then de-Hankelize by the multiplicity-weighted
-adjoint `kᵦ ← (𝓗ᴴ M̂) ./ mult`. Because `mult = diag(𝓗ᴴ𝓗)`, the weighted adjoint is a left
-inverse of `𝓗`, so this is the exact prox when `𝓗` is treated as a weighted tight frame — the
-standard SAKE / LORAKS / ALOHA update.
+Each proximal evaluation is one Cadzow step per batch slab `kᵦ`: lift into the block-Hankel matrix
+`M = 𝓗 kᵦ`, low-rank it (hard rank truncation or singular-value soft thresholding), and de-Hankelize
+with the multiplicity-weighted adjoint `kᵦ ← (𝓗ᴴ M̂) .* invmult`, `invmult = 1 ./ diag(𝓗ᴴ𝓗)`, a left
+inverse of `𝓗`.
 
-With a transform-domain weight `w` (ALOHA), the lift is `M = 𝓗 * (w ⊙ kᵦ)` and the same
-least-squares de-Hankelization becomes `kᵦ ← conj(w) ⊙ (𝓗ᴴ M̂) ./ (|w|² ⊙ mult)`, since
-`(𝓗∘diag(w))ᴴ(𝓗∘diag(w)) = diag(|w|² ⊙ mult)`. Samples where `w` vanishes (the DC sample of a
-first-difference weight, for instance) are not constrained by the weighted term at all, so the
-prox leaves them untouched; `keep` marks them and `invmult` is zero there.
-
-Like `BlockNuclearNorm`, this stays in Ristretto rather than going upstream (`NAMING.md`
-rule 7.2): it is defined against the `(k-space grid…, channels, batch)` layout throughout, so
-there is no layout-free core to lift into `ProximalOperators`. The generic piece — the
-block-Hankel lift itself — did go upstream, as `AbstractOperators.Hankel`.
-
-The `RANK` type parameter selects the form: `true` is the hard rank constraint (an indicator
-function, non-convex), `false` the nuclear-norm penalty (convex).
+With an ALOHA weight `w` the lift is `𝓗(w ⊙ kᵦ)` and `invmult = conj(w) ./ (|w|² ⊙ mult)`. Samples where
+`w` vanishes are not constrained by the weighted term; `keep` marks them, and the prox leaves them
+unchanged.
 """
 struct HankelLowRankProx{RANK, R <: Real, H <: Hankel, A <: AbstractArray, W, K}
     λ::R
@@ -118,107 +106,66 @@ function _hlrp_prox_slab!(yr, xr, f::HankelLowRankProx, b::Int, threshold, ::Val
 end
 
 """
-	StructuredLowRank(λ; window, structure = :c, weights = nothing, batch_dims = nothing, kspace_center = nothing)
-	StructuredLowRank(; max_rank, window, structure = :c, weights = nothing, batch_dims = nothing, kspace_center = nothing)
+    StructuredLowRank(λ; window, structure = :c, weights = nothing, batch_dims = nothing, kspace_center = nothing)
+    StructuredLowRank(; max_rank, window, structure = :c, weights = nothing, batch_dims = nothing, kspace_center = nothing)
 
-Calibrationless structured low-rank k-space regularization — the SAKE / LORAKS-C / ALOHA family.
-Exactly one of `λ` or `max_rank` must be given.
+Create a calibrationless structured low-rank k-space regularization (SAKE, LORAKS, ALOHA). The
+multi-channel k-space is lifted into a structured matrix built from every sliding window of size
+`window` over the encoding dimensions, with the channels stacked as extra columns, and low rank of
+that matrix is promoted. It needs no sensitivity maps and no calibration region. Exactly one of `λ`
+and `max_rank` is given; both or neither is an `ArgumentError`.
 
-The multi-channel k-space variable is lifted into a block-Hankel matrix built from every
-sliding window of size `window` over the k-space encoding dimensions, with the coil axis
-stacked as extra columns (the "SAKE" layout), and low rank of that matrix is promoted. That
-matrix is low-rank because the coil images obey linear-predictability relations in k-space —
-which is the same structure GRAPPA and SPIRiT exploit, except that here it is estimated from
-the undersampled data itself rather than from a calibration region. No sensitivity maps and
-no ACS lines are needed.
+The optimization variable is the k-space itself, laid out `(encoding dims..., coil, batch...)` with
+`N = length(window)` encoding dimensions: pair the term with `signal_model = KSpaceToImage(...)`. A
+named k-space must have its `:coil` axis at position `N + 1`. `structure = :c` needs that axis;
+`:s` and `:g` also accept a single-channel k-space with `N` dimensions.
 
 # Arguments
-- `λ`: penalty form. The term is `λ ⋅ ‖𝓗 k‖_*`, the nuclear norm of the lifted matrix. This is
-  the convex relaxation used by LORAKS-C.
-- `max_rank`: constraint form. The lifted matrix is required to have rank at most `max_rank`.
-  This is SAKE's hard rank constraint, imposed by a Cadzow truncation step.
-- `window`: sliding-window size over the k-space encoding dims, a 2- or 3-tuple. Typically
-  `(5, 5)` or `(6, 6)` in 2D and `(4, 4, 4)` in 3D.
-- `structure`: which LORAKS matrix is lifted and low-ranked.
-  - `:c` (the default) — the plain block-Hankel (C) matrix. Low rank when the image has limited
-    spatial support, and, with several channels, through the coil relations above. This is the
-    SAKE / LORAKS-C / ALOHA structure and the only one `weights` applies to.
-  - `:s` — the LORAKS S-matrix, `S ∈ ℝ^(2K × 2NᵣL)`, which reads k-space on both sides of DC and
-    is low rank when the image phase is **smoothly varying** (lower still when the support is
-    also limited). This is the phase constraint P-LORAKS carries; it needs no phase calibration.
-  - `:g` — the LORAKS G-matrix, the other phase construction of Haldar (2014). Deliberately
-    offered as the weaker sibling of `:s`: the paper's own analysis is that `G` is
-    rank-deficient but not necessarily *low* rank unless the image support is limited too, so
-    prefer `:s` unless you are reproducing G-matrix results.
-  The `:s` and `:g` matrices are real by construction, so their prox runs a real SVD of a matrix
-  with twice the rows and columns of the C matrix. Measured on a 64²×8 slab with a `(5, 5)`
-  window: 76 ms for `:c` against 209 ms (`:s`) and 212 ms (`:g`) per proximal call, i.e. 2.7-2.8×.
-  The internal `LoraksLift`'s docstring carries the exact constructions.
-- `kspace_center`: (optional) the array index of the DC sample per k-space encoding dimension,
-  used by `structure = :s` and `:g` to reflect k-space about DC. Defaults to Ristretto's centered
-  convention, `N ÷ 2 + 1` per dimension; pass the true center when DC sits elsewhere. Ignored by
-  `structure = :c`.
-- `weights`: (optional) ALOHA's transform-domain weighting, for `structure = :c` only. `nothing`
-  (the default) is plain
-  SAKE / LORAKS-C. Otherwise the lift is applied to `w ⊙ k` for each weight `w`, and several
-  weights are combined by a [`ProximalAverage`](@ref) the way [`MultiScaleLowRank`](@ref)
-  combines its scales. Accepts:
-  - `:tv` — one first-difference weight per k-space encoding dimension, the annihilating filter
-    implied by a piecewise-constant (total-variation-sparse) image.
-  - `:wavelet` — the pyramidal form: the same first differences taken at step 1 and step 2, per
-    dimension (the Haar detail bands of the first two scales), giving `2 * length(window)` terms.
-  - an array on the k-space encoding grid — a custom weight.
-  - a tuple or vector of such arrays — a custom pyramid.
-  The built-in models assume Ristretto's centered k-space layout (DC at `N ÷ 2 + 1`); pass an
-  explicit array when the DC sits elsewhere.
-- `batch_dims`: (optional) dimension name(s) solved independently (e.g. `:time`); they are not
-  coupled by the Hankel embedding. Matching is by name, so this only has an effect when the
-  image is a `NamedDimsArray`.
+- `λ`: penalty form `λ‖𝓗 k‖_*`, the nuclear norm of the lifted matrix (LORAKS). Convex.
+- `max_rank`: constraint form `rank(𝓗 k) ≤ max_rank` (SAKE), imposed by a Cadzow truncation.
+- `window`: the window size, a 2- or 3-tuple such as `(5, 5)` or `(4, 4, 4)`; it must fit the grid.
+- `structure`: the lifted matrix.
+  - `:c` (default): the block-Hankel C matrix, low rank for limited image support and, with several
+    channels, through the coil relations GRAPPA and SPIRiT also use.
+  - `:s`: the LORAKS S matrix, which also reads k-space reflected about DC and is low rank for a
+    smoothly varying image phase. It applies to single-channel data too.
+  - `:g`: the LORAKS G matrix, a weaker phase constraint than `:s`, low rank only when the
+    support is also limited.
+  `:s` and `:g` are real matrices with twice the rows and columns of the C matrix, so their
+  proximal operator costs more.
+- `kspace_center`: the array index of the DC sample per encoding dimension, used by `:s` and `:g`
+  to reflect k-space. Default `N ÷ 2 + 1` per dimension.
+- `weights`: ALOHA transform-domain weighting, `structure = :c` only. `nothing` (default) is the
+  unweighted term; otherwise the lift is applied to `w ⊙ k` for each weight `w`, and the terms are
+  combined by a [`ProximalAverage`](@ref) together with the unweighted one for the built-in models.
+  - `:tv`: one first-difference weight per encoding dimension.
+  - `:wavelet`: first differences at step 1 and 2 per dimension (the first two Haar detail bands).
+  - an array on the k-space grid, or a tuple or vector of such arrays.
+  The built-in models assume DC at `N ÷ 2 + 1`; pass arrays when it sits elsewhere.
+- `batch_dims`: dimension names solved independently (e.g. `:time`), not coupled by the lift. Names
+  match only the dimensions of a named k-space.
 
 !!! warning "The `max_rank` form is non-convex"
-    `rank(𝓗 k) ≤ r` (SAKE) is a projection onto a **non-convex** set, and the projection is
-    applied to the lifted matrix rather than to `k` itself. Any splitting algorithm applied to
-    it — `ADMM`, `DouglasRachford` — is therefore a heuristic with no convergence guarantee: it
-    may converge to a non-global fixed point or not converge at all, and the result depends on
-    the initial estimate. This mirrors the original Cadzow-style alternating-projection
-    algorithm of Shin et al. (2014). The `λ` form (LORAKS-C) is convex.
+    The rank projection acts on the lifted matrix, not on `k`, so a splitting algorithm (`ADMM`,
+    `DouglasRachford`) on it is a heuristic without a convergence guarantee, and its result depends
+    on the initial estimate. The `λ` form is convex.
 
 # Notes
-- `λ` and `max_rank` are mutually exclusive; passing both, or neither, is an `ArgumentError`
-  (the same penalty/constraint pairing as [`L0Image`](@ref), `NAMING.md` rule 1.3).
-- The optimization variable is the full multi-channel k-space, so pair the term with
-  `signal_model = KSpaceToImage(...)`, the way `SPIRiT(; iterative = true)` does.
-- The prox is one Cadzow step per batch slab: lift, low-rank, then de-Hankelize with the
-  multiplicity-weighted adjoint (the internal `HankelLowRankProx`). Per-iteration cost is one
-  economy SVD of a `prod(gridsize .- window .+ 1) × (prod(window) * ncoils)` matrix per slab,
-  so keep `window` small.
-- ALOHA (`weights`) exploits a second structure on top of the coil relations: if a transform of
-  the image is sparse, the correspondingly weighted k-space is annihilated by a small filter, so
-  `𝓗(w ⊙ k)` is low-rank even for a single channel. The weighted terms cost one SVD each, so
-  `weights = :wavelet` is `2 * length(window)` times the work of the unweighted term.
-- `structure = :s` and `:g` reflect k-space about DC modulo the grid, which is the exact
-  conjugate symmetry of the DFT the encoding operator applies. Haldar instead keeps only the
-  neighbourhoods whose reflection lies inside an odd, zero-symmetric grid; that variant was
-  measured and rejected here because it leaves samples out of the lift entirely for the same
-  lifted rank — 295 of 1024 on a 32² grid with a `(5, 5)` window, 615 of 4096 on a 64² one
-  (`LoraksLift`'s docstring records the comparison).
-- `structure = :s` and `:g` model image *phase*, not coil relations, so they are useful on
-  single-channel data as well — unlike `:c`, whose multi-channel form is what makes it a
-  parallel-imaging prior. Combining both constraints, as LORAKS does, means adding two terms
-  (one `:c`, one `:s`) with their own `λ`, which is what `Component`s are for.
+- Each iteration costs one SVD of a `prod(gridsize .- window .+ 1) × (prod(window) * ncoils)` matrix
+  per slab and per weight, so keep `window` small.
+- `:s` and `:g` reflect k-space about DC modulo the grid, the exact conjugate symmetry of the DFT.
+- To combine coil and phase constraints as P-LORAKS does, add a `:c` and an `:s` term with their
+  own `λ`.
 
 # References
-- Shin, P. J., et al. (2014). *Calibrationless parallel imaging reconstruction based on
-  structured low-rank matrix completion.* Magn Reson Med, 72(4), 959-970. — the `max_rank` form.
-- Haldar, J. P. (2014). *Low-rank modeling of local k-space neighborhoods (LORAKS) for
-  constrained MRI.* IEEE Trans Med Imaging, 33(3), 668-681. — the `λ` form, and the S- and
-  G-matrix constructions behind `structure = :s` and `:g` (Eqs. 17-22).
-- Haldar, J. P., & Zhuo, J. (2016). *P-LORAKS: Low-rank modeling of local k-space neighborhoods
-  with parallel imaging data.* Magn Reson Med, 75(4), 1499-1514. — the multi-channel
-  (channel-stacked) form of the C and S matrices.
-- Jin, K. H., Lee, D., & Ye, J. C. (2016). *A general framework for compressed sensing and
-  parallel MRI using annihilating filter based low-rank Hankel matrix.* IEEE Trans Comput
-  Imaging, 2(4), 480-495. — ALOHA, the `weights` argument.
+- Shin et al., *Calibrationless parallel imaging reconstruction based on structured low-rank matrix
+  completion*, Magn Reson Med 2014: the `max_rank` form.
+- Haldar, *Low-rank modeling of local k-space neighborhoods (LORAKS) for constrained MRI*, IEEE TMI
+  2014: the `λ` form and the S and G matrices.
+- Haldar & Zhuo, *P-LORAKS: Low-rank modeling of local k-space neighborhoods with parallel imaging
+  data*, Magn Reson Med 2016: the channel-stacked matrices.
+- Jin, Lee & Ye, *A general framework for compressed sensing and parallel MRI using annihilating
+  filter based low-rank Hankel matrix*, IEEE TCI 2016: ALOHA, the `weights` argument.
 """
 struct StructuredLowRank{T, N, W} <: Regularization
     λ::Union{T, Nothing}
@@ -322,17 +269,13 @@ function _build_hankel_prox(reg::StructuredLowRank{T0, N}, x_val, ::Type{T}) whe
 end
 
 """
-	_slr_difference_weight(T, gridsize, d, h)
+    _slr_difference_weight(T, gridsize, d, h)
 
-The DFT symbol of the finite difference `x[n] - x[n - h]` along dimension `d`, on the centered
-k-space grid (DC at `N ÷ 2 + 1`): `w(k) = 1 - exp(-2πi h k / N)`. This is the annihilating filter
-implied by sparsity of that difference, which is what ALOHA weights the Hankel lift with — `h = 1`
-is the total-variation model, `h = 2ˢ⁻¹` the Haar detail band of scale `s`.
-
-The symbol varies along `d` only, so it is returned shaped `(1, …, n, …, 1, 1)` — singleton on
-every other encoding dimension and on the trailing channel axis — and broadcasts to the full grid
-wherever it is used. Materializing it as a dense grid would cost `prod(gridsize)` numbers per
-weight for `n` distinct values.
+The DFT symbol `w(k) = 1 - exp(-2πi h k / N)` of the finite difference `x[n] - x[n - h]` along
+dimension `d`, on the centered k-space grid (DC at `N ÷ 2 + 1`): the annihilating filter ALOHA
+weights the Hankel lift with. `h = 1` is the total-variation model, `h = 2ˢ⁻¹` the Haar detail band
+of scale `s`. The result is shaped `(1, …, n, …, 1, 1)`, singleton on every other encoding dimension
+and on the channel axis, and broadcasts to the full grid.
 """
 function _slr_difference_weight(::Type{T}, gridsize::NTuple{N, Int}, d::Int, h::Int) where {T, N}
     n = gridsize[d]

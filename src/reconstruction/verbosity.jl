@@ -15,8 +15,7 @@ abstract type Verbosity end
 """
     Silent() <: Verbosity
 
-Produce no output whatsoever. This is what a reconstruction does unless asked otherwise: a library
-call is quiet by default, and the log is something the caller opts into.
+Produce no output. The default.
 """
 struct Silent <: Verbosity end
 

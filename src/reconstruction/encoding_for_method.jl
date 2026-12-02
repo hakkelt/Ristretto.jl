@@ -1,12 +1,17 @@
 """
     TemporalBasis(Φ::AbstractMatrix; time_dim = nothing)
 
-Signal model representing dynamic image series expanded in a temporal subspace:
-``x(r, t) = \\sum_{k=1}^K \\Phi(t, k) c(r, k)``.
+Signal model of a dynamic series in a temporal subspace,
+``x(r, t) = \\sum_{k=1}^K \\Phi(t, k) c(r, k)``: the optimization variable holds the coefficients
+`c`, whose time dimension has size `K` instead of `Nt`.
 
 # Arguments
-- `Φ`: ``N_t \\times K`` basis matrix where ``N_t`` is the number of time frames and ``K`` is the number of subspace coefficients.
-- `time_dim`: (optional) Dimension index or name for the temporal dimension (defaults to `:time` or last image dimension).
+- `Φ`: the `Nt × K` basis, `Nt` the number of time frames.
+- `time_dim`: the time dimension of the image, as an index or a name. `nothing` (default) means the
+  dimension named `:time`. A name, and so the default, requires named k-space data; for unnamed
+  data pass the index, or an `ArgumentError` is thrown.
+
+Regularizers act on the coefficients. Task splitting keeps the time dimension whole.
 """
 struct TemporalBasis{T, M <: AbstractMatrix{T}, D} <: SignalModel
     Φ::M
@@ -18,10 +23,13 @@ struct TemporalBasis{T, M <: AbstractMatrix{T}, D} <: SignalModel
 end
 
 """
-    signal_model_operator(method::ReconstructionMethod, acq::AcquisitionInfo; threaded::Bool)
+    signal_model_operator(method::ReconstructionMethod, acq::AcquisitionInfo; threaded = true)
+    signal_model_operator(model, acq::AcquisitionInfo; threaded = true)
 
-Constructs the signal model linear operator `ℳ` for the given reconstruction method and acquisition data.
-Returns `nothing` if no signal model is specified.
+Build the linear operator `ℳ` that maps the optimization variable of `method` (or of the signal
+model `model`) to the image, or return `nothing` when there is none. Only [`TemporalBasis`](@ref)
+has one: `ℳ` expands the coefficients into the image series, as a `NamedDimsOp` when the k-space is
+named.
 """
 signal_model_operator(::ReconstructionMethod, ::AcquisitionInfo; threaded::Bool = true) = nothing
 
@@ -104,10 +112,10 @@ get_affected_dims(model::TemporalBasis, image_dims) = (image_dims[get_time_dim(m
 get_affected_dims(::KSpaceToImage, image_dims) = image_dims
 
 """
-    variable_size(model, acq::AcquisitionInfo)
+    variable_size(model, acq::AcquisitionInfo) -> Tuple
 
-Size of the optimization variable under the signal model `model` (`nothing` for none). See
-[`SignalModel`](@ref).
+Return the size of the optimization variable under the signal model `model` (`nothing` for none:
+the image size). See [`SignalModel`](@ref).
 """
 variable_size(method::IterativeReconstruction, acq::AcquisitionInfo) = variable_size(method.signal_model, acq)
 variable_size(::Nothing, acq::AcquisitionInfo) = get_image_size(acq)
@@ -125,10 +133,10 @@ function variable_size(::KSpaceToImage, acq::AcquisitionInfo)
 end
 
 """
-    output_dims(model, acq::AcquisitionInfo)
+    output_dims(model, acq::AcquisitionInfo) -> Tuple
 
-Dimension names of the image a reconstruction with the signal model `model` returns (`nothing` for
-none). See [`SignalModel`](@ref).
+Return the dimension names of the image a reconstruction with the signal model `model` returns
+(`nothing` for none). See [`SignalModel`](@ref).
 """
 output_dims(method::IterativeReconstruction, acq::AcquisitionInfo) = output_dims(method.signal_model, acq)
 output_dims(::Nothing, acq::AcquisitionInfo) = get_image_dims(acq)
@@ -138,10 +146,10 @@ output_dims(model::KSpaceToImage, acq::AcquisitionInfo) = _coil_output(model.coi
 """
     model_encoding_operator(model, acq::AcquisitionInfo; threaded::Bool)
 
-Encoding operator mapping the reconstruction optimization variable to the measured k-space:
-- `nothing` — the physical encoding operator `𝒜`.
-- `TemporalBasis` — `𝒜 * ℳ`, with `ℳ` expanding subspace coefficients to the image series.
-- `KSpaceToImage` — just the subsampling operator `𝒫` (the variable *is* k-space).
+Return the operator mapping the optimization variable under `model` to the measured k-space:
+- `nothing`: the encoding operator `𝒜`;
+- `TemporalBasis`: `𝒜 * ℳ`, with `ℳ` expanding the subspace coefficients into the image series;
+- `KSpaceToImage`: the subsampling operator `𝒫` (the variable is the k-space).
 """
 function model_encoding_operator(::Nothing, acq::AcquisitionInfo; threaded::Bool)
     return get_encoding_operator(acq; threaded)
@@ -179,10 +187,11 @@ function apply_signal_model(model::KSpaceToImage, x̂, acq::AcquisitionInfo; thr
 end
 
 """
-    build_encoding_operator(acq::AcquisitionInfo, method::ReconstructionMethod; threaded::Bool = true)
+    build_encoding_operator(acq::AcquisitionInfo, method::ReconstructionMethod; threaded = true)
 
-Builds the encoding operator mapping the reconstruction optimization variable to the measured
-k-space, dispatching on the method's signal model (via [`model_encoding_operator`](@ref)).
+Build the operator mapping `method`'s optimization variable to the measured k-space: the
+[`model_encoding_operator`](@ref) of its signal model, or the encoding operator `𝒜` for a method
+without one (every method other than `IterativeReconstruction`).
 """
 function build_encoding_operator(
         acq::AcquisitionInfo,

@@ -120,6 +120,10 @@ Ristretto.CartesianAcquisitionInfo
 Ristretto.NonCartesianAcquisitionInfo
 PartitionedArray
 Ristretto.is_partitioned
+Ristretto.parts
+Ristretto.nparts
+Ristretto.ragged_dim
+Ristretto.to_array_partition
 ```
 
 ### Extra profiles

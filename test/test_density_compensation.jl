@@ -108,7 +108,7 @@ end
     # The k = 0 sample of every spoke sits at the same point (as +0.0 and -0.0). Those samples share
     # one Voronoi cell and split it, so the cells still tile the bounds exactly and the shared
     # sample weighs less than its neighbors along the spoke.
-    raw = Ristretto.compute_dcf(traj, (32, 32), VoronoiDCF(; edge_correction = false))
+    raw = Ristretto.density_compensation(VoronoiDCF(; edge_correction = false), traj, (32, 32))
     k0 = nsamp ÷ 2 + 1
     @test all(iszero, traj[:, k0, :])
     @test sum(Float64, raw) ≈ 1 rtol = 1.0e-5
@@ -244,8 +244,8 @@ end
         # Voronoi's unbounded outer cell is the extreme case (tens of times the right weight);
         # Pipe-Menon's one-sided neighbourhood is milder but still well off the ramp.
         for (method, raw_deviation) in ((VoronoiDCF, 0.4), (PipeMenonDCF, 0.15))
-            raw = unnamed(Ristretto.compute_dcf(traj, (128, 128), method(; edge_correction = false)))
-            fixed = unnamed(Ristretto.compute_dcf(traj, (128, 128), method()))
+            raw = unnamed(Ristretto.density_compensation(method(; edge_correction = false), traj, (128, 128)))
+            fixed = unnamed(Ristretto.density_compensation(method(), traj, (128, 128)))
 
             @test maximum(edge_deviation(raw)) > raw_deviation
             @test maximum(edge_deviation(fixed)) < 0.1
@@ -254,8 +254,8 @@ end
     end
 
     @testset "only the ends of a readout are touched" begin
-        raw = unnamed(Ristretto.compute_dcf(traj, (128, 128), VoronoiDCF(; edge_correction = false)))
-        fixed = unnamed(Ristretto.compute_dcf(traj, (128, 128), VoronoiDCF()))
+        raw = unnamed(Ristretto.density_compensation(VoronoiDCF(; edge_correction = false), traj, (128, 128)))
+        fixed = unnamed(Ristretto.density_compensation(VoronoiDCF(), traj, (128, 128)))
         @test fixed[4:(end - 3), :] == raw[4:(end - 3), :]
     end
 

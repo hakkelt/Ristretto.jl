@@ -24,6 +24,14 @@ _is(x::Integer) = [string(x)]
 # Text values have even length, padded with a space.
 _even(s::AbstractString) = isodd(ncodeunits(s)) ? s * " " : s
 
+"""
+    save(file, img::ReconImage; series_description::AbstractString = "Ristretto", series_number::Integer = 1)
+
+Write `img` as a DICOM MR image series, called through FileIO after `using FileIO, DICOM`:
+`save("recon.dcm", img)`. Each slice and each index of the non-image axes is one file,
+`recon_00001.dcm`, `recon_00002.dcm`, ...; a single image keeps the name given. The pixel data is the magnitude as 16-bit integers with a rescale slope. Returns the
+file names. An image holding `NaN` or `Inf` throws an `ArgumentError`.
+"""
 function fileio_save(f::File{format"DCM"}, img::ReconImage; series_description::AbstractString = "Ristretto", series_number::Integer = 1)
     (; vol, extra_names, orientation, spacing, thickness, affine) = _export_geometry(img)
     A = affine

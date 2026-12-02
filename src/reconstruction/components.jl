@@ -1,14 +1,16 @@
 """
     Component(name::Symbol, regs::Regularization...)
 
-One additive component of an image decomposition (e.g. the low-rank part of an
-`L+S` reconstruction). `name` is mandatory and must be unique among the components
-passed to `reconstruct`. At least one regularization is required.
+One additive component of an image decomposition (e.g. the low-rank part of an `L+S`
+reconstruction), regularized by `regs`; at least one is required. Pass two or more to
+[`IterativeReconstruction`](@ref): each is solved for as its own variable and the image is their
+sum. `name` must be unique among them and must not be `:data`, `:header` or `:components`; it is
+how the component is read from the result ([`ReconImage`](@ref)).
 
-# Example
+# Examples
 ```julia
-julia> using Ristretto
-julia> Component(:lowrank, LowRank(0.05; time_dim = :time), L1TemporalFourier(0.01; time_dim = :time))
+using Ristretto
+
 Component(:lowrank, LowRank(0.05; time_dim = :time), L1TemporalFourier(0.01; time_dim = :time))
 ```
 """
@@ -51,6 +53,9 @@ function get_affected_dims(c::Component, image_dims)
     end
     return unique(dims)
 end
+
+_to_solver_units(c::Component, scale) =
+    Component(c.name, map(reg -> _to_solver_units(reg, scale), c.regularizations)...)
 
 function scale_regularization(c::Component, factor::Real)
     return Component(c.name, map(reg -> scale_regularization(reg, factor), c.regularizations)...)

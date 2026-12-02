@@ -1,10 +1,16 @@
 """
     SPIRiTConsistency(kernel, λ = 1.0)
 
-Self-consistency k-space convolution regularization term ``\\tfrac{\\lambda}{2}\\|(I - G)\\,k\\|_2^2``
-for SPIRiT reconstruction (Lustig & Pauly 2010, MRM 64:457-471), where ``k`` is the multi-channel
-k-space and ``G`` the calibrated coil-mixing convolution. `kernel` is the `Kx × Ky × Nc × Nc` array
-[`spirit_kernel`](@ref) returns.
+SPIRiT self-consistency penalty ``\\tfrac{\\lambda}{2}\\|(I - G)\\,k\\|_2^2`` (Lustig & Pauly
+2010, MRM 64:457-471) on the multi-channel k-space ``k``, with ``G`` the calibrated coil-mixing
+convolution.
+
+# Arguments
+- `kernel`: the `Kx × Ky × Nc × Nc` calibrated kernel, as [`spirit_kernel`](@ref) returns it.
+- `λ`: the non-negative weight of the penalty.
+
+It acts on k-space, so it is used with a [`KSpaceToImage`](@ref) signal model, as
+`SPIRiT(; iterative = true)` does.
 """
 struct SPIRiTConsistency{K, R <: Real} <: Regularization
     kernel::K
@@ -23,8 +29,7 @@ bind_dimensions(reg::SPIRiTConsistency, ::Any) = reg
     _spirit_plane_dft(T, Nx, Ny, batch; threaded)
 
 Planned batched 2D `DFT` over the `(1, 2)` axes of an `Nx×Ny×batch` complex array, `BACKWARD`
-normalized (`dft * ·` is the unnormalized forward transform, `dft' * ·` the `1/N` inverse) — the
-same convention the raw `fft` / `ifft` calls it replaces had.
+normalized: `dft * ·` is the unnormalized forward transform, `dft' * ·` the `1/N` inverse.
 """
 function _spirit_plane_dft(::Type{T}, Nx::Integer, Ny::Integer, batch::Integer; threaded::Bool) where {T}
     return DFT(
@@ -45,7 +50,7 @@ The kernel is *reversed* along both k-space axes before zero-padding. Calibratio
 ([`spirit_kernel`](@ref)) fits a **correlation** — the target sample is the weighted sum
 of `x[n + m]` over the patch offsets `m` — while multiplying by `Ĝ` in the frequency domain applies
 a **convolution**, `Σₘ h[m] x[n − m]`. Reversing the taps (`h[m] = kernel[−m]`) makes the two agree;
-without it the fitted neighborhood is applied point-reflected through the kernel centre and the
+without it the fitted neighborhood is applied point-reflected through the kernel center and the
 self-consistency relation is badly violated (Lustig & Pauly's reference implementation performs the
 same flip).
 """
@@ -147,37 +152,32 @@ end
 get_affected_dims(::SPIRiTConsistency, image_dims) = image_dims
 
 """
-    SPIRiT{C <: CoilCombination} <: DirectMethod
+    SPIRiT(; kernel_size = (5, 5), calib_size = (24, 24), calibration = nothing, maxit = 25,
+           calib_λ = 1.0e-4, coil_combination = RootSumSquares(), iterative = false)
 
-Iterative Self-consistent Parallel Imaging Reconstruction (Lustig & Pauly 2010).
-Calibrates local multi-channel k-space convolution kernels from central ACS data and solves
-for missing k-space samples using self-consistency iterations.
+Iterative self-consistent parallel imaging reconstruction (Lustig & Pauly 2010): calibrate a
+multi-channel k-space convolution kernel on fully sampled central data and solve for the missing
+samples under the constraint that every sample is consistent with its neighborhood.
 
-# Fields
-- `kernel_size`: Size of convolution kernel `(Kx, Ky)` (default: `(5, 5)`).
-- `calib_size`: largest calibration window, centered on the k-space center (default: `(24, 24)`).
-  The kernel is fitted on the fully sampled rectangle around the center inside this window, so a
-  window larger than the ACS block is clipped to it.
-- `calibration`: what the kernel is fitted on: `:kspace`, the fully sampled rectangle around the
-  k-space center, or `:extra_profiles`, the acquisition's `:calibration` profiles (see
-  [`extra_profiles`](@ref)) placed on the k-space grid, one block per slice. The profiles are only
-  fitted on, never used as data. An acquisition that carries calibration profiles must name one;
-  without them the default `nothing` means `:kspace`.
-- `maxit`: Number of iterations (default: `25`).
-- `calib_λ`: Relative Tikhonov regularization of the kernel calibration solve (default: `1.0e-4`).
-  The ACS system is close to rank-deficient — neighboring k-space samples are highly correlated —
-  so the unregularized least-squares fit produces a kernel that amplifies noise and extrapolation
-  error. The penalty is scaled by `‖X‖²/n` so the value is dimensionless; set it to `0` to recover
-  the plain least-squares solve.
-- `coil_combination`: how the reconstructed channels are combined: `RootSumSquares()` (default),
-  `AdjointSensitivity()` (needs sensitivity maps) or `NoCoilCombination()`.
-- `iterative`: If `true`, lowers to an `IterativeReconstruction` with a `KSpaceToImage` signal model,
-  a [`SPIRiTConsistency`](@ref) term built from [`spirit_kernel`](@ref), and hard data
-  consistency.
+# Keywords
+- `kernel_size`: `(Kx, Ky)`, the size of the convolution kernel.
+- `calib_size`: the largest calibration window, centered on the k-space center; the kernel is
+  fitted on the fully sampled rectangle around the center inside it.
+- `calibration`: `:kspace` or `:extra_profiles`, as for [`GRAPPA`](@ref); `nothing` means
+  `:kspace` for an acquisition without calibration profiles.
+- `maxit`: the number of iterations.
+- `calib_λ`: relative Tikhonov regularization of the kernel fit, scaled by `‖X‖²/n`; `0` is the
+  plain least-squares fit, which amplifies noise because neighboring k-space samples are highly
+  correlated.
+- `coil_combination`: `RootSumSquares()`, `AdjointSensitivity()` (needs sensitivity maps) or
+  `NoCoilCombination()`.
+- `iterative`: `true` lowers to an [`IterativeReconstruction`](@ref) with a
+  [`KSpaceToImage`](@ref) signal model, a [`SPIRiTConsistency`](@ref) term and
+  [`HardConsistency`](@ref).
 
-SPIRiT reconstructs 2D k-space. The direct form reconstructs trailing axes after the coil axis
-(frames, slices) one at a time, each with a kernel calibrated on its own data; the iterative form
-takes a single frame.
+SPIRiT reconstructs 2D k-space and, unlike GRAPPA, accepts irregular sampling patterns. The direct
+form reconstructs the axes after the coil axis (frames, slices) one at a time, each with a kernel
+calibrated on its own data; the iterative form takes a single frame.
 """
 struct SPIRiT{C <: CoilCombination} <: DirectMethod
     kernel_size::Tuple{Int, Int}

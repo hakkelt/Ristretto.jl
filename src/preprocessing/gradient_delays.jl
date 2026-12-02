@@ -1,20 +1,27 @@
 """
     GradientDelay
 
-Abstract type representing trajectory gradient delay correction methods in non-Cartesian MRI.
-
-Every method estimates the symmetric 2×2 delay tensor ``S`` of the model
-
-```math
-\\mathbf k_\\text{actual} = \\mathbf k_\\text{nominal} + S\\,\\mathbf n,
-```
-
-where ``\\mathbf n`` is the unit direction of a spoke (Peters et al. 2003, Moussavi et al. 2014,
-Rosenzweig et al. 2019): the samples of a spoke really lie displaced by ``S\\mathbf n`` from where the
-nominal trajectory puts them. The estimate is returned as `(dx = Sxx, dy = Syy, dxy = Sxy)` in
-trajectory units (cycles/pixel, like the trajectory itself).
+Supertype of the gradient delay methods accepted by [`estimate_gradient_delays`](@ref) and
+[`correct_gradient_delays`](@ref): [`OpposingSpokes`](@ref), [`RING`](@ref). Each estimates the
+symmetric 2×2 delay tensor ``S`` of the model
+``\\mathbf k_\\text{actual} = \\mathbf k_\\text{nominal} + S\\,\\mathbf n``, ``\\mathbf n`` the unit direction of a
+spoke (Peters et al. 2003, Moussavi et al. 2014, Rosenzweig et al. 2019). A new method subtypes it and
+implements `estimate_gradient_delays(method, traj, ksp, image_width)`.
 """
 abstract type GradientDelay end
+
+"""
+    estimate_gradient_delays(method::GradientDelay, traj::AbstractArray, ksp::AbstractArray, image_width::Integer)
+
+Estimate the delay tensor from the spokes of a radial acquisition: the method a new
+[`GradientDelay`](@ref) subtype implements. `traj` is an unnamed host array
+`(coordinate, sample, spoke)` in cycles per pixel, with the spokes of every frame pooled; `ksp` is
+the unnamed `(sample, spoke, other axes...)` k-space, possibly on a device, whose other axes (coils
+and the rest) the method combines. `image_width` is the first image dimension. Return
+`(dx = Sxx, dy = Syy, dxy = Sxy)` in cycles per pixel.
+"""
+estimate_gradient_delays(method::GradientDelay, traj, ksp, image_width) =
+    throw(ArgumentError("$(typeof(method)) does not implement estimate_gradient_delays(method, traj, ksp, image_width)"))
 
 """
     OpposingSpokes(; fov = 1.2, max_delay = 8.0, tolerance = 5.0)
@@ -29,7 +36,7 @@ then fitted with ``\\mathbf n^T S \\mathbf n``, which gives the three entries of
 Opposed spokes sample the same line only if the delay moves spokes along themselves. An
 anisotropic delay also moves each spoke sideways by ``\\mathbf v^T S \\mathbf n`` (``\\mathbf v`` the normal
 of the spoke), in opposite directions for the two spokes of a pair, which the method neglects:
-for an extended, off-centre object this biases the estimate (by ≈0.1 samples for a sideways
+for an extended, off-center object this biases the estimate (by ≈0.1 samples for a sideways
 shift of half a sample). [`RING`](@ref) models the sideways shift.
 
 The data must cover the full circle (at least half of the spokes need a partner within
@@ -55,48 +62,33 @@ end
 """
     RING(; fov = 1.2, region = 5.0, upsampling = 100, pairs = 1, init = :auto, phase = false)
 
-Radial Intersections (RING, Rosenzweig, Holme & Uecker, MRM 81:1898–1906, 2019). With delays,
-two non-parallel spokes no longer cross at ``k = 0`` but at a point where both measure the same
-complex k-space value. For each spoke and its `pairs` nearest-to-orthogonal partners, the
-profiles are interpolated finely around the k-space centre and the pair of positions where they
-agree best (summed over coils) is taken as the intersection. Each intersection gives two linear
-equations in ``(S_{xx}, S_{yy}, S_{xy})``, which are solved jointly by least squares.
-
-Unlike [`OpposingSpokes`](@ref), RING needs no opposed spokes, so it works on any ordering
+Radial Intersections (RING; Rosenzweig, Holme & Uecker, MRM 81:1898–1906, 2019). With delays, two
+non-parallel spokes no longer cross at ``k = 0`` but where both measure the same complex value. Each
+spoke is paired with its `pairs` nearest-to-orthogonal partners, the profiles are interpolated
+finely around the k-space center, and the tensor is fitted by least squares to the intersections,
+then refined by Gauss–Newton so that every pair agrees at the intersection the common tensor
+predicts. Unlike [`OpposingSpokes`](@ref) it needs no opposed spokes, so it works on any ordering
 (including 180° linear radial) and from few spokes.
 
-The per-pair intersections of the paper are only the starting point here: the tensor is refined
-by Gauss–Newton on the RING condition itself, so that every pair agrees at the intersection the
-common tensor predicts. That joint condition (two equations per pair, three unknowns) is
-overdetermined even for a single coil, but per pair a single coil gives only two real equations
-for two positions, and with an object that fills the field of view the profiles also agree at
-spurious points. `init` chooses where the refinement starts:
-- `:auto` (default) — `:opposing` when the spokes cover the full circle, `:grid` otherwise;
-- `:intersections` — the paper's per-pair intersections, combined robustly (Tukey biweight);
-  reliable for multi-coil data and compact objects, but with a single coil and an object that
-  fills the field of view it can start outside the basin of the true tensor;
-- `:opposing` — the [`OpposingSpokes`](@ref) estimate (full-circle orderings only); several
-  times faster than the other two, since it needs no interpolated search grid;
-- `:grid` — a coarse search of the joint condition over the tensor, read off the interpolated
-  profiles; needs no per-pair intersection.
-
-RING compares complex values, so it assumes all spokes share one phase. `phase = true` fits the
+RING compares complex values, so it assumes all spokes share one phase. `phase = true` also fits the
 per-spoke phase ``\\psi_x\\cos\\theta + \\psi_y\\sin\\theta`` of gradient-induced B0 eddy currents
-(Moussavi et al. 2014) alongside the tensor; without it such a phase biases the estimate,
-most of all for single-coil data. The two extra unknowns make the fit more sensitive to noise,
-so it is off by default.
+(Moussavi et al. 2014); without it such a phase biases the estimate, most of all for single-coil
+data, and with it the fit is more sensitive to noise.
 
-Keyword arguments:
-- `fov`: object window (fraction of the image field of view) the profiles are low-pass
-  filtered with before interpolation;
-- `region`: half-width of the searched window around the nominal k-space centre, in readout
-  samples; it must contain the intersection points (a few samples for typical delays), and every
-  spoke must have at least this many samples on both sides of its nominal k = 0 (center-out
-  spokes are rejected);
-- `upsampling`: interpolation factor of the search grid (resolution `1/upsampling` samples);
-- `pairs`: number of partner spokes per spoke;
-- `init`: start of the joint refinement, `:auto`, `:intersections`, `:opposing` or `:grid`
-  (see above);
+# Keywords
+- `fov`: object window, as a fraction of the image field of view, that the profiles are low-pass
+  filtered with before interpolation.
+- `region`: half-width of the searched window around the nominal k-space center, in readout
+  samples. It must contain the intersections (a few samples for typical delays), and every spoke
+  needs at least this many samples on both sides of its nominal k = 0 (center-out spokes throw).
+- `upsampling`: interpolation factor of the search grid (resolution `1/upsampling` samples).
+- `pairs`: number of partner spokes per spoke, at least 1.
+- `init`: start of the refinement. `:intersections` combines the per-pair intersections robustly
+  (Tukey biweight); with a single coil and an object filling the field of view it can start
+  outside the basin of the true tensor. `:opposing` starts from the `OpposingSpokes` estimate
+  (full-circle orderings only) and is several times faster. `:grid` searches the joint condition
+  coarsely over the tensor. `:auto` (default) picks `:opposing` when the spokes cover the full
+  circle and `:grid` otherwise.
 - `phase`: also fit a per-spoke phase linear in the spoke direction.
 """
 Base.@kwdef struct RING <: GradientDelay
@@ -119,12 +111,21 @@ const _RING_INITS = (:auto, :intersections, :opposing, :grid)
 """
     correct_gradient_delays(acq::NonCartesianAcquisitionInfo; method = RING())
 
-Estimates the gradient delay tensor ``S`` from the k-space data (see [`estimate_gradient_delays`](@ref))
-and returns an updated `NonCartesianAcquisitionInfo` whose trajectory is moved to the actual
-sample positions ``\\mathbf k + S\\mathbf n``.
+Estimate the gradient delay tensor ``S`` from the k-space data (see
+[`estimate_gradient_delays`](@ref)) and return a copy of `acq` whose trajectory is moved to the actual
+sample positions ``\\mathbf k + S\\mathbf n``. The full displacement is applied, including the part
+across the spoke that an anisotropic delay causes (as `bart traj -q … -O` does). A Cartesian
+acquisition throws an `ArgumentError`.
 
-The full displacement is applied, including the part across the spoke that an anisotropic delay
-causes (as `bart traj -q … -O` does; without `-O`, BART keeps only the part along the spoke).
+# Examples
+```julia
+using Random
+Random.seed!(0)
+traj = radial_trajectory(64, 32)
+ksp = NamedDimsArray{(:sample, :spoke, :coil)}(rand(ComplexF32, 64, 32, 4))
+acq = AcquisitionInfo(ksp; trajectory = traj, image_size = (32, 32))
+corrected = correct_gradient_delays(acq; method = RING())
+```
 """
 function correct_gradient_delays(
         acq::NonCartesianAcquisitionInfo;
@@ -150,18 +151,15 @@ end
 """
     estimate_gradient_delays(acq::NonCartesianAcquisitionInfo; method = RING())
 
-Estimates the gradient delay tensor from the k-space data of a radial acquisition. Returns
-`(dx = Sxx, dy = Syy, dxy = Sxy)` in trajectory units: a spoke with direction ``\\mathbf n`` was
-actually sampled ``S\\mathbf n`` away from its nominal position.
+Estimate the gradient delay tensor from the k-space data of a radial acquisition. Returns
+`(dx = Sxx, dy = Syy, dxy = Sxy)` in trajectory units (cycles/pixel): a spoke with direction
+``\\mathbf n`` was actually sampled ``S\\mathbf n`` away from its nominal position.
 
 The spokes must be straight with uniformly spaced samples and pass through k = 0 (not center-out);
-only the first two trajectory
-coordinates (the in-plane ones) are used. Coils and any other k-space dimension are combined, and
-the spokes of every frame are pooled, also when the frames hold different numbers of spokes (a
-[`PartitionedArray`](@ref)).
-
-A k-space on a device (GPU) is not copied to the host: the readouts are projected onto the
-object window there, and only the projections come to the host for the search.
+only the first two trajectory coordinates are used. Coils and any other k-space axis are combined,
+and the spokes of every frame are pooled, also when the frames hold different numbers of spokes (a
+[`PartitionedArray`](@ref)). Device k-space is projected onto the object window on the device, and
+only the projections are copied to the host.
 """
 function estimate_gradient_delays(
         acq::NonCartesianAcquisitionInfo;
@@ -171,7 +169,7 @@ function estimate_gradient_delays(
     kspace = acq.kspace_data isa Union{AbstractArray, PartitionedArray} ? acq.kspace_data : _adapt_any(Array, acq.kspace_data)
     traj, ksp = _pooled_spokes(acq.trajectory, kspace, _frame_dims(acq))
     @argcheck size(traj, 1) >= 2 "Trajectory must have at least 2 spatial dimensions (got $(size(traj, 1)))"
-    return _estimate_delays_core(traj, ksp, method, acq.image_size[1])
+    return estimate_gradient_delays(method, traj, ksp, acq.image_size[1])
 end
 
 # Gradient delays are a property of the readout hardware, the same in every frame, so the spokes
@@ -211,7 +209,7 @@ end
     _spoke_profiles(traj, ksp, fov, image_width, margin, margin_name) -> (angles, dr, xs, P)
 
 Shared preprocessing of both estimators. Every spoke is described by its angle and, for each
-coil, by its projection `P[:, spoke, channel]` (the centred DFT of the readout, frequencies `xs`),
+coil, by its projection `P[:, spoke, channel]` (the centered DFT of the readout, frequencies `xs`),
 cropped to the object window and phase-referenced so that
 
     f(u) = Σₓ P[x] exp(-2πi x u / N)
@@ -280,7 +278,7 @@ function _project_readouts_device(data::AbstractArray, xs, m0)
     return reshape(ComplexF64.(Array(P)), length(xs), size(data, 2), :)
 end
 
-function _estimate_delays_core(traj::AbstractArray, ksp::AbstractArray, method::OpposingSpokes, image_width::Integer)
+function estimate_gradient_delays(method::OpposingSpokes, traj::AbstractArray, ksp::AbstractArray, image_width::Integer)
     angles, dr, xs, P = _spoke_profiles(traj, ksp, method.fov, image_width, method.max_delay, "max_delay")
     S = _opposing_tensor(angles, xs, P, size(traj, 2), method)
     return (dx = S[1] * dr, dy = S[2] * dr, dxy = S[3] * dr)
@@ -381,7 +379,7 @@ function _maximise_1d(f, grid, fgrid, step; iters = 40)
     return (a + b) / 2
 end
 
-function _estimate_delays_core(traj::AbstractArray, ksp::AbstractArray, method::RING, image_width::Integer)
+function estimate_gradient_delays(method::RING, traj::AbstractArray, ksp::AbstractArray, image_width::Integer)
     angles, dr, xs, P = _spoke_profiles(traj, ksp, method.fov, image_width, method.region, "region")
     init = method.init
     if init === :auto

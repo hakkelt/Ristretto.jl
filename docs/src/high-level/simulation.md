@@ -27,6 +27,7 @@ Subsampling patterns determine which k-space locations are measured. Each strate
 ```@docs
 create_sampling_pattern
 to_displayable_mask
+Ristretto.Subsampling
 ```
 
 ### Uniform Cartesian Sampling
@@ -40,6 +41,7 @@ UniformRandomSampling
 The most common pattern for compressed sensing. There are many options for generating variable density patterns.
 
 ```@docs
+Ristretto.VariableDensityDistribution
 GaussianDistribution
 PolynomialDistribution
 VariableDensitySampling
