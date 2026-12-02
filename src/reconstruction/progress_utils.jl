@@ -53,16 +53,6 @@ function format_stats(stats)
     return String(take!(io))
 end
 
-function pretty_bytes(bytes::Int)
-    number, unit = prettyprint_getunits(bytes, length(_mem_units), Int64(1024))
-    if unit == 1
-        return "$(Int(number)) $(_mem_units[unit])"
-    else
-        return "$(round(number, digits = 2)) $(_mem_units[unit])"
-    end
-end
-
-const _mem_units = ["byte", "KiB", "MiB", "GiB", "TiB", "PiB"]
 const _cnt_units = ["", " k", " M", " G", " T", " P"]
 function prettyprint_getunits(value, numunits, factor)
     if value == 0 || value == 1

@@ -58,13 +58,6 @@ Throws an error or returns `nothing`.
 check_applicable(::ReconstructionMethod, ::AcquisitionInfo) = nothing
 
 """
-	variable_dims(method::ReconstructionMethod, acq::AcquisitionInfo)
-
-Returns the dimension names/order of the reconstruction optimization variable.
-"""
-variable_dims(::ReconstructionMethod, acq::AcquisitionInfo) = get_image_dims(acq)
-
-"""
 	variable_size(method::ReconstructionMethod, acq::AcquisitionInfo)
 
 Returns the expected size of the reconstruction optimization variable.

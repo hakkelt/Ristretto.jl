@@ -182,7 +182,7 @@ subtype, or implement.
 - `spirit_kernel`, the calibration step of `SPIRiT` that a hand-built `SPIRiTConsistency` model needs;
 - the scaling interface: `get_scale`, the one function a custom `Scaling` implements;
 - the signal-model interface a custom `SignalModel` implements: `model_encoding_operator`,
-  `apply_signal_model`, `variable_dims`, `variable_size`, `output_dims` (and `get_affected_dims`);
+  `apply_signal_model`, `variable_size`, `output_dims` (and `get_affected_dims`);
 - low-level operator construction, documented under `docs/src/low-level/`:
   `get_encoding_operator`, `get_fourier_operator`, `get_sensitivity_map_operator`,
   `get_subsampling_operator`, `get_subsampled_fourier_operator`, `build_encoding_operator`,

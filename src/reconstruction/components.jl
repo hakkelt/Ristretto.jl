@@ -73,11 +73,3 @@ function materialize_with_auxiliaries(c::Component, x::Variable; threaded::Bool)
     term_list, auxiliaries = materialize_all(c.regularizations, x; threaded)
     return reduce(+, term_list), auxiliaries
 end
-
-function rescale!(img::ReconImage, factor)
-    unname(parent(img)) .*= factor
-    for c in components(img)
-        unname(c) .*= factor
-    end
-    return img
-end

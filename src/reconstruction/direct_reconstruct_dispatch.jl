@@ -178,7 +178,6 @@ function variable_size(method::DirectMethod, acq::AcquisitionInfo)
     return _coil_output(_coil_combination(method), acq, get_image_size(acq), _coil_count(acq))
 end
 output_dims(method::DirectMethod, acq::AcquisitionInfo) = _coil_output(_coil_combination(method), acq, get_image_dims(acq), :coil)
-variable_dims(method::DirectMethod, acq::AcquisitionInfo) = output_dims(method, acq)
 
 # An explicit `AdjointSensitivity` on a multi-coil acquisition without sensitivity maps is an
 # error: that combination is defined by the maps.

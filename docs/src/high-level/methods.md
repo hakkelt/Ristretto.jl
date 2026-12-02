@@ -298,7 +298,6 @@ the optimization variable is the image.
 ```@docs
 Ristretto.model_encoding_operator
 Ristretto.apply_signal_model
-Ristretto.variable_dims
 Ristretto.variable_size
 Ristretto.output_dims
 Ristretto.get_affected_dims

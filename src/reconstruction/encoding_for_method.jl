@@ -104,21 +104,6 @@ get_affected_dims(model::TemporalBasis, image_dims) = (image_dims[get_time_dim(m
 get_affected_dims(::KSpaceToImage, image_dims) = image_dims
 
 """
-    variable_dims(model, acq::AcquisitionInfo)
-
-Dimension names of the optimization variable under the signal model `model` (`nothing` for none):
-a tuple of `Symbol`s for named data, `1:ndims` otherwise. See [`SignalModel`](@ref).
-"""
-variable_dims(method::IterativeReconstruction, acq::AcquisitionInfo) = variable_dims(method.signal_model, acq)
-variable_dims(::Nothing, acq::AcquisitionInfo) = get_image_dims(acq)
-function variable_dims(model::TemporalBasis, acq::AcquisitionInfo)
-    img_dims = get_image_dims(acq)
-    t_idx = get_time_dim(model.time_dim, img_dims)
-    return ntuple(i -> i == t_idx ? :coeff : img_dims[i], length(img_dims))
-end
-variable_dims(::KSpaceToImage, acq::AcquisitionInfo) = dimnames(acq.kspace_data)
-
-"""
     variable_size(model, acq::AcquisitionInfo)
 
 Size of the optimization variable under the signal model `model` (`nothing` for none). See

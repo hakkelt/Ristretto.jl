@@ -86,7 +86,7 @@ abstract `Ristretto.SignalModel` and implements (docstring in
 - `Ristretto.model_encoding_operator(::M, acq; threaded)`, the operator from the variable to
   the measured k-space;
 - `Ristretto.apply_signal_model(::M, x̂, acq; threaded)`, the image a solved variable stands for;
-- `Ristretto.variable_size(::M, acq)` and `Ristretto.variable_dims(::M, acq)`;
+- `Ristretto.variable_size(::M, acq)`, the size of the variable;
 - `Ristretto.output_dims(::M, acq)`, the dimensions of the returned image;
 - `Ristretto.get_affected_dims(::M, image_dims)`, the dimensions the model mixes.
 

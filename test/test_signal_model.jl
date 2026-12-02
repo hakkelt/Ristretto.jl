@@ -78,7 +78,6 @@ end
     @test KSpaceToImage().coil_combination === RootSumSquares()
 
     m_rss = IterativeReconstruction(signal_model = KSpaceToImage(RootSumSquares()))
-    @test Ristretto.variable_dims(m_rss, acq) == (:kx, :ky, :coil)
     @test Ristretto.variable_size(m_rss, acq) == (Nx, Ny, Nc)
     @test Ristretto.output_dims(m_rss, acq) == (:x, :y)
 
@@ -176,7 +175,6 @@ end
     Ristretto.model_encoding_operator(::IdentityModel, acq; threaded) =
         get_encoding_operator(acq; threaded)
     Ristretto.apply_signal_model(::IdentityModel, x̂, acq; threaded) = x̂
-    Ristretto.variable_dims(::IdentityModel, acq) = Ristretto.variable_dims(nothing, acq)
     Ristretto.variable_size(::IdentityModel, acq) = Ristretto.variable_size(nothing, acq)
     Ristretto.output_dims(::IdentityModel, acq) = Ristretto.output_dims(nothing, acq)
     Ristretto.get_affected_dims(::IdentityModel, image_dims) = ()
@@ -197,7 +195,7 @@ end
     @test TemporalBasis(randn(ComplexF32, 4, 2)) isa SignalModel
     @test KSpaceToImage() isa SignalModel
     @test_throws "signal_model must be a SignalModel or nothing, got a String" IterativeReconstruction(reg; signal_model = "x")
-    for name in (:SignalModel, :apply_signal_model, :variable_dims, :variable_size, :output_dims)
+    for name in (:SignalModel, :apply_signal_model, :variable_size, :output_dims)
         @test Base.ispublic(Ristretto, name)
         @test Docs.hasdoc(Ristretto, name)
     end
@@ -216,6 +214,5 @@ end
 
     acq = CartesianAcquisitionInfo(NamedDimsArray{(:kx, :ky, :time)}(zeros(ComplexF32, 8, 8, 5)); is3D = false)
     method = IterativeReconstruction(signal_model = TemporalBasis(randn(ComplexF32, 5, 2); time_dim = :time))
-    @test Ristretto.variable_dims(method, acq) == (:x, :y, :coeff)
     @test Ristretto.variable_size(method, acq) == (8, 8, 2)
 end

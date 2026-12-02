@@ -39,8 +39,7 @@ A new model `M <: SignalModel` implements, with `acq` the acquisition:
 - `model_encoding_operator(::M, acq; threaded)` — the operator from the variable to
   the measured k-space;
 - `apply_signal_model(::M, x̂, acq; threaded)` — the image a solved variable `x̂` stands for;
-- `variable_size(::M, acq)` and `variable_dims(::M, acq)` — the size of the variable and its
-  dimension names (or `1:ndims` for unnamed data);
+- `variable_size(::M, acq)` — the size of the variable;
 - `output_dims(::M, acq)` — the dimensions of the returned image;
 - [`get_affected_dims`](@ref)`(::M, image_dims)` — the image dimensions the model mixes, which
   task splitting must keep together.

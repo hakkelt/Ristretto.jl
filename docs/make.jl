@@ -18,7 +18,7 @@ using Ristretto: Regularization, ReconstructionMethod, IterativeMethod,
     get_encoding_operator, get_fourier_operator, get_sensitivity_map_operator, get_subsampling_operator,
     build_encoding_operator, signal_model_operator, NamedDimsOp, DEFAULT_ALGORITHMS,
     get_scale, get_subsampled_fourier_operator, model_encoding_operator,
-    SignalModel, apply_signal_model, variable_dims, variable_size, output_dims,
+    SignalModel, apply_signal_model, variable_size, output_dims,
     BlockNuclearNorm, DenoiserProx
 
 # Tutorials: each Literate script in docs/literate/ becomes an executed page under
