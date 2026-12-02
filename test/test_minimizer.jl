@@ -309,8 +309,8 @@ end
     err(x) = norm(x - x_ref) / norm(x_ref)
     cp = IterativeReconstruction(reg; algorithm = ChambollePock(maxit = 300, tol = 0.0))
     @test err(reconstruct(data, cp; verbosity = Silent())) < 1.0e-2
-    # A density compensation that is zero at the k-space centre, as a ramp is: the zero weights are
-    # raised to the smallest positive one, so the centre samples stay in the data term.
+    # A density compensation that is zero at the k-space center, as a ramp is: the zero weights are
+    # raised to the smallest positive one, so the center samples stay in the data term.
     dcf0 = copy(unname(density_compensation(data).dcf))
     dcf0[size(dcf0, 1) ÷ 2 + 1, :] .= 0
     data0 = AcquisitionInfo(data; dcf = dcf0)
@@ -483,7 +483,7 @@ end
 
     @test all(isfinite, with_restart)
     @test isapprox(with_restart, reference; rtol = 5.0e-2, atol = 1.0e-2)
-    # Without the restart the same run leaves the neighbourhood of the solution entirely, or
+    # Without the restart the same run leaves the neighborhood of the solution entirely, or
     # diverges (a NaN distance).
     @test !(norm(without_restart .- reference) <= 10 * norm(with_restart .- reference))
 end
@@ -530,7 +530,7 @@ end
     @test occursin("L2Loss", err.msg)
 end
 
-@testitem "Preconditioned CGNR: λ is honoured and convergence accelerates" tags = [:minimizer, :reconstruction] begin
+@testitem "Preconditioned CGNR: λ is honored and convergence accelerates" tags = [:minimizer, :reconstruction] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto

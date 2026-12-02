@@ -58,7 +58,7 @@ function _spirit_gfft(kernel::AbstractArray, Nx::Integer, Ny::Integer; threaded:
     Kx, Ky, Nc, _ = size(kernel)
     T = eltype(kernel)
     pad_x, pad_y = Kx ÷ 2, Ky ÷ 2
-    # Position of the kernel centre after the reversal below, so the circshift lands it on index 1.
+    # Position of the kernel center after the reversal below, so the circshift lands it on index 1.
     shift_x, shift_y = Kx - pad_x - 1, Ky - pad_y - 1
     padded = zeros(T, Nx, Ny, Nc * Nc)
     for tgt in 1:Nc, src in 1:Nc

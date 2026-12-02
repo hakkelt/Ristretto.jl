@@ -197,7 +197,7 @@ Ask for a different point on the curve explicitly:
   and a 1.4x *win* on MKL. 16 MiB is the value that is safe on both. Move it with the
   `RISTRETTO_SERIAL_BLAS_THRESHOLD_BYTES` environment variable, set before `using Ristretto`, if
   you know your backend and hardware.
-- `NestedThreading`'s `exclude` keyword honours counted pools since 0.1.1, and `only` gives the
+- `NestedThreading`'s `exclude` keyword honors counted pools since 0.1.1, and `only` gives the
   allowlist form. Before that release `exclude` affected Polyester alone and naming
   `:blas`/`:mkl`/`:fftw`/`:nfft` did nothing silently, which is why the BLAS budget used to be
   narrowed from the inside instead.

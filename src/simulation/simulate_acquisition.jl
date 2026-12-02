@@ -111,7 +111,7 @@ function _simulate_on_grid(image, acq_info::CartesianAcquisitionInfo)
     return ksp
 end
 
-# The uninitialised k-space array the acquisition produces from `image`, named when `image` is.
+# The uninitialized k-space array the acquisition produces from `image`, named when `image` is.
 function _kspace_template(image, acq_info::CartesianAcquisitionInfo)
     ksp_size = get_kspace_size(image, acq_info)
     ksp = similar(image, complex(eltype(image)), ksp_size)
@@ -261,8 +261,8 @@ end
 # ─── Simulation on a finer grid ─────────────────────────────────────────────────────────────────
 #
 # The phantom and the reconstruction grid cover the same field of view, voxel edge to voxel edge:
-# voxel `j` of an `n`-voxel axis is centred at `(j - 1/2) / n` of the FOV. A Fourier operator
-# places the origin of its phase at voxel `o` (`n ÷ 2 + 1` along a centred image axis, `1`
+# voxel `j` of an `n`-voxel axis is centered at `(j - 1/2) / n` of the FOV. A Fourier operator
+# places the origin of its phase at voxel `o` (`n ÷ 2 + 1` along a centered image axis, `1`
 # otherwise), so the same object has k-space `D_n(k) ≈ F(k) e^{2πi k (o - 1/2)/n} / Δ_n` on an
 # `n`-voxel grid. Data on the reconstruction grid (`M` voxels) follow from the phantom's (`N`) as
 #
@@ -271,39 +271,39 @@ end
 # per spatial axis, for every frequency `k` the reconstruction grid has: the samples of the finer
 # grid outside that band are what the reconstruction cannot represent.
 #
-# Cartesian k-space is centred, its zero frequency at `n ÷ 2 + 1` (the position `fftshift`
+# Cartesian k-space is centered, its zero frequency at `n ÷ 2 + 1` (the position `fftshift`
 # moves it to), and for both acquisition types the image origin is the center voxel. The
 # sensitivity maps are resampled in FFT order (origin at voxel 1, zero frequency at index 1).
 
 # The image-domain origin of the Fourier operator along an axis of `n` voxels.
-_phase_origin(n::Integer, centred::Bool) = centred ? n ÷ 2 + 1 : 1
+_phase_origin(n::Integer, centered::Bool) = centered ? n ÷ 2 + 1 : 1
 
 # The signed frequency (cycles per FOV, in `-(n ÷ 2):((n - 1) ÷ 2)`) at position `p` of a
-# k-space axis of `n` samples, centred or in FFT order.
-function _axis_frequency(p::Integer, n::Integer, centred::Bool)
-    q = centred ? mod(p - 1 - n ÷ 2, n) : p - 1
+# k-space axis of `n` samples, centered or in FFT order.
+function _axis_frequency(p::Integer, n::Integer, centered::Bool)
+    q = centered ? mod(p - 1 - n ÷ 2, n) : p - 1
     return q <= (n - 1) ÷ 2 ? q : q - n
 end
 
 # The position of frequency `k` on such an axis.
-_frequency_position(k::Integer, n::Integer, centred::Bool) = mod(k + (centred ? n ÷ 2 : 0), n) + 1
+_frequency_position(k::Integer, n::Integer, centered::Bool) = mod(k + (centered ? n ÷ 2 : 0), n) + 1
 
 # The phase offset `δ` of the formula above, between grids of `M` and `N` voxels.
-_origin_offset(M::Integer, N::Integer, centred::Bool) =
-    (_phase_origin(M, centred) - 1 / 2) / M - (_phase_origin(N, centred) - 1 / 2) / N
+_origin_offset(M::Integer, N::Integer, centered::Bool) =
+    (_phase_origin(M, centered) - 1 / 2) / M - (_phase_origin(N, centered) - 1 / 2) / N
 
 # The k-space of the reconstruction grid from that of the phantom grid: along each axis in `dims`,
 # keep the `M` frequencies the coarser grid has, shift their phase to its origin, and scale by
 # `M / N`.
-function _restrict_kspace(K::AbstractArray, dims, coarse::Tuple, centred_k, centred_img)
+function _restrict_kspace(K::AbstractArray, dims, coarse::Tuple, centered_k, centered_img)
     out = K
     T = real(eltype(K))
     for (i, d) in enumerate(dims)
         N, M = size(K, d), coarse[i]
         N == M && continue
-        ks = [_axis_frequency(p, M, centred_k[i]) for p in 1:M]
-        src = [_frequency_position(k, N, centred_k[i]) for k in ks]
-        δ = _origin_offset(M, N, centred_img[i])
+        ks = [_axis_frequency(p, M, centered_k[i]) for p in 1:M]
+        src = [_frequency_position(k, N, centered_k[i]) for k in ks]
+        δ = _origin_offset(M, N, centered_img[i])
         w = [T(M / N) * cispi(T(2 * k * δ)) for k in ks]
         idx = ntuple(j -> j == d ? _to_storage_of(out, src) : Colon(), ndims(out))
         shape = ntuple(j -> j == d ? M : 1, ndims(out))
@@ -348,7 +348,7 @@ function _check_simulation_grid(grid::Tuple, recon::Tuple, inverse_crime_check::
     if !isempty(multiple)
         @warn "simulate_acquisition: along spatial axes $(join(multiple, ", ")) the phantom is " *
             "an integer multiple ($(join(grid[multiple] .÷ recon[multiple], "×"))) of the " *
-            "reconstruction grid, so every voxel centre of the reconstruction is also one of " *
+            "reconstruction grid, so every voxel center of the reconstruction is also one of " *
             "the phantom; a point-sampled phantom then gives optimistic errors. Prefer a " *
             "non-integer ratio or an area-sampled phantom; pass `inverse_crime_check = false` " *
             "to silence this."
@@ -402,8 +402,8 @@ function _simulate_on_finer_grid(phantom, acq_info::CartesianAcquisitionInfo, gr
     recon = acq_info.image_size
     fine = CartesianAcquisitionInfo(acq_info; image_size = grid, subsampling = nothing, kspace_data = nothing)
     K = _simulate_on_grid(phantom, fine)
-    centred = ntuple(_ -> true, nspatial)
-    Kc = _restrict_kspace(unname(K), 1:nspatial, recon, centred, centred)
+    centered = ntuple(_ -> true, nspatial)
+    Kc = _restrict_kspace(unname(K), 1:nspatial, recon, centered, centered)
     K isa NamedDimsArray && (Kc = NamedDimsArray{dimnames(K)}(Kc))
     isnothing(acq_info.subsampling) && return Kc
     # The subsampled layout, and the operator that takes the full k-space to it, are those of the

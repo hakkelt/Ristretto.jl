@@ -50,7 +50,7 @@ phantom(n) = create_shepp_logan_phantom(
 )
 x_true = phantom(nx)
 ## Noise on the image itself, at a clinical SNR (tutorial 03 §7): `snr` is the mean signal in a box
-## at the centre of the image over the noise level, the ratio `estimate_snr` measures back.
+## at the center of the image over the noise level, the ratio `estimate_snr` measures back.
 x_noisy = add_noise(x_true; snr = 100)
 pattern = create_sampling_pattern(
     VariableDensitySampling(PolynomialDistribution(3), 4.0; center_fraction = 0.05), (nx, ny)
@@ -216,7 +216,7 @@ jim(
 # **Problem:** $\min_x \tfrac12\|\mathcal{A}x - y\|_2^2 + \lambda\|\mathcal{W}_{3D}x\|_1$
 #
 # **Description:** The same penalty with a three-dimensional transform, `L1Wavelet(λ; dims = 3)`,
-# for volumes and multi-slice stacks. It exploits correlation between neighbouring slices, so at the
+# for volumes and multi-slice stacks. It exploits correlation between neighboring slices, so at the
 # same λ it is stronger than a per-slice 2D transform on a genuine volume — and worse than one on
 # a stack of unrelated slices.
 #
@@ -259,7 +259,7 @@ jim(x3d_wav[:, :, 9:4:29]; title = "L1Wavelet, four slices", nrow = 1, size = (1
 # >   then regularized independently, which is what lets the reconstruction split into per-slice
 # >   tasks (tutorial 06 §8) and makes it the faster of the two.
 # > - **`dims = 3` on multi-slice 2D-encoded data** couples the slices through the transform.
-# >   It cannot be split, so it costs more, but it exploits correlation between neighbouring slices
+# >   It cannot be split, so it costs more, but it exploits correlation between neighboring slices
 # >   and usually gives the better image — provided the slices really are a contiguous volume.
 # >
 # > The same applies to every other spatial regularizer in this tutorial (`TotalVariation`,
@@ -272,10 +272,10 @@ jim(x3d_wav[:, :, 9:4:29]; title = "L1Wavelet, four slices", nrow = 1, size = (1
 # **Problem:** $\min_x \tfrac12\|\mathcal{A}x - y\|_2^2 +
 # \lambda\sum_{\text{pixels}} \|\nabla x\|_2$
 #
-# **Description:** The isotropic gradient magnitude, summed over pixels. It favours
+# **Description:** The isotropic gradient magnitude, summed over pixels. It favors
 # piecewise-constant images, which is why it preserves edges better than any of the terms above —
 # and why, at too large a λ, it renders smooth intensity variation as a flight of steps
-# (*staircasing*), the artefact the second-order terms below exist to remove. The finite-difference
+# (*staircasing*), the artifact the second-order terms below exist to remove. The finite-difference
 # operator is not tight, so this term cannot be composed into a single proximal map: Ristretto solves it
 # with ADMM rather than the proximal-gradient default (POGM).
 #
@@ -346,7 +346,7 @@ jim(x3d_tv[:, :, 9:4:29]; title = "TotalVariation, four slices", nrow = 1, size 
 # gradient vector per pixel. The penalty is then separable, so its proximal map is plain soft
 # thresholding of the difference coefficients — cheaper than the isotropic prox, and usable by a
 # proximal-gradient algorithm. The price is that it is no longer rotation invariant: it is
-# cheapest for edges aligned with the sampling grid, so it favours horizontal and vertical
+# cheapest for edges aligned with the sampling grid, so it favors horizontal and vertical
 # structure and can leave a faint axis-aligned staircase on diagonal boundaries. Prefer it when
 # the object genuinely is axis-aligned (phantoms, hardware, rectangular structure); prefer the
 # isotropic term for anatomy.
@@ -539,7 +539,7 @@ jim(x_huber; title = "Huber roughness penalty", size = (400, 350))
 # - SigPy — none.
 # - MRIReco.jl — none.
 #
-# The `count` constraint form has no equivalent in any of the three; it is the sparsity analogue of
+# The `count` constraint form has no equivalent in any of the three; it is the sparsity analog of
 # `LowRank(; max_rank)`.
 
 x_hard = show_recon(

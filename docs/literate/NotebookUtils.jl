@@ -29,7 +29,7 @@ export nrmse, side_by_side, difference_image, grid_layout, print_versions, kaxes
 # 1. jim orientation: MIRTjim's `yflip` default is `minimum(y) >= 0`, which is `true` for the
 #    plain pixel-index axes every notebook uses (`y = 1:size(z, 2)`). That default renders the
 #    Shepp-Logan / torso phantoms upside down relative to how they are conventionally shown
-#    (the standard picture has the off-centre gray "ventricle" ellipse in the UPPER half and the
+#    (the standard picture has the off-center gray "ventricle" ellipse in the UPPER half and the
 #    small high-contrast "tumour" markers in the LOWER half — verified visually against this
 #    package's own `create_shepp_logan_phantom` output, see the A0 handoff report). Overriding
 #    the *global* default here — instead of passing `yflip = false` at every call site — is the
@@ -51,7 +51,7 @@ jim(:ylabel, "y")
 # control as the two defaults above: it fixes every figure in every notebook rather than adding two
 # keywords to each `plot` and `jim` call that happens to be wide enough to clip.
 #
-# The right margin is the same defect seen from the other side: a colour bar's tick labels are
+# The right margin is the same defect seen from the other side: a color bar's tick labels are
 # drawn outside the subplot, so a panel whose values need long labels (`0.0000125`) loses the last
 # characters off the edge of the canvas.
 Plots.default(left_margin = 6Plots.mm, bottom_margin = 8Plots.mm, right_margin = 10Plots.mm)
@@ -152,7 +152,7 @@ end
 An animated GIF stepping along `dim` of `volume` — the right display for a stack of slices or a
 dynamic series, where a montage of static panels forces the reader to compare frames by eye.
 
-Every frame shares one colour scale (the magnitude range over the whole volume unless `clim` says
+Every frame shares one color scale (the magnitude range over the whole volume unless `clim` says
 otherwise), because a per-frame scale makes the animation flicker and hides exactly the intensity
 changes a dynamic series is about. `title` is a function of the frame index. Remaining `kwargs` go
 to `jim`.
@@ -180,7 +180,7 @@ An animated GIF whose `i`-th frame is whatever `render(i)` returns — the gener
 [`animate_slices`](@ref), for an animation whose every frame is a *figure* rather than a single
 panel (several volumes side by side, an image next to the curve it comes from).
 
-`render` is responsible for its own colour scales; pass an explicit `clim` to each panel, since
+`render` is responsible for its own color scales; pass an explicit `clim` to each panel, since
 anything left to autoscale is recomputed per frame and the animation flickers.
 
 ```julia

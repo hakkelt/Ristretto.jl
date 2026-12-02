@@ -69,11 +69,11 @@ _map_weights(f, w) = f.(w)
 _weight_op(y, w) = DiagOp(eltype(y), size(y), _storage_like(y, w))
 _weight_op(y::ArrayPartition, w::Tuple) = DCAT(map((yt, wt) -> DiagOp(eltype(yt), size(yt), wt), y.x, _storage_like(y, w).x)...)
 
-# The density weights of `acq`, normalised to a largest weight of 1: `nothing` on a Cartesian grid,
-# where every sample has the same weight. A weight of zero (a ramp's k-space centre) would take its
+# The density weights of `acq`, normalized to a largest weight of 1: `nothing` on a Cartesian grid,
+# where every sample has the same weight. A weight of zero (a ramp's k-space center) would take its
 # sample out of the data term, so every weight is at least the smallest positive one.
 _density_weights(::CartesianAcquisitionInfo) = nothing
-# Frames held separately (a partitioned acquisition) get one weight array per frame, normalised
+# Frames held separately (a partitioned acquisition) get one weight array per frame, normalized
 # together.
 function _density_weights(acq::NonCartesianAcquisitionInfo)
     dcf = isnothing(acq.dcf) ? density_compensation(acq).dcf : acq.dcf

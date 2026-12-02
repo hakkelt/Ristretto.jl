@@ -171,7 +171,7 @@ using TestItems
         # the approximation band plus one first difference per encoding dimension
         @test length(tv) == 3
         # Stored separably -- a difference symbol varies along one encoding dimension only -- so
-        # what is pinned is the behaviour that matters: each weight broadcasts to the full grid
+        # what is pinned is the behavior that matters: each weight broadcasts to the full grid
         # with a singleton channel axis.
         @test all(size(w .* zeros(ComplexF64, gx, gy, 1)) == (gx, gy, 1) for w in tv)
         @test all(isone, tv[1])
@@ -358,11 +358,11 @@ end
         @test lift.nwin == (10, 9)                              # every window position is a row
         @test Ristretto._loraks_matrix_size(lift, Val(:s)) == (2 * 90, 2 * 12 * 2)
         @test Ristretto._loraks_matrix_size(lift, Val(:g)) == (2 * 90, 2 * 12 * 2 + 2)
-        # the reflection is `-ν mod N` about the centre, so DC is its own partner
+        # the reflection is `-ν mod N` about the center, so DC is its own partner
         @test Ristretto._loraks_reflect(lift, CartesianIndex(7, 6)) == CartesianIndex(7, 6)
         @test Ristretto._loraks_reflect(lift, CartesianIndex(8, 7)) == CartesianIndex(6, 5)
         @test Ristretto._loraks_reflect(lift, CartesianIndex(1, 1)) == CartesianIndex(13, 11)
-        # an explicit centre is honoured; a centre off the grid, a window that does not fit and
+        # an explicit center is honored; a center off the grid, a window that does not fit and
         # an unknown structure are rejected
         @test Ristretto.LoraksLift((13, 11), (4, 3), 1, :s; center = (1, 1)).center == (1, 1)
         @test_throws ArgumentError Ristretto.LoraksLift((13, 11), (4, 3), 1, :s; center = (0, 5))
@@ -404,7 +404,7 @@ end
         x = randn(ComplexF64, gs..., nch)
         rows, offs = lift_rows(lift), CartesianIndices(ks)
         K, nblock = length(rows), prod(ks) * nch
-        # Written out in the paper's own indexing: rows are neighbourhood centres ν, columns are
+        # Written out in the paper's own indexing: rows are neighborhood centers ν, columns are
         # the in-window offsets p, and the four sub-blocks hold the real and imaginary parts of
         # k(ν - p) and k(-ν - p).
         at(coord) = mod1.(coord .+ lift.center, gs)              # `ν ↦ array index`, modulo the grid

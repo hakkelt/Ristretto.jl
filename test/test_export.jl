@@ -132,7 +132,7 @@ end
         @test collect(h5.matrix_size) == [24, 16, 1]
         @test h5.data_type == 7 && h5.image_type == 5
         @test h5.slice == 1 && h5.phase == 1 && h5.image_index == 5
-        # MRD positions an image by its centre voxel, (n ÷ 2) from the first one.
+        # MRD positions an image by its center voxel, (n ÷ 2) from the first one.
         @test collect(h5.position) ≈ voxel_lps(13, 9, 2) rtol = 1.0e-6
         @test collect(h5.read_dir) ≈ [0, 1, 0] && collect(h5.slice_dir) ≈ [1, 0, 0]
         attributes = read(f["dataset/image_0/attributes"])

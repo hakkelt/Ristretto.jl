@@ -38,19 +38,19 @@ function _split_profiles(raw::RawAcquisitionData)
 end
 
 # The non-image profiles as `ProfileGroup`s, one per kind and readout shape, in the order each first
-# appears. Samples are trimmed by `discard_pre`/`discard_post` as the k-space is, and the centre
-# sample counted in the trimmed readout; a centre sample of 0 is how exporters write "not recorded",
-# so it is kept as unknown. Encode steps become offsets from the encoding centre, except for the
+# appears. Samples are trimmed by `discard_pre`/`discard_post` as the k-space is, and the center
+# sample counted in the trimmed readout; a center sample of 0 is how exporters write "not recorded",
+# so it is kept as unknown. Encode steps become offsets from the encoding center, except for the
 # calibration profiles of a separate calibration scan (MRD `calibrationMode = "separate"`), which
 # number their lines in a grid of their own: theirs are offsets from the middle of the encode steps
 # they cover. `D` is the number of trajectory coordinates of a non-Cartesian acquisition (`nothing`
 # for Cartesian): a profile with as many trajectory rows keeps its trajectory.
 function _profile_groups(raw::RawAcquisitionData, extra, lim1::Limit, lim2::Limit, D)
-    centres = Dict{Symbol, Tuple{Int, Int}}()
+    centers = Dict{Symbol, Tuple{Int, Int}}()
     calibration = [p for (kind, p) in extra if kind === :calibration]
     if lowercase(String(get(raw.params, "calibrationMode", ""))) == "separate" && !isempty(calibration)
         middle(f) = ((lo, hi) = extrema(Int(getfield(p.head.idx, f)) for p in calibration); lo + (hi - lo + 1) ÷ 2)
-        centres[:calibration] = (middle(:kspace_encode_step_1), middle(:kspace_encode_step_2))
+        centers[:calibration] = (middle(:kspace_encode_step_1), middle(:kspace_encode_step_2))
     end
     order = Any[]
     members = Dict{Any, Vector{Any}}()
@@ -65,12 +65,12 @@ function _profile_groups(raw::RawAcquisitionData, extra, lim1::Limit, lim2::Limi
         push!(members[key], p)
     end
     return ProfileGroup[
-        _profile_group(key, members[key], get(centres, key[1], (Int(lim1.center), Int(lim2.center))), D)
+        _profile_group(key, members[key], get(centers, key[1], (Int(lim1.center), Int(lim2.center))), D)
             for key in order
     ]
 end
 
-function _profile_group((kind, ns, nc, c, dt, has_traj), ps, (centre1, centre2), D)
+function _profile_group((kind, ns, nc, c, dt, has_traj), ps, (center1, center2), D)
     T = eltype(first(ps).data)
     samples = Array{T}(undef, ns, nc, length(ps))
     traj = has_traj ? Array{real(T)}(undef, D, ns, length(ps)) : nothing
@@ -81,8 +81,8 @@ function _profile_group((kind, ns, nc, c, dt, has_traj), ps, (centre1, centre2),
     end
     counter(f) = [Int(getfield(p.head.idx, f)) for p in ps]
     counters = (;
-        ky = counter(:kspace_encode_step_1) .- centre1,
-        kz = counter(:kspace_encode_step_2) .- centre2,
+        ky = counter(:kspace_encode_step_1) .- center1,
+        kz = counter(:kspace_encode_step_2) .- center2,
         slice = counter(:slice), contrast = counter(:contrast), phase = counter(:phase),
         repetition = counter(:repetition), set = counter(:set), average = counter(:average),
         segment = counter(:segment),
@@ -149,9 +149,9 @@ function Ristretto.AcquisitionInfo(raw::RawAcquisitionData; sensitivity_maps = n
 end
 
 # The metadata header of an MRD acquisition: the encoded field of view, the sequence parameters,
-# and the geometry from the profiles' `position` (the centre of the slice or slab) and direction
+# and the geometry from the profiles' `position` (the center of the slice or slab) and direction
 # cosines, in the patient coordinate system LPS. `img_size` is the reconstruction grid, whose
-# centre voxel (`n ÷ 2 + 1`, the FFT-shifted origin) is where `position` lies.
+# center voxel (`n ÷ 2 + 1`, the FFT-shifted origin) is where `position` lies.
 function _raw_header(raw::RawAcquisitionData, profiles, img_size)
     h = Header()
     _scan_parameters!(h, raw.params, img_size)
@@ -192,23 +192,23 @@ function _slice_geometry!(h::Header, R, profiles, img_size)
     for p in profiles
         get!(() -> collect(Float64.(p.head.position)), first_position, Int(p.head.idx.slice))
     end
-    centres = [first_position[s] for s in sort!(collect(keys(first_position)))]
+    centers = [first_position[s] for s in sort!(collect(keys(first_position)))]
     sp = h.spacing
-    nd == 2 && length(centres) > 1 && (sp = _slice_spacing!(h, R, centres, sp))
+    nd == 2 && length(centers) > 1 && (sp = _slice_spacing!(h, R, centers, sp))
     if !isnothing(sp)
         M = R * Diagonal([collect(sp); zeros(3 - length(sp))])
-        h.offset = _offset_from_centre(centres[1], M, nd == 3 ? img_size : (img_size..., 1))
+        h.offset = _offset_from_center(centers[1], M, nd == 3 ? img_size : (img_size..., 1))
     end
     return h
 end
 
-# The distance between neighbouring slice centres, recorded as `spacing[3]` of `h` when the
+# The distance between neighboring slice centers, recorded as `spacing[3]` of `h` when the
 # in-plane spacing `sp` is known; slices stored against the slice direction reverse it in `R`,
 # so that the spacing stays positive. Returns the spacing.
-function _slice_spacing!(h::Header, R, centres, sp)
-    steps = [dot(centres[i + 1] - centres[i], R[:, 3]) for i in 1:(length(centres) - 1)]
+function _slice_spacing!(h::Header, R, centers, sp)
+    steps = [dot(centers[i + 1] - centers[i], R[:, 3]) for i in 1:(length(centers) - 1)]
     if !all(st -> isapprox(st, steps[1]; rtol = 1.0e-3, atol = 1.0e-3), steps) ||
-            !all(i -> norm(centres[i + 1] - centres[i] - steps[i] * R[:, 3]) < 1.0e-3, eachindex(steps))
+            !all(i -> norm(centers[i + 1] - centers[i] - steps[i] * R[:, 3]) < 1.0e-3, eachindex(steps))
         @warn "the slices of this acquisition are not equidistant and parallel; the header's slice spacing describes the first two"
     end
     if abs(steps[1]) > 0
@@ -337,7 +337,7 @@ function _readout_placement(nkx, layout)
 end
 
 # The compact index of each encode step in `ids` and the subsampling spec of their positions on
-# the `n`-long axis centred on `lim.center`; `msg` is the error when a position falls outside it.
+# the `n`-long axis centered on `lim.center`; `msg` is the error when a position falls outside it.
 function _encode_axis(ids, lim::Limit, n, msg)
     map, uids = _compact_index_map(ids)
     positions = sort(uids .- lim.center .+ (n ÷ 2) .+ 1)
@@ -499,7 +499,7 @@ function _noncartesian_readout_layout(profiles, D)
     rows = (pre + 1):(nsamples - post)
 
     # A trajectory row beyond the encoding dimensions is the vendor's density compensation
-    # weighting (this is what USC Speech's third row is: 0 at the centre of k-space, 1 at the
+    # weighting (this is what USC Speech's third row is: 0 at the center of k-space, 1 at the
     # edge), not a kz coordinate — a 2D acquisition has no kz to store.
     dcf_row = traj_dims > D ? D + 1 : nothing
     return (; rows, ncoil, D, dcf_row)

@@ -270,7 +270,7 @@ println("auto-selected NRMSE ", round(nrmse1(x_auto), digits = 4), "  (equals PO
 #
 # - **Restrict** when more than one default applies and you want the other one. An ℓ₁-wavelet
 #   model is accepted by POGM *and* by ADMM; `algorithm = (ADMM(),)` keeps the automatic
-#   behaviour of erroring out on a model it cannot parse, while making sure the model that *can*
+#   behavior of erroring out on a model it cannot parse, while making sure the model that *can*
 #   go to POGM does not.
 # - **Extend** when the solver you want is not in the defaults. `ISTA()` is not: the
 #   unaccelerated proximal gradient is only reachable by naming it. That matters when the
@@ -819,9 +819,9 @@ end
 # | term | couples | because |
 # |---|---|---|
 # | `L1Image`, `NonNegative` | nothing at all | the penalty is a sum over voxels; every voxel is independent of every other, so both `:slice` and `:time` stay splittable |
-# | `L1Wavelet`, `TotalVariation` | `:x`, `:y` | a 2D transform mixes neighbouring pixels within a frame, and nothing across frames |
+# | `L1Wavelet`, `TotalVariation` | `:x`, `:y` | a 2D transform mixes neighboring pixels within a frame, and nothing across frames |
 # | the same with `dims = (:x, :y, :slice)` | `:x`, `:y`, `:slice` | the third axis of the transform is the slice axis, so slices can no longer be solved apart — `:time` still can |
-# | `L1TemporalFourier`, `TemporalTotalVariation` | `:time` | the penalty is defined on differences (or a Fourier transform) *along* time, so a frame's value constrains its neighbours' — slices stay independent |
+# | `L1TemporalFourier`, `TemporalTotalVariation` | `:time` | the penalty is defined on differences (or a Fourier transform) *along* time, so a frame's value constrains its neighbors' — slices stay independent |
 # | `LowRank`, `LocallyLowRank` | everything | the Casorati matrix is space × time; a nuclear norm on it is a joint property of all voxels and all frames at once, and cannot be evaluated on a piece of it |
 # | `L0Image(; count = k)` | everything | a *budget* of k non-zeros is a statement about the whole coefficient array — split it in two and each half would get its own budget of k. The threshold form, `L0Image(; threshold = λ)`, is a per-voxel test and couples nothing |
 #

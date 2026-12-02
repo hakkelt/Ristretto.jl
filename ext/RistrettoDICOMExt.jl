@@ -10,7 +10,7 @@ using Random: RandomDevice
 
 const _MR_IMAGE_STORAGE = "1.2.840.10008.5.1.4.1.1.4"
 const _EXPLICIT_VR_LITTLE_ENDIAN = "1.2.840.10008.1.2.1"
-# A UID under the 2.25 root (ISO/IEC 9834-8) needs no registered organisation root.
+# A UID under the 2.25 root (ISO/IEC 9834-8) needs no registered organization root.
 const _IMPLEMENTATION_UID = "2.25.163720398574052957283426938571605934417"
 
 _uid() = "2.25." * string(rand(RandomDevice(), UInt128))

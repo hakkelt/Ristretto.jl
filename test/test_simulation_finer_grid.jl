@@ -3,14 +3,14 @@
 
     export blob, rel
 
-    # An off-centre Gaussian on an `n`-voxel grid over the field of view [-1, 1]^D, sampled at the
-    # voxel centres `-1 + (i - 1/2) 2/n`. Its spectrum is negligible beyond a 64-voxel grid's band,
+    # An off-center Gaussian on an `n`-voxel grid over the field of view [-1, 1]^D, sampled at the
+    # voxel centers `-1 + (i - 1/2) 2/n`. Its spectrum is negligible beyond a 64-voxel grid's band,
     # so finer grids must give the same data once restricted to that band.
-    function blob(dims::Int...; σ = 0.12, centre = (0.21, -0.17, 0.09))
+    function blob(dims::Int...; σ = 0.12, center = (0.21, -0.17, 0.09))
         coords(n) = [-1 + (i - 0.5) * 2 / n for i in 1:n]
         axes = coords.(dims)
         return [
-            ComplexF64(exp(-sum(((axes[d][I[d]] - centre[d]) / σ)^2 for d in 1:length(dims)) / 2))
+            ComplexF64(exp(-sum(((axes[d][I[d]] - center[d]) / σ)^2 for d in 1:length(dims)) / 2))
                 for I in CartesianIndices(dims)
         ]
     end
@@ -51,7 +51,7 @@ end
     maps_fine = ComplexF64.(coil_sensitivities((fine, fine), nc))
     pattern = create_sampling_pattern(UniformRandomSampling(2.0; center_fraction = 0.1), (n, n))
     acq = AcquisitionInfo(is3D = false, image_size = (n, n), subsampling = pattern, sensitivity_maps = maps_fine)
-    img = stack(blob(fine, fine; centre = (c, 0.1)) for c in (-0.2, 0.0, 0.3))
+    img = stack(blob(fine, fine; center = (c, 0.1)) for c in (-0.2, 0.0, 0.3))
     data = simulate_acquisition(img, acq; inverse_crime_check = false)
     # The same data from the coil images resampled to the reconstruction grid.
     coil_images = Ristretto._resample_sensitivity_maps(reshape(maps_fine, fine, fine, nc, 1) .* reshape(img, fine, fine, 1, 3), 2, (n, n))

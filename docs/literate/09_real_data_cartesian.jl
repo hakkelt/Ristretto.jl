@@ -109,7 +109,7 @@ jim(
 )
 
 # Note the black bands at the top and bottom of every channel. This protocol used a reduced
-# **phase resolution**: only a centred block of the 256 encoded phase-encode lines was measured,
+# **phase resolution**: only a centered block of the 256 encoded phase-encode lines was measured,
 # and the file stores the rest as explicit zeros. The constructor cannot tell a measured zero
 # from an unmeasured one, so it reports the scan as fully sampled — flagging the empty lines is
 # on us.
@@ -151,7 +151,7 @@ jim(
 #
 # ### Noise prewhitening
 #
-# Receiver channels do not see independent noise. Neighbouring elements couple to each other and
+# Receiver channels do not see independent noise. Neighboring elements couple to each other and
 # to the same body noise, so the channel noise covariance $\Psi$ has off-diagonal entries, and
 # the channels do not even have equal noise variance (different cable lengths, preamplifier
 # gains, loading).
@@ -235,12 +235,12 @@ plot(
 # The two reconstructions below use the *same* sensitivity maps (estimated once, on the whitened
 # data, then pushed back through `L` for the un-whitened path) so the only difference is whether
 # the data term knows about $\Psi$. SNR is `estimate_snr` (tutorial 03 §7): the mean magnitude in a
-# box at the centre of the image over the standard deviation in boxes in its four corners, which on
+# box at the center of the image over the standard deviation in boxes in its four corners, which on
 # this dataset are pure background.
 #
 # Read the printed numbers, not the pictures — and read them for their *size*, not their sign: with
 # four channels whose largest correlation is about 0.3 the two reconstructions differ by a few
-# percent, which on this dataset comes out slightly in favour of the un-whitened one. That is not
+# percent, which on this dataset comes out slightly in favor of the un-whitened one. That is not
 # evidence against prewhitening. A single-image SNR estimate is itself uncertain at the percent
 # level here, and the measure is blind to what whitening actually buys: it makes the data term the
 # maximum-likelihood one, which is what the g-factor of section 7 is defined against. The step is
@@ -260,7 +260,7 @@ maps_matched = prewhiten(maps_raw, Ψ)
 x_raw = reconstruct(AcquisitionInfo(acq_coils; sensitivity_maps = maps_raw))
 x_white = reconstruct(AcquisitionInfo(acq_white; sensitivity_maps = maps_matched))
 
-## `signal_box` and `noise_box` are sizes in pixels: a 56-pixel box at the centre sits well inside
+## `signal_box` and `noise_box` are sizes in pixels: a 56-pixel box at the center sits well inside
 ## the brain, and 40-pixel corner boxes are outside the head on every side.
 snr(x) = estimate_snr(unname(x); signal_box = 56, noise_box = 40)
 
@@ -286,10 +286,10 @@ side_by_side(
 # acquisition already contains.
 #
 # - **`SelfCalibrating(; calib_size)`** (McKenzie 2002, Bydder 2002) — take the fully sampled
-#   `calib_size × calib_size` block at the centre of k-space, transform it to a low-resolution
+#   `calib_size × calib_size` block at the center of k-space, transform it to a low-resolution
 #   image per channel, and divide by the root-sum-of-squares combination. The map is then
 #   literally "what this channel sees, relative to everything the channels see together".
-#   *Cheap and transparent*, and the one to reach for when the centre really is fully sampled.
+#   *Cheap and transparent*, and the one to reach for when the center really is fully sampled.
 #   Its weakness is the division: where no channel sees signal the denominator is noise, so the
 #   maps are noisy outside the object and carry no support information.
 # - **`AdaptiveCombine(; kernel_size)`** (Walsh 2000) — no calibration region at all. Around every
@@ -522,10 +522,10 @@ plot(
 
 R = 2
 nky = acq_coils.image_size[2]
-ky_centre = nky ÷ 2 + 1
+ky_center = nky ÷ 2 + 1
 mask_pi = falses(nky)
 mask_pi[1:R:nky] .= true
-mask_pi[(ky_centre - 12):(ky_centre + 11)] .= true
+mask_pi[(ky_center - 12):(ky_center + 11)] .= true
 mask_pi .&= measured
 println("net acceleration: ", round(sum(measured) / sum(mask_pi), digits = 2), "x")
 
@@ -588,7 +588,7 @@ jim(
 #
 # $g = 1$ means the acceleration cost nothing beyond the $\sqrt{R}$ sample loss; $g = 3$
 # means the noise in that pixel is three times worse than that. Expect a smooth map with its
-# maximum near the centre of the object, growing with acceleration and shrinking as channels are
+# maximum near the center of the object, growing with acceleration and shrinking as channels are
 # added. Only the values inside the object mean anything — outside it both maps are noise divided
 # by noise — so the map is shown masked.
 #

@@ -77,7 +77,7 @@ function traj_scatter(traj; title = "", kwargs...)
     )
 end
 
-## Colour each kz shell separately: with one colour for the whole cloud the discrete partitions of
+## Color each kz shell separately: with one color for the whole cloud the discrete partitions of
 ## a stack-of-stars trajectory are impossible to tell from a continuous 3D distribution.
 function traj_scatter3d(traj; title = "", by_kz = false, kwargs...)
     t = reshape(unname(traj), size(traj, 1), :)   # flatten sample/spoke/partition axes
@@ -150,7 +150,7 @@ plot(
 
 #-
 ## Each interleave of the phyllotaxis, each hub of FLORET and each shot of 3D SPARKLING in its own
-## colour. A 3D line per arm shows the path the gradients trace; the phyllotaxis interleave is
+## color. A 3D line per arm shows the path the gradients trace; the phyllotaxis interleave is
 ## drawn through its spoke tips.
 traj_phyllo = phyllotaxis_trajectory(32, 377; interleaves = 13)
 traj_floret = floret_trajectory(256, 4)
@@ -261,10 +261,10 @@ jim(abs.(x_adjoint_nodcf[:, :, 1]); title = "plain adjoint, no DCF (coil 1)", si
 #   finite weight instead of an infinite one.
 #
 # **Both estimators are wrong at the ends of a readout, and both correct it by default.** The last
-# sample of a spoke has no neighbour beyond it, and each method fails in its own way: Voronoi's
+# sample of a spoke has no neighbor beyond it, and each method fails in its own way: Voronoi's
 # clip against the bounding box has nothing to do with the sampling density, so the outermost
 # sample comes out tens of times too heavy; Pipe–Menon's iteration sees the same one-sided
-# neighbourhood and rings over the last few samples. Left alone, those weights multiply the
+# neighborhood and rings over the last few samples. Left alone, those weights multiply the
 # noisiest, highest-frequency samples of the acquisition. `edge_correction = true` (the default on
 # both) replaces `edge_samples` weights at each end of every readout with the trend of the samples
 # just inside — see `correct_dcf_edges` — and `edge_correction = false` shows what the estimator
@@ -286,7 +286,7 @@ println(
     round(raw_voronoi.dcf[1, 1] / acq_voronoi.dcf[1, 1], digits = 1), "x"
 )
 
-## A spoke runs from one edge of k-space through the centre to the other, so *both* ends of the
+## A spoke runs from one edge of k-space through the center to the other, so *both* ends of the
 ## horizontal axis are the outer edge and the dip in the middle is DC. Both panels are drawn on the
 ## same vertical scale — the corrected one's — so the uncorrected spikes run off the top of the left
 ## panel rather than squashing the ramp they are supposed to be compared against.
@@ -393,7 +393,7 @@ nspokes_us = 32
 traj_us = unname(traj)[:, :, 1:nspokes_us]
 acq_us = AcquisitionInfo(; trajectory = traj_us, image_size = (nx, ny), sensitivity_maps = smaps_fine)
 data_us = simulate_acquisition(area_sampled_phantom(nfine), acq_us; keep_sensitivity_maps = false)
-## The densely sampled k-space centre of a radial scan is enough to calibrate from, even at 32
+## The densely sampled k-space center of a radial scan is enough to calibrate from, even at 32
 ## spokes.
 maps_us = estimate_sensitivities(density_compensation(data_us); method = ESPIRiT(calib_size = 24, kernel_size = 6)).sensitivity_maps
 data_us = AcquisitionInfo(data_us; sensitivity_maps = maps_us)
@@ -416,7 +416,7 @@ side_by_side(
 # ## 6. Gradient-delay correction
 #
 # Gradient hardware delays and eddy currents move the actually sampled k-space positions away from
-# the nominal trajectory, which blurs the image and produces streak and ring artefacts. The usual
+# the nominal trajectory, which blurs the image and produces streak and ring artifacts. The usual
 # model gives each spoke with direction $\mathbf n$ the displacement $S\mathbf n$, with a
 # symmetric 2×2 delay tensor $S$ (Peters et al. [1]; Moussavi et al.): an isotropic delay
 # ($S \propto I$) slides every spoke along itself, an anisotropic one also moves it sideways. Two
@@ -438,7 +438,7 @@ dr = r[2] - r[1]
 
 ## The data are simulated from the object area-sampled on a grid about 1.6 times finer than the
 ## reconstruction (see the Simulation tutorial), so they do not share the reconstruction's
-## discretisation (no inverse crime); images are scored against the same object area-sampled at
+## discretization (no inverse crime); images are scored against the same object area-sampled at
 ## the reconstruction size.
 nxg, nyg = 64, 64
 nfine_gd = 102  # ≈ 1.6 × 64
@@ -458,25 +458,25 @@ for s in 1:Nspokes
 end
 
 ## The displacement is a fraction of a sample, invisible at full scale; what it moves is the point
-## each spoke takes for k = 0 (left: the nominal centres all sit at the origin, the actual ones on a
+## each spoke takes for k = 0 (left: the nominal centers all sit at the origin, the actual ones on a
 ## small closed curve) and the spokes' offset along and across themselves (right).
-centre(traj, s) = (sum(traj[1, :, s]) / Nsamples, sum(traj[2, :, s]) / Nsamples)
-p_centre = scatter(
-    [centre(traj_gd_actual, s)[1] for s in 1:Nspokes] ./ dr, [centre(traj_gd_actual, s)[2] for s in 1:Nspokes] ./ dr;
+spoke_center(traj, s) = (sum(traj[1, :, s]) / Nsamples, sum(traj[2, :, s]) / Nsamples)
+p_center = scatter(
+    [spoke_center(traj_gd_actual, s)[1] for s in 1:Nspokes] ./ dr, [spoke_center(traj_gd_actual, s)[2] for s in 1:Nspokes] ./ dr;
     aspect_ratio = 1, markersize = 4, markerstrokewidth = 0, label = "actual",
     xlabel = "kx (samples)", ylabel = "ky (samples)", title = "k = 0 of each spoke", legend = :outertopright,
 )
-scatter!(p_centre, [0.0], [0.0]; markersize = 6, marker = :xcross, color = :crimson, markerstrokecolor = :crimson, markerstrokewidth = 1.6, label = "nominal")
+scatter!(p_center, [0.0], [0.0]; markersize = 6, marker = :xcross, color = :crimson, markerstrokecolor = :crimson, markerstrokewidth = 1.6, label = "nominal")
 along_gd = [dot(S_true * [cos(θ), sin(θ)], [cos(θ), sin(θ)]) / dr for θ in angles]
 across_gd = [dot(S_true * [cos(θ), sin(θ)], [-sin(θ), cos(θ)]) / dr for θ in angles]
 p_shift = plot(
     rad2deg.(angles), [along_gd across_gd]; lw = 2, label = ["along the spoke" "across the spoke"],
     xlabel = "spoke angle (deg)", ylabel = "displacement (samples)", title = "displacement per spoke", legend = :outertopright,
 )
-plot(p_centre, p_shift; layout = (1, 2), size = (1100, 380))
+plot(p_center, p_shift; layout = (1, 2), size = (1100, 380))
 
 # The object is sampled where the spokes really are; a reconstruction that assumes the nominal
-# trajectory shows the artefact.
+# trajectory shows the artifact.
 
 acq_gd_actual = AcquisitionInfo(;
     trajectory = NamedDimsArray{(:coord, :kx, :ky)}(traj_gd_actual), image_size = (nxg, nyg)
@@ -518,7 +518,7 @@ for (name, acq, x) in (("nominal", acq_gd_naive, x_gd_naive), ("corrected", acq_
     )
 end
 
-side_by_side(x_gd_naive, x_gd_fixed; titles = ("uncorrected (delay artefact)", "gradient-delay corrected"), size = (700, 350))
+side_by_side(x_gd_naive, x_gd_fixed; titles = ("uncorrected (delay artifact)", "gradient-delay corrected"), size = (700, 350))
 
 #-
 ## Correction is refused on Cartesian data — there is no trajectory to correct.
@@ -599,7 +599,7 @@ end
 #   and what gridding and density compensation are for.
 # - [Spiral and radial artifacts](https://mriquestions.com/spiralradial-artifacts.html) — the
 #   streaks, blurring and off-resonance swirls these trajectories fail with, including the
-#   gradient-delay artefacts section 4 corrects.
+#   gradient-delay artifacts section 4 corrects.
 #
 # Lectures and tutorials elsewhere:
 #

@@ -299,14 +299,14 @@ function _opposing_tensor(angles, xs, P, N, method::OpposingSpokes)
         i = paired[q]
         j = partners[i]
         # Spoke i sees f(n_i (a - δ)) and its partner f(n_i (a + δ)) at the actual position a,
-        # so aligning them maximises |Σₓ conj(Pᵢ[x]) Pⱼ[-x] exp(-4πi x δ / N)| over δ.
+        # so aligning them maximizes |Σₓ conj(Pᵢ[x]) Pⱼ[-x] exp(-4πi x δ / N)| over δ.
         C = zeros(ComplexF64, length(xs))
         for ch in axes(P, 3), k in eachindex(xs)
             C[k] += conj(P[k, i, ch]) * P[rev[k], j, ch]
         end
         h(d) = abs(sum(C[k] * cispi(-4 * xs[k] * d / N) for k in eachindex(xs)))
         hgrid = [abs(sum(C[k] * phases[k, g] for k in eachindex(xs))) for g in eachindex(grid)]
-        δ[q] = _maximise_1d(h, grid, hgrid, step)
+        δ[q] = _maximize_1d(h, grid, hgrid, step)
     end
     θ = angles[paired]
     return [cos.(θ) .^ 2 sin.(θ) .^ 2 (2 .* cos.(θ) .* sin.(θ))] \ δ
@@ -359,7 +359,7 @@ end
 
 # Maximum of a smooth function: the best point of `grid` (`fgrid = f.(grid)`), refined by golden
 # section.
-function _maximise_1d(f, grid, fgrid, step; iters = 40)
+function _maximize_1d(f, grid, fgrid, step; iters = 40)
     best = grid[argmax(fgrid)]
     a, b = best - step, best + step
     g = (sqrt(5) - 1) / 2
@@ -474,7 +474,7 @@ function _robust_tensor_fit(A, b; iters = 20)
 end
 
 # Coarse search of the joint RING condition over S: every pair is compared at the intersection
-# S predicts, read off the fine grid (nearest node). Each pair's mismatch is normalised by its
+# S predicts, read off the fine grid (nearest node). Each pair's mismatch is normalized by its
 # energy, so that low-signal regions (far from k = 0) do not look like good matches. With
 # `phase`, each pair is compared up to a common phase, which the per-spoke phase terms of the
 # refinement then explain.
@@ -499,14 +499,14 @@ function _ring_grid(F, u, pairs, Q, region, phase; step = 0.25)
     return [grid[best[1]], grid[best[2]], grid[best[3]]]
 end
 
-# The normalised mismatch of one pair at the intersection the tensor S predicts.
+# The normalized mismatch of one pair at the intersection the tensor S predicts.
 function _ring_grid_term(S, Fc, power, u, (i, j), q, phase)
     h = u[2] - u[1]
     nu = length(u)
     ui, uj = _intersection(q, S)
     li = round(Int, (ui - u[1]) / h) + 1
     lj = round(Int, (uj - u[1]) / h) + 1
-    # Outside the window: the largest normalised mismatch.
+    # Outside the window: the largest normalized mismatch.
     (1 <= li <= nu && 1 <= lj <= nu) || return 2.0
     g = zero(eltype(Fc))
     @inbounds for ch in axes(Fc, 1)

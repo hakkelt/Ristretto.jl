@@ -192,10 +192,10 @@ Base.show(io::IO, ::MIME"text/plain", h::Header) = show(io, h)
 # The name of the slice axis of a multi-slice 2D image, the axis right after `:x` and `:y`.
 const _SLICE_AXIS = :z
 
-# The voxel at the centre of an axis of `n` voxels, 0-based: `n ÷ 2`, the FFT-shifted origin, which
+# The voxel at the center of an axis of `n` voxels, 0-based: `n ÷ 2`, the FFT-shifted origin, which
 # is where MRD positions a slice or slab. `M` maps 0-based voxel steps to mm (orientation × spacing).
-_centre_from_offset(offset, M, n) = collect(Float64, offset) .+ M * collect(Float64, n .÷ 2)
-_offset_from_centre(centre, M, n) = collect(Float64, centre) .- M * collect(Float64, n .÷ 2)
+_center_from_offset(offset, M, n) = collect(Float64, offset) .+ M * collect(Float64, n .÷ 2)
+_offset_from_center(center, M, n) = collect(Float64, center) .- M * collect(Float64, n .÷ 2)
 
 # Fill `spacing` from `fov` and the image size `img_size` (one entry per encoded axis) when only
 # `fov` is known, and warn when `fov`, `spacing` and the image size disagree. A scanner's `fov` may

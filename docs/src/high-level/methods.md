@@ -195,7 +195,7 @@ Partial Fourier techniques recover high-resolution images from asymmetrically sa
 
 The k-space of a *real* image is Hermitian, $S(-k) = S^*(k)$, so slightly more than half of it
 along one phase-encoding direction determines the rest once the image phase is known. All three
-methods estimate a smooth phase $\phi_c$ per coil from the symmetric band around the centre
+methods estimate a smooth phase $\phi_c$ per coil from the symmetric band around the center
 ([`partial_fourier_band`](@ref)) and differ in how they use it:
 
 - [`Homodyne`](@ref) (Noll et al. 1991) weights k-space with an asymmetric ramp, demodulates by
@@ -222,11 +222,11 @@ POCS
 In addition to iterative SENSE models (`IterativeReconstruction`), `Ristretto` provides direct k-space autocalibrated parallel imaging:
 
 - [`GRAPPA`](@ref) (Griswold et al. 2002) synthesizes each missing k-space line as a linear
-  combination of acquired neighbours across all coils, with kernel weights fitted by least squares
+  combination of acquired neighbors across all coils, with kernel weights fitted by least squares
   on the fully sampled autocalibration (ACS) block. With the default `RootSumSquares()`
   combination it needs no sensitivity maps.
 - [`SPIRiT`](@ref) (Lustig & Pauly 2010) instead requires every k-space sample — acquired or not —
-  to be consistent with its calibrated neighbourhood, $k = Gk$, and solves for the missing samples
+  to be consistent with its calibrated neighborhood, $k = Gk$, and solves for the missing samples
   under that constraint. `iterative = true` states it as an [`IterativeReconstruction`](@ref) over
   the k-space ([`KSpaceToImage`](@ref)) with a [`SPIRiTConsistency`](@ref) term and
   [`HardConsistency`](@ref).

@@ -64,7 +64,7 @@ const _TRACE_OWN_KEYS = NamedTuple{(:iteration, :x, :elapsed_ns, :slice)}
 
 function (trace::IterationTrace)(info::NamedTuple)
     # Outside the lock: an expensive reduction (an NRMSE over a whole volume, say) must not
-    # serialise the slabs of a task-split run against each other.
+    # serialize the slabs of a task-split run against each other.
     value = trace.reduction(info.x)
     elapsed = info.elapsed_ns / 1.0e9
     metrics = Base.structdiff(info, _TRACE_OWN_KEYS)

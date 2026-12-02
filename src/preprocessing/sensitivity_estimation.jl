@@ -149,7 +149,7 @@ function _calibration_source(acq::AcquisitionInfo, calibration, use = "estimate 
             ArgumentError(
                 "this acquisition carries calibration profiles next to its k-space ($(length(groups)) " *
                     "group$(length(groups) == 1 ? "" : "s"), samples $sizes); say which to $use: " *
-                    "calibration = :kspace (the centre of the k-space) or " *
+                    "calibration = :kspace (the center of the k-space) or " *
                     "calibration = :extra_profiles (the calibration profiles)"
             )
         )
@@ -161,7 +161,7 @@ end
 
 # The calibration profiles of a Cartesian acquisition placed on its encoded k-space grid,
 # `(:kx, :ky, :coil)`, `(:kx, :ky, :coil, :z)` for several slices, or `(:kx, :ky, :kz, :coil)`.
-# Each profile's readout is centred by its group's centre sample (the middle sample when unknown);
+# Each profile's readout is centered by its group's center sample (the middle sample when unknown);
 # a line acquired more than once (several averages, repetitions or frames) is averaged.
 _calibration_kspace(acq::CartesianAcquisitionInfo) = first(_calibration_grid(acq))
 
@@ -212,7 +212,7 @@ function _add_calibration_group!(grid, hits, g, img, is3D::Bool, slice_index)
     for p in axes(g.samples, 3)
         ky = g.counters.ky[p] + img[2] ÷ 2 + 1
         kz = is3D ? g.counters.kz[p] + img[3] ÷ 2 + 1 : 1
-        @argcheck 1 <= ky <= img[2] && 1 <= kz <= (is3D ? img[3] : 1) "calibration profile $p of a :calibration group lies outside the encoded k-space (ky = $(g.counters.ky[p]), kz = $(g.counters.kz[p]) from the centre)"
+        @argcheck 1 <= ky <= img[2] && 1 <= kz <= (is3D ? img[3] : 1) "calibration profile $p of a :calibration group lies outside the encoded k-space (ky = $(g.counters.ky[p]), kz = $(g.counters.kz[p]) from the center)"
         z = slice_index[g.counters.slice[p]]
         line = is3D ? (ky, kz) : (ky,)
         tail = is3D ? () : (z,)
@@ -254,8 +254,8 @@ function estimate_sensitivities(
     avg_idx = _calibration_average_indices(acq.kspace_data, average_dims, nfourier, nspatial)
 
     # One image per coil (and per remaining batch slab) from the density-compensated gridding
-    # adjoint. The NFFT convention puts the image origin at the centre of the matrix, so the
-    # k-space this produces below is centred too, and so are the maps that come out of it.
+    # adjoint. The NFFT convention puts the image origin at the center of the matrix, so the
+    # k-space this produces below is centered too, and so are the maps that come out of it.
     averaged = if nframe == 0
         _grid_coil_images(_drop_mean(acq.kspace_data, avg_idx), acq, dcf, threaded)
     else
@@ -412,8 +412,8 @@ function _estimate_sensitivities_batched(kspace::AbstractArray, method, c_idx, i
             # sensitivity-weighted reconstruction that uses them comes out zero, and dividing by
             # them (as the iterative solvers do) produces NaNs several stages later.
             @warn "Sensitivity estimation produced all-zero maps from k-space that is not " *
-                "empty: the calibration region at the centre of the encoded matrix holds no " *
-                "signal. Either the k-space centre is not where the header says it is — check " *
+                "empty: the calibration region at the center of the encoded matrix holds no " *
+                "signal. Either the k-space center is not where the header says it is — check " *
                 "`head.center_sample` and the encoding limits of the file it came from — or a " *
                 "spatial axis is too short for the calibration region to fit, which is what a " *
                 "3D acquisition holding a single partition looks like (reconstruct that one as " *

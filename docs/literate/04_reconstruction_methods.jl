@@ -146,7 +146,7 @@ println("  AdjointSensitivity ", round(mean(abs.(unname(xn_adj))[background]), d
 println("  RootSumSquares     ", round(mean(abs.(unname(xn_rss))[background]), digits = 4))
 
 #-
-## The two magnitude images share a colour scale; the difference panel needs its own (the error is
+## The two magnitude images share a color scale; the difference panel needs its own (the error is
 ## far smaller than either image), so the figure is assembled from the two shared-scale panels plus
 ## the difference panel rather than through `side_by_side` alone.
 clim_shared = (0.0, maximum(max.(abs.(unname(xn_adj)), abs.(unname(xn_rss)))))
@@ -230,10 +230,10 @@ side_by_side(
 # The two differ in what the kernel is fitted to do:
 #
 # - **GRAPPA** (Griswold 2002) fits, for each missing-line offset, the weights that predict one
-#   target sample from a neighbourhood of *acquired* lines. It therefore needs a regular
+#   target sample from a neighborhood of *acquired* lines. It therefore needs a regular
 #   undersampling pattern, and it fills each hole once.
 # - **SPIRiT** (Lustig & Pauly 2010) fits a kernel that predicts *every* sample from all of its
-#   neighbours, acquired or not — a self-consistency relation $k = G k$ on the whole multi-channel
+#   neighbors, acquired or not — a self-consistency relation $k = G k$ on the whole multi-channel
 #   k-space. That relation is then iterated to a fixed point while the acquired samples are held.
 #   It is not restricted to a regular pattern.
 
@@ -247,8 +247,8 @@ pi_phantom(n) = ComplexF32.(abs.(create_shepp_logan_phantom(n, n, :axial; ti = M
 img_pi = pi_phantom(Nx)
 sens = coil_sensitivities((Nx, Ny), Nc)
 
-## R = 2 with a 24-line ACS block in the centre — `RegularLatticeSampling` states exactly this
-## (tutorial 03 §3): every second phase encode, plus a fully sampled centre 24/128 of k-space wide.
+## R = 2 with a 24-line ACS block in the center — `RegularLatticeSampling` states exactly this
+## (tutorial 03 §3): every second phase encode, plus a fully sampled center 24/128 of k-space wide.
 R = 2
 subsampling_pi = create_sampling_pattern(RegularLatticeSampling(R; center_fraction = 24 / Ny), (Nx, Ny))
 println("net acceleration: ", round(Ny / sum(subsampling_pi[2]), digits = 2), "×")
@@ -286,7 +286,7 @@ side_by_side(
 # kernel over all coils, applied to every k-space location rather than only to the holes.
 #
 # > **A tuning knob worth knowing about.** `SPIRiT(; calib_λ = 1e-4)` is a relative Tikhonov
-# > penalty on the *calibration* solve (not on the reconstruction). Neighbouring ACS samples are
+# > penalty on the *calibration* solve (not on the reconstruction). Neighboring ACS samples are
 # > highly correlated, so the fit is close to rank-deficient and the unregularized kernel amplifies
 # > noise. The default is small; raise it on low-SNR data, set it to `0` for the plain
 # > least-squares fit.
@@ -319,13 +319,13 @@ println("SPIRiT (iterative)   ", round(nrmse(x_spirit_it, img_pi), digits = 4))
 #
 # Requirement 2 is the one that surprises people: **GRAPPA cannot reconstruct randomly
 # undersampled data at all.** There is no "GRAPPA kernel" for an irregular pattern — the weights
-# are defined by a fixed geometric relationship between a hole and its neighbours, and a random
-# mask does not have one. (A variable-density mask often *does* contain a fully sampled centre,
+# are defined by a fixed geometric relationship between a hole and its neighbors, and a random
+# mask does not have one. (A variable-density mask often *does* contain a fully sampled center,
 # so the presence of an ACS region is not what disqualifies it.)
 
 using Ristretto: check_applicable
 
-## A variable-density pattern (tutorial 03 §3): it even has a fully sampled centre, but its
+## A variable-density pattern (tutorial 03 §3): it even has a fully sampled center, but its
 ## acquired lines are not on any lattice.
 pattern_vd = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(3), R), (Nx, Ny))
 data_vd = simulate_acquisition(

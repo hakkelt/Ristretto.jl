@@ -55,7 +55,7 @@ end
 
     Random.seed!(0)
 
-    # A disc of signal on an empty background, wide enough to contain the centred signal box and
+    # A disc of signal on an empty background, wide enough to contain the centered signal box and
     # far enough from the corners to leave them signal-free.
     n = 128
     image = ComplexF32[
@@ -94,7 +94,7 @@ end
     @testset "snr_masks is the pair of regions estimate_snr measures over" begin
         noisy = add_noise(image; snr = 50, rng = MersenneTwister(3))
         sig, noise = snr_masks(noisy)
-        # A centred box of n ÷ 8 a side, and four corner boxes of the same size.
+        # A centered box of n ÷ 8 a side, and four corner boxes of the same size.
         @test count(sig) == (n ÷ 8)^2
         @test count(noise) == 4 * (n ÷ 8)^2
         @test !any(sig .& noise)
@@ -244,7 +244,7 @@ end
         @test all(==(raw[3, 1, 1, 3]), raw[3, :, :, 3])
     end
 
-    @testset "kz grid has k = 0 at the centre index for odd and even counts" begin
+    @testset "kz grid has k = 0 at the center index for odd and even counts" begin
         for n in (1, 5, 6)
             kz = unname(stack_of_stars_trajectory(8, 4, n))[3, 1, 1, :]
             @test kz ≈ ((0:(n - 1)) .- n ÷ 2) ./ n
@@ -423,7 +423,7 @@ end
         bends = [norm(k[:, i + 1, s] - 2k[:, i, s] + k[:, i - 1, s]) for i in 2:(size(k, 2) - 1), s in axes(k, 3)]
         return maximum(steps), maximum(bends)
     end
-    # Radius-binned sample counts against those of the target density, both normalised.
+    # Radius-binned sample counts against those of the target density, both normalized.
     function radial_profile(k, edges)
         r = vec(sqrt.(sum(abs2, k; dims = 1)))
         return [count(x -> lo <= x < hi, r) for (lo, hi) in zip(edges[1:(end - 1)], edges[2:end])] ./ length(r)

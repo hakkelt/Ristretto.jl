@@ -193,7 +193,7 @@ end
     @test _spatial_ndims(ms) == 2
     @test collect(header(ms[z = 4]).offset) ≈ R[:, 3] .* 15
     @test _spatial_ndims(ms[z = 4]) == 2
-    @test header(ms[z = 4]).spacing == (1.0, 1.0)   # one slice has no neighbours
+    @test header(ms[z = 4]).spacing == (1.0, 1.0)   # one slice has no neighbors
     @test header(ms[x = 2:3]).spacing == (1.0, 1.0, 5.0)
     # Every other slice: twice the slice spacing, from the first slice kept.
     @test header(ms[z = 2:2:4]).spacing == (1.0, 1.0, 10.0)

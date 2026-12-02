@@ -35,9 +35,9 @@ Random.seed!(0);
 # [GeometricMedicalPhantoms.jl](https://github.com/hakkelt/GeometricMedicalPhantoms.jl), driven
 # by that package's physiological signal generators:
 #
-# - `generate_cardiac_signals(duration, fs, hr)` returns the four chamber volumes in millilitres
+# - `generate_cardiac_signals(duration, fs, hr)` returns the four chamber volumes in milliliters
 #   (`lv`, `rv`, `la`, `ra`); the phantom rescales its chambers to follow them.
-# - `generate_respiratory_signal(duration, fs, rr)` returns lung volume in litres; the phantom
+# - `generate_respiratory_signal(duration, fs, rr)` returns lung volume in liters; the phantom
 #   moves the diaphragm and the structures above it accordingly.
 #
 # Sixteen frames spanning one cardiac cycle at 60 bpm, with the respiratory signal sampled over
@@ -112,7 +112,7 @@ jim(
 
 # ### Undersampling and the error metrics
 #
-# Phase encodes are undersampled with a fully sampled centre, the same pattern for every frame.
+# Phase encodes are undersampled with a fully sampled center, the same pattern for every frame.
 
 mask_y = falses(n)
 mask_y[1:4:n] .= true
@@ -332,7 +332,7 @@ S = img_ls.sparse
 
 ## Played rather than tiled: the point of the decomposition is what each part does *over time* —
 ## `L` should barely move while `S` carries the beat — and a single frame cannot show that. Each
-## panel keeps its own fixed colour scale across the animation: `S` holds a small fraction of the
+## panel keeps its own fixed color scale across the animation: `S` holds a small fraction of the
 ## energy by construction, so a scale shared with `L` would render it black, and a scale
 ## recomputed per frame would flicker.
 clim_of(x) = (0.0, maximum(abs, unname(x)))

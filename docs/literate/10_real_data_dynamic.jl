@@ -189,17 +189,17 @@ animate_slices(
 # The sampling pattern decides in advance how much a temporal model can possibly gain, so this
 # tutorial uses two of them at the **same** net acceleration:
 #
-# * **Fixed** — uniform R = 3 plus a fully sampled centre block, the same ky lines at every
+# * **Fixed** — uniform R = 3 plus a fully sampled center block, the same ky lines at every
 #   frame. The aliasing is then identical in every frame, i.e. perfectly *coherent* in time. A
-#   temporal regularizer sees a time series whose artefact does not change with time, and cannot
-#   separate the artefact from the anatomy by looking along time.
-# * **Interleaved** — the fully sampled centre block in *every* frame, and the remaining lines
+#   temporal regularizer sees a time series whose artifact does not change with time, and cannot
+#   separate the artifact from the anatomy by looking along time.
+# * **Interleaved** — the fully sampled center block in *every* frame, and the remaining lines
 #   drawn at random from the outer region, independently per frame. Same number of lines per
 #   frame, same net acceleration, but the outer aliasing now changes frame to frame and the
 #   *time average* of the acquired lines covers all of ky.
 #
-# The centre stays fixed on purpose, and it is the part that is easy to get wrong. It is what
-# carries the contrast and the coil calibration, so every frame needs it; randomising it as well
+# The center stays fixed on purpose, and it is the part that is easy to get wrong. It is what
+# carries the contrast and the coil calibration, so every frame needs it; randomizing it as well
 # would leave individual frames without a low-frequency estimate and cost more than the
 # incoherence gains. What a temporal prior needs incoherent is the *outer* k-space, where the
 # aliasing lives — which is exactly the split below.
@@ -215,7 +215,7 @@ mask_fixed[1:R:nky] .= true
 mask_fixed[center] .= true
 nlines = sum(mask_fixed)
 
-## The interleaved patterns: the centre block in every frame, plus enough randomly chosen outer
+## The interleaved patterns: the center block in every frame, plus enough randomly chosen outer
 ## lines to reach the same total. Equal counts per frame are a requirement, not a nicety — the
 ## simulated k-space is one dense array, so every frame has to contribute the same number of
 ## lines.
@@ -267,7 +267,7 @@ x_zf_interleaved = reconstruct(acq_interleaved)
 
 zf_fixed_mag = abs.(unname(x_zf_fixed))
 zf_interleaved_mag = abs.(unname(x_zf_interleaved))
-## One colour scale over both series and every frame: the two zero-filled images are on the same
+## One color scale over both series and every frame: the two zero-filled images are on the same
 ## scale by construction, and a per-frame scale would make the animation flicker.
 cl_zf = (0.0, max(maximum(zf_fixed_mag), maximum(zf_interleaved_mag)))
 
@@ -278,7 +278,7 @@ animate_frames(nframes; fps = 8) do t
     p_fixed = jim(pattern_fixed; title = "fixed pattern", aspect_ratio = :auto, xlabel = "ky", ylabel = "frame")
     hline!(p_fixed, [t]; color = :crimson, lw = 2, label = "")
     p_inter = jim(
-        pattern_interleaved; title = "interleaved pattern (fixed centre, random outer)",
+        pattern_interleaved; title = "interleaved pattern (fixed center, random outer)",
         aspect_ratio = :auto, xlabel = "ky", ylabel = "frame",
     )
     hline!(p_inter, [t]; color = :crimson, lw = 2, label = "")
@@ -359,7 +359,7 @@ end
 # third iteration. The first pass used one shared decade per family, and five of the seven methods
 # came back with their optimum sitting on an *end point* of their own grid, which means the search
 # never bracketed the minimum and the number it reported was a bound, not an optimum. Each grid was
-# recentred on that result; two of them (`L2Image` and `L1TemporalFourier`) came back on an end
+# recentered on that result; two of them (`L2Image` and `L1TemporalFourier`) came back on an end
 # point a second time and had to be moved again. Then each grid was cut to the three points around
 # its optimum, except for the two whose optimum lies between two grid points: on the fixed pattern
 # `TemporalTotalVariation` scores the same at 3e-3 and 1e-2, and L+S has its best λ at 0.3 on one
@@ -461,11 +461,11 @@ plot(
 
 #-
 ## Animated over the cardiac cycle rather than frozen on one frame: what separates these methods
-## is temporal behaviour — over-smoothing, residual aliasing that moves — and a still frame is
-## precisely where that hides. Every panel is locked to the reference's colour scale so the
+## is temporal behavior — over-smoothing, residual aliasing that moves — and a still frame is
+## precisely where that hides. Every panel is locked to the reference's color scale so the
 ## animation does not flicker and the panels stay comparable.
 ## Amplitude-aligned to the reference first, the same least-squares scaling `scores` uses, since
-## different reconstructions come back on different scales and a shared colour limit would
+## different reconstructions come back on different scales and a shared color limit would
 ## otherwise say more about the scaling than about the image.
 align(a) = a .* (sum(a .* reference) / sum(abs2, a))
 panels = (
@@ -494,7 +494,7 @@ L_mag, S_mag, LS_mag = abs.(unname(L)), abs.(unname(S)), abs.(unname(x_ls))
 
 ## A single frame cannot show what "low-rank" and "sparse" mean here — the split is a statement
 ## about time. Played as an animation, `L` should sit almost still while `S` flickers only where
-## the heart moves. `S` needs its own colour scale — it is an order of magnitude weaker than `L`
+## the heart moves. `S` needs its own color scale — it is an order of magnitude weaker than `L`
 ## — and that scale is set from the *dynamic* pixels rather than from `S`'s global maximum, which
 ## sits on a rim of edge pixels at the top and bottom of the FOV. Scaling to that rim leaves the
 ## panel black and hides the thing the panel exists to show.
@@ -641,7 +641,7 @@ plot!()
 #   the two together and why `:time` comes last.
 # * **dcf** `(:sample, :interleaf)` — density-compensation weights, which this file ships: the
 #   third row of the MRD trajectory table is the vendor's own weighting, rising from 0 at the
-#   centre of k-space to 1 at the edge. Without it the adjoint counts the centre thirteen times
+#   center of k-space to 1 at the edge. Without it the adjoint counts the center thirteen times
 #   over and returns a blurred image (`08_non_cartesian.md` §3–§4).
 #
 # Each profile is one interleaf, tagged in `idx.kspace_encode_step_1`, and they arrive in a
@@ -820,7 +820,7 @@ end;
 # a clear improvement on the density-compensated adjoint. Low-rank being competitive is the
 # expected part: a vocal tract moving through a handful of articulator positions is close to
 # *literally* low-rank — a few spatial patterns whose weights change with time — which is the
-# modelling assumption real-time speech reconstructions have been built on since Liang's
+# modeling assumption real-time speech reconstructions have been built on since Liang's
 # partially separable functions. What keeps it from winning is that 1.9 s of a read passage is
 # not a handful of postures: the tongue is moving through most of the window, so the series is
 # low-rank in the sense of *decaying* singular values, not of a small exact rank, and the same

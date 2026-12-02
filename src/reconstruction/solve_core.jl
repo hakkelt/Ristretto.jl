@@ -497,7 +497,7 @@ _admm_curvature(𝒜, acq_data, config) =
 # by construction. A non-Cartesian `𝒜` has none, and there the residual estimate `sqrt(θ + ‖r‖)` of
 # Lanczos is taken (`failure_probability = nothing`) instead of the probabilistic bound. The
 # probabilistic bound's step count is set by the worst spectrum of the size, and encoding operators
-# are far from it: every non-Cartesian trajectory oversamples the k-space centre, so without
+# are far from it: every non-Cartesian trajectory oversamples the k-space center, so without
 # density compensation the top eigenvalue of `𝒜ᴴ𝒜` stands clear of the rest, and with it the top
 # few are within 1% of each other with nothing above them; Lanczos stops in a few steps either way.
 # It is not a certificate: a top eigenvalue the start vector barely sees would go unnoticed.

@@ -140,7 +140,7 @@ function stack_of_stars_trajectory(::Type{T}, nsamples::Integer, nspokes::Intege
     @argcheck npartitions > 0 "npartitions must be positive"
     radial = radial_trajectory(T, nsamples, nspokes; kwargs...)
     raw_radial = NamedDims.unname(radial)
-    # Cartesian kz grid in centred order, k = 0 at index npartitions ÷ 2 + 1 for odd and even counts.
+    # Cartesian kz grid in centered order, k = 0 at index npartitions ÷ 2 + 1 for odd and even counts.
     kz = T.(((0:(npartitions - 1)) .- npartitions ÷ 2) ./ npartitions)
     traj = Array{T}(undef, 3, nsamples, nspokes, npartitions)
     for p in 1:npartitions
@@ -523,7 +523,7 @@ function _cic_corners(mesh::_SparklingMesh{D}, x) where {D}
     )
 end
 
-# The gradient of the discretised energy: the potential `|x| * (target - samples)` on the mesh, from
+# The gradient of the discretized energy: the potential `|x| * (target - samples)` on the mesh, from
 # one forward and one inverse FFT, differentiated through each sample's cloud-in-cell weights. The
 # deposit stays serial: samples share mesh nodes, so splitting it would change the order of the sums.
 # The derivative writes each sample's own column and is split over threads with `threaded`.

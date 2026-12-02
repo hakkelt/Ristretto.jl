@@ -201,16 +201,16 @@ end
     Nx, Ny = 16, 16
     x, acq = cartesian_case((Nx, Ny))
     ksp = unname(acq.kspace_data)
-    centre = (Ny ÷ 2 - 3):(Ny ÷ 2 + 4)
+    center = (Ny ÷ 2 - 3):(Ny ÷ 2 + 4)
     calibration = ProfileGroup(
-        :calibration, permutedims(ksp[:, centre, :], (1, 3, 2));
-        counters = (; ky = centre .- (Ny ÷ 2 + 1)), center_sample = Nx ÷ 2,
+        :calibration, permutedims(ksp[:, center, :], (1, 3, 2));
+        counters = (; ky = center .- (Ny ÷ 2 + 1)), center_sample = Nx ÷ 2,
     )
     noise = ProfileGroup(:noise, randn(ComplexF64, 32, 3, 10))
     with = AcquisitionInfo(acq; extra_profiles = [noise, calibration])
     s = shift_fov(with, (2.5, -3))
     @test extra_profiles(s, :noise)[1] === noise
-    @test only(extra_profiles(s, :calibration)).samples ≈ permutedims(unname(s.kspace_data)[:, centre, :], (1, 3, 2))
+    @test only(extra_profiles(s, :calibration)).samples ≈ permutedims(unname(s.kspace_data)[:, center, :], (1, 3, 2))
 
     # A non-Cartesian group is ramped at its own trajectory.
     traj = radial_traj(16, 4)

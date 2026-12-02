@@ -154,7 +154,7 @@ nothing # hide
 
 #### Total Generalized Variation
 
-Balances first- and second-order behaviour automatically through an auxiliary vector field:
+Balances first- and second-order behavior automatically through an auxiliary vector field:
 
 ```@docs
 TotalGeneralizedVariation
@@ -307,7 +307,7 @@ LLR
 
 **When to use:**
 - Dynamic series where the temporal dynamics differ across the field of view (cardiac motion vs. static background, focal contrast uptake) — a global low-rank model needs a high rank to represent all of them at once, a local one does not
-- Quantitative parameter mapping (T1/T2 relaxometry, MR fingerprinting), where each voxel neighbourhood follows a low-dimensional signal model
+- Quantitative parameter mapping (T1/T2 relaxometry, MR fingerprinting), where each voxel neighborhood follows a low-dimensional signal model
 
 **Example:**
 ```@example reg

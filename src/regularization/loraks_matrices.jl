@@ -42,14 +42,14 @@ function LoraksLift(
     @argcheck all(1 .<= ksize .<= gridsize) "LoraksLift: the window $ksize does not fit the grid $gridsize"
     @argcheck nchannels >= 1 "LoraksLift: nchannels must be positive"
     c = center === nothing ? gridsize .÷ 2 .+ 1 : center
-    @argcheck all(1 .<= c .<= gridsize) "the k-space centre $c is outside the grid $gridsize"
+    @argcheck all(1 .<= c .<= gridsize) "the k-space center $c is outside the grid $gridsize"
     return LoraksLift{N}(gridsize, ksize, gridsize .- ksize .+ 1, nchannels, c)
 end
 
 _loraks_rows(lift::LoraksLift) = CartesianIndices(lift.nwin)
 _loraks_nrows(lift::LoraksLift) = prod(lift.nwin)
 
-# The neighbourhood blocks carry `prod(ksize)` columns per channel in both lifts; `:g` prepends
+# The neighborhood blocks carry `prod(ksize)` columns per channel in both lifts; `:g` prepends
 # one reflected-DC column per channel.
 _loraks_nblock(lift::LoraksLift) = prod(lift.ksize) * lift.nchannels
 _loraks_ncols(lift::LoraksLift, ::Val{:s}) = 2 * _loraks_nblock(lift)
@@ -107,7 +107,7 @@ function _loraks_lift!(M::AbstractMatrix, lift::LoraksLift{N}, x::AbstractArray,
     nblock = _loraks_nblock(lift)
     @inbounds for c in 1:nch
         xc = selectdim(x, N + 1, c)
-        # the reflected-DC column: one sample per row, not one neighbourhood
+        # the reflected-DC column: one sample per row, not one neighborhood
         jw = 0
         for wi in rows
             jw += 1
@@ -213,8 +213,8 @@ end
 # Multiplicity -----------------------------------------------------------------------------
 #
 # `diag(LᴴL)`: the number of squared copies of each sample the lift holds. The S matrix carries
-# every neighbourhood sample twice on each side of k-space; the G matrix carries the
-# neighbourhood twice and the reflected-DC sample once. Every sample is reached by at least one
+# every neighborhood sample twice on each side of k-space; the G matrix carries the
+# neighborhood twice and the reflected-DC sample once. Every sample is reached by at least one
 # window, so the counts are strictly positive and the weighted adjoint never has to guard against
 # a zero. `test_reg_structured_low_rank.jl` pins `unlift(lift(x)) == mult .* x` against them.
 

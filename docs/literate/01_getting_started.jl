@@ -58,7 +58,7 @@ jim(smaps; title = "Coil sensitivity maps", nrow = 2, size = (800, 400))
 println("sum_c |S_c|^2 range: ", round.(extrema(sum(abs2, smaps; dims = 3)), sigdigits = 6))
 
 #-
-## Variable-density random sampling: 4× acceleration, fully sampled 15% centre.
+## Variable-density random sampling: 4× acceleration, fully sampled 15% center.
 pdf = VariableDensitySampling(PolynomialDistribution(3), 4.0; center_fraction = 0.15)
 pattern = create_sampling_pattern(pdf, (nx, ny))
 
@@ -142,7 +142,7 @@ side_by_side(x_true, x_direct, x_cs; titles = ("Ground truth", "Direct", "CS"), 
 # The physics this tutorial's five lines of code stand on, from *Questions and Answers in MRI*:
 #
 # - [What is k-space?](https://mriquestions.com/what-is-k-space.html) — what `kspace_data` is.
-# - [k-space: parts](https://mriquestions.com/parts-of-k-space.html) — centre versus periphery.
+# - [k-space: parts](https://mriquestions.com/parts-of-k-space.html) — center versus periphery.
 # - [Parallel imaging](https://mriquestions.com/what-is-pi.html) — why an acquisition has coils
 #   and sensitivity maps at all.
 # - [Compressed sensing](https://mriquestions.com/compressed-sensing.html) — why undersampled data

@@ -34,7 +34,7 @@ exports — read it rather than trusting a tree here.
 (`ext/RistrettoMRIBaseExt/`) or preprocessing, run the affected ones —
 `julia --project=examples examples/run_all.jl <source>` — since the header defects they cover
 (missing dwell time, unrecorded echo position, calibration block with a different readout length,
-calibration profiles overwriting the imaging k-space centre, single-partition 3D slab) have no
+calibration profiles overwriting the imaging k-space center, single-partition 3D slab) have no
 synthetic equivalent in the test suite.
 
 ### Task splitting over batch dimensions

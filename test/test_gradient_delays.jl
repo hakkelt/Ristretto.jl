@@ -1,6 +1,6 @@
 @testmodule DelaySim begin
     # Radial data of an analytic object sampled where a gradient delay really puts the spokes.
-    # The object is a sum of off-centre Gaussian blobs (centres and widths in pixels), whose
+    # The object is a sum of off-center Gaussian blobs (centers and widths in pixels), whose
     # spectrum is known in closed form, so the data contain no gridding or NFFT error.
     using LinearAlgebra
     using Random

@@ -60,7 +60,7 @@ using TestItems
     end
 end
 
-@testitem "TotalGeneralizedVariation denoising behaviour" tags = [:regularization, :minimizer, :total_variation] setup = [TestHelpers] begin
+@testitem "TotalGeneralizedVariation denoising behavior" tags = [:regularization, :minimizer, :total_variation] setup = [TestHelpers] begin
     using Test
     using LinearAlgebra
     using Random
@@ -256,7 +256,7 @@ end
     end
 end
 
-@testitem "TotalGeneralizedVariation denoising behaviour, 3D" tags = [:regularization, :minimizer, :total_variation] setup = [TestHelpers] begin
+@testitem "TotalGeneralizedVariation denoising behavior, 3D" tags = [:regularization, :minimizer, :total_variation] setup = [TestHelpers] begin
     using Test
     using LinearAlgebra
     using Random
@@ -273,7 +273,7 @@ end
         return copy(~x)
     end
 
-    # A volumetric ramp with a jump: the 3D analogue of the 2D staircasing case.
+    # A volumetric ramp with a jump: the 3D analog of the 2D staircasing case.
     n = 16
     truth = [(i > n ÷ 2 ? 1.0 : 0.0) + 0.02 * j + 0.01 * k for i in 1:n, j in 1:n, k in 1:n]
     noisy = truth .+ 0.05 .* randn(MersenneTwister(5), n, n, n)

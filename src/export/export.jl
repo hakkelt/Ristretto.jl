@@ -12,7 +12,7 @@
 #   `affine`, the 4×4 map from 0-based voxel indices to LPS coordinates in mm;
 # - `thickness`: the extent of a voxel along z, the slice thickness of a 2D image.
 # The header must give the voxel size (spacing or fov). What else it lacks is filled in: identity
-# orientation, a slice spacing equal to the slice thickness, and the image centre at the origin.
+# orientation, a slice spacing equal to the slice thickness, and the image center at the origin.
 function _export_geometry(img::ReconImage)
     data = unname(parent(img))
     data isa Array || (data = Array(data))
@@ -27,7 +27,7 @@ function _export_geometry(img::ReconImage)
     h = header(img)
     vol_size = size(vol)[1:3]
     M = something(h.orientation, Matrix{Float64}(I, 3, 3)) * Diagonal(collect(_export_spacing(h, nd)))
-    offset = isnothing(h.offset) ? _offset_from_centre(zeros(3), M, vol_size) : collect(h.offset)
+    offset = isnothing(h.offset) ? _offset_from_center(zeros(3), M, vol_size) : collect(h.offset)
     # The writers want unit directions, which a user's orientation need not have.
     spacing = Tuple(norm(c) for c in eachcol(M))
     orientation = M ./ collect(spacing)'

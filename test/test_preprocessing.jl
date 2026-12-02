@@ -267,7 +267,7 @@ end
         @test maps isa NamedDimsArray
         @test dimnames(maps) == (:x, :y, :coil)
         @test size(maps) == (case.N, case.N, case.ncoil)
-        # The maps must sit on the same (centred) image grid the NFFT adjoint reconstructs onto,
+        # The maps must sit on the same (centered) image grid the NFFT adjoint reconstructs onto,
         # which is what makes them agree with the simulated ones pixel by pixel.
         @test map_alignment(maps, case.smaps, case.mask) > 0.99
     end
@@ -363,13 +363,13 @@ end
     using Ristretto
     using NamedDims
 
-    # K-space whose signal sits away from the centre of the encoded matrix — a file whose
+    # K-space whose signal sits away from the center of the encoded matrix — a file whose
     # `center_sample`/encoding limits do not match where the echo actually is (CMRxRecon-300's
     # test set, for one) — leaves the calibration window empty. The maps then come out all zero,
     # which reconstructs to an all-zero image and, through an iterative solver, to NaNs.
     Nx, Ny, Nc = 64, 64, 2
     ksp = zeros(ComplexF32, Nx, Ny, Nc)
-    ksp[5:12, 5:12, :] .= 1.0f0     # signal in a corner, nothing in the centre
+    ksp[5:12, 5:12, :] .= 1.0f0     # signal in a corner, nothing in the center
     named = NamedDimsArray{(:kx, :ky, :coil)}(ksp)
 
     maps = @test_logs (:warn, r"all-zero maps") match_mode = :any estimate_sensitivities(
@@ -377,11 +377,11 @@ end
     )
     @test iszero(unname(maps))
 
-    # Signal in the centre: estimated normally, no warning.
-    centred = zeros(ComplexF32, Nx, Ny, Nc)
-    centred[29:36, 29:36, :] .= 1.0f0
+    # Signal in the center: estimated normally, no warning.
+    centered = zeros(ComplexF32, Nx, Ny, Nc)
+    centered[29:36, 29:36, :] .= 1.0f0
     quiet = @test_logs estimate_sensitivities(
-        NamedDimsArray{(:kx, :ky, :coil)}(centred); method = SelfCalibrating(calib_size = 16)
+        NamedDimsArray{(:kx, :ky, :coil)}(centered); method = SelfCalibrating(calib_size = 16)
     )
     @test !iszero(unname(quiet))
 end
@@ -439,12 +439,12 @@ end
     # displaced.
     Nx, Ny, Nc = 48, 48, 4
     truth = zeros(ComplexF32, Nx, Ny)
-    truth[14:22, 20:32] .= 1                     # off-centre, so a half-FOV roll is unambiguous
+    truth[14:22, 20:32] .= 1                     # off-center, so a half-FOV roll is unambiguous
     truth[18, 26] = 3
     sens_true = synthetic_sensitivities(ComplexF32, Nx, Ny, Nc)
 
     coil_images = sens_true .* reshape(truth, Nx, Ny, 1)
-    # Centred image, centred k-space: the scanner's convention on both sides.
+    # Centered image, centered k-space: the scanner's convention on both sides.
     ksp = NamedDimsArray{(:kx, :ky, :coil)}(
         ComplexF32.(fftshift(fft(ifftshift(coil_images, (1, 2)), (1, 2)), (1, 2)))
     )
@@ -739,10 +739,10 @@ end
     # Noise, with the coil correlation L, and the central 8 lines of the k-space as calibration.
     noise_samples = permutedims(reshape(L * randn(ComplexF32, Nc, 32 * 50), Nc, 32, 50), (2, 1, 3))
     noise = ProfileGroup(:noise, noise_samples)
-    centre = (Ny ÷ 2 - 3):(Ny ÷ 2 + 4)
+    center = (Ny ÷ 2 - 3):(Ny ÷ 2 + 4)
     calibration = ProfileGroup(
-        :calibration, permutedims(ksp[:, centre, :], (1, 3, 2));
-        counters = (; ky = centre .- (Ny ÷ 2 + 1)), center_sample = Nx ÷ 2,
+        :calibration, permutedims(ksp[:, center, :], (1, 3, 2));
+        counters = (; ky = center .- (Ny ÷ 2 + 1)), center_sample = Nx ÷ 2,
     )
     acq = CartesianAcquisitionInfo(NamedDimsArray{(:kx, :ky, :coil)}(ksp); is3D = false, extra_profiles = [noise, calibration])
 
@@ -766,14 +766,14 @@ end
         # Per-readout matrices transform a group on the k-space readout exactly as the k-space lines
         # it copies.
         geometric = compress_coils(AcquisitionInfo(acq; extra_profiles = [calibration]), 2; method = GeometricCompression())
-        @test extra_profiles(geometric)[1].samples ≈ permutedims(unname(geometric.kspace_data)[:, centre, :], (1, 3, 2))
+        @test extra_profiles(geometric)[1].samples ≈ permutedims(unname(geometric.kspace_data)[:, center, :], (1, 3, 2))
         # The noise readout has 32 samples, the k-space 16.
-        @test_throws "the extra profiles of kind :noise (32 samples) do not sample the readout of the k-space (16 samples, centre sample 8)" compress_coils(
+        @test_throws "the extra profiles of kind :noise (32 samples) do not sample the readout of the k-space (16 samples, center sample 8)" compress_coils(
             acq, 2; method = GeometricCompression()
         )
         @test_throws "SVDCompression()" compress_coils(acq, 2; method = GeometricCompression())
         shifted = ProfileGroup(:calibration, calibration.samples; center_sample = 3)
-        @test_throws "centre sample 3" compress_coils(AcquisitionInfo(acq; extra_profiles = [shifted]), 2; method = GeometricCompression())
+        @test_throws "center sample 3" compress_coils(AcquisitionInfo(acq; extra_profiles = [shifted]), 2; method = GeometricCompression())
 
         # A readout stored as a range of the encoded one (asymmetric echo) is compressed on the
         # encoded readout with zeros outside the range, so the matrices also fit the maps.
@@ -794,7 +794,7 @@ end
 
     @testset "sensitivity estimation from calibration profiles" begin
         method = SelfCalibrating(; calib_size = 8)
-        @test_throws "calibration = :kspace (the centre of the k-space) or calibration = :extra_profiles" estimate_sensitivities(acq; method)
+        @test_throws "calibration = :kspace (the center of the k-space) or calibration = :extra_profiles" estimate_sensitivities(acq; method)
         @test_throws "calibration must be :kspace or :extra_profiles" estimate_sensitivities(acq; method, calibration = :noise)
         from_kspace = estimate_sensitivities(acq; method, calibration = :kspace)
         from_profiles = estimate_sensitivities(acq; method, calibration = :extra_profiles)

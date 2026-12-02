@@ -242,7 +242,7 @@ end
 
     @testset "the jump at the end of each readout is removed" begin
         # Voronoi's unbounded outer cell is the extreme case (tens of times the right weight);
-        # Pipe-Menon's one-sided neighbourhood is milder but still well off the ramp.
+        # Pipe-Menon's one-sided neighborhood is milder but still well off the ramp.
         for (method, raw_deviation) in ((VoronoiDCF, 0.4), (PipeMenonDCF, 0.15))
             raw = unnamed(Ristretto.density_compensation(method(; edge_correction = false), traj, (128, 128)))
             fixed = unnamed(Ristretto.density_compensation(method(), traj, (128, 128)))

@@ -34,7 +34,7 @@ lower(method::PhaseConstrained{Nothing}, acq::AcquisitionInfo) =
 progress_total(method::PhaseConstrained, acq_data) = method.maxit
 
 # Phase-constrained partial-Fourier reconstruction (Margosian et al. 1986): estimate the
-# low-resolution phase φ from the symmetric centre, then solve the real-valued least-squares
+# low-resolution phase φ from the symmetric center, then solve the real-valued least-squares
 # problem  min_{m ∈ ℝ}  Σ_c ‖ 𝒫 ℱ ( s_c · e^{iφ_c} · m ) − y_c ‖²  by conjugate gradient on the
 # normal equations. With `AdjointSensitivity` a single real image is recovered from all coils;
 # otherwise each coil is solved independently and the coil images combined afterwards.

@@ -148,7 +148,7 @@ See also [`create_sampling_pattern`](@ref), [`Homodyne`](@ref), [`POCS`](@ref).
 struct PartialFourierSampling <: Subsampling
     partial_fourier::Float64
     function PartialFourierSampling(fraction::Real)
-        @argcheck 0.5 < fraction <= 1 "Partial Fourier fraction must be in (0.5, 1] for the acquired band to cover the k-space centre, got $fraction"
+        @argcheck 0.5 < fraction <= 1 "Partial Fourier fraction must be in (0.5, 1] for the acquired band to cover the k-space center, got $fraction"
         return new(fraction)
     end
 end
@@ -443,10 +443,10 @@ function construct_weights(subsampling::VariableDensitySampling{PolynomialDistri
     return W
 end
 
-# The index of the k-space centre (DC) along an axis of length `d` in centred (fftshifted) order.
+# The index of the k-space center (DC) along an axis of length `d` in centered (fftshifted) order.
 _dc_index(d::Integer) = d ÷ 2 + 1
 
-# The fully sampled centre band: about `center_fraction` of the samples, as one run of lines per
+# The fully sampled center band: about `center_fraction` of the samples, as one run of lines per
 # axis around the DC index (`n ÷ 2` lines below it, the rest above), clipped to the axis.
 function get_fully_sampled_region(dims, center_fraction)
     if center_fraction == 0

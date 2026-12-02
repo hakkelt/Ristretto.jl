@@ -197,7 +197,7 @@ end
     img[10:22, 6:26, 2] .= 0.8
     full = coil_kspace(img, sens)
     acs = 11:22
-    # The ACS lines of each slice as calibration profiles (readout centred, ky from the centre).
+    # The ACS lines of each slice as calibration profiles (readout centered, ky from the center).
     function calibration_group(zs)
         samples = reshape(permutedims(full[:, acs, :, zs], (1, 3, 2, 4)), Nx, Nc, :)
         counters = (; ky = repeat(acs .- (Ny ÷ 2 + 1), length(zs)), slice = repeat(zs .- 1, inner = length(acs)))

@@ -185,7 +185,7 @@ get_scale(::StdScaling, acq_data::AcquisitionInfo, x₀, 𝒜) = std(vec(unname(
 
 get_scale(::NoiseLevelScaling, acq_data::AcquisitionInfo, x₀, 𝒜) = _noise_level(unname(x₀))
 
-# Any other storage (a device array): the neighbour differences are formed where `x` lives, and
+# Any other storage (a device array): the neighbor differences are formed where `x` lives, and
 # only the subsample the median reads is copied to the host. Same subsample, same median as below.
 function _noise_level(x::AbstractArray)
     h = size(x, 1) ÷ 2

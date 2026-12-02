@@ -80,7 +80,7 @@ _magnitude(image::AbstractArray) = abs.(image isa NamedDimsArray ? NamedDims.unn
 
 function _snr_regions(sz::Dims, signal_box, noise_box, corners)
     signal = falses(sz)
-    signal[_centre_box(sz, signal_box)...] .= true
+    signal[_center_box(sz, signal_box)...] .= true
 
     noise = falses(sz)
     for ranges in _corner_boxes(sz, noise_box, corners)
@@ -116,8 +116,8 @@ function _box_sides(sz::Dims, box, name::String)
     return sides
 end
 
-# The index ranges of the box centred in the image.
-function _centre_box(sz::Dims, box)
+# The index ranges of the box centered in the image.
+function _center_box(sz::Dims, box)
     sides = _box_sides(sz, box, "signal_box")
     return ntuple(d -> ((sz[d] - sides[d]) ÷ 2 + 1):((sz[d] - sides[d]) ÷ 2 + sides[d]), length(sz))
 end
@@ -151,9 +151,9 @@ function _corner_boxes(sz::Dims, box, corners)
     ]
 end
 
-# Mean magnitude over the same centred box `estimate_snr` measures the signal in, so
+# Mean magnitude over the same centered box `estimate_snr` measures the signal in, so
 # `add_noise(x; snr = s)` and `estimate_snr` agree by construction.
 function signal_box_mean(image::AbstractArray, signal_box)
     mag = _magnitude(image)
-    return mean(@view mag[_centre_box(size(mag), signal_box)...])
+    return mean(@view mag[_center_box(size(mag), signal_box)...])
 end

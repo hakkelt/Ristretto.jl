@@ -219,7 +219,7 @@ function _shifted_header(acq::AcquisitionInfo, Δ)
     )
     M = something(h.orientation, Matrix{Float64}(I, 3, 3)) * Diagonal(collect(_export_spacing(h, nd)))
     img = acq.image_size
-    offset = isnothing(h.offset) ? _offset_from_centre(zeros(3), M, nd == 3 ? img : (img..., 1)) : collect(h.offset)
+    offset = isnothing(h.offset) ? _offset_from_center(zeros(3), M, nd == 3 ? img : (img..., 1)) : collect(h.offset)
     h.offset = offset .- M * [collect(Δ); zeros(3 - nd)]
     return h
 end

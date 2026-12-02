@@ -582,7 +582,7 @@ end
         @test_throws MethodError IterativeReconstruction(reg, 5)
     end
 
-    @testset "direct methods honour maxit/reltol" begin
+    @testset "direct methods honor maxit/reltol" begin
         # A loose `POCS.reltol` stops the loop early.
         loose = reconstruct(acq_pf, POCS(; maxit = 200, reltol = 1.0e-1); verbosity = Silent())
         tight = reconstruct(acq_pf, POCS(; maxit = 200, reltol = 0.0); verbosity = Silent())
@@ -655,13 +655,13 @@ end
 
     # `spirit_kernel` fits a *correlation*: the target sample at `n` in coil `tgt` is
     #     Σ_{m, src} kernel[m, src, tgt] · k[n + m, src]
-    # over the patch offsets `m` (`m = 0` at the kernel centre). `_spirit_gfft` has to reproduce
+    # over the patch offsets `m` (`m = 0` at the kernel center). `_spirit_gfft` has to reproduce
     # exactly that when its `Ĝ` is applied in the frequency domain, which needs (a) the kernel taps
     # reversed along both axes, because a frequency-domain product is a convolution `Σ h[m] k[n−m]`,
     # and (b) the `(src, tgt)` coil pair laid out so `Ĝ[:, :, src, tgt]` is the transform of
     # `kernel[:, :, src, tgt]`. Getting either wrong still yields a plausible-looking operator (it
     # stays a valid linear map, and the adjoint test below still passes) but applies the fitted
-    # neighbourhood in the wrong orientation or mixes the coils the wrong way round, which is why
+    # neighborhood in the wrong orientation or mixes the coils the wrong way round, which is why
     # this is checked against an explicit reference sum rather than through a quality metric.
     Random.seed!(11)
     Kx, Ky, Nc, Nx, Ny = 5, 3, 3, 16, 12

@@ -84,7 +84,7 @@ slice, so estimating them jointly would be wrong; they are estimated independent
 arbitrary-trajectory data **directly** — no hand-rolled gridding round trip. It grids the samples
 with a density-compensated NFFT adjoint (one image per coil), transforms those back onto a
 Cartesian grid of `acq.image_size`, and runs the chosen estimator there, returning maps on the
-centred image grid the non-Cartesian reconstruction itself uses.
+centered image grid the non-Cartesian reconstruction itself uses.
 
 - `dcf` defaults to `acq.dcf` when the acquisition carries one — vendor weights, or the output of
   [`density_compensation`](@ref) — and to `:auto` (NFFTOperators' own estimator) otherwise. It
@@ -164,7 +164,7 @@ returned as `(dx = Sxx, dy = Syy, dxy = Sxy)` in trajectory units.
   sub-sample shift that aligns one complex profile with the reversed profile of its partner is twice
   the delay; the per-spoke delays are then fitted with $\mathbf n^T S\mathbf n$. It needs spokes
   over the full circle (golden angle, 360° orderings), and it neglects the sideways displacement
-  an anisotropic delay also causes, which biases it slightly for extended, off-centre objects.
+  an anisotropic delay also causes, which biases it slightly for extended, off-center objects.
 - `RING` (Rosenzweig et al. 2019) uses the fact that ideal spokes all cross at $k = 0$. With
   delays two non-parallel spokes meet elsewhere, at the point where they measure the same complex
   value; the intersection of each spoke with its nearest-to-orthogonal partner is found on finely

@@ -316,24 +316,24 @@ end
 _compress_group(acq, g::ProfileGroup, C::AbstractMatrix) = _with_samples(g, compress_coils(g.samples, C; coil_dim = 2))
 
 # A per-readout matrix belongs to a position along the k-space readout, so it applies to a group
-# only when the group samples that same readout: as many samples, the k-space centre at the same
-# sample, and the same dwell time. The centre and the dwell time are compared where both sides
+# only when the group samples that same readout: as many samples, the k-space center at the same
+# sample, and the same dwell time. The center and the dwell time are compared where both sides
 # record them.
 function _compress_group(acq, g::ProfileGroup, C::AbstractArray)
     positions = _readout_positions(acq)
     nx = length(positions)
-    centre = _readout_centre(acq)
+    center = _readout_center(acq)
     dwell = get(header(acq), :sample_time_us, nothing)
     matches = size(g.samples, 1) == nx &&
-        (isnothing(centre) || isnothing(g.center_sample) || g.center_sample == centre) &&
+        (isnothing(center) || isnothing(g.center_sample) || g.center_sample == center) &&
         (isnothing(dwell) || isnothing(g.sample_time_us) || isapprox(g.sample_time_us, dwell; rtol = 1.0e-6))
     if !matches
-        describe(n, c, d) = "$n samples" * (isnothing(c) ? "" : ", centre sample $c") * (isnothing(d) ? "" : ", dwell time $d µs")
+        describe(n, c, d) = "$n samples" * (isnothing(c) ? "" : ", center sample $c") * (isnothing(d) ? "" : ", dwell time $d µs")
         throw(
             ArgumentError(
                 "GeometricCompression has one compression matrix per readout position, and the extra profiles " *
                     "of kind :$(g.kind) ($(describe(size(g.samples, 1), g.center_sample, g.sample_time_us))) do not " *
-                    "sample the readout of the k-space ($(describe(nx, centre, dwell))). Compress with " *
+                    "sample the readout of the k-space ($(describe(nx, center, dwell))). Compress with " *
                     "SVDCompression(), or remove the group first: " *
                     "AcquisitionInfo(acq; extra_profiles = filter(g -> g.kind !== :$(g.kind), extra_profiles(acq)))."
             )
@@ -381,9 +381,9 @@ function _compress_stored_readout(data, C, positions; coil_dim)
     return _to_storage_of(data, data isa NamedDimsArray ? NamedDimsArray{dimnames(data)}(cut) : cut)
 end
 
-# The 0-based sample of the k-space readout at the k-space centre, when the subsampling says where
+# The 0-based sample of the k-space readout at the k-space center, when the subsampling says where
 # the stored readout lies in the encoded one.
-function _readout_centre(acq::CartesianAcquisitionInfo)
+function _readout_center(acq::CartesianAcquisitionInfo)
     nkx = acq.image_size[1]
     spec = _readout_spec(acq.subsampling)
     spec isa Colon && return nkx ÷ 2
@@ -400,7 +400,7 @@ function _readout_spec(subsampling)
     specs = unique(first(_normalize_subsampling(s)) for s in subsampling)
     return length(specs) == 1 ? only(specs) : nothing
 end
-_readout_centre(acq) = nothing
+_readout_center(acq) = nothing
 
 function compress_coils(data::AbstractArray, C::AbstractMatrix; coil_dim = nothing, image_space = nothing)
     _check_one_based("data", data)

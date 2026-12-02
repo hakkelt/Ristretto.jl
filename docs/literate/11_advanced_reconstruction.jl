@@ -169,7 +169,7 @@ println("SNR 30 dB    L2Loss NRMSE at maxit = 40:                ", round(nrmse(
 # Ristretto ships two: `TemporalBasis`, whose variable is a set of subspace coefficient maps, and
 # `KSpaceToImage`, whose variable is the multi-channel k-space itself.
 
-# ### 2.1 `TemporalBasis` — subspace (low-rank) modelling of the time dimension
+# ### 2.1 `TemporalBasis` — subspace (low-rank) modeling of the time dimension
 #
 # #### What a temporal basis is
 #
@@ -468,13 +468,13 @@ side_by_side(
 # ### 2.3 No calibration region at all: structured low-rank k-space
 #
 # Both methods above need an ACS block. Take it away — an irregular sampling pattern with no
-# fully-sampled centre — and GRAPPA has nothing to fit its kernel to and SPIRiT has nothing to
+# fully-sampled center — and GRAPPA has nothing to fit its kernel to and SPIRiT has nothing to
 # calibrate $G$ from. This happens in practice more often than it sounds: prospectively
 # undersampled scans that never acquired a calibration region, patterns where motion corrupted
-# the centre, and acquisitions where the ACS lines would cost too much time.
+# the center, and acquisitions where the ACS lines would cost too much time.
 #
 # The way out is to notice that the *same* relation GRAPPA and SPIRiT calibrate — every k-space
-# sample is a linear combination of its neighbours across coils — can be read off the undersampled
+# sample is a linear combination of its neighbors across coils — can be read off the undersampled
 # data itself, without ever writing the kernel down. Stack every sliding window of multi-coil
 # k-space as a row of one big matrix (a **block-Hankel** matrix, with the coils stacked as extra
 # columns) and that matrix is low rank exactly when such linear relations exist. So: fill in the
@@ -492,7 +492,7 @@ side_by_side(
 # The penalty lives on k-space, not on the image, so the reconstruction is set up with
 # `signal_model = KSpaceToImage(...)` — the same trick `SPIRiT(; iterative = true)` uses above.
 
-## Calibrationless data: irregular ky sampling at R = 2, and no dense centre (`center_fraction`
+## Calibrationless data: irregular ky sampling at R = 2, and no dense center (`center_fraction`
 ## is the fraction of fully-sampled central lines — here, none).
 mask_cl = create_sampling_pattern(UniformRandomSampling(2.0; center_fraction = 0.0), (Nx, Ny))
 println("sampled ky lines: ", sum(mask_cl[2]), " / ", Ny, "  (no ACS block)")
@@ -601,7 +601,7 @@ side_by_side(
 # ### 2.4 ALOHA: transform-domain weighting
 #
 # Plain structured low-rank asks only that k-space samples relate linearly across a small
-# neighbourhood and across coils. ALOHA (Jin, Lee & Ye, 2016) adds a second piece of structure:
+# neighborhood and across coils. ALOHA (Jin, Lee & Ye, 2016) adds a second piece of structure:
 # if a **transform of the image** is sparse — a finite difference (edges), a wavelet band — then
 # the Fourier-domain counterpart of that transform, applied to k-space *before* the Hankel lift,
 # makes the lifted matrix even lower rank. Concretely, ALOHA lifts $w \odot \hat k$ instead of

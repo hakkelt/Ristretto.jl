@@ -351,7 +351,7 @@ end
         _, mask = create_sampling_pattern(PartialFourierSampling(0.7), (128, 128))
         last_acquired = round(Int, 0.7 * 128)
         @test findall(mask) == collect(1:last_acquired)
-        # The acquired band covers the k-space centre, which is what makes it recoverable.
+        # The acquired band covers the k-space center, which is what makes it recoverable.
         @test any(mask[60:70])
     end
 
@@ -454,8 +454,8 @@ end
         @test_throws "Unsupported pattern format" to_displayable_mask([(:, 1:2:4), (:, 2:2:4)], (4, 4))
     end
 
-    @testset "centre band and density peak sit on the DC index" begin
-        # DC is at d ÷ 2 + 1 in centred k-space, for even and odd d.
+    @testset "center band and density peak sit on the DC index" begin
+        # DC is at d ÷ 2 + 1 in centered k-space, for even and odd d.
         using Ristretto: get_fully_sampled_region, construct_weights
         for d in (32, 33, 128)
             band = only(get_fully_sampled_region((d,), 9 / d))
@@ -470,7 +470,7 @@ end
         end
     end
 
-    @testset "a centre band leaves the density outside it unchanged" begin
+    @testset "a center band leaves the density outside it unchanged" begin
         using Ristretto: get_fully_sampled_region, construct_weights
         for distribution in (GaussianDistribution(), PolynomialDistribution(2)), dims in ((64,), (32, 48))
             banded = construct_weights(VariableDensitySampling(distribution, 4; center_fraction = 0.1), dims)

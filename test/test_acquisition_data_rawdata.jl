@@ -265,7 +265,7 @@ end
     using MRIBase: Profile, Limit
 
     flagged(p, flags...) = (foreach(f -> MRIBase.flag_set!(p, f), flags); p)
-    # Four imaging lines of 8 samples, 2 coils, two slices; the encoding centre is line 2.
+    # Four imaging lines of 8 samples, 2 coils, two slices; the encoding center is line 2.
     imaging = Profile[
         make_profile(ComplexF32[i + 10c + 100s for i in 1:8, c in 1:2]; step1, slice = s, center_sample = 4)
             for step1 in 0:3, s in 0:1
@@ -297,14 +297,14 @@ end
     n = only(extra_profiles(acq, :noise))
     @test size(n.samples) == (16, 2, 3)
     @test n.samples[1, 1, :] == ComplexF32[1, 2, 3]
-    # A centre sample of 0 records no centre.
+    # A center sample of 0 records no center.
     @test isnothing(n.center_sample)
 
     c = groups[2]
     @test size(c.samples) == (4, 2, 4)
     @test c.samples[:, 1, 1] == ComplexF32[1002, 1003, 1004, 1005]
     @test c.center_sample == 2
-    # Encode steps are offsets from the encoding centre.
+    # Encode steps are offsets from the encoding center.
     @test c.counters.ky == [-1, 0, -1, 0]
     @test c.counters.slice == [0, 0, 1, 1]
     @test all(f -> f & MRIBase.ACQ_IS_PARALLEL_CALIBRATION != 0, c.flags)
@@ -354,7 +354,7 @@ end
     using MRIBase: Profile, Limit
 
     # Two slices of a coronal-ish acquisition: read along -x, phase along z, slices along y (LPS),
-    # 6 mm apart; `position` is the centre of each slice.
+    # 6 mm apart; `position` is the center of each slice.
     read_dir, phase_dir, slice_dir = (-1, 0, 0), (0, 0, 1), (0, 1, 0)
     profiles = Profile[
         make_profile(
@@ -375,7 +375,7 @@ end
     @test h.TE == 4.5 && h.TR == 300.0 && h.flip_angle == 15.0
     @test h.field_strength ≈ 3.0 atol = 1.0e-3
     @test h.orientation == [-1.0 0 0; 0 0 1; 0 1 0]
-    # The centre voxel (index n ÷ 2 + 1 = 5) of the first slice is at its `position`.
+    # The center voxel (index n ÷ 2 + 1 = 5) of the first slice is at its `position`.
     @test collect(h.offset) + h.orientation * ([4, 4, 0] .* [20.0, 10.0, 0]) ≈ [10, 20, 30]
 
     # Slices stored against `slice_dir` reverse it, so that the spacing stays positive.
@@ -411,7 +411,7 @@ end
     # not rolled by half the FOV along every spatial axis (the whole object in the four corners).
     n = 16
     img = zeros(ComplexF32, n, n)
-    img[6:9, 7:10] .= 1              # an off-centre blob, so a half-FOV roll is unambiguous
+    img[6:9, 7:10] .= 1              # an off-center blob, so a half-FOV roll is unambiguous
     img[7, 8] = 3
     # The scanner's DFT runs over CENTERED coordinates on both sides: k and x both range over
     # -n÷2 : n÷2-1. That is `fftshift ∘ fft ∘ ifftshift`, not a bare `fft` — a bare `fft` would

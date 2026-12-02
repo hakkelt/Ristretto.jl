@@ -32,7 +32,7 @@ using TestItems
         @test Ristretto.calculate(EdgePreservingRoughness(λ; δ, dims = 2), x) ≈ expected
     end
 
-    @testset "δ interpolates between L2Image-like and TV-like behaviour" begin
+    @testset "δ interpolates between L2Image-like and TV-like behavior" begin
         x = randn(6, 6)
         λ = 0.5
         gradient = get_operator(EdgePreservingRoughness(λ; dims = 2), x; threaded = false) * x

@@ -58,7 +58,7 @@ indices to RAS, negating the first two coordinates.
 The header must give the voxel size, as `spacing` or `fov`: an image whose header has neither
 is not exported (`ArgumentError`), since the file would carry a made-up geometry. What else the
 header lacks is filled in: an identity orientation, a slice spacing equal to the slice
-thickness, and the image centre at the scanner origin. An acquisition [read from MRD](acquisition_info.md#Building-from-raw-ISMRMRD-data-(MRIBase.RawAcquisitionData))
+thickness, and the image center at the scanner origin. An acquisition [read from MRD](acquisition_info.md#Building-from-raw-ISMRMRD-data-(MRIBase.RawAcquisitionData))
 has all of it.
 
 ## What goes where
