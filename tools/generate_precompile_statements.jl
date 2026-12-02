@@ -77,6 +77,8 @@ function main()
         println(io)
         foreach(s -> println(io, s), kept)
     end
+    # Julia prints `where N`; Runic, which formats the rest of the package, writes `where {N}`.
+    run(`$(Base.julia_cmd()) --project=@runic -e 'using Runic; exit(Runic.main(ARGS))' -- --inplace $OUT`)
     println("wrote $(length(kept)) of $(length(candidates)) candidate statements to $OUT")
     return nothing
 end
