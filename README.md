@@ -60,6 +60,23 @@ x = Variable(A' * acq.kspace_data)
 img = ~x
 ```
 
+## Using Ristretto with a coding agent
+
+The repository ships an agent skill in `skills/ristretto/`: a map of the API, the data and
+dimension conventions, where each topic is documented, and the known pitfalls. It follows the
+`SKILL.md` format of Claude Code and other agents that read skills. Copy it into the agent's skill
+directory, for example `~/.claude/skills/` for every project or `.claude/skills/` for one:
+
+```julia-repl
+julia> using Ristretto
+
+julia> mkpath(expanduser("~/.claude/skills"));
+
+julia> cp(joinpath(pkgdir(Ristretto), "skills", "ristretto"), expanduser("~/.claude/skills/ristretto"); force = true);
+```
+
+The skill describes the version it ships with; copy it again after updating Ristretto.
+
 ## Performance
 
 Benchmarks against BART, SigPy, MRIReco.jl, MIRT.jl and MRpro (time to a common accuracy, matched

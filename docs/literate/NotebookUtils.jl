@@ -216,34 +216,27 @@ end
 #    what produced it. Read from the active manifest via `Pkg.dependencies()` rather than
 #    hardcoded, so it can't go stale the way a copy-pasted version string would.
 
-const DEV_PATHED_DEPS = (
-    "AbstractOperators", "FFTWOperators", "NFFTOperators", "WaveletOperators", "DSPOperators",
-    "StructuredOptimization", "ProximalOperators", "ProximalAlgorithms",
-    "OperatorCore", "NestedThreading",
+# The forks Ristretto vendors under `deps/` and includes as submodules. They have no manifest entry
+# of their own: their code is the code of the Ristretto version printed.
+const VENDORED = (
+    "OperatorCore", "AbstractOperators", "NFFT", "ProximalOperators", "ProximalAlgorithms",
+    "StructuredOptimization",
 )
 
 """
     print_versions()
 
-Print `versioninfo()`, `Ristretto`'s own version, and the version of every
-dev-pathed fork under `deps/` (`AbstractOperators`, `NestedThreading`, and friends — see
-`DEV_PATHED_DEPS`), each tagged `(dev)` when it is resolved to a local path rather than a
-registry release. Intended as the final cell of every notebook.
+Print `versioninfo()` and `Ristretto`'s version, tagged `(dev)` when it is resolved to a local
+path rather than a registry release, followed by the forks it vendors (`VENDORED`), whose code is
+part of that version. Intended as the final cell of every notebook.
 """
 function print_versions()
     versioninfo()
     println()
-    deps = Pkg.dependencies()
-    by_name = Dict(info.name => info for info in values(deps))
-    for name in ("Ristretto", DEV_PATHED_DEPS...)
-        info = get(by_name, name, nothing)
-        if info === nothing
-            println(rpad(name, 24), "not loaded")
-            continue
-        end
-        tag = info.is_tracking_path ? " (dev)" : ""
-        println(rpad(name, 26), something(info.version, "unversioned"), tag)
-    end
+    info = only(i for i in values(Pkg.dependencies()) if i.name == "Ristretto")
+    tag = info.is_tracking_path ? " (dev)" : ""
+    println(rpad("Ristretto", 26), something(info.version, "unversioned"), tag)
+    println("  vendored: ", join(VENDORED, ", "))
     return nothing
 end
 
