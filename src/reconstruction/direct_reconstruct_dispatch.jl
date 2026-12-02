@@ -73,8 +73,8 @@ end
 """
     lower(method::DirectReconstruction, acq::AcquisitionInfo)
 
-Resolve the default (`nothing`) coil combination against the acquisition; see
-[`_default_coil_combination`](@ref).
+Resolve the default (`nothing`) coil combination against the acquisition: `NoCoilCombination()`
+for a multi-coil acquisition without sensitivity maps, `AdjointSensitivity()` otherwise.
 """
 lower(::DirectReconstruction{Nothing}, acq::AcquisitionInfo) = DirectReconstruction(_default_coil_combination(acq))
 
