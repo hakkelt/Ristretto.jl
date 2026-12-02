@@ -75,3 +75,16 @@ let
     _, kwargs_scaled, _ = StructuredOptimization.parse_problem(p_scaled, ADMM(maxit = 10, rho = 1.0))
     @test !haskey(kwargs_scaled, :AHA)
 end
+
+# A least-squares term without a displacement still hands ADMM an array target `b` of its
+# operator's codomain, also when the operator picks one variable out of several.
+let
+    x1, x2 = Variable(4), Variable(4)
+    p_multi = problem(ls(x2) + 1.0e-2 * norm(x1, 1) + norm(A_tall * (x1 + x2) - b_tall, 2))
+    _, kwargs_multi, _ = StructuredOptimization.parse_problem(p_multi, ADMM(maxit = 10, rho = 1.0))
+    @test kwargs_multi[:b] isa AbstractArray
+    @test iszero(kwargs_multi[:b])
+    @test size(kwargs_multi[:b]) == (4,)
+    solve(p_multi, ADMM(maxit = 10, rho = 1.0))
+    @test all(isfinite, ~x1) && all(isfinite, ~x2)
+end

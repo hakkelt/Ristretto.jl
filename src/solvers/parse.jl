@@ -668,7 +668,7 @@ function prepare(term::Term, assumption::ProximalAlgorithms.LeastSquaresTerm, va
         # (`assumption.AHA`) gets this one instead of forming an identical second copy.
         aha = remove_displacement(f.AᴴA)
     elseif f isa ProximalOperators.SqrNormL2
-        # Fold the function's own weight f.lambda in as well (it was ignored before).
+        # Fold the function's own weight f.lambda in as well.
         lambda = term.lambda * f.lambda
         op = extract_operators(variables, term)
         b = -displacement(term)
@@ -677,6 +677,7 @@ function prepare(term::Term, assumption::ProximalAlgorithms.LeastSquaresTerm, va
         # that this path does not read; reject rather than silently mis-scale it.
         return nothing
     end
+    b = _least_squares_target(op, b)
     # Only scalar weights can be folded into the operator; array weights would need a
     # diagonal reweighting the CG-family objective does not model here.
     if lambda isa AbstractArray
@@ -716,6 +717,12 @@ function prepare(term::Term, assumption::ProximalAlgorithms.LeastSquaresTerm, va
         result
     end
 end
+
+# The least-squares target `b` as an array of the codomain of `A`: the algorithms form `Aᴴb` and
+# compare its size with `x`, so a scalar target (zero for a term without displacement) stands for
+# that value in every entry.
+_least_squares_target(A, b::Number) = fill!(AbstractOperators.allocate_in_codomain(A), b)
+_least_squares_target(A, b) = b
 
 function print_diagnostics(term::Term, assumption::ProximalAlgorithms.LeastSquaresTerm, variables::NTuple{N, Variable}) where {N}
     op = extract_operators(variables, term)
