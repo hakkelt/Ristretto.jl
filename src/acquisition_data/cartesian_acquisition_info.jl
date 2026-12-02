@@ -63,6 +63,8 @@ struct CartesianAcquisitionInfo{K, I, S, Sub} <: AcquisitionInfo
         _check_one_based("kspace_data", ksp)
         _check_one_based("sensitivity_maps", smaps)
         _check_one_based("subsampling", subs)
+        # `:` selects every sample, which is what no subsampling means.
+        subs isa Colon && (subs = nothing)
         img_size = _to_image_size(img_size)
         if !isnothing(subs)
             img_size = _image_size_from_subsampling(img_size, subs, ksp)

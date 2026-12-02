@@ -29,7 +29,8 @@ end
     _copy_with_overrides(config::NonCartesianAcquisitionInfo; kwargs...)
 
 Type-stable copy helper for `NonCartesianAcquisitionInfo`: overrides non-derived fields with `kwargs`
-and constructs a new `NonCartesianAcquisitionInfo` (skipping the derived `:is3D` field).
+and constructs a new `NonCartesianAcquisitionInfo`. `is3D` is derived from the trajectory, so an
+`is3D` override must agree with it.
 """
 function _copy_with_overrides(config::NonCartesianAcquisitionInfo; kwargs...)
     kw = kwargs
@@ -44,6 +45,7 @@ function _copy_with_overrides(config::NonCartesianAcquisitionInfo; kwargs...)
     # one with a new trajectory reads it from the new arrays unless it is passed.
     frame_dims = get(kw, :frame_dims, haskey(kw, :trajectory) ? nothing : config.frame_dims)
     extra_profiles = get(kw, :extra_profiles, config.extra_profiles)
+    _check_is3D_matches_trajectory(get(kw, :is3D, nothing), trajectory)
     return NonCartesianAcquisitionInfo(
         kspace_data;
         trajectory,

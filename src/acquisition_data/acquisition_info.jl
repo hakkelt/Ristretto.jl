@@ -105,7 +105,7 @@ function AcquisitionInfo(
         )
     end
     @argcheck isnothing(subsampling) "subsampling cannot be used with trajectory-based acquisitions"
-    @argcheck isnothing(is3D) || is3D == (size(trajectory, 1) == 3) "is3D = $is3D contradicts the trajectory, which has $(size(trajectory, 1)) coordinates per sample"
+    _check_is3D_matches_trajectory(is3D, trajectory)
     return NonCartesianAcquisitionInfo(
         kspace_data;
         trajectory,
@@ -119,6 +119,10 @@ function AcquisitionInfo(
 end
 
 header(info::AcquisitionInfo) = info.header
+
+function _check_is3D_matches_trajectory(is3D, trajectory)
+    return @argcheck isnothing(is3D) || is3D == (size(trajectory, 1) == 3) "is3D = $is3D contradicts the trajectory, which has $(size(trajectory, 1)) coordinates per sample"
+end
 
 # The k-space and the arrays reconstructed against it must all be in host memory or all in device
 # memory: every operator built from them runs where the k-space lives.

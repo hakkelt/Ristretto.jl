@@ -3,13 +3,14 @@
 
 Supertype of the method objects [`reconstruct`](@ref) takes: `IterativeMethod` or `DirectMethod`.
 
-`reconstruct(acq, method)` calls `lower(method, acq)`, which may replace the method with the one
-that runs, then `check_applicable(method, acq)`, and uses `variable_size(method, acq)` and
-`output_dims(method, acq)` to shape the variable, the task splitting and the result. Each has a
-generic fallback. The reconstruction itself is computed by internal functions defined for
-Ristretto's own methods, so a new method type is executable only through a `lower` method that
-returns one of those (as `SPIRiT(; iterative = true)` lowers to an
-[`IterativeReconstruction`](@ref)).
+`reconstruct(acq, method)` calls [`lower(method, acq)`](@ref Ristretto.lower), which may replace
+the method with the one that runs, then [`check_applicable(method, acq)`](@ref Ristretto.check_applicable)
+on the result (and on a new method type before lowering it),
+and uses `variable_size(method, acq)` and `output_dims(method, acq)` to shape the variable, the
+task splitting and the result. Each has a generic fallback. The reconstruction itself is computed
+by internal functions defined for Ristretto's own methods, so a new method type must implement
+`lower` to return one of those (as `SPIRiT(; iterative = true)` lowers to an
+[`IterativeReconstruction`](@ref)); `reconstruct` throws an `ArgumentError` otherwise.
 """
 abstract type ReconstructionMethod end
 
@@ -53,8 +54,25 @@ const DEFAULT_ALGORITHMS = (CG(), CGNR(), LBFGS(), POGM(), ADMM(), DouglasRachfo
 
 Return the method that reconstructs `acq` for `method`: `method` with its defaults resolved
 against the acquisition (a `nothing` coil combination, the calibration source), or another method
-(`SPIRiT(; iterative = true)` becomes an `IterativeReconstruction`). The fallback returns `method`
-unchanged.
+(`SPIRiT(; iterative = true)` becomes an `IterativeReconstruction`). The fallback of the
+two-argument form calls the one-argument form, whose fallback returns `method` unchanged.
+
+A new method type implements either form, returning one of Ristretto's own methods
+([`IterativeReconstruction`](@ref), [`DirectReconstruction`](@ref), [`GRAPPA`](@ref),
+[`SPIRiT`](@ref), [`Homodyne`](@ref), [`POCS`](@ref) or [`PhaseConstrained`](@ref)), since
+[`reconstruct`](@ref) runs only those.
+
+# Examples
+```julia
+using Ristretto
+
+# Iterative SENSE with a total-variation penalty whose weight is set per acquisition.
+struct ScaledTV <: Ristretto.IterativeMethod
+    relative_λ::Float64
+end
+Ristretto.lower(m::ScaledTV, acq::AcquisitionInfo) =
+    IterativeReconstruction(TotalVariation(m.relative_λ / sqrt(prod(acq.image_size))); maxit = 30)
+```
 """
 lower(m::ReconstructionMethod) = m
 lower(m::ReconstructionMethod, ::AcquisitionInfo) = lower(m)
@@ -63,8 +81,8 @@ lower(m::ReconstructionMethod, ::AcquisitionInfo) = lower(m)
     check_applicable(method::ReconstructionMethod, acq::AcquisitionInfo) -> Nothing
 
 Throw an error when `method` cannot reconstruct `acq`, and return `nothing` otherwise.
-[`reconstruct`](@ref) calls it after `lower` and before building any operator. The fallback accepts
-every acquisition.
+[`reconstruct`](@ref) calls it on the method `lower` returns, before building any operator, and on a
+method of a new type also before lowering it. The fallback accepts every acquisition.
 """
 check_applicable(::ReconstructionMethod, ::AcquisitionInfo) = nothing
 

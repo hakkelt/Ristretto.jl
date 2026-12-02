@@ -66,13 +66,28 @@ function reconstruct(
     end
     config = resolve_config(construct_config(kwargs), acq_data, method)
     t_start = time()
-    method = default_spatial_dims(lower(method, acq_data), acq_data)
+    method isa _ExecutableMethod || check_applicable(method, acq_data)
+    method = default_spatial_dims(_check_executable(lower(method, acq_data)), acq_data)
     check_applicable(method, acq_data)
     x = _reconstruct_dispatch(acq_data, method, x₀, config)
     t_end = time()
     log_message(config.verbosity, "Total time: ", format_time(t_end - t_start))
     return _with_header(x, acq_data)
 end
+
+# The methods `reconstruct` has an implementation for; every other method must lower to one.
+const _ExecutableMethod = Union{
+    IterativeReconstruction, DirectReconstruction, GRAPPA, SPIRiT, Homodyne, POCS, PhaseConstrained,
+}
+
+_check_executable(method::_ExecutableMethod) = method
+_check_executable(method::ReconstructionMethod) = throw(
+    ArgumentError(
+        "reconstruct runs only Ristretto's own methods, and `lower` returned a $(nameof(typeof(method))). " *
+            "Implement `Ristretto.lower(method::$(nameof(typeof(method))), acq::AcquisitionInfo)` to return " *
+            "one of them, such as an `IterativeReconstruction` or a `DirectReconstruction`."
+    )
+)
 
 # Whether `method` reconstructs through the acquisition's encoding operator `𝒜`. The other direct
 # methods (GRAPPA, SPIRiT, the partial-Fourier methods) build the transforms they need themselves.

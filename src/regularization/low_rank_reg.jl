@@ -40,7 +40,6 @@ function get_operator(reg::LowRank, x::AbstractArray; threaded::Bool = true)
     dims = dims_of(x)
     affected_dims = 1:get_time_dim(reg.time_dim, dims)
     batch_dims = (length(affected_dims) + 1):ndims(x)
-    @argcheck length(batch_dims) >= 0 "Input variable must have at least as many dimensions as affected_dims"
     if isempty(batch_dims)
         ℰ = Eye(unname(x))
     else

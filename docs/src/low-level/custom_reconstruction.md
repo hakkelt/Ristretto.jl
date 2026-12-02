@@ -61,7 +61,8 @@ partial-Fourier method and an unregularized CG solve share the one entry point.
 - **Lowering.** `reconstruct` first calls `lower(method, acq)`, which may rewrite a method into the
   one that executes it: `DirectReconstruction()` resolves its coil combination against the
   acquisition, and `SPIRiT(; iterative = true)` becomes an `IterativeReconstruction` with a
-  calibrated [`SPIRiTConsistency`](@ref) term, so the iterative path exists once.
+  calibrated [`SPIRiTConsistency`](@ref) term, so the iterative path exists once. A new method
+  type lowers to one of the package's own methods, which are the only ones `reconstruct` runs.
 - **Configuration axes are types.** Every choice that selects code — data fidelity
   ([`L2Loss`](@ref), [`HardConsistency`](@ref), [`NoFidelity`](@ref)), coil combination, signal
   model, partial-Fourier filter, scaling, verbosity — is a type and a type parameter of its owner,
@@ -79,7 +80,7 @@ partial-Fourier method and an unregularized CG solve share the one entry point.
   before any operator is built, so a mismatch is an `ArgumentError` naming the requirement rather
   than a shape error deep in a solve: [`GRAPPA`](@ref) rejects non-Cartesian data and irregular
   phase-encoding patterns, and an explicit `AdjointSensitivity()` rejects an acquisition without
-  sensitivity maps. It is the one hook a new method overrides (see
+  sensitivity maps. A new method may override it, next to the `lower` it implements (see
   [Reconstruction Methods](../high-level/methods.md)).
 - **Task splitting follows the method.** Every regularizer and the signal model report the
   dimensions they couple through `get_affected_dims`; the remaining batch dimensions are solved as

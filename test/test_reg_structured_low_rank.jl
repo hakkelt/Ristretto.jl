@@ -18,6 +18,8 @@ using TestItems
         @test reg2.λ === nothing
         @test reg2.max_rank == 8
         @test reg2.batch_dims == (:time,)
+        # Integer dimensions cannot be resolved against the named image `reconstruct` passes.
+        @test_throws "batch_dims must name dimensions with Symbols" StructuredLowRank(0.1; window = (5, 5), batch_dims = 3)
 
         # `λ` and `max_rank` are mutually exclusive (NAMING.md rule 1.3)
         @test_throws ArgumentError StructuredLowRank(window = (5, 5))

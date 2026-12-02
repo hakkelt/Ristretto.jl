@@ -511,8 +511,9 @@ end
         @test_throws ArgumentError reconstruct(acq, DirectReconstruction(); verbose = false)
         @test_throws ArgumentError reconstruct(acq, DirectReconstruction(); printfunc = println)
         @test_throws ArgumentError reconstruct(acq, DirectReconstruction(); freq = 1)
-        # `ReconstructionConfig` itself has no such field at all.
-        @test_throws MethodError ReconstructionConfig(; maxit = 5)
+        # The keyword constructor says where a method parameter belongs, as the copy form does.
+        @test_throws "`maxit` belongs to the reconstruction method" ReconstructionConfig(; maxit = 5)
+        @test_throws "Unknown keyword argument: foo" ReconstructionConfig(; foo = 1)
     end
 
     @testset "as_verbosity shorthands" begin
@@ -837,4 +838,28 @@ end
             @test length(handles.active_handles) == active
         end
     end
+end
+
+@testitem "a new method type runs through lower" tags = [:reconstruction] begin
+    using Ristretto
+    using NamedDims
+
+    struct HalfTV <: Ristretto.IterativeMethod
+        λ::Float64
+    end
+    Ristretto.lower(m::HalfTV, ::AcquisitionInfo) = IterativeReconstruction(TotalVariation(m.λ / 2); maxit = 5)
+
+    struct RejectsEverything <: Ristretto.IterativeMethod end
+    Ristretto.lower(::RejectsEverything) = IterativeReconstruction(; maxit = 5)
+    Ristretto.check_applicable(::RejectsEverything, ::AcquisitionInfo) = throw(ArgumentError("RejectsEverything rejects every acquisition"))
+
+    struct NotLowered <: Ristretto.DirectMethod end
+
+    img = zeros(ComplexF32, 16, 16)
+    img[5:12, 5:12] .= 1
+    acq = simulate_acquisition(img, AcquisitionInfo(; is3D = false, image_size = (16, 16)); inverse_crime_check = false)
+    expected = reconstruct(acq, IterativeReconstruction(TotalVariation(0.01); maxit = 5))
+    @test parent(reconstruct(acq, HalfTV(0.02))) ≈ parent(expected)
+    @test_throws "RejectsEverything rejects every acquisition" reconstruct(acq, RejectsEverything())
+    @test_throws "Implement `Ristretto.lower(method::NotLowered, acq::AcquisitionInfo)`" reconstruct(acq, NotLowered())
 end

@@ -441,6 +441,17 @@ end
         kykz = rand(Bool, 6, 3)
         @test to_displayable_mask((:, kykz), (4, 6, 3)) == [kykz[j, k] for i in 1:4, j in 1:6, k in 1:3]
         @test_throws "needs a mask of size (3, 6)" to_displayable_mask((:, kykz), (4, 3, 6))
+
+        # A single selector indexes the whole array, by linear or Cartesian indices.
+        linear = [2, 7, 12]
+        expected = falses(4, 4)
+        expected[linear] .= true
+        @test to_displayable_mask(linear, (4, 4)) == expected
+        @test to_displayable_mask((linear,), (4, 4)) == expected
+        @test to_displayable_mask(2:5:12, (4, 4)) == expected
+        @test to_displayable_mask(CartesianIndices((4, 4))[linear], (4, 4)) == expected
+        @test to_displayable_mask(:, (4, 4)) == trues(4, 4)
+        @test_throws "Unsupported pattern format" to_displayable_mask([(:, 1:2:4), (:, 2:2:4)], (4, 4))
     end
 
     @testset "centre band and density peak sit on the DC index" begin
@@ -456,6 +467,18 @@ end
         for distribution in (GaussianDistribution(), PolynomialDistribution(2))
             W = construct_weights(VariableDensitySampling(distribution, 4; center_fraction = 0), (32, 33))
             @test Tuple(argmax(W)) == (17, 17)
+        end
+    end
+
+    @testset "a centre band leaves the density outside it unchanged" begin
+        using Ristretto: get_fully_sampled_region, construct_weights
+        for distribution in (GaussianDistribution(), PolynomialDistribution(2)), dims in ((64,), (32, 48))
+            banded = construct_weights(VariableDensitySampling(distribution, 4; center_fraction = 0.1), dims)
+            plain = construct_weights(VariableDensitySampling(distribution, 4; center_fraction = 0), dims)
+            band = CartesianIndices(get_fully_sampled_region(dims, 0.1))
+            @test all(==(1), banded[band])
+            outside = setdiff(CartesianIndices(dims), band)
+            @test banded[outside] == plain[outside]
         end
     end
 
@@ -708,6 +731,15 @@ end
     # A trajectory decides is3D.
     @test_throws "contradicts the trajectory" AcquisitionInfo(zeros(ComplexF32, 32, 8); trajectory = traj, image_size = (16, 16), is3D = true)
     @test !AcquisitionInfo(zeros(ComplexF32, 32, 8); trajectory = traj, image_size = (16, 16), is3D = false).is3D
+    # A copy checks an `is3D` override against the trajectory too.
+    acq2d = AcquisitionInfo(zeros(ComplexF32, 32, 8); trajectory = traj, image_size = (16, 16))
+    @test_throws "contradicts the trajectory" AcquisitionInfo(acq2d; is3D = true)
+    @test !AcquisitionInfo(acq2d; is3D = false).is3D
+
+    # `subsampling = :` selects every sample: the acquisition is fully sampled.
+    full = AcquisitionInfo(zeros(ComplexF32, 16, 16, 2); is3D = false, subsampling = :)
+    @test full.subsampling === nothing
+    @test full.image_size == (16, 16)
 end
 
 @testitem "AcquisitionInfo refuses offset axes" tags = [:acquisition] begin

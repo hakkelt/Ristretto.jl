@@ -109,3 +109,12 @@ to an exported function, with the method object first:
 | `Ristretto.GradientDelay` | `estimate_gradient_delays(m, traj, ksp, image_width)` | `(dx, dy, dxy)` in cycles per pixel |
 
 The user-facing forms (`density_compensation(acq; method = m)` and the rest) then accept the new method.
+
+## Custom reconstruction methods
+
+A new method subtypes `Ristretto.IterativeMethod` or `Ristretto.DirectMethod` and implements
+`Ristretto.lower(m, acq)` (or `Ristretto.lower(m)`), returning one of the package's own methods
+(`IterativeReconstruction`, `DirectReconstruction`, `GRAPPA`, `SPIRiT`, `Homodyne`, `POCS`,
+`PhaseConstrained`); `reconstruct` runs only those and throws an `ArgumentError` for anything else.
+`Ristretto.check_applicable(m, acq)` may be overridden to reject acquisitions; `reconstruct` calls it
+before lowering, and again on the lowered method.

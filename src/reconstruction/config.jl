@@ -60,7 +60,9 @@ struct ReconstructionConfig
             disable_inverse_scale_output::Bool = false,
             disable_task_splitting::Union{Nothing, Bool} = nothing,
             slice_id::Union{Nothing, AbstractString} = nothing,
+            kwargs...,
         )
+        check_kwargs(kwargs)
         return new(
             scaling,
             as_verbosity(verbosity),

@@ -333,16 +333,18 @@ Convert a sampling pattern into a `Bool` mask of size `dims` for display. Accept
 - `(:, mask)`, the form [`create_sampling_pattern`](@ref) returns, with `mask` of size `dims[2:end]`;
 - `(mask, sz)` in 3D, a kx–ky `Bool` matrix and a kz selector (`:` or a vector);
 - a per-axis tuple with one selector per dimension of `dims`: `:`, a `Bool` vector, or an index
-  vector or range, e.g. `(:, [1, 3, 5])`.
+  vector or range, e.g. `(:, [1, 3, 5])`;
+- a single index vector or range, alone or in a one-element tuple, of linear indices or
+  `CartesianIndex`es into an array of size `dims`;
+- `:` alone or in a one-element tuple, every sample.
 
-Other patterns, such as index lists of `CartesianIndex`es or linear indices and per-frame arrays
-of patterns, throw an `ArgumentError`.
+Other patterns, such as per-frame arrays of patterns, throw an `ArgumentError`.
 """
 to_displayable_mask(pattern, dims::Tuple{Vararg{Integer}}) = to_displayable_mask(pattern, map(Int, dims))
 
 function to_displayable_mask(pattern, dims::NTuple{N, Int}) where {N}
     _check_one_based("the sampling pattern", pattern)
-    return _displayable_mask(pattern, dims)
+    return _displayable_mask(_normalize_subsampling(pattern), dims)
 end
 
 # `(:, keep)` says "every readout sample, the phase encodes `keep` selects", which is a statement
@@ -378,6 +380,14 @@ function _displayable_mask(pattern::Tuple{Vararg{Union{Colon, AbstractVector}}},
     length(pattern) == N || throw(ArgumentError("a per-axis pattern needs one selector per dimension of $dims, got $(length(pattern))"))
     return _per_axis_mask(pattern, dims)
 end
+
+# One selector indexes the k-space array as a whole: linear or Cartesian indices of the samples.
+function _displayable_mask(pattern::Tuple{AbstractVector{<:Union{Integer, CartesianIndex}}}, dims::NTuple{N, Int}) where {N}
+    mask = falses(dims)
+    mask[only(pattern)] .= true
+    return mask
+end
+_displayable_mask(::Tuple{Colon}, dims::NTuple{N, Int}) where {N} = trues(dims)
 
 _displayable_mask(pattern, ::NTuple{N, Int}) where {N} = throw(ArgumentError("Unsupported pattern format: $(typeof(pattern))"))
 
@@ -420,22 +430,14 @@ end
 function construct_weights(subsampling::VariableDensitySampling{PolynomialDistribution}, dims)
     centers = _dc_index.(dims)
     W = ones(Float64, dims)
+    for I in CartesianIndices(dims)
+        # The corners of the grid lie beyond distance 1; clamp so `(1 - dist)^p` never goes
+        # negative for an odd exponent `p`.
+        dist = min(sqrt(sum(((Tuple(I) .- centers) ./ (0.5 .* dims)) .^ 2)), 1.0)
+        W[I] = (1 - dist)^subsampling.distribution.p
+    end
     center_region = get_fully_sampled_region(dims, subsampling.center_fraction)
-    if isnothing(center_region)
-        for I in CartesianIndices(dims)
-            dist = min(sqrt(sum(((Tuple(I) .- centers) ./ (0.5 .* dims)) .^ 2)), 1.0)
-            W[I] = (1 - dist)^subsampling.distribution.p
-        end
-    else
-        center_width = length(center_region[1])
-        normalizers = [(d - center_width) for d in dims]
-        for I in CartesianIndices(dims)
-            # An anisotropic `dims` combined with a single isotropic `center_width` can push
-            # a corner's `dist` above 1; clamp it so `(1 - dist)^p` never goes negative for
-            # an odd exponent `p`.
-            dist = min(sqrt(sum(((Tuple(I) .- centers) ./ normalizers) .^ 2)), 1.0)
-            W[I] = (1 - dist)^subsampling.distribution.p
-        end
+    if !isnothing(center_region)
         W[center_region...] .= 1
     end
     return W

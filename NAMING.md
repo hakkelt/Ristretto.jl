@@ -179,7 +179,8 @@ subtype, or implement.
   `materialize_all`, `get_affected_dims`, `scale_regularization`, `bind_dimensions`, `calculate`, and
   the `dims` protocol of a spatial regularizer: `default_spatial_dims`, `resolve_spatial_dims`,
   `check_spatial_dims`;
-- the method interface hook a new method may override: `check_applicable`;
+- the method interface a new method implements: `lower`, which turns it into one of the package's
+  own methods, and `check_applicable`, which it may override;
 - `spirit_kernel`, the calibration step of `SPIRiT` that a hand-built `SPIRiTConsistency` model needs;
 - the scaling interface: `get_scale`, the one function a custom `Scaling` implements;
 - the preprocessing interface, one method-first form of an exported function per supertype:

@@ -282,12 +282,23 @@ NoFidelity
 
 ## Method Extension Interface
 
-A custom reconstruction method subtypes `IterativeMethod` or `DirectMethod` and may
-override one interface hook:
+A custom reconstruction method subtypes `IterativeMethod` or `DirectMethod` and implements two
+hooks:
 
-- `check_applicable(method, acq_data)`: Validates that the method is compatible with the acquisition data.
+- `lower(method, acq_data)` (required): returns one of Ristretto's own methods, which
+  `reconstruct` then runs. A method that does not lower to one gets an `ArgumentError` from
+  `reconstruct`.
+- `check_applicable(method, acq_data)` (optional): throws when the method cannot reconstruct the
+  acquisition. `reconstruct` calls it before lowering a new method, and again on the method
+  `lower` returns.
 
-`lower`, which rewrites a method into the one that executes it, is not part of the public API.
+```@docs
+Ristretto.ReconstructionMethod
+Ristretto.IterativeMethod
+Ristretto.DirectMethod
+Ristretto.lower
+Ristretto.check_applicable
+```
 
 ## Signal-Model Extension Interface
 

@@ -137,7 +137,7 @@ public DensityCompensation, CoilCompression, SensitivityEstimation, GradientDela
 public get_operator, materialize, materialize_with_auxiliaries, materialize_all
 public get_affected_dims, scale_regularization, bind_dimensions, calculate
 public default_spatial_dims, resolve_spatial_dims, check_spatial_dims
-public check_applicable
+public lower, check_applicable
 public spirit_kernel
 public get_encoding_operator, get_fourier_operator, get_sensitivity_map_operator, get_subsampling_operator
 public get_subsampled_fourier_operator, model_encoding_operator

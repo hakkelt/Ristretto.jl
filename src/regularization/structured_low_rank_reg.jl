@@ -192,6 +192,7 @@ struct StructuredLowRank{T, N, W} <: Regularization
         @argcheck (weights === nothing || structure === :c) "`weights` (ALOHA) applies to structure = :c only, got :$structure"
         _check_slr_weights(weights, length(window))
         bd = batch_dims === nothing ? nothing : Tuple(batch_dims)
+        bd === nothing || @argcheck all(d -> d isa Symbol, bd) "batch_dims must name dimensions with Symbols, got $(repr(batch_dims))"
         T = λ === nothing ? Float64 : typeof(λ)
         w = NTuple{length(window), Int}(window)
         center = kspace_center === nothing ? nothing : NTuple{length(window), Int}(kspace_center)
