@@ -553,6 +553,7 @@ results = map((1.0e-2, Ristretto.DEFAULT_NFFT_RELTOL, 1.0e-4)) do reltol
     (reltol = reltol, ms = round(best_ms, digits = 2), rel_err = round(rel_err, sigdigits = 2))
 end
 
+println("timed on ", Sys.cpu_info()[1].model, " with ", Threads.nthreads(), " threads")
 println(rpad("reltol", 12), rpad("minimum time (ms)", 20), "rel. error vs. reltol = 1e-5")
 for r in results
     println(rpad(r.reltol, 12), rpad(r.ms, 20), r.rel_err)
@@ -607,7 +608,3 @@ end
 #   [gridding and density estimation](https://web.stanford.edu/class/ee369c/Lectures/L4_Gridding_and_Density.pdf) and
 #   [gridding kernel design](https://web.stanford.edu/class/ee369c/Lectures/L5_Gridding_Kernel.pdf) — the NFFT and the density
 #   compensation of sections 3–4, and the accuracy trade-off of section 7.
-
-# ## Environment
-
-print_versions()

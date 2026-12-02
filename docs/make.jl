@@ -85,7 +85,7 @@ end
 
 # What every executed page depends on besides its own script: the package and the vendored
 # dependencies, the version of every resolved package, this file (it shapes the page), the helper
-# module, the Julia version and the thread count (the timings print it). One hash per input, so a
+# module, the Julia version and the thread count (the timings depend on it). One hash per input, so a
 # page that is executed again can say which inputs changed. The manifest itself is not hashed: the
 # documentation build rewrites it, and its versions are already listed one package at a time.
 function common_inputs()

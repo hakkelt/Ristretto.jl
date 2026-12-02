@@ -632,7 +632,3 @@ println("ZeroFPR NRMSE: ", round(nrmse(x_zerofpr), digits = 4))
 #   Foundations and Trends in Optimization 2014 — proximal operators, their calculus and a catalog
 #   of closed forms, for §5 and §8.
 # - L. Vandenberghe's ECE236C slides on [the proximal mapping](https://www.seas.ucla.edu/~vandenbe/236C/lectures/proxop.pdf).
-
-# ## Environment
-
-print_versions()

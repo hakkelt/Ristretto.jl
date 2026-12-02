@@ -314,7 +314,3 @@ println("𝒜 x == 𝒫(ℱ(𝒮 x)): ", isapprox(unname(y), unname(𝒫 * (ℱ 
 #   and what a phase encode is (§3).
 # - [Parallel imaging](https://mriquestions.com/what-is-pi.html) — what the sensitivity maps of
 #   §2 are for.
-
-# ## Environment
-
-print_versions()

@@ -888,12 +888,12 @@ end
 # which is a claim about R = 6–10, and not something this tutorial measured.
 #
 # **The caveat: a two-knob model needs a two-knob search, and `L+S` is the cautionary tale.**
-# An earlier version of this tutorial tied its two weights at a fixed ratio and swept them as one
-# parameter, which is the obvious way to keep the sweep affordable. It was wrong in a way that
-# flattered the method rather than penalizing it: at the λ_L the model wants, the tied λ_S is
-# large enough to soft-threshold `S` to *exactly zero*, so the row labelled "L+S" was a plain
-# `LowRank` reconstruction with an extra variable that never left the origin — and it duly scored
-# within a thousandth of the `LowRank` row, which should have been the clue.
+# Tying the two weights at a fixed ratio and sweeping them as one parameter is the obvious way to
+# keep the sweep affordable, and it is wrong in a way that flatters the method rather than
+# penalizing it: at the λ_L the model wants, the tied λ_S is large enough to soft-threshold `S` to
+# *exactly zero*, so an "L+S" row found that way is a plain `LowRank` reconstruction with an extra
+# variable that never leaves the origin — and it scores within a thousandth of the `LowRank` row,
+# which is the clue.
 #
 # Swept properly (λ_L and λ_S independently, off to one side), the best pair leaves `S` non-zero
 # on a few per cent of the voxels and `L` holding ~99.7% of the energy — a decomposition that is
@@ -920,7 +920,3 @@ end
 #   trajectories suit dynamic imaging, and what they cost.
 # - [Compressed sensing](https://mriquestions.com/compressed-sensing.html) — the reconstruction
 #   side of the same bargain.
-
-# ## Environment
-
-print_versions()

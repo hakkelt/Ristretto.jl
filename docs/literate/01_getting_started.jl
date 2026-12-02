@@ -147,7 +147,3 @@ side_by_side(x_true, x_direct, x_cs; titles = ("Ground truth", "Direct", "CS"), 
 #   and sensitivity maps at all.
 # - [Compressed sensing](https://mriquestions.com/compressed-sensing.html) — why undersampled data
 #   needs a regularizer.
-
-# ## Environment
-
-print_versions()

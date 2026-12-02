@@ -19,10 +19,8 @@ using MIRTjim: jim, jim!
 import Plots
 using Plots: Plot, @animate, gif
 using LinearAlgebra: norm
-using Pkg: Pkg
-using InteractiveUtils: versioninfo
 
-export nrmse, side_by_side, difference_image, grid_layout, print_versions, kaxes, animate_slices,
+export nrmse, side_by_side, difference_image, grid_layout, kaxes, animate_slices,
     animate_frames
 
 # --------------------------------------------------------------------------------------------
@@ -209,35 +207,6 @@ function difference_image(x̂, x; title = "Error", scale = 1, kwargs...)
     d = scale .* abs.(x̂ .- x)
     displayed_title = scale == 1 ? title : "$title (×$scale)"
     return jim(d; title = displayed_title, kwargs...)
-end
-
-# --------------------------------------------------------------------------------------------
-# 4. Version cell: the last cell of every notebook, so an exported HTML page records exactly
-#    what produced it. Read from the active manifest via `Pkg.dependencies()` rather than
-#    hardcoded, so it can't go stale the way a copy-pasted version string would.
-
-# The forks Ristretto vendors under `deps/` and includes as submodules. They have no manifest entry
-# of their own: their code is the code of the Ristretto version printed.
-const VENDORED = (
-    "OperatorCore", "AbstractOperators", "NFFT", "ProximalOperators", "ProximalAlgorithms",
-    "StructuredOptimization",
-)
-
-"""
-    print_versions()
-
-Print `versioninfo()` and `Ristretto`'s version, tagged `(dev)` when it is resolved to a local
-path rather than a registry release, followed by the forks it vendors (`VENDORED`), whose code is
-part of that version. Intended as the final cell of every notebook.
-"""
-function print_versions()
-    versioninfo()
-    println()
-    info = only(i for i in values(Pkg.dependencies()) if i.name == "Ristretto")
-    tag = info.is_tracking_path ? " (dev)" : ""
-    println(rpad("Ristretto", 26), something(info.version, "unversioned"), tag)
-    println("  vendored: ", join(VENDORED, ", "))
-    return nothing
 end
 
 end # module

@@ -664,7 +664,3 @@ side_by_side(
 # - M. S. Hansen, P. Kellman, [*Image reconstruction: an overview for clinicians*](https://pmc.ncbi.nlm.nih.gov/articles/PMC4276738/),
 #   J. Magn. Reson. Imaging 2015 — noise prewhitening, coil combination and SNR units, the
 #   preprocessing chain of §3, in the order a scanner applies it.
-
-# ## Environment
-
-print_versions()

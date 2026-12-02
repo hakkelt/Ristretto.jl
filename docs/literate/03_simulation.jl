@@ -590,7 +590,3 @@ println(typeof(rec_unequal), " ", size(rec_unequal))
 #   behind §7's `snr` keyword, and why the background-region recipe needs a correction factor.
 # - [Parallel imaging: noise](https://mriquestions.com/noise-in-pi.html) — where the g-factor comes
 #   from once these patterns are reconstructed.
-
-# ## Environment
-
-print_versions()

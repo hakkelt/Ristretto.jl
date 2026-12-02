@@ -397,7 +397,3 @@ end
 #
 # - Stanford EE369C lecture notes on [low-rank methods](https://web.stanford.edu/class/ee369c/Lectures/L18_Low_Rank.pdf) — the
 #   Casorati matrix and why dynamic series are low rank.
-
-# ## Environment
-
-print_versions()

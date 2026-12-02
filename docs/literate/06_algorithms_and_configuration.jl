@@ -569,6 +569,7 @@ println("stage 2 NRMSE ", round(nrmse1(x_stage2), digits = 4))
 # $\mathcal{A}^*y$, so the warm start is on the image's scale in every case. The cell below times
 # the estimate.
 
+println("timed on ", Sys.cpu_info()[1].model, " with ", Threads.nthreads(), " threads")
 𝒜 = get_encoding_operator(data)
 estimate_opnorm(𝒜)                                                       # warm up
 t_estimate = minimum(@elapsed(estimate_opnorm(𝒜)) for _ in 1:5)
@@ -990,7 +991,3 @@ end
 #   [FISTA](https://www.seas.ucla.edu/~vandenbe/236C/lectures/fista.pdf), [Douglas–Rachford splitting and ADMM](https://www.seas.ucla.edu/~vandenbe/236C/lectures/dr.pdf),
 #   [primal-dual methods](https://www.seas.ucla.edu/~vandenbe/236C/lectures/pdprox.pdf), [conjugate gradients](https://www.seas.ucla.edu/~vandenbe/236C/lectures/cg.pdf) and
 #   [quasi-Newton methods](https://www.seas.ucla.edu/~vandenbe/236C/lectures/qnewton.pdf) — the solvers of §2, one deck each.
-
-# ## Environment
-
-print_versions()

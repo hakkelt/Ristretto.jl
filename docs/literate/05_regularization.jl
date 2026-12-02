@@ -875,7 +875,3 @@ jim(sweep...; layout = grid_layout(length(sweep)), size = (1000, 660))
 #   a hands-on exercise on undersampled k-space, workshop slides with code, and the two papers
 #   (*Sparse MRI*, *Compressed Sensing MRI*) that introduced the ℓ₁-wavelet and TV formulation
 #   used here.
-
-# ## Environment
-
-print_versions()
