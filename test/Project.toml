@@ -37,7 +37,7 @@ Wavelets = "29a6e085-ba6d-5f35-a997-948ac2efa89a"
 [compat]
 Aqua = "0.8"
 CodeComplexity = "0.2"
-Contourlets = "0.2"
+Contourlets = "0.2.1"
 DICOM = "0.11"
 Dates = "1"
 ExplicitImports = "1.15"
@@ -64,9 +64,6 @@ Wavelets = "0.10"
 julia = "1"
 
 # Wavelets 0.10.2 caps KernelAbstractions at 0.9, which NFFT's FFTL dependency rules out next to
-# a GPU backend; its master branch allows 0.10 and keeps the device wavelet transform. Contourlets
-# 0.2.0 has the same cap, and its CT workspace rejects a slice of an image stack; the branch has
-# both fixes (hakkelt/Contourlets.jl#13, #14).
+# a GPU backend; its master branch allows 0.10 and keeps the device wavelet transform.
 [sources]
-Contourlets = {url = "https://github.com/hakkelt/Contourlets.jl", rev = "fix/scratch-arena-views"}
 Wavelets = {url = "https://github.com/JuliaDSP/Wavelets.jl", rev = "master"}
