@@ -6,6 +6,7 @@ using SHA: SHA
 using Ristretto
 using Ristretto.ProximalAlgorithms
 using Ristretto.ProximalOperators
+using Ristretto.MultiscaleTransformOperators
 
 # The extension surface is `public` but not exported (see NAMING.md §6), so bring the names
 # documented here into scope for the `@docs` and `@ref` blocks that reference them unqualified.
@@ -214,7 +215,7 @@ end
 const TUTORIAL_PAGES = build_tutorials()
 
 makedocs(;
-    modules = [Ristretto, ProximalAlgorithms, ProximalOperators],
+    modules = [Ristretto, ProximalAlgorithms, ProximalOperators, MultiscaleTransformOperators],
     authors = "Tamás Hakkel <hakkelt@gmail.com>",
     sitename = "Ristretto.jl",
     format = Documenter.HTML(

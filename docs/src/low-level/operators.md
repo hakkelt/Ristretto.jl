@@ -116,6 +116,17 @@ The pattern takes any of these forms:
 
 `get_subsampled_fourier_operator` builds the product `𝒫 * ℱ` in one call.
 
+## Multiscale Transform Operators
+
+[`L1MSTransform`](@ref) is built on `MSTransformOp` from the `MultiscaleTransformOperators`
+package of the AbstractOperators ecosystem, which turns any transform of the
+AbstractMultiscaleTransforms interface into a linear operator: its product is the analysis, its
+adjoint the synthesis.
+
+```@docs
+Ristretto.MultiscaleTransformOperators.MSTransformOp
+```
+
 ## See Also
 
 - [AcquisitionInfo](../high-level/acquisition_info.md) - High-level configuration

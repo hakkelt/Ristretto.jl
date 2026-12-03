@@ -1,6 +1,7 @@
 [deps]
 Aqua = "4c88cf16-eb10-579e-8560-4a9242c79595"
 CodeComplexity = "6a833b0f-2137-4092-987b-66bce4e6b438"
+Contourlets = "4d443f37-8914-48d3-9d0d-9e555eaf7273"
 DICOM = "a26e6606-dd52-5f6a-a97f-4f611373d757"
 Dates = "ade2ca70-3891-5945-98fb-dc099432e06a"
 ExplicitImports = "7d51a73a-1435-4ff3-83d9-f097790105c7"
@@ -24,15 +25,19 @@ Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 Ristretto = "5999b5f3-4ffc-4695-817d-461c6e99e3c0"
 SHA = "ea8e919c-243c-51af-8825-aaa63cd721ce"
 Serialization = "9e88b42a-f829-5b0c-bbe9-9e923198166b"
+Shearlets = "b326e8a5-2ab3-4089-8926-a9e1d7c4b91b"
 Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
+Surfacelets = "95825f30-efdc-42b9-a966-c8a9be6f2254"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 TestItemRunner = "f8b46487-2199-4994-9208-9a1283c18c0a"
 TestItems = "1c621080-faea-4a02-84b6-bbd5e436b8fe"
 Wavelets = "29a6e085-ba6d-5f35-a997-948ac2efa89a"
 
+
 [compat]
 Aqua = "0.8"
 CodeComplexity = "0.2"
+Contourlets = "0.2"
 DICOM = "0.11"
 Dates = "1"
 ExplicitImports = "1.15"
@@ -51,12 +56,17 @@ Printf = "1"
 Random = "1"
 SHA = "0.7, 1"
 Serialization = "1"
+Shearlets = "0.1"
 Statistics = "1"
+Surfacelets = "0.1"
 Test = "1"
 Wavelets = "0.10"
 julia = "1"
 
 # Wavelets 0.10.2 caps KernelAbstractions at 0.9, which NFFT's FFTL dependency rules out next to
-# a GPU backend; its master branch allows 0.10 and keeps the device wavelet transform.
+# a GPU backend; its master branch allows 0.10 and keeps the device wavelet transform. Contourlets
+# 0.2.0 has the same cap, and its CT workspace rejects a slice of an image stack; the branch has
+# both fixes (hakkelt/Contourlets.jl#13, #14).
 [sources]
+Contourlets = {url = "https://github.com/hakkelt/Contourlets.jl", rev = "fix/scratch-arena-views"}
 Wavelets = {url = "https://github.com/JuliaDSP/Wavelets.jl", rev = "master"}

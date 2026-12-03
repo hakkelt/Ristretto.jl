@@ -32,7 +32,7 @@ name is `L1TemporalFourier` (matching BART's "l1-Fourier") and why the identity-
 
 The rule is satisfied when the *penalty* is legible, by whatever means:
 
-- by an explicit norm prefix — `L1Image`, `L2Image`, `L1Wavelet`,
+- by an explicit norm prefix — `L1Image`, `L2Image`, `L1Wavelet`, `L1MSTransform`,
   `L1TemporalFourier`, `L0Image`, `L0Wavelet`;
 - by a penalty name that is itself standard — `TotalVariation`, `TotalGeneralizedVariation`,
   `JointSparsity`, `LowRank`, `LocallyLowRank`, `MultiScaleLowRank`, `StructuredLowRank`,
@@ -97,6 +97,9 @@ single type (`TV` cannot stand for both `TotalVariation` and `TemporalTotalVaria
 them explicitly.
 
 **Rule 3.2** — A term that takes `dims` supports both the 2D and the 3D case. `PlugAndPlay` takes `dims` for the dimensions its denoiser sees together.
+`L1MSTransform` supports whichever case its transform takes; its `dims = nothing` stands for the
+transform's own number of dimensions when the transform has only one (`transform_ndims`), and for
+the acquisition's otherwise.
 
 **Rule 3.3** — A dimension selected at runtime (a time axis, a coil axis) is a field, never a type
 suffix: `time_dim`, `coil_dim`, `group_dim`. `TemporalTotalVariation` needs no suffix because the temporal axis is
@@ -178,7 +181,7 @@ subtype, or implement.
 - the regularizer interface: `get_operator`, `materialize`, `materialize_with_auxiliaries`,
   `materialize_all`, `get_affected_dims`, `scale_regularization`, `bind_dimensions`, `calculate`, and
   the `dims` protocol of a spatial regularizer: `default_spatial_dims`, `resolve_spatial_dims`,
-  `check_spatial_dims`;
+  `check_spatial_dims`, and `transform_ndims` for the transform of `L1MSTransform`;
 - the method interface a new method implements: `lower`, which turns it into one of the package's
   own methods, and `check_applicable`, which it may override;
 - `spirit_kernel`, the calibration step of `SPIRiT` that a hand-built `SPIRiTConsistency` model needs;
@@ -219,6 +222,9 @@ only the individual names a non-expert must type:
 export NamedDimsArray, dimnames, unname   # build the input array
 export WT, wavelet                        # L1Wavelet(λ; wavelet = WT.db4)
 ```
+
+The transforms `L1MSTransform` takes are not reexported: Ristretto depends only on their interface,
+AbstractMultiscaleTransforms, and the user loads the package that defines the transform.
 
 **Rule 6.5 — Avoid names that collide on `using`.** A short generic noun in the exported set is a
 liability for exactly the beginners the set targets: `Config` breaks any script that also defines

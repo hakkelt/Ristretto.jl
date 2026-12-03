@@ -9,6 +9,7 @@ projects = ["benchmark", "docs", "examples", "test"]
 [deps]
 ADTypes = "47edcb42-4c32-4615-8424-f2b9edc5f35b"
 AbstractFFTs = "621f4979-c628-5d54-868e-fcf4e3e8185c"
+AbstractMultiscaleTransforms = "bb7a9938-a16c-4a85-ac5b-efa2b8f5fd01"
 Adapt = "79e6a3ab-5dfb-504d-930d-738a2a938a0e"
 ArgCheck = "dce04be8-c92d-5529-be00-80e4d2c0e197"
 Combinatorics = "861a8166-3701-5b0c-9a16-15d98fcdc6aa"
@@ -40,6 +41,7 @@ Wavelets = "29a6e085-ba6d-5f35-a997-948ac2efa89a"
 
 [weakdeps]
 CUDA = "052768ef-5323-5732-b1bb-66c8b64840ba"
+Contourlets = "4d443f37-8914-48d3-9d0d-9e555eaf7273"
 DICOM = "a26e6606-dd52-5f6a-a97f-4f611373d757"
 FileIO = "5789e2e9-d7fb-5bc7-8068-2c6fae9b9549"
 GPUArrays = "0c68f7d7-f131-5f86-a1c3-88cf8149b2d7"
@@ -49,23 +51,30 @@ MKL = "33e6dc65-8f57-5167-99aa-e5a354878fb2"
 MRIBase = "f7771a9a-6e57-4e71-863b-6e4b6a2f17df"
 MRIFiles = "5a6f062f-bf45-497d-b654-ad17aae2a530"
 NIfTI = "a3a9e032-41b5-5fc4-967a-a6b7a19844d3"
+Shearlets = "b326e8a5-2ab3-4089-8926-a9e1d7c4b91b"
+Surfacelets = "95825f30-efdc-42b9-a966-c8a9be6f2254"
 
 [extensions]
 RistrettoCUDAExt = ["CUDA", "GPUArrays"]
+RistrettoContourletsExt = "Contourlets"
 RistrettoDICOMExt = ["DICOM", "FileIO"]
 RistrettoGPUExt = ["GPUArrays", "KernelAbstractions"]
 RistrettoMKLExt = "MKL"
 RistrettoMRIBaseExt = "MRIBase"
 RistrettoMRIFilesExt = ["FileIO", "HDF5", "MRIBase", "MRIFiles"]
 RistrettoNIfTIExt = ["FileIO", "NIfTI"]
+RistrettoShearletsExt = "Shearlets"
+RistrettoSurfaceletsExt = "Surfacelets"
 
 [compat]
 ADTypes = "1.5"
 AbstractFFTs = "1.5"
+AbstractMultiscaleTransforms = "0.1"
 Adapt = "4"
 ArgCheck = "2.5"
 CUDA = "5, 6"
 Combinatorics = "1"
+Contourlets = "0.2"
 DICOM = "0.11"
 DSP = "0.5 - 0.8"
 DifferentiationInterface = "0.6"
@@ -93,11 +102,13 @@ ProximalCore = "0.2"
 Random = "1"
 RecursiveArrayTools = "2, 3, 4"
 Reexport = "1"
+Shearlets = "0.1"
 SparseArrays = "1"
 SpecialFunctions = "0.8, 0.10, 1, 2"
 StaticArrays = "1.4"
 Statistics = "1"
 StatsBase = "0.34"
+Surfacelets = "0.1"
 TSVD = "0.3 - 0.4"
 Wavelets = "0.10"
 julia = "1.11"
