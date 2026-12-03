@@ -509,7 +509,7 @@ pr = "hakkelt/AbstractOperators.jl#64"
 [[AbstractOperators.stack]]
 branch = "feat/multiscale-transform-operators"
 parent = "feat/fftl-transforms"
-pr = ""
+pr = "hakkelt/AbstractOperators.jl#69"
 
 [ProximalOperators]
 fork = "https://github.com/hakkelt/ProximalOperators.jl.git"
