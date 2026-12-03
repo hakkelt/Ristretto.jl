@@ -112,3 +112,12 @@ NFFTOp
 ```@docs
 WaveletOp
 ```
+
+## Multiscale transforms
+
+!!! note
+    Add package `MultiscaleTransformOperators` to access the following operator.
+
+```@docs
+MSTransformOp
+```
