@@ -1,17 +1,19 @@
 # Moving an acquisition between host and device storage with `Adapt.adapt`.
 #
-# The k-space, the sensitivity maps and the density compensation move to the target storage;
+# The k-space, the sensitivity maps, the density compensation and the samples of the extra profile
+# groups move to the target storage;
 # the subsampling pattern and the trajectory stay on the host, because the operators built from
 # them (`GetIndex`, the NFFT plan) take host indices and a host trajectory on every storage, and
 # move to the device what they apply there.
 
-Adapt.adapt_structure(to, p::PartitionedKSpace) =
-    PartitionedKSpace(map(part -> _adapt_any(to, part), p.parts), p.ragged_dim, p.dimnames)
+Adapt.adapt_structure(to, p::PartitionedArray) =
+    PartitionedArray(map(part -> _adapt_any(to, part), p.parts), p.ragged_dim, p.dimnames)
 
 Adapt.adapt_structure(to, info::CartesianAcquisitionInfo) = CartesianAcquisitionInfo(
     info;
     kspace_data = _adapt_any(to, info.kspace_data),
     sensitivity_maps = _adapt_any(to, info.sensitivity_maps),
+    extra_profiles = _adapt_extra_profiles(to, info.extra_profiles),
 )
 
 Adapt.adapt_structure(to, info::NonCartesianAcquisitionInfo) = NonCartesianAcquisitionInfo(
@@ -19,7 +21,10 @@ Adapt.adapt_structure(to, info::NonCartesianAcquisitionInfo) = NonCartesianAcqui
     kspace_data = _adapt_any(to, info.kspace_data),
     sensitivity_maps = _adapt_any(to, info.sensitivity_maps),
     dcf = _adapt_any(to, info.dcf),
+    extra_profiles = _adapt_extra_profiles(to, info.extra_profiles),
 )
+
+_adapt_extra_profiles(to, groups) = ProfileGroup[_with_samples(g, _adapt_any(to, g.samples)) for g in groups]
 
 # The array wrappers whose storage is their parent's.
 const _ArrayWrapper = Union{NamedDimsArray, SubArray, Base.ReshapedArray, Base.ReinterpretArray}
@@ -31,7 +36,7 @@ Whether `x` is held in device (GPU) memory. Wrappers (`NamedDimsArray`, views, r
 looked through. `false` for everything the GPU extension does not claim, including `nothing`.
 """
 _is_device(x) = false
-_is_device(x::Union{_ArrayWrapper, PartitionedKSpace}) = _is_device(_storage_template(x))
+_is_device(x::Union{_ArrayWrapper, PartitionedArray}) = _is_device(_storage_template(x))
 _is_device(info::AcquisitionInfo) = _is_device(info.kspace_data)
 
 """
@@ -40,9 +45,8 @@ _is_device(info::AcquisitionInfo) = _is_device(info.kspace_data)
 Hand the device FFT plans inside `op` back to their library's plan cache, so the next operator of
 the same shape is planned from it. `op` must not be applied afterwards. `storage` is the array
 `op` was built for (see [`_storage_template`](@ref)); nothing happens unless a device backend's
-extension adds a method for its array type: CUDA's plans otherwise return to the cache only when
-the garbage collector finalizes them, and until then every reconstruction plans its FFTs anew,
-2.2 ms per 128×128 plan against 5 µs from the cache (Quadro RTX 6000).
+extension adds a method for its array type. Without it, CUDA's plans return to the cache only when
+the garbage collector finalizes them, and every reconstruction until then plans its FFTs anew.
 """
 _release_device_plans!(op, storage) = nothing
 
@@ -50,11 +54,11 @@ _release_device_plans!(op, storage) = nothing
     _storage_template(x)
 
 The unwrapped array whose storage `x` lives in, for `similar` and `adapt`: the parent of a
-`NamedDimsArray`, the first part of a `PartitionedKSpace`.
+`NamedDimsArray`, the first part of a `PartitionedArray`.
 """
 _storage_template(x::AbstractArray) = x
 _storage_template(x::_ArrayWrapper) = _storage_template(parent(x))
-_storage_template(x::PartitionedKSpace) = _storage_template(first(x.parts))
+_storage_template(x::PartitionedArray) = _storage_template(first(x.parts))
 _storage_template(info::AcquisitionInfo) = _storage_template(info.kspace_data)
 
 # `x` on the host: itself if it is there already, a host copy otherwise.

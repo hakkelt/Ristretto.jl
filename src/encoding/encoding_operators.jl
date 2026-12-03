@@ -1,144 +1,64 @@
 """
-Main encoding operators for MRI reconstruction.
+    get_encoding_operator(info::AcquisitionInfo; threaded = true)
+    get_encoding_operator(info::NonCartesianAcquisitionInfo; threaded = true, reltol = DEFAULT_NFFT_RELTOL)
+    get_encoding_operator(ksp; is3D, sensitivity_maps = nothing, image_size = nothing, subsampling = nothing, threaded = true)
+    get_encoding_operator(ksp::NamedDimsArray; sensitivity_maps = nothing, image_size = nothing, subsampling = nothing, threaded = true)
 
-This module provides the primary interface for creating MRI encoding operators
-that model the complete data acquisition process, including Fourier transforms,
-sensitivity map encoding, and subsampling patterns.
+Build the encoding operator `𝒜` of an acquisition: the Fourier operator (subsampled when the
+acquisition has a subsampling pattern) composed with the sensitivity map operator, `𝒜 = ℱ 𝒮`, or
+`ℱ` alone when there are no sensitivity maps.
+
+The k-space methods build a Cartesian acquisition from their arguments; `is3D` is required for a
+plain array and inferred from `:kz` for a `NamedDimsArray`. Named k-space gives a named operator
+(a `NamedDimsOp`).
+
+# Keywords
+- `threaded = true`: thread the construction and application of the operator.
+- `reltol = DEFAULT_NFFT_RELTOL`: non-Cartesian only, the relative accuracy of the NFFT (see
+  [`get_fourier_operator`](@ref)).
+
+Throws an `ArgumentError` when `info` holds no k-space data.
 """
-
-"""
-	get_encoding_operator(info::AcquisitionInfo; threaded::Bool=true, fast_planning::Bool=false)
-    get_encoding_operator(ksp, is3D::Bool; sensitivity_maps=nothing, image_size=nothing, subsampling=nothing, threaded=true, fast_planning=false)
-    get_encoding_operator(ksp::NamedDimsArray; sensitivity_maps=nothing, image_size=nothing, subsampling=nothing, threaded=true, fast_planning=false)
-
-Create the main MRI encoding operator for data acquisition modeling.
-
-# Arguments for AcquisitionInfo method
-- `info::AcquisitionInfo`: Contains k-space data, sensitivity maps, image size, subsampling pattern, and other acquisition parameters.
-
-# Arguments for raw k-space method
-- `ksp`: K-space data array
-- `is3D::Bool`: Whether the acquisition is 3D
-- `sensitivity_maps`: Coil sensitivity maps (optional)
-- `image_size`: Image size tuple (optional)
-- `subsampling`: Subsampling pattern (optional)
-
-# Arguments for NamedDimsArray method
-- `ksp::NamedDimsArray`: K-space data with named dimensions
-- `sensitivity_maps`: Coil sensitivity maps (optional, can be NamedDimsArray)
-- `image_size`: Image size tuple (optional, Tuple{Int,Int} or Tuple{Int,Int,Int})
-- `subsampling`: Subsampling pattern (optional, 2D or 3D pattern)
-
-# Common keyword arguments
-- `threaded::Bool=true`: Whether to use multi-threading for operator construction and FFTs.
-- `fast_planning::Bool=false`: Whether to use fast FFTW planning (reduces setup time, may affect performance).
-- `m`, `sigma`, `precompute`: Non-Cartesian only. NFFT gridding operating point, forwarded to
-  `get_fourier_operator`/`NFFTOp`; `nothing` (the default) substitutes Ristretto's own defaults
-  (`DEFAULT_NFFT_M`, `DEFAULT_NFFT_SIGMA`, `DEFAULT_NFFT_PRECOMPUTE`),
-  which are faster than NFFT.jl's at an accuracy that is still far below the noise floor. See
-  "Non-Cartesian accuracy / speed trade-off" in `docs/src/high-level/performance.md`.
-
-# Returns
-- Encoding operator modeling the full MRI acquisition process, including Fourier transform, sensitivity map encoding, and subsampling (if present).
-
-# Details
-This function constructs the composite encoding operator E that models the MRI data acquisition pipeline:
-1. Applies sensitivity map encoding (if provided)
-2. Applies Fourier transform (subsampled if a subsampling pattern is present)
-3. Returns the composed operator E = F * S or E = F
-
-If no sensitivity maps are provided, only the Fourier/subsampled Fourier operator is returned.
-"""
-function get_encoding_operator(info::CartesianAcquisitionInfo; threaded::Bool = true, fast_planning::Bool = false)
+function get_encoding_operator(info::CartesianAcquisitionInfo; threaded::Bool = true)
     @argcheck !isnothing(info.kspace_data) "The provided CartesianAcquisitionInfo does not contain k-space data, which is required to build the encoding operator."
-    fused = _coil_fused_encoding_operator(info; threaded, fast_planning)
+    fused = _coil_fused_encoding_operator(info; threaded)
     isnothing(fused) || return fused
     has_subs = !isnothing(info.subsampling)
-    ℱ = has_subs ? get_subsampled_fourier_operator(info; threaded, fast_planning) : get_fourier_operator(info; threaded, fast_planning)
+    ℱ = has_subs ? get_subsampled_fourier_operator(info; threaded) : get_fourier_operator(info; threaded)
     return _compose_with_sensitivity(ℱ, info; threaded)
 end
 
 """
-	COIL_FUSED_MAX_VOXELS
+    COIL_FUSED_MAX_VOXELS
 
 Largest image, in voxels per frame, for which the Cartesian encoding operator is built coil-fused
-(see `_coil_fused_encoding_operator`).
-
-The fused form wins by keeping one coil's working set in a worker's cache, and it parallelises
-over coils only. Past a few MB per coil the first no longer holds, and the second leaves threads
-idle once there are more threads than coils, where the chain's batched FFT uses them all.
-Measured `𝒜ᴴ𝒜`, 8 coils, 8 threads, `ComplexF32`, chain time over fused time: 1.31 at 128²,
-1.07 at 512², 1.32 at 64³, 0.98 at 96³ and 0.85 at 128³ (0.56 at 128³ with 4 coils).
+(see `_coil_fused_encoding_operator`). The fused form parallelizes over coils only and relies on one
+coil's working set fitting in a worker's cache; above this size the generic chain, whose batched FFT
+uses every thread, is as fast or faster.
 """
 const COIL_FUSED_MAX_VOXELS = 2^18
 
 """
-	_coil_fused_encoding_operator(info::CartesianAcquisitionInfo; threaded, fast_planning)
+    _coil_fused_encoding_operator(info::CartesianAcquisitionInfo; threaded)
 
-The Cartesian multicoil encoding operator written as one batch over coils, or `nothing` when
-the acquisition is not of the shape this form covers (in which case the caller builds the
-generic chain).
+The Cartesian multicoil encoding operator `𝒫 ℱ 𝒮` written as one batch over coils of the per-coil
+operator `𝒫 ℱ diag(smaps[…, c])`, applied to the image broadcast over the coil axis; or `nothing`,
+in which case the caller builds the generic chain. Both forms give bit-identical results; the fused
+form opens one parallel region per apply instead of one per stage and keeps each coil's working set
+in one worker's cache, at the cost of one FFT plan per coil.
 
-`𝒫 ℱ 𝒮 ℬ` — broadcast the image over the coil axis, multiply by the maps, transform, sample —
-has a coil axis running through every stage after the broadcast, and no stage mixes coils. The
-same operator can therefore be written the other way round: one per-coil operator
-`𝒫 ℱ diag(smaps[…, c])`, applied to all coils in a single batch loop. The two forms compute the
-same thing to the last bit; what differs is how many parallel regions an apply opens, and how
-much memory traffic it does.
+Returns `nothing` unless the acquisition is on the host, has more than one coil and sensitivity maps
+whose last axis is `:coil` and that every frame shares, has at most `COIL_FUSED_MAX_VOXELS` voxels per
+frame, and `threaded` is set with `Threads.nthreads() > 1`: serially the fused form is no faster.
+Axes after the coil axis in k-space (frames) are batched over by
+`_frame_batched_coil_fused_operator`.
 
-The chain form opens one per stage: with a 128×128 image and 8 coils, a forward apply is a
-broadcast, a `DiagOp`, a 3-D `DFT`, a `SignAlternation` and a batched `GetIndex`, each threading
-(or not) on its own, each reading and writing a full 128×128×8 intermediate. The batch form
-opens one region for the whole chain and keeps each coil's 128×128 working set in one worker's
-cache from the multiply to the sampling.
-
-Measured on the comparison benchmark's 2×-undersampled phantom (128×128, 8 coils, `ComplexF32`),
-AMD EPYC 7352, 8 Julia threads, minimum of 100 applies. The normal operator is the row that
-matters: `SqrNormL2 ∘ 𝒜` takes StructuredOptimization's `:normal_op` route, so a CG iteration
-applies one `𝒜ᴴ𝒜` pass on the image domain rather than a forward and an adjoint. Both forms
-answer `has_optimized_normalop` with `true`, so both get the fused pass and the row below is a
-like-for-like comparison.
-
-| apply           |  chain   | coil-fused |
-|-----------------|----------|------------|
-| forward         |  420.9 µs |  107.6 µs |
-| adjoint         |  407.2 µs |  148.3 µs |
-| `𝒜ᴴ𝒜` (per CG)  |  873.4 µs |  213.2 µs |
-
-All three are bit-identical to the chain's output.
-
-At one thread the fused form is a wash and is not built — 465.1 µs against 452.6 forward,
-710.2 against 688.1 adjoint, 1168.7 against 1141.6 for `𝒜ᴴ𝒜`, i.e. 2-3 % in its favour against
-`ncoils` FFT plans instead of one at build time (1.05 ms against 0.21 ms for this shape). The
-`Threads.nthreads() > 1` condition below is that measurement, not an assumption: with 8 threads
-available but `threaded = false` the fused form is actually the slower of the two (506.2 µs
-forward against the chain's 460.1).
-
-`FIXED_OPERATOR` rather than the default `AUTO`: every per-coil operator here is freshly built
-and therefore used by exactly one batch item, which is the condition that strategy checks for
-and the reason it needs neither the per-item lock nor the per-thread copies the other two
-strategies pay for. `AUTO` picks `LOCKING` for this shape (the copies would exceed its 10 MB
-budget), which measured 243 µs against 187 µs for this one.
-
-The batch loop itself has no headroom left to find: driving the same per-coil operators from a
-bare `Threads.@threads` loop measured 269.9 µs against the batch operator's 287.5 µs, where one
-coil alone is 70.7 µs and all eight serially are 542.5 µs. What caps it at ~2x on 8 threads is
-the per-coil work, not the loop around it.
-
-The cost is one FFT plan per coil instead of one batched plan, paid once when the operator is
-built. `fast_planning` is forwarded unchanged, so a caller that cares keeps its existing control.
-
-Axes after the coil axis in k-space (frames, say) are batched over, one per-frame operator of
-this form each; see [`_frame_batched_coil_fused_operator`](@ref).
-
-Returns `nothing` unless the acquisition is Cartesian, on the host, with sensitivity maps whose last axis is
-`:coil` and that are shared by every frame, more than one coil, at most
-[`COIL_FUSED_MAX_VOXELS`](@ref) voxels per frame, and threading actually available: the fused
-form is not faster serially, and the generic chain stays the only path a single-threaded run
-takes.
+The batch uses `ThreadingStrategy.FIXED_OPERATOR`: each per-coil operator is built fresh and used by
+exactly one batch item, so it needs neither the lock nor the per-thread copies of the other
+strategies.
 """
 function _coil_fused_encoding_operator(
-        info::CartesianAcquisitionInfo; threaded::Bool, fast_planning::Bool
+        info::CartesianAcquisitionInfo; threaded::Bool
     )
     smaps = info.sensitivity_maps
     (threaded && !isnothing(smaps) && Threads.nthreads() > 1) || return nothing
@@ -153,41 +73,21 @@ function _coil_fused_encoding_operator(
     _is_cartesian_storage(ksp) || return nothing
     nsample = _get_sample_dims_count(info)
     _has_dimnames(ksp) && dimnames(ksp)[nsample + 1] !== :coil && return nothing
-    ndims(ksp) == nsample + 1 && return _coil_fused_frame_operator(info; threaded, fast_planning)
-    return _frame_batched_coil_fused_operator(info, nsample; threaded, fast_planning)
+    ndims(ksp) == nsample + 1 && return _coil_fused_frame_operator(info; threaded)
+    return _frame_batched_coil_fused_operator(info, nsample; threaded)
 end
 
 """
-	_frame_batched_coil_fused_operator(info, nsample; threaded, fast_planning)
+    _frame_batched_coil_fused_operator(info, nsample; threaded)
 
-The coil-fused operator of an acquisition with axes after the coil axis (frames of a cine,
-say), one per-frame coil-fused operator per trailing index, batched over them; or `nothing` when
-the frames do not all have the same number of samples.
-
-Each frame's operator runs its coils serially and the batch over frames is the one parallel
-region, so a worker keeps one coil's image-sized working set in cache from the map multiply to
-the sampling, as in the single-frame form. The generic chain instead streams the whole
-`(image, coil, frame)` intermediate through memory once per stage.
-
-Measured on the comparison benchmark's Cartesian cine (128×128, 8 coils, 30 frames,
-4×-undersampled, `ComplexF32`), 8 Julia threads, bit-identical outputs:
-
-| apply           | chain    | frame-batched |
-|-----------------|----------|---------------|
-| forward         |  6.8 ms  |  4.0 ms       |
-| adjoint         |  9.1 ms  |  5.1 ms       |
-| `𝒜ᴴ𝒜` (per CG)  | 16.1 ms  |  8.5 ms       |
-| build           |  4.7 ms  | 19.0 ms       |
-
-The build is the price: one operator per frame and coil, and one FFT plan per frame (the coils
-of a frame share one, as its batch over coils is serial). The table's build had the plans cached.
-Planned from scratch at 4 threads, the frame-batched build takes 11–17 ms with
-`fast_planning` against 8.8 ms for the chain, and its first adjoint 13 ms against 28 ms, so it is
-the faster choice even for a direct reconstruction's single adjoint. `MEASURE` planning
-(`fast_planning = false`) costs about 250 ms for the 30 frames.
+The coil-fused operator of an acquisition with axes after the coil axis (frames of a cine), one
+per-frame coil-fused operator per trailing index, batched over them; or `nothing` when the frames do
+not all have the same number of samples. Each frame's operator runs its coils serially, and the batch
+over frames is the one parallel region. Building it costs one operator per frame and coil and one
+FFT plan per frame.
 """
 function _frame_batched_coil_fused_operator(
-        info::CartesianAcquisitionInfo, nsample::Int; threaded::Bool, fast_planning::Bool
+        info::CartesianAcquisitionInfo, nsample::Int; threaded::Bool
     )
     ksp = info.kspace_data
     frame_dims = Tuple((nsample + 2):ndims(ksp))
@@ -196,7 +96,7 @@ function _frame_batched_coil_fused_operator(
     per_frame = map(zip(frames, _ksp_eachslice(ksp, frame_dims))) do (idx, ksp_frame)
         subsampling = slice_subsampling(info.subsampling, ksp, frame_dims, idx)
         frame_info = CartesianAcquisitionInfo(info; kspace_data = ksp_frame, subsampling)
-        op = _coil_fused_frame_operator(frame_info; threaded = false, fast_planning, coil_maps)
+        op = _coil_fused_frame_operator(frame_info; threaded = false, coil_maps)
         return unname(op)
     end
     codomain = size(first(per_frame), 1)
@@ -215,14 +115,14 @@ function _frame_batched_coil_fused_operator(
 end
 
 """
-	_coil_fused_frame_operator(info; threaded, fast_planning, coil_maps = _coil_maps(info))
+    _coil_fused_frame_operator(info; threaded, coil_maps = _coil_maps(info))
 
 The coil-fused operator of an acquisition whose k-space ends with the coil axis, its batch over
 coils threaded when `threaded` is. `coil_maps` holds one contiguous map per coil, which several
 frames' operators may share, as they only read it.
 """
 function _coil_fused_frame_operator(
-        info::CartesianAcquisitionInfo; threaded::Bool, fast_planning::Bool,
+        info::CartesianAcquisitionInfo; threaded::Bool,
         coil_maps = _coil_maps(info),
     )
     ksp = info.kspace_data
@@ -230,21 +130,17 @@ function _coil_fused_frame_operator(
     nd = length(image_size)
     ncoils = length(coil_maps)
     ksp_one_coil = ksp[ntuple(_ -> Colon(), ndims(ksp) - 1)..., 1]
-    shift_kwargs = (
-        shifted_kspace_dims = info.shifted_kspace_dims,
-        shifted_image_dims = info.shifted_image_dims,
-    )
     # A fresh Fourier operator per coil, never one shared object: each carries its own FFT plan
     # and scratch buffers, which is what makes the batch loop race-free without locking.
     single_coil_fourier() = unname(
         if isnothing(info.subsampling)
             ksp_one_coil isa NamedDimsArray ?
-                get_fourier_operator(ksp_one_coil; shift_kwargs..., threaded = false, fast_planning) :
-                get_fourier_operator(ksp_one_coil, info.is3D; shift_kwargs..., threaded = false, fast_planning)
+                get_fourier_operator(ksp_one_coil; threaded = false) :
+                get_fourier_operator(ksp_one_coil; is3D = info.is3D, threaded = false)
         else
             get_subsampled_fourier_operator(
                 ksp_one_coil, image_size, info.subsampling;
-                shift_kwargs..., threaded = false, fast_planning,
+                threaded = false,
             )
         end
     )
@@ -273,7 +169,7 @@ function _coil_maps(info::CartesianAcquisitionInfo)
     return [copy(selectdim(plain_smaps, nd + 1, c)) for c in axes(plain_smaps, nd + 1)]
 end
 
-# `PartitionedKSpace` and friends do not have one array behind them, so `ksp[…, 1]` is not a
+# `PartitionedArray` and friends do not have one array behind them, so `ksp[…, 1]` is not a
 # single-coil k-space of the same kind and the fused form does not apply.
 _is_cartesian_storage(::AbstractArray) = true
 _is_cartesian_storage(::Any) = false
@@ -281,29 +177,29 @@ _is_cartesian_storage(::Any) = false
 function get_encoding_operator(
         info::NonCartesianAcquisitionInfo;
         threaded::Bool = true,
-        fast_planning::Bool = false,
-        m::Union{Nothing, Integer} = nothing,
-        sigma::Union{Nothing, Real} = nothing,
-        precompute = nothing,
+        reltol::Real = DEFAULT_NFFT_RELTOL,
     )
     @argcheck !isnothing(info.kspace_data) "The provided NonCartesianAcquisitionInfo does not contain k-space data, which is required to build the encoding operator."
-    ℱ = get_fourier_operator(info; threaded, m, sigma, precompute, fast_planning)
+    ℱ = get_fourier_operator(info; threaded, reltol)
     return _compose_with_sensitivity(ℱ, info; threaded)
 end
 
 function _compose_with_sensitivity(ℱ, info::AcquisitionInfo; threaded::Bool)
+    isnothing(info.sensitivity_maps) && return ℱ
+    return ℱ * get_sensitivity_map_operator(info; threaded)
+end
+
+function _sensitivity_map_operator(info::AcquisitionInfo; threaded::Bool)
     smaps = info.sensitivity_maps
     # A named acquisition builds a named Fourier operator, and a plain sensitivity operator cannot
     # be composed with it. Plain maps are given the standard names instead — the layout the
-    # positional branch below assumes anyway. (A Cartesian acquisition already rejects this
-    # combination; a non-Cartesian one, e.g. one `simulate_acquisition` gave named k-space, did
-    # not, and failed here with a storage-type `DomainError`.)
-    if !isnothing(smaps) && !(smaps isa NamedDimsArray) && _has_dimnames(info.kspace_data)
+    # positional branch below assumes anyway. (A Cartesian acquisition rejects this combination
+    # when it is constructed; a non-Cartesian one, e.g. one `simulate_acquisition` gave named
+    # k-space, accepts it.)
+    if !(smaps isa NamedDimsArray) && _has_dimnames(info.kspace_data)
         smaps = NamedDimsArray{_standard_smaps_dimnames(ndims(smaps), info.is3D)}(smaps)
     end
-    return if isnothing(smaps)
-        ℱ
-    elseif smaps isa NamedDimsArray && _has_dimnames(info.kspace_data)
+    return if smaps isa NamedDimsArray && _has_dimnames(info.kspace_data)
         # Named maps only give named batch dimensions when the acquisition itself is named:
         # with unnamed k-space `get_image_dims` answers with integer positions, and building a
         # `NamedTuple` from those is a `TypeError`, not a useful error message. Fall through to
@@ -317,14 +213,11 @@ function _compose_with_sensitivity(ℱ, info::AcquisitionInfo; threaded::Bool)
         batch_dims_size = image_size[(consumed + 1):end]
         batch_dim_names = image_dims[(consumed + 1):end]
         batch_dims = NamedTuple{batch_dim_names}(batch_dims_size)
-        𝒮 = get_sensitivity_map_operator(smaps; batch_dims, threaded)
-        ℱ * 𝒮
+        get_sensitivity_map_operator(smaps; batch_dims, threaded)
     else
         plain_smaps = unname(smaps)
-        batch_dims_start = ndims(plain_smaps) + 1
-        batch_dims = size(ℱ, 2)[batch_dims_start:end]
-        𝒮 = get_sensitivity_map_operator(plain_smaps, info.is3D; batch_dims, threaded)
-        ℱ * 𝒮
+        batch_dims = Tuple(get_image_size(info))[ndims(plain_smaps):end]
+        get_sensitivity_map_operator(plain_smaps; is3D = info.is3D, batch_dims, threaded)
     end
 end
 
@@ -338,26 +231,25 @@ function _standard_smaps_dimnames(nd::Int, is3D::Bool)
 end
 
 function get_encoding_operator(
-        ksp,
-        is3D::Bool;
+        ksp;
+        is3D::Bool,
         sensitivity_maps = nothing,
         image_size = nothing,
         subsampling = nothing,
         threaded::Bool = true,
-        fast_planning::Bool = false,
     )
     info = CartesianAcquisitionInfo(ksp; is3D, sensitivity_maps, image_size, subsampling)
-    return get_encoding_operator(info; threaded, fast_planning)
+    return get_encoding_operator(info; threaded)
 end
 
 function get_encoding_operator(
         ksp::NamedDimsArray;
-        sensitivity_maps::Union{<:NamedDimsArray, Nothing} = nothing,
-        image_size::Union{Tuple{Int, Int}, Tuple{Int, Int, Int}, Nothing} = nothing,
+        sensitivity_maps = nothing,
+        image_size::Union{NTuple{2, Integer}, NTuple{3, Integer}, Nothing} = nothing,
         subsampling = nothing,
         threaded::Bool = true,
-        fast_planning::Bool = false,
     )
+    image_size = isnothing(image_size) ? nothing : map(Int, image_size)
     info = CartesianAcquisitionInfo(ksp; sensitivity_maps, image_size, subsampling)
-    return get_encoding_operator(info; threaded, fast_planning)
+    return get_encoding_operator(info; threaded)
 end

@@ -19,7 +19,7 @@ function check_x₀_components_size(x₀, components, image_size)
     return nothing
 end
 
-# Component initialisation: the first component gets the direct-recon estimate x̂
+# Component initialization: the first component gets the direct-recon estimate x̂
 # (standard L+S/RPCA warm start), the rest start at zero. `x₀` (nothing / Tuple /
 # NamedTuple of per-component arrays) overrides this default per component.
 #

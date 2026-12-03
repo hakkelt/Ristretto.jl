@@ -8,11 +8,10 @@
 # check that the Synapse credentials and the per-set index are in place.
 #
 # Like every CMRxRecon-300 file it carries its auto-calibration lines as flagged profiles
-# mixed in with the imaging lines (540 of the 1185 profiles here). This one survives being
-# assembled without separating them, because its imaging profiles are written last and
-# therefore win the central phase-encoding lines they share. Its sibling
-# `TestSet/P111/t1map` does not — see `t1map_calibration_lines.jl` for what that looks like
-# and why the flag, not the profile order, is what to rely on.
+# mixed in with the imaging lines (540 of the 1185 profiles here), on the central
+# phase-encoding lines the imaging profiles also fill. `AcquisitionInfo` keeps them apart from
+# the image k-space, as `:calibration` extra profiles, and the maps here come from the k-space
+# itself (`calibration = :kspace`); `t1map_calibration_lines.jl` shows why.
 #
 # Needs a Synapse token: `MRITestData.set_synapse_token!(...)` or `SYNAPSE_AUTH_TOKEN`.
 #
@@ -36,12 +35,12 @@ x = reconstruct(acq)
 report("direct, all coils/slices/preps", x)
 save_image("cmrx300_t2map_direct", x)
 
-acq1 = estimate_sensitivities(AcquisitionInfo(first_slab(raw)))
+acq1 = estimate_sensitivities(AcquisitionInfo(first_slab(raw)); calibration = :kspace)
 
 xs = reconstruct(acq1)
 report("SENSE, one slice/prep", xs)
 save_image("cmrx300_t2map_sense", xs)
 
-xcs = reconstruct(acq1, IterativeReconstruction(L1Wavelet2D(1.0f-3); maxit = 30))
+xcs = reconstruct(acq1, IterativeReconstruction(L1Wavelet(1.0f-3); maxit = 30))
 report("CS, wavelet sparsity", xcs)
 save_image("cmrx300_t2map_cs", xcs)

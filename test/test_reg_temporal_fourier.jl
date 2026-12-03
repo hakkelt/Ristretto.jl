@@ -27,23 +27,35 @@ using TestItems
     end
 
     @testset "materialize" begin
-        x = Variable(Float32, 8, 8, 10)
+        x = Variable(randn(Float32, 8, 8, 10))
         reg = L1TemporalFourier(0.1f0; time_dim = 3)
         term = Ristretto.materialize(reg, x; threaded = false)
-        @test term !== nothing
+        @test term isa StructuredOptimization.Term
+        coefficients = get_operator(reg, ~x; threaded = false) * ~x
+        @test term.lambda * term.f(coefficients) ≈ 0.1f0 * sum(abs, coefficients)
     end
 
     @testset "get_affected_dims" begin
-        ksp = randn(ComplexF32, 8, 8, 10)
-        info = AcquisitionInfo(ksp; image_size = (8, 8))
         reg = L1TemporalFourier(0.1f0; time_dim = 3)
-        dims = Ristretto.get_affected_dims(reg, info, 1:3)
+        dims = Ristretto.get_affected_dims(reg, 1:3)
         @test dims == (3,)
 
         # Named image dims must yield Symbols so that task splitting can
         # setdiff them against Symbol batch dims.
         reg_named = L1TemporalFourier(0.1f0; time_dim = :time)
-        dims_named = Ristretto.get_affected_dims(reg_named, info, (:x, :y, :time))
+        dims_named = Ristretto.get_affected_dims(reg_named, (:x, :y, :time))
         @test dims_named == (:time,)
     end
+end
+
+@testitem "L1TemporalFourier operator on a named image with batch dimensions" tags = [:regularization] setup = [RegTestSetup] begin
+    using FFTW: fft
+
+    x = NamedDimsArray{(:x, :y, :time, :echo)}(rand(ComplexF32, 4, 4, 5, 2))
+    op = get_operator(L1TemporalFourier(0.1; time_dim = :time), x; threaded = false)
+    @test op isa Ristretto.NamedDimsOp
+    @test dimnames(op) == ((:x, :y, :frequency, :echo), (:x, :y, :time, :echo))
+    y = op * x
+    @test dimnames(y) == (:x, :y, :frequency, :echo)
+    @test unname(y) ≈ fft(unname(x), 3)
 end

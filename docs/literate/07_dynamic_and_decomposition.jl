@@ -35,9 +35,9 @@ Random.seed!(0);
 # [GeometricMedicalPhantoms.jl](https://github.com/hakkelt/GeometricMedicalPhantoms.jl), driven
 # by that package's physiological signal generators:
 #
-# - `generate_cardiac_signals(duration, fs, hr)` returns the four chamber volumes in millilitres
+# - `generate_cardiac_signals(duration, fs, hr)` returns the four chamber volumes in milliliters
 #   (`lv`, `rv`, `la`, `ra`); the phantom rescales its chambers to follow them.
-# - `generate_respiratory_signal(duration, fs, rr)` returns lung volume in litres; the phantom
+# - `generate_respiratory_signal(duration, fs, rr)` returns lung volume in liters; the phantom
 #   moves the diaphragm and the structures above it accordingly.
 #
 # Sixteen frames spanning one cardiac cycle at 60 bpm, with the respiratory signal sampled over
@@ -112,18 +112,18 @@ jim(
 
 # ### Undersampling and the error metrics
 #
-# Phase encodes are undersampled with a fully sampled centre, the same pattern for every frame.
+# Phase encodes are undersampled with a fully sampled center, the same pattern for every frame.
 
 mask_y = falses(n)
 mask_y[1:4:n] .= true
 mask_y[(n ÷ 2 - 4):(n ÷ 2 + 4)] .= true
 println("acceleration: ", round(n / sum(mask_y), digits = 2), "×")
 
-smaps = NamedDimsArray{(:x, :y, :coil)}(coil_sensitivities(n, n, nc))
+smaps = NamedDimsArray{(:x, :y, :coil)}(coil_sensitivities((n, n), nc))
 acq_dyn = AcquisitionInfo(;
     is3D = false, image_size = (n, n), sensitivity_maps = smaps, subsampling = (:, mask_y)
 )
-data_dyn = simulate_acquisition(series + 0.01f0 * randn(ComplexF32, n, n, nt), acq_dyn; keep_sensitivity_maps = true)
+data_dyn = simulate_acquisition(series + 0.01f0 * randn(ComplexF32, n, n, nt), acq_dyn; inverse_crime_check = false, keep_sensitivity_maps = true)
 println("k-space: ", size(data_dyn.kspace_data), " ", dimnames(data_dyn.kspace_data))
 
 #-
@@ -167,7 +167,7 @@ x_ttv = reconstruct(
 x_spatiotemporal = reconstruct(
     data_dyn,
     IterativeReconstruction(
-        TotalVariation2D(1.0f-3), TemporalTotalVariation(2.0f-2; time_dim = :time);
+        TotalVariation(1.0f-3), TemporalTotalVariation(2.0f-2; time_dim = :time);
         algorithm = ADMM(), maxit = 60
     )
 )
@@ -209,7 +209,7 @@ side_by_side(
 # frames are correlated — and a cine is, since most of the field of view does not move at all.
 #
 # - `LowRank(λ)` — nuclear norm of the whole matrix.
-# - `RankLimit(k)` — a hard rank constraint instead of a penalty.
+# - `LowRank(; max_rank = k)` — a hard rank constraint instead of a penalty.
 # - `LocallyLowRank(λ; block_size)` — nuclear norm per spatial block, for dynamics that vary
 #   across the field of view. A torso cine is exactly that case: the heart moves, the chest wall
 #   barely does.
@@ -262,13 +262,14 @@ report("MultiScaleLowRank, per-scale λ", x_mslr_per_scale)
 #-
 ## `shift = :random` redraws the block grid before every proximal step, which averages out the
 ## block boundaries a fixed grid can leave at large λ. It changes the objective from iteration to
-## iteration, so it must not be combined with a line-search algorithm — hence the explicit
-## `POGM()`, whose step size is fixed by `Lf` (tutorial 06 §7).
+## iteration, so it should not be combined with an algorithm that compares objective values across
+## iterations: the line searches, and the default `POGM`, whose adaptive restart does. Hence the
+## explicit `FISTA()`, whose step size is fixed by `Lf` (tutorial 06 §7).
 x_llr_shift = reconstruct(
     data_dyn,
     IterativeReconstruction(
         LocallyLowRank(5.0f-2; block_size = 8, time_dim = :time, shift = :random);
-        algorithm = POGM(), maxit = 60
+        algorithm = FISTA(), maxit = 60
     )
 )
 report("LocallyLowRank, random", x_llr_shift)
@@ -331,7 +332,7 @@ S = img_ls.sparse
 
 ## Played rather than tiled: the point of the decomposition is what each part does *over time* —
 ## `L` should barely move while `S` carries the beat — and a single frame cannot show that. Each
-## panel keeps its own fixed colour scale across the animation: `S` holds a small fraction of the
+## panel keeps its own fixed color scale across the animation: `S` holds a small fraction of the
 ## energy by construction, so a scale shared with `L` would render it black, and a scale
 ## recomputed per frame would flicker.
 clim_of(x) = (0.0, maximum(abs, unname(x)))
@@ -351,7 +352,7 @@ end
 img_multi = reconstruct(
     data_dyn,
     IterativeReconstruction(
-        Component(:structured, LowRank(5.0f-2; time_dim = :time), TotalVariation2D(5.0f-4)),
+        Component(:structured, LowRank(5.0f-2; time_dim = :time), TotalVariation(5.0f-4)),
         Component(:sparse, L1Image(5.0f-3));
         maxit = 40
     )
@@ -396,7 +397,3 @@ end
 #
 # - Stanford EE369C lecture notes on [low-rank methods](https://web.stanford.edu/class/ee369c/Lectures/L18_Low_Rank.pdf) — the
 #   Casorati matrix and why dynamic series are low rank.
-
-# ## Environment
-
-print_versions()

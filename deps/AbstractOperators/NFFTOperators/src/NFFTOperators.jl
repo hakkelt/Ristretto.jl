@@ -5,11 +5,11 @@ export NFFTOp
 using LinearAlgebra
 using ..AbstractOperators
 using FastBroadcast
-using NestedThreading: with_full_threads, with_restricted_threads
+using NestedThreading: @budgeted_threads, quiesce_foreign_pools
 import LinearAlgebra: mul!
 import Base: size
 import ..NFFT: NFFT
-import NFFTTools: NFFTTools
+import ..NFFTTools: NFFTTools
 import ..AbstractOperators:
     domain_type,
     codomain_type,
@@ -28,7 +28,7 @@ import ..AbstractOperators:
     _copy_operator_impl,
     AdjointOperator
 
-import FFTW: FFTW
+import FFTL: FFTL
 
 include("NFFTOp.jl")
 include("NormalNfftOp.jl")

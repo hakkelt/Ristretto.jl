@@ -14,7 +14,7 @@ package extension, loaded with its package:
 ```julia
 using Ristretto, FileIO, NIfTI
 
-img = reconstruct(acq, IterativeReconstruction(TotalVariation2D(1e-3)))
+img = reconstruct(acq, IterativeReconstruction(TotalVariation(1e-3)))
 settag!(img, :reader, "A")
 save("recon.nii", img)                                   # also writes recon.json
 save(File{format"NIfTI"}("recon.nii.gz"), img; sidecar = false)
@@ -55,9 +55,10 @@ The header stores positions in the patient coordinate system LPS, as MRD and DIC
 [Metadata header](@ref)). DICOM and MRD files receive it unchanged; the NIfTI affine maps voxel
 indices to RAS, negating the first two coordinates.
 
-What the header lacks is filled in so that a file can always be written: an identity
-orientation, 1 mm voxels (with a warning), a slice spacing equal to the slice thickness, and the
-image centre at the scanner origin. An acquisition [read from MRD](acquisition_info.md#Building-from-raw-ISMRMRD-data-(MRIBase.RawAcquisitionData))
+The header must give the voxel size, as `spacing` or `fov`: an image whose header has neither
+is not exported (`ArgumentError`), since the file would carry a made-up geometry. What else the
+header lacks is filled in: an identity orientation, a slice spacing equal to the slice
+thickness, and the image center at the scanner origin. An acquisition [read from MRD](acquisition_info.md#Building-from-raw-ISMRMRD-data-(MRIBase.RawAcquisitionData))
 has all of it.
 
 ## What goes where
@@ -71,4 +72,5 @@ has all of it.
 | other keys | sidecar | — | — |
 | tags | sidecar, `Tags` | `ImageComments` as JSON | meta attributes of each image |
 
-NIfTI and MRD keep complex images complex; DICOM stores the magnitude.
+NIfTI and MRD keep complex images complex; DICOM stores the magnitude, as 16-bit integers with a
+rescale slope, so an image holding NaN or Inf values is rejected with an `ArgumentError`.

@@ -62,7 +62,7 @@ AcquisitionInfo(nothing; is3D = false, image_size = (128, 128))
 # | 2D | `(kx, ky, coil[, slice])` | `(x, y, coil[, slice])` |
 # | 3D | `(kx, ky, kz, coil)` | `(x, y, z, coil)` |
 
-smaps = coil_sensitivities(64, 64, 8)
+smaps = coil_sensitivities((64, 64), 8)
 acq = AcquisitionInfo(rand(ComplexF32, 64, 64, 8); is3D = false, sensitivity_maps = smaps)
 
 #-
@@ -84,7 +84,7 @@ AcquisitionInfo(ksp_vol; is3D = true, sensitivity_maps = smaps_vol)
 # samples, `image_size` has to be given because it can no longer be inferred.
 
 mask = rand(Bool, 64, 64)
-mask[25:40, 25:40] .= true                    # fully sampled centre
+mask[25:40, 25:40] .= true                    # fully sampled center
 AcquisitionInfo(nothing; is3D = false, image_size = (64, 64), subsampling = mask)
 
 #-
@@ -124,89 +124,62 @@ side_by_side(
 
 # ## 4. FFT-shift conventions
 #
-# Ristretto assumes DC sits at the centre of the array ([k-space parts](https://mriquestions.com/parts-of-k-space.html)
-# on mriquestions.com is the physical picture). Data that comes off a scanner unshifted (DC at
-# index 1), or that needs an image-space shift, is *declared* rather than pre-processed: the shift
-# is folded into the Fourier operator.
+# Ristretto assumes DC sits at the center of the array, index `N ÷ 2 + 1` of `N` samples
+# ([k-space parts](https://mriquestions.com/parts-of-k-space.html) on mriquestions.com is the
+# physical picture), and that the image is centered in the field of view, its origin at voxel
+# `N ÷ 2 + 1`, as a scanner stores both. The Fourier operator does the centering itself, so data in
+# this convention needs no `fftshift`. Data stored differently, with DC at index 1, is
+# `fftshift`ed once before it goes into `AcquisitionInfo`; there is no keyword declaring another
+# convention.
 #
-# The reason it is a declaration rather than a preprocessing step is that only one of the two
-# shifts can be applied as preprocessing in general:
-#
-# - `shifted_kspace_dims` says the k-space array is `ifftshift`ed. Undoing that on the data means
-#   circularly shifting the array, which presupposes a **full Cartesian grid**. A subsampled
-#   acquisition stored as the acquired samples only has no grid to rotate, and a non-Cartesian
-#   acquisition has no grid at all.
-# - `shifted_image_dims` is a half-FOV shift of the *image*, which on the data side is a
-#   sign alternation — elementwise, per sample, and therefore applicable to any Cartesian
-#   acquisition, sampled or not, once each sample's k-index is known. (Its non-Cartesian
-#   generalization is a per-sample linear phase ramp.)
-#
-# Folding both into the operator makes the two uniform, which is why `AcquisitionInfo` takes them
-# as descriptions of what the data means instead of rewriting the data.
-
-ksp = rand(ComplexF32, 64, 64)
-
-## DC already at the first index in both encoded dimensions
-AcquisitionInfo(ksp; is3D = false, shifted_kspace_dims = (1, 2))
-
-# A shift declaration changes *what the array means*, not the numbers in it, so it is only visible
-# once something acts on the data. Below, the same phantom's k-space is reconstructed in both
-# conventions: `ksp_dc1` genuinely has DC at index 1, and is reconstructed once declaring that and
-# once forgetting to.
-#
-# The trap is that the magnitude images are **identical**. Leaving the shift undeclared multiplies
-# the reconstructed image by $(-1)^{i+j}$, and a sign flip does not change $|x|$ — so a
-# magnitude-only look at the result says nothing is wrong. It shows up wherever the sign survives
-# — in the real part, which the checkerboard turns from a smooth image into an alternating one —
-# and in the k-space of the reconstruction: modulating the image by $(-1)^{i+j}$ shifts its transform by half
-# the array, which is what the two right-hand panels show. Anything that touches the phase or the
-# reconstructed k-space — partial Fourier, field-map correction, flow, any k-space-domain method —
-# is then silently wrong.
+# Forgetting that shift is easy to miss. Below, the same phantom's k-space is reconstructed from an
+# array that has DC at index 1, once after `fftshift` and once as it is. The magnitude images are
+# **identical**: the forgotten shift multiplies the reconstructed image by $(-1)^{i+j}$, and a sign
+# flip does not change $|x|$, so a magnitude-only look at the result says nothing is wrong. It
+# shows up wherever the sign survives — in the real part, which the checkerboard turns from a
+# smooth image into an alternating one — and in the k-space of the reconstruction: modulating the
+# image by $(-1)^{i+j}$ shifts its transform by half the array, which is what the two right-hand
+# panels show. Anything that touches the phase or the reconstructed k-space — partial Fourier,
+# field-map correction, flow, any k-space-domain method — is then silently wrong.
 
 x_shift_demo = create_shepp_logan_phantom(64, 64, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-acq_centred = simulate_acquisition(x_shift_demo, AcquisitionInfo(nothing; is3D = false, image_size = (64, 64)); keep_sensitivity_maps = true)
-ksp_dc1 = ifftshift(unname(acq_centred.kspace_data))   # move the centre of k-space to index (1, 1)
+acq_centered = simulate_acquisition(x_shift_demo, AcquisitionInfo(nothing; is3D = false, image_size = (64, 64)); inverse_crime_check = false, keep_sensitivity_maps = true)
+ksp_dc1 = ifftshift(unname(acq_centered.kspace_data))   # the center of k-space at index (1, 1)
 
-x_declared = reconstruct(AcquisitionInfo(ksp_dc1; is3D = false, shifted_kspace_dims = (1, 2)))
+x_shifted = reconstruct(AcquisitionInfo(fftshift(ksp_dc1); is3D = false))
 x_forgotten = reconstruct(AcquisitionInfo(ksp_dc1; is3D = false))
 
 spectrum(x) = log1p.(abs.(fftshift(fft(unname(x)))))
-println("magnitudes agree: ", isapprox(abs.(unname(x_declared)), abs.(unname(x_forgotten))))
+println("magnitudes agree: ", isapprox(abs.(unname(x_shifted)), abs.(unname(x_forgotten))))
 ## Built panel by panel rather than through `side_by_side`, for two reasons: the real parts and the
-## log-spectra are not in the same units, so each panel has to carry its own colour scale (one
+## log-spectra are not in the same units, so each panel has to carry its own color scale (one
 ## shared scale flattens the real-part panels, which are exactly the ones the point rests on), and
 ## the two spectra are k-space panels, so they are labelled kx/ky while the image panels are not.
 jim(
-    jim(real.(unname(x_declared)); title = "declared, Re x"),
-    jim(real.(unname(x_forgotten)); title = "undeclared, Re x"),
-    jim(spectrum(x_declared); title = "FT(declared), log|k|", kaxes...),
-    jim(spectrum(x_forgotten); title = "FT(undeclared), log|k|", kaxes...);
+    jim(real.(unname(x_shifted)); title = "fftshift(k), Re x"),
+    jim(real.(unname(x_forgotten)); title = "k as stored, Re x"),
+    jim(spectrum(x_shifted); title = "FT(fftshift(k)), log|k|", kaxes...),
+    jim(spectrum(x_forgotten); title = "FT(k as stored), log|k|", kaxes...);
     layout = (2, 2), size = (750, 700),
 )
 
-# `shifted_image_dims` is the mirror statement: the *image* the data corresponds to is centred at
-# index 1 along those dimensions rather than in the middle. Declaring it on data that is in fact
-# centred moves the reconstructed object by half the FOV along each declared dimension — exactly
-# the artefact the declaration exists to undo when the data really does have that convention.
+# The image side has no switch either. An object that comes out half a field of view away from
+# where it belongs (or any other distance) is moved with [`shift_fov`](@ref), a phase ramp on the
+# k-space samples, here by half the FOV along x.
 
-x_no_shift = reconstruct(acq_centred)
-x_img_shift = reconstruct(AcquisitionInfo(acq_centred; shifted_image_dims = (1,)))
+x_no_shift = reconstruct(acq_centered)
+x_img_shift = reconstruct(shift_fov(acq_centered, (0.5FOV, 0)))
 
-## Per-panel colour scales again: the two images run 0 to 1 and the two log-spectra 0 to about 10,
-## so one shared scale would squash the images into the bottom tenth of the colour map and leave
+## Per-panel color scales again: the two images run 0 to 1 and the two log-spectra 0 to about 10,
+## so one shared scale would squash the images into the bottom tenth of the color map and leave
 ## them looking uniformly dark.
 jim(
     jim(x_no_shift; title = "no image shift"),
-    jim(x_img_shift; title = "shifted_image_dims = (1,)"),
+    jim(x_img_shift; title = "shift_fov(acq, (0.5FOV, 0))"),
     jim(spectrum(x_no_shift); title = "FT(no shift), log|k|", kaxes...),
     jim(spectrum(x_img_shift); title = "FT(shifted), log|k|", kaxes...);
     layout = (2, 2), size = (750, 700),
 )
-
-#-
-## With named dimensions the shifts are named too.
-ksp_n = NamedDimsArray{(:kx, :ky)}(rand(ComplexF32, 64, 64))
-AcquisitionInfo(ksp_n; shifted_kspace_dims = (:kx, :ky))
 
 # ## 5. What the validation catches
 #
@@ -264,7 +237,7 @@ end
 # sampling pattern without rebuilding everything.
 
 info = AcquisitionInfo(rand(ComplexF32, 64, 64, 8); is3D = false)
-info_with_maps = AcquisitionInfo(info; sensitivity_maps = coil_sensitivities(64, 64, 8))
+info_with_maps = AcquisitionInfo(info; sensitivity_maps = coil_sensitivities((64, 64), 8))
 
 #-
 noisy = info_with_maps.kspace_data .+ 0.01f0 .* randn(ComplexF32, size(info_with_maps.kspace_data))
@@ -304,7 +277,7 @@ acq_ops = AcquisitionInfo(
     is3D = false,
     image_size = (64, 64),
     subsampling = (mask_acq,),
-    sensitivity_maps = coil_sensitivities(64, 64, 8),
+    sensitivity_maps = coil_sensitivities((64, 64), 8),
 )
 
 𝒜 = get_encoding_operator(acq_ops)
@@ -336,12 +309,8 @@ println("𝒜 x == 𝒫(ℱ(𝒮 x)): ", isapprox(unname(y), unname(𝒫 * (ℱ 
 # - [What is k-space?](https://mriquestions.com/what-is-k-space.html) — the measurement domain
 #   `kspace_data` holds.
 # - [k-space: parts](https://mriquestions.com/parts-of-k-space.html) — why DC belongs at the
-#   centre, and what the periphery carries (§4 above).
+#   center, and what the periphery carries (§4 above).
 # - [k-space: data](https://mriquestions.com/data-for-k-space.html) — how the samples get there,
 #   and what a phase encode is (§3).
 # - [Parallel imaging](https://mriquestions.com/what-is-pi.html) — what the sensitivity maps of
 #   §2 are for.
-
-# ## Environment
-
-print_versions()

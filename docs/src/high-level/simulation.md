@@ -22,11 +22,12 @@ coil_sensitivities
 ## Subsampling Patterns
 
 Subsampling patterns determine which k-space locations are measured. Each strategy below is a
-`Subsampling` object; `create_sampling_pattern` draws one realisation of it.
+`Subsampling` object; `create_sampling_pattern` draws one realization of it.
 
 ```@docs
 create_sampling_pattern
 to_displayable_mask
+Ristretto.Subsampling
 ```
 
 ### Uniform Cartesian Sampling
@@ -40,6 +41,7 @@ UniformRandomSampling
 The most common pattern for compressed sensing. There are many options for generating variable density patterns.
 
 ```@docs
+Ristretto.VariableDensityDistribution
 GaussianDistribution
 PolynomialDistribution
 VariableDensitySampling
@@ -58,7 +60,7 @@ PoissonDiskSampling
 The product parallel-imaging pattern: every R-th phase encode, optionally with a fully sampled
 autocalibration (ACS) band. Unlike the random generators it is deterministic, and it is the
 pattern [`GRAPPA`](@ref) requires — its kernel is defined by a fixed geometric relation between a
-hole and its neighbours, which only a regular lattice has.
+hole and its neighbors, which only a regular lattice has.
 
 ```@docs
 RegularLatticeSampling
@@ -113,9 +115,9 @@ VariableDensity
 ```
 
 ```@example simulation
-phantom_image = create_shepp_logan_phantom(256, 256, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32) # hide
+phantom_image = create_shepp_logan_phantom(202, 202, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32, supersample = 4) # hide
 traj = radial_trajectory(128, 96; ordering = GoldenAngle())
-acq_radial = AcquisitionInfo(; trajectory = traj, image_size = (256, 256))
+acq_radial = AcquisitionInfo(; trajectory = traj, image_size = (128, 128))
 data_radial = simulate_acquisition(phantom_image, acq_radial)
 ```
 
@@ -141,7 +143,7 @@ How fine is fine enough was measured on the modified Shepp–Logan phantom, whos
 transform is known in closed form, so data can be simulated without any grid
 (`benchmark/inverse_crime/study.jl`). Reconstruction grid 128 × 128; the table gives the relative
 error of data simulated from rasterized phantoms of `s` times that size. *Point*: each voxel takes
-the value at its centre. *Area*: the mean of 4 × 4 sub-voxel samples (GeometricMedicalPhantoms'
+the value at its center. *Area*: the mean of 4 × 4 sub-voxel samples (GeometricMedicalPhantoms'
 `supersample = 4`).
 
 | ratio `s` | phantom | Cartesian, point | Cartesian, area | radial, point | radial, area |
@@ -158,7 +160,7 @@ Area sampling matters more than the ratio: it cuts the error three- to fourfold.
 more accurate, at a cost that grows as `s^D`, so the ratio is a cost/accuracy choice. The
 recommendation is the smallest area-sampled ratio whose error reaches the noise level of 30 dB
 data (3.2 %): **about 1.6 times the reconstruction size per axis, area-sampled**, e.g. a 202²
-phantom for a 128² reconstruction. Round ratios are best avoided: at `s = 2` every voxel centre
+phantom for a 128² reconstruction. Round ratios are best avoided: at `s = 2` every voxel center
 of the reconstruction grid is also one of the phantom, which makes errors measured against a
 point-sampled phantom about 7 % optimistic.
 
@@ -184,7 +186,7 @@ the reconstruction's size will do: against the latter every edge counts as error
 
 ```@example simulation
 phantom(n) = create_shepp_logan_phantom(n, n, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32, supersample = 4)
-acq = AcquisitionInfo(is3D = false, image_size = (128, 128), sensitivity_maps = coil_sensitivities(202, 202, 8))
+acq = AcquisitionInfo(is3D = false, image_size = (128, 128), sensitivity_maps = coil_sensitivities((202, 202), 8))
 data = simulate_acquisition(phantom(202), acq)   # 128² k-space, no sensitivity maps
 truth = phantom(128)                             # what a reconstruction of `data` is scored against
 ```
@@ -208,7 +210,7 @@ to the data RMS. [`estimate_snr`](@ref) measures that same quantity back from an
 estimate_snr
 ```
 
-Both regions are boxes whose size the caller gives in voxels — a centred one for the signal, one in
+Both regions are boxes whose size the caller gives in voxels — a centered one for the signal, one in
 each corner for the noise — so nothing about where they sit depends on the image being measured.
 They can be displayed rather than trusted:
 

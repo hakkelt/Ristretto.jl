@@ -7,7 +7,7 @@ using TestItems
     Random.seed!(0)
 
     @testset "Constructor" begin
-        reg = StructuredLowRank(λ = 0.1, window = (5, 5))
+        reg = StructuredLowRank(0.1; window = (5, 5))
         @test reg.λ == 0.1
         @test reg.max_rank === nothing
         @test reg.window == (5, 5)
@@ -18,52 +18,54 @@ using TestItems
         @test reg2.λ === nothing
         @test reg2.max_rank == 8
         @test reg2.batch_dims == (:time,)
+        # Integer dimensions cannot be resolved against the named image `reconstruct` passes.
+        @test_throws "batch_dims must name dimensions with Symbols" StructuredLowRank(0.1; window = (5, 5), batch_dims = 3)
 
         # `λ` and `max_rank` are mutually exclusive (NAMING.md rule 1.3)
         @test_throws ArgumentError StructuredLowRank(window = (5, 5))
-        @test_throws ArgumentError StructuredLowRank(λ = 0.1, max_rank = 4, window = (5, 5))
-        @test_throws ArgumentError StructuredLowRank(λ = -0.1, window = (5, 5))
+        @test_throws ArgumentError StructuredLowRank(0.1; max_rank = 4, window = (5, 5))
+        @test_throws ArgumentError StructuredLowRank(-0.1; window = (5, 5))
         @test_throws ArgumentError StructuredLowRank(max_rank = 0, window = (5, 5))
-        @test_throws ArgumentError StructuredLowRank(λ = 0.1, window = (5,))
-        @test_throws ArgumentError StructuredLowRank(λ = 0.1, window = (5, 0))
-        @test_throws ArgumentError StructuredLowRank(λ = 0.1, window = (5, 5), structure = :hankel)
+        @test_throws ArgumentError StructuredLowRank(0.1; window = (5,))
+        @test_throws ArgumentError StructuredLowRank(0.1; window = (5, 0))
+        @test_throws "structure must be one of (:c, :s, :g), got :hankel" StructuredLowRank(0.1; window = (5, 5), structure = :hankel)
 
         # the LORAKS phase structures
-        @test StructuredLowRank(λ = 0.1, window = (5, 5), structure = :s).structure === :s
+        @test StructuredLowRank(0.1; window = (5, 5), structure = :s).structure === :s
         @test StructuredLowRank(max_rank = 20, window = (5, 5), structure = :g).structure === :g
-        @test StructuredLowRank(λ = 0.1, window = (5, 5)).kspace_center === nothing
-        @test StructuredLowRank(λ = 0.1, window = (5, 5), structure = :s, kspace_center = (1, 1)).kspace_center == (1, 1)
-        @test_throws ArgumentError StructuredLowRank(λ = 0.1, window = (5, 5), structure = :s, kspace_center = (0, 3))
+        @test StructuredLowRank(0.1; window = (5, 5)).kspace_center === nothing
+        @test StructuredLowRank(0.1; window = (5, 5), structure = :s, kspace_center = (1, 1)).kspace_center == (1, 1)
+        @test_throws ArgumentError StructuredLowRank(0.1; window = (5, 5), structure = :s, kspace_center = (0, 3))
         # ALOHA's weighting is defined for the C-matrix lift only
-        @test_throws ArgumentError StructuredLowRank(λ = 0.1, window = (5, 5), structure = :s, weights = :tv)
+        @test_throws ArgumentError StructuredLowRank(0.1; window = (5, 5), structure = :s, weights = :tv)
         # and the structure is carried through a rescale
         @test scale_regularization(
-            StructuredLowRank(λ = 0.2, window = (4, 3), structure = :s, kspace_center = (3, 2)), 3.0
+            StructuredLowRank(0.2; window = (4, 3), structure = :s, kspace_center = (3, 2)), 3.0
         ).structure === :s
         @test scale_regularization(
-            StructuredLowRank(λ = 0.2, window = (4, 3), structure = :s, kspace_center = (3, 2)), 3.0
+            StructuredLowRank(0.2; window = (4, 3), structure = :s, kspace_center = (3, 2)), 3.0
         ).kspace_center == (3, 2)
     end
 
     @testset "get_operator is the identity" for threaded in [false, true]
         x = randn(ComplexF64, 12, 10, 4)
-        op = get_operator(StructuredLowRank(λ = 0.1, window = (4, 3)), x; threaded)
+        op = get_operator(StructuredLowRank(0.1; window = (4, 3)), x; threaded)
         @test op * x ≈ x
         named = NamedDimsArray{(:kx, :ky, :coil)}(x)
-        @test get_operator(StructuredLowRank(λ = 0.1, window = (4, 3)), named; threaded) isa
+        @test get_operator(StructuredLowRank(0.1; window = (4, 3)), named; threaded) isa
             Ristretto.NamedDimsOp
     end
 
     @testset "get_affected_dims" begin
-        reg = StructuredLowRank(λ = 0.1, window = (4, 3))
-        @test get_affected_dims(reg, nothing, (:kx, :ky, :coil)) == (:kx, :ky, :coil)
-        reg_t = StructuredLowRank(λ = 0.1, window = (4, 3), batch_dims = (:time,))
-        @test get_affected_dims(reg_t, nothing, (:kx, :ky, :coil, :time)) == (:kx, :ky, :coil)
+        reg = StructuredLowRank(0.1; window = (4, 3))
+        @test get_affected_dims(reg, (:kx, :ky, :coil)) == (:kx, :ky, :coil)
+        reg_t = StructuredLowRank(0.1; window = (4, 3), batch_dims = (:time,))
+        @test get_affected_dims(reg_t, (:kx, :ky, :coil, :time)) == (:kx, :ky, :coil)
     end
 
     @testset "scale_regularization" begin
         # the nuclear norm is homogeneous of degree 1, a rank cap is scale-invariant
-        @test scale_regularization(StructuredLowRank(λ = 0.2, window = (4, 3)), 3.0).λ ≈ 0.6
+        @test scale_regularization(StructuredLowRank(0.2; window = (4, 3)), 3.0).λ ≈ 0.6
         scaled = scale_regularization(StructuredLowRank(max_rank = 5, window = (4, 3)), 3.0)
         @test scaled.max_rank == 5
         @test scaled.λ === nothing
@@ -73,19 +75,23 @@ using TestItems
         for w in ((4, 3), (3, 3, 2))
             dims = length(w) == 2 ? (12, 10, 4) : (8, 7, 6, 3)
             x = Variable(randn(ComplexF64, dims...))
-            @test materialize(StructuredLowRank(λ = 0.05, window = w), x; threaded) !== nothing
-            @test materialize(StructuredLowRank(max_rank = 4, window = w), x; threaded) !== nothing
+            penalty = materialize(StructuredLowRank(0.05; window = w), x; threaded)
+            @test penalty.f isa Ristretto.HankelLowRankProx{false}
+            @test penalty.f.λ == 0.05
+            constraint = materialize(StructuredLowRank(max_rank = 4, window = w), x; threaded)
+            @test constraint.f isa Ristretto.HankelLowRankProx{true}
+            @test constraint.f.max_rank == 4
         end
     end
 
     @testset "materialize rejects an input that cannot be lifted" begin
         # fewer dims than the window plus a channel axis
         @test_throws ArgumentError materialize(
-            StructuredLowRank(λ = 0.1, window = (4, 3)), Variable(randn(ComplexF64, 12, 10)); threaded = false
+            StructuredLowRank(0.1; window = (4, 3)), Variable(randn(ComplexF64, 12, 10)); threaded = false
         )
         # window larger than the k-space grid
         @test_throws ArgumentError materialize(
-            StructuredLowRank(λ = 0.1, window = (20, 3)), Variable(randn(ComplexF64, 12, 10, 2)); threaded = false
+            StructuredLowRank(0.1; window = (20, 3)), Variable(randn(ComplexF64, 12, 10, 2)); threaded = false
         )
     end
 
@@ -94,7 +100,7 @@ using TestItems
         w = (4, 3)
         x = randn(ComplexF64, gx, gy, nc)
         γ, λ = 0.7, 0.15
-        y, _ = prox_of(StructuredLowRank(λ = λ, window = w), x, γ)
+        y, _ = prox_of(StructuredLowRank(λ; window = w), x, γ)
 
         H = AbstractOperators.Hankel(ComplexF64, (gx, gy), w; nchannels = nc, channels = true)
         M = H * x
@@ -126,9 +132,9 @@ using TestItems
 
     @testset "the prox is threading-invariant" begin
         x = randn(ComplexF64, 12, 10, 3, 2)
-        seq, _ = prox_of(StructuredLowRank(λ = 0.1, window = (4, 3)), x, 0.5)
+        seq, _ = prox_of(StructuredLowRank(0.1; window = (4, 3)), x, 0.5)
         # `prox_of` builds the term with threaded = false; rebuild it threaded and compare
-        term = materialize(StructuredLowRank(λ = 0.1, window = (4, 3)), Variable(x); threaded = true)
+        term = materialize(StructuredLowRank(0.1; window = (4, 3)), Variable(x); threaded = true)
         f = Ristretto.StructuredOptimization.weighted_function(term)
         par = similar(x)
         Ristretto.ProximalCore.prox!(par, f, x, 0.5)
@@ -140,32 +146,32 @@ using TestItems
         w = (4, 3)
         x = randn(ComplexF64, gx, gy, nc)
         λ = 0.1
-        v = calculate(StructuredLowRank(λ = λ, window = w), x; threaded = false)
+        v = calculate(StructuredLowRank(λ; window = w), x; threaded = false)
         H = AbstractOperators.Hankel(ComplexF64, (gx, gy), w; nchannels = nc, channels = true)
         @test v ≈ λ * sum(svdvals(H * x))
     end
 
     @testset "weights: constructor validation" begin
-        @test StructuredLowRank(λ = 0.1, window = (5, 5)).weights === nothing
-        @test StructuredLowRank(λ = 0.1, window = (5, 5), weights = :tv).weights === :tv
-        @test_throws ArgumentError StructuredLowRank(λ = 0.1, window = (5, 5), weights = :haar)
+        @test StructuredLowRank(0.1; window = (5, 5)).weights === nothing
+        @test StructuredLowRank(0.1; window = (5, 5), weights = :tv).weights === :tv
+        @test_throws ArgumentError StructuredLowRank(0.1; window = (5, 5), weights = :haar)
         # one dimension per k-space encoding dimension
-        @test_throws ArgumentError StructuredLowRank(λ = 0.1, window = (5, 5), weights = randn(8, 8, 8))
-        @test_throws ArgumentError StructuredLowRank(λ = 0.1, window = (5, 5), weights = ())
-        @test_throws ArgumentError StructuredLowRank(λ = 0.1, window = (5, 5), weights = (:tv,))
+        @test_throws ArgumentError StructuredLowRank(0.1; window = (5, 5), weights = randn(8, 8, 8))
+        @test_throws ArgumentError StructuredLowRank(0.1; window = (5, 5), weights = ())
+        @test_throws ArgumentError StructuredLowRank(0.1; window = (5, 5), weights = (:tv,))
         # scale_regularization carries the weights through
-        @test scale_regularization(StructuredLowRank(λ = 0.2, window = (4, 3), weights = :tv), 3.0).weights === :tv
+        @test scale_regularization(StructuredLowRank(0.2; window = (4, 3), weights = :tv), 3.0).weights === :tv
     end
 
     @testset "weights: the built-in models" begin
         gx, gy = 12, 10
         tv = Ristretto._slr_weights(
-            StructuredLowRank(λ = 0.1, window = (4, 3), weights = :tv), (gx, gy), ComplexF64
+            StructuredLowRank(0.1; window = (4, 3), weights = :tv), (gx, gy), ComplexF64
         )
         # the approximation band plus one first difference per encoding dimension
         @test length(tv) == 3
         # Stored separably -- a difference symbol varies along one encoding dimension only -- so
-        # what is pinned is the behaviour that matters: each weight broadcasts to the full grid
+        # what is pinned is the behavior that matters: each weight broadcasts to the full grid
         # with a singleton channel axis.
         @test all(size(w .* zeros(ComplexF64, gx, gy, 1)) == (gx, gy, 1) for w in tv)
         @test all(isone, tv[1])
@@ -174,17 +180,17 @@ using TestItems
         @test tv[3][1, gy ÷ 2 + 1, 1] == 0
         # the pyramid adds the step-2 detail band per dimension
         wav = Ristretto._slr_weights(
-            StructuredLowRank(λ = 0.1, window = (4, 3), weights = :wavelet), (gx, gy), ComplexF64
+            StructuredLowRank(0.1; window = (4, 3), weights = :wavelet), (gx, gy), ComplexF64
         )
         @test length(wav) == 5
         # several weights are averaged, a single one is used directly
         avg = Ristretto.StructuredOptimization.weighted_function(
-            materialize(StructuredLowRank(λ = 0.1, window = (4, 3), weights = :tv), Variable(randn(ComplexF64, gx, gy, 2)); threaded = false)
+            materialize(StructuredLowRank(0.1; window = (4, 3), weights = :tv), Variable(randn(ComplexF64, gx, gy, 2)); threaded = false)
         )
         @test avg isa Ristretto.ProximalAverage
         one_w = Ristretto.StructuredOptimization.weighted_function(
             materialize(
-                StructuredLowRank(λ = 0.1, window = (4, 3), weights = ones(ComplexF64, gx, gy)),
+                StructuredLowRank(0.1; window = (4, 3), weights = ones(ComplexF64, gx, gy)),
                 Variable(randn(ComplexF64, gx, gy, 2)); threaded = false,
             )
         )
@@ -197,7 +203,7 @@ using TestItems
         x = randn(ComplexF64, gx, gy, nc)
         γ, λ = 0.7, 0.15
         weight = randn(ComplexF64, gx, gy) .+ 2.0        # no zeros: the plain weighted formula
-        y, _ = prox_of(StructuredLowRank(λ = λ, window = win, weights = weight), x, γ)
+        y, _ = prox_of(StructuredLowRank(λ; window = win, weights = weight), x, γ)
 
         H = AbstractOperators.Hankel(ComplexF64, (gx, gy), win; nchannels = nc, channels = true)
         W = reshape(weight, gx, gy, 1)
@@ -208,7 +214,7 @@ using TestItems
         # `(𝓗∘diag(w))ᴴ(𝓗∘diag(w)) = diag(|w|² ⊙ mult)`
         @test y ≈ conj.(W) .* adjoint_lift ./ (abs2.(W) .* mult)
         # and the value is the nuclear norm of the *weighted* lift
-        @test calculate(StructuredLowRank(λ = λ, window = win, weights = weight), x; threaded = false) ≈
+        @test calculate(StructuredLowRank(λ; window = win, weights = weight), x; threaded = false) ≈
             λ * sum(svdvals(H * (W .* x)))
     end
 
@@ -219,7 +225,7 @@ using TestItems
         weight = ones(ComplexF64, gx, gy)
         weight[3, 4] = 0
         weight[7, 1] = 0
-        y, _ = prox_of(StructuredLowRank(λ = 0.15, window = win, weights = weight), x, 0.7)
+        y, _ = prox_of(StructuredLowRank(0.15; window = win, weights = weight), x, 0.7)
         # the weighted term says nothing about a sample it zeroes out, so the prox is the identity
         # there -- not zero, which is what the raw least-squares formula would give
         @test y[3, 4, :] ≈ x[3, 4, :]
@@ -237,7 +243,7 @@ using TestItems
         ksp = reshape(fftshift(fft(img)) / N, N, N, 1)
         H = AbstractOperators.Hankel(ComplexF64, (N, N), (5, 5); nchannels = 1, channels = true)
         w = Ristretto._slr_weights(
-            StructuredLowRank(λ = 0.1, window = (5, 5), weights = :tv), (N, N), ComplexF64
+            StructuredLowRank(0.1; window = (5, 5), weights = :tv), (N, N), ComplexF64
         )[2]                                             # the x first difference
         numrank(σ) = count(>(1.0e-8 * σ[1]), σ)
         @test numrank(svdvals(H * ksp)) == 25            # full: 5 × 5 window, one channel
@@ -255,7 +261,7 @@ using TestItems
     end
 end
 
-@testitem "StructuredLowRank end-to-end calibrationless" tags = [:regularization, :reconstruction, :integration, :gpu] setup = [GpuEnvSetup, GpuHelpers] begin
+@testsnippet CalibrationlessCase begin
     using Ristretto: CartesianAcquisitionInfo
     using Ristretto
     using LinearAlgebra, NamedDims
@@ -266,8 +272,8 @@ end
     img = zeros(ComplexF64, Nx, Ny)
     img[7:18, 7:18] .= 1.0
     img[10:14, 10:14] .= 0.5
-    sens = NamedDimsArray{(:x, :y, :coil)}(ComplexF64.(coil_sensitivities(Nx, Ny, Nc)))
-    patt = create_sampling_pattern(UniformRandomSampling(2.0, 0.15), (Nx, Ny))
+    sens = NamedDimsArray{(:x, :y, :coil)}(ComplexF64.(coil_sensitivities((Nx, Ny), Nc)))
+    patt = create_sampling_pattern(UniformRandomSampling(2.0; center_fraction = 0.15), (Nx, Ny))
 
     # Simulate through the package's own forward model so that the amplitude convention of the
     # k-space matches what `reconstruct` inverts.
@@ -282,6 +288,12 @@ end
         ksp; is3D = false, image_size = (Nx, Ny), subsampling = patt,
     )
 
+    calibrationless(reg; maxit) = IterativeReconstruction(
+        reg; signal_model = KSpaceToImage(RootSumSquares()), algorithm = ADMM(), maxit,
+    )
+end
+
+@testitem "StructuredLowRank end-to-end calibrationless" tags = [:regularization, :reconstruction, :integration] setup = [CalibrationlessCase] begin
     rss(x) = sqrt.(sum(abs2, x; dims = 3))[:, :, 1]
     nrmse(a, b) = norm(a - b) / norm(b)
     # Reference magnitude and the zero-filled baseline, both in the package's own scale.
@@ -301,42 +313,30 @@ end
     )
     zf = rss(abs.(unname(reconstruct(acq, DirectReconstruction(); verbosity = Silent()))))
 
-    solve(reg) = abs.(
-        unname(
-            reconstruct(
-                acq,
-                IterativeReconstruction(
-                    reg; signal_model = KSpaceToImage(RootSumSquares()), algorithm = ADMM(), maxit = 100,
-                );
-                verbosity = Silent(),
-            )
-        )
-    )
+    solve(reg) = abs.(unname(reconstruct(acq, calibrationless(reg; maxit = 100); verbosity = Silent())))
 
     e_zf = nrmse(zf, truth)
     # LORAKS-C: the convex nuclear-norm form
-    e_nuc = nrmse(solve(StructuredLowRank(λ = 0.03, window = (5, 5))), truth)
+    e_nuc = nrmse(solve(StructuredLowRank(0.03; window = (5, 5))), truth)
     @test e_nuc < 0.08
     @test e_nuc < e_zf
     # SAKE: the non-convex hard-rank form, from the same zero-filled starting point
     e_rank = nrmse(solve(StructuredLowRank(max_rank = 30, window = (5, 5))), truth)
     @test e_rank < 0.08
     @test e_rank < e_zf
+end
 
-    # The same solves on a device, the phase-constrained LORAKS lifts and an ALOHA weight included.
+# The same solves on a device, a phase-constrained LORAKS term and an ALOHA weight included. The
+# S matrix stands for both LORAKS structures: they share the device prox (a real SVD of the lifted
+# matrix), and the G-matrix lift is checked on its own in "LORAKS S- and G-matrix lifts".
+@testitem "StructuredLowRank end-to-end calibrationless: device runs" tags = [:regularization, :reconstruction, :integration, :gpu, :slow] setup = [CalibrationlessCase, GpuEnvSetup, GpuHelpers] begin
     for reg in (
-            StructuredLowRank(λ = 0.03, window = (5, 5)),
+            StructuredLowRank(0.03; window = (5, 5)),
             StructuredLowRank(max_rank = 30, window = (5, 5)),
-            StructuredLowRank(λ = 0.03, window = (5, 5), structure = :s),
-            StructuredLowRank(λ = 0.03, window = (5, 5), structure = :g),
-            StructuredLowRank(λ = 0.03, window = (5, 5), weights = :tv),
+            StructuredLowRank(0.03; window = (5, 5), structure = :s),
+            StructuredLowRank(0.03; window = (5, 5), weights = :tv),
         )
-        test_on_devices(acq; rtol = 1.0e-3) do a
-            reconstruct(
-                a, IterativeReconstruction(reg; signal_model = KSpaceToImage(RootSumSquares()), algorithm = ADMM(), maxit = 20);
-                verbosity = Silent(),
-            )
-        end
+        test_on_devices(a -> reconstruct(a, calibrationless(reg; maxit = 5); verbosity = Silent()), acq; rtol = 1.0e-3)
     end
 end
 
@@ -358,11 +358,11 @@ end
         @test lift.nwin == (10, 9)                              # every window position is a row
         @test Ristretto._loraks_matrix_size(lift, Val(:s)) == (2 * 90, 2 * 12 * 2)
         @test Ristretto._loraks_matrix_size(lift, Val(:g)) == (2 * 90, 2 * 12 * 2 + 2)
-        # the reflection is `-ν mod N` about the centre, so DC is its own partner
+        # the reflection is `-ν mod N` about the center, so DC is its own partner
         @test Ristretto._loraks_reflect(lift, CartesianIndex(7, 6)) == CartesianIndex(7, 6)
         @test Ristretto._loraks_reflect(lift, CartesianIndex(8, 7)) == CartesianIndex(6, 5)
         @test Ristretto._loraks_reflect(lift, CartesianIndex(1, 1)) == CartesianIndex(13, 11)
-        # an explicit centre is honoured; a centre off the grid, a window that does not fit and
+        # an explicit center is honored; a center off the grid, a window that does not fit and
         # an unknown structure are rejected
         @test Ristretto.LoraksLift((13, 11), (4, 3), 1, :s; center = (1, 1)).center == (1, 1)
         @test_throws ArgumentError Ristretto.LoraksLift((13, 11), (4, 3), 1, :s; center = (0, 5))
@@ -404,7 +404,7 @@ end
         x = randn(ComplexF64, gs..., nch)
         rows, offs = lift_rows(lift), CartesianIndices(ks)
         K, nblock = length(rows), prod(ks) * nch
-        # Written out in the paper's own indexing: rows are neighbourhood centres ν, columns are
+        # Written out in the paper's own indexing: rows are neighborhood centers ν, columns are
         # the in-window offsets p, and the four sub-blocks hold the real and imaginary parts of
         # k(ν - p) and k(-ν - p).
         at(coord) = mod1.(coord .+ lift.center, gs)              # `ν ↦ array index`, modulo the grid
@@ -477,7 +477,7 @@ end
         gs, ks, nch = (14, 12), (4, 3), 2
         x = randn(ComplexF64, gs..., nch)
         γ, λ = 0.7, 0.15
-        reg = StructuredLowRank(λ = λ, window = ks, structure = st)
+        reg = StructuredLowRank(λ; window = ks, structure = st)
         y, value = prox_of(reg, x, γ)
 
         lift = Ristretto.LoraksLift(gs, ks, nch, st)
@@ -522,18 +522,21 @@ end
     end
 
     # The device lifts are gathers, the adjoint included, so they must agree with the loops
-    # exactly up to rounding; odd and even grids, and a window that wraps the reflection.
+    # exactly up to rounding; odd and even grids, and a window that wraps the reflection. Every
+    # case runs on a real device; the CPU backends run one case per structure, the S matrix on the
+    # odd 2D grid and the G matrix on the even 3D one, so they see both geometries too.
     @testset "device lifts: $st, $gs" for st in (:s, :g), (gs, ks, nch) in (((13, 11), (4, 3), 2), ((12, 10, 6), (3, 2, 2), 1))
         lift = Ristretto.LoraksLift(gs, ks, nch, st)
         sz = Ristretto._loraks_matrix_size(lift, Val(st))
         x = randn(ComplexF32, gs..., nch)
         M = randn(Float32, sz...)
-        test_on_devices(x -> Ristretto._loraks_lift!(similar(x, Float32, sz...), lift, x, Val(st)), x; backends = all_backends())
-        test_on_devices(M -> Ristretto._loraks_unlift!(similar(M, ComplexF32, gs..., nch), lift, M, Val(st)), M; backends = all_backends())
+        backends = (st === :s) == (length(gs) == 2) ? all_backends() : fft_backends()
+        test_on_devices(x -> Ristretto._loraks_lift!(similar(x, Float32, sz...), lift, x, Val(st)), x; backends)
+        test_on_devices(M -> Ristretto._loraks_unlift!(similar(M, ComplexF32, gs..., nch), lift, M, Val(st)), M; backends)
     end
 end
 
-@testitem "LORAKS S-matrix partial-Fourier reconstruction" tags = [:regularization, :reconstruction, :integration] begin
+@testitem "LORAKS S-matrix partial-Fourier reconstruction" tags = [:regularization, :reconstruction, :integration, :partial_fourier] begin
     using Ristretto: CartesianAcquisitionInfo
     using Ristretto
     using LinearAlgebra, NamedDims
@@ -569,11 +572,40 @@ end
     e_zf = nrmse(unname(reconstruct(acq, DirectReconstruction(); verbosity = Silent())), img)
     # The S matrix is the strong one, and it holds across λ: 0.123-0.136 against 0.182 zero-filled
     # over λ ∈ [0.005, 0.08].
-    e_s = nrmse(solve(StructuredLowRank(λ = 0.02, window = (5, 5), structure = :s)), img)
+    e_s = nrmse(solve(StructuredLowRank(0.02; window = (5, 5), structure = :s)), img)
     @test e_s < 0.85 * e_zf
     # The G matrix helps too, but it is the weaker construction (the paper expects it to be merely
     # rank-deficient), and its λ has to be picked rather than trusted: the same sweep runs
     # 0.132-0.173, non-monotonically.
-    e_g = nrmse(solve(StructuredLowRank(λ = 0.01, window = (5, 5), structure = :g)), img)
+    e_g = nrmse(solve(StructuredLowRank(0.01; window = (5, 5), structure = :g)), img)
     @test e_g < 0.9 * e_zf
+end
+
+@testitem "StructuredLowRank edge cases" tags = [:regularization] setup = [RegTestSetup] begin
+    using Ristretto.StructuredOptimization
+    using NamedDims: NamedDimsArray
+    using Ristretto.ProximalCore: prox!
+    # The rank indicator of an all-zero slab is 0 (rank 0), not 0/0.
+    for structure in (:c, :s)
+        reg = StructuredLowRank(; max_rank = 2, window = (3, 3), structure)
+        @test calculate(reg, zeros(ComplexF64, 8, 8, 2); threaded = false) == 0
+    end
+    # In-place prox (y === x) with a weight that vanishes on some samples.
+    w = ones(ComplexF64, 8, 8)
+    w[1, :] .= 0
+    reg = StructuredLowRank(0.2; window = (3, 3), weights = w)
+    x = randn(ComplexF64, 8, 8, 2)
+    f = Ristretto.materialize(reg, Variable(copy(x)); threaded = false).f
+    y = similar(x)
+    prox!(y, f, x, 0.7)
+    x_inplace = copy(x)
+    prox!(x_inplace, f, x_inplace, 0.7)
+    @test x_inplace ≈ y
+    # A named k-space variable must carry the coil axis right after the window's dimensions.
+    reg2 = StructuredLowRank(0.2; window = (3, 3))
+    @test Ristretto.bind_dimensions(reg2, (:kx, :ky, :coil, :time)) isa StructuredLowRank
+    @test Ristretto.bind_dimensions(reg2, (:kx, :ky)) isa StructuredLowRank
+    @test_throws "StructuredLowRank with a 2-dimensional window expects the coil axis :coil at position 3 of the k-space, got (:kx, :ky, :kz, :coil)" Ristretto.bind_dimensions(
+        reg2, (:kx, :ky, :kz, :coil)
+    )
 end

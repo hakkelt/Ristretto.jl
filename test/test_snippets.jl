@@ -84,7 +84,7 @@ end
     # Multi-slice, so `get_task_splitting_plan` splits it into one task per slice.
     function multislice_acquisition(nx = 16, ny = 16, nslices = 4, nc = 2; seed = 7)
         Random.seed!(seed)
-        smaps = repeat(coil_sensitivities(nx, ny, nc), 1, 1, 1, nslices)
+        smaps = repeat(coil_sensitivities((nx, ny), nc), 1, 1, 1, nslices)
         kspace = rand(ComplexF32, nx, ny, nc, nslices)
         return AcquisitionInfo(kspace; is3D = false, sensitivity_maps = smaps)
     end
@@ -122,7 +122,7 @@ end
     function radial_case(; N = 64, ncoil = 4, nsamp = 128, nspokes = 96)
         img = zeros(ComplexF32, N, N)
         img[16:48, 20:44] .= 1
-        smaps = ComplexF32.(coil_sensitivities(N, N, ncoil))
+        smaps = ComplexF32.(coil_sensitivities((N, N), ncoil))
         traj = Float32.(radial_trajectory(nsamp, nspokes))
         sim = simulate_acquisition(
             NamedDimsArray{(:x, :y)}(img),
@@ -173,10 +173,17 @@ end
 end
 
 @testmodule GpuEnvSetup begin
-    # Loads every GPU backend the machine has (JLArrays always, CUDA and friends where a device
-    # is present) into this test process, which makes `RistrettoGPUExt` load too.
+    # Loads every GPU backend the machine has (JLArrays always, a CPU OpenCL runtime when one is
+    # installed, CUDA and friends where a device is present) into this test process, which makes
+    # `RistrettoGPUExt` load too.
+    #
+    # KernelAbstractions runs CPU kernels (JLArrays' among them) on PoCL, whose CPU driver starts
+    # one thread per core of the machine whatever the process's CPU affinity: 96 threads per test
+    # process on a 96-core node, enough to reach a per-user task limit. It reads this cap when its
+    # first kernel runs.
+    get!(ENV, "POCL_MAX_PTHREAD_COUNT", string(Threads.nthreads()))
     using GPUEnv
-    GPUEnv.activate(; include_jlarrays = true, persist = true)
+    GPUEnv.activate(; include_cpu_backends = true, persist = true)
 end
 
 @testsnippet GpuHelpers begin
@@ -187,9 +194,12 @@ end
     const Adapt = Ristretto.Adapt
 
     # The backends a case can run on: anything with an FFT (and an NFFT) needs a real device, as
-    # JLArrays has no FFT; the rest runs on JLArrays too, which is also what CI has.
-    fft_backends() = gpu_backends(; include_jlarrays = false, supports_fftw = true)
-    all_backends() = gpu_backends(; include_jlarrays = true)
+    # JLArrays has no FFT; the rest runs on the CPU backends too (JLArrays is what CI has).
+    # RISTRETTO_TEST_DEVICES=none leaves both empty, which skips every device run: compiling the
+    # device code is most of the time of a `:gpu` item.
+    _devices_enabled() = get(ENV, "RISTRETTO_TEST_DEVICES", "") != "none"
+    fft_backends() = _devices_enabled() ? gpu_backends(; include_cpu_backends = false, supports_fftw = true) : []
+    all_backends() = _devices_enabled() ? gpu_backends(; include_cpu_backends = true) : []
 
     to_device(backend, x) = Adapt.adapt(backend.array_type, x)
 
@@ -211,11 +221,14 @@ end
         test_on_devices(f, args...; rtol, backends = fft_backends())
 
     `f(args...)` on the host and on every backend's device copy of `args`: the device result must
-    be on the device and agree with the host one to `rtol`. Without a backend nothing runs, not
-    even the host case, which the item checks on its own.
+    be on the device and agree with the host one to `rtol`. Without a backend it records one skipped
+    test and runs nothing else, not even the host case, which the item checks on its own.
     """
     function test_on_devices(f, args...; rtol = 1.0e-4, backends = fft_backends())
-        isempty(backends) && return nothing
+        if isempty(backends)
+            Test.@test_skip "no device backend"
+            return nothing
+        end
         ref = f(args...)
         for backend in backends
             @testset "$(backend.name)" begin

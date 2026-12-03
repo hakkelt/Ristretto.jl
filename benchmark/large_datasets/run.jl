@@ -46,7 +46,7 @@ end
 
 if ON_GPU
     using GPUEnv
-    GPUEnv.activate(; include_jlarrays = false, only_first = true, persist = true)
+    GPUEnv.activate(; include_cpu_backends = false, only_first = true, persist = true)
     using CUDA
     CUDA.functional() || error("--device=cuda but CUDA is not functional on $(gethostname())")
 end
@@ -82,7 +82,7 @@ function prepare_knee()
     k = ComplexF32.(B._assemble_cartesian_3d_centre(raw, (nx, nky, nkz)))      # (kx, ky, kz, coil)
     raw = nothing
     acq = Ristretto.CartesianAcquisitionInfo(
-        NamedDimsArray{(:kx, :ky, :kz, :coil)}(k); is3D = true, shifted_image_dims = (:x, :y, :z),
+        NamedDimsArray{(:kx, :ky, :kz, :coil)}(k); is3D = true,
     )
     maps = Array(unname(Ristretto.estimate_sensitivities(acq; method = MAPS).sensitivity_maps))
     acq = nothing

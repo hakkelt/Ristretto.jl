@@ -7,6 +7,14 @@ _mrd_eltype(::Type{T}) where {T <: Union{Float32, Float64, ComplexF32, ComplexF6
 _mrd_eltype(::Type{<:Complex}) = ComplexF32
 _mrd_eltype(::Type) = Float32
 
+"""
+    save(f::ISMRMRDFile, img::ReconImage; group::AbstractString = "image_0")
+
+Write `img` as MRD (ISMRMRD HDF5) images under `/dataset/<group>`, after `using FileIO, MRIFiles`:
+`save(ISMRMRDFile("recon.h5"), img)`. A 3D image is one MRD image and a 2D image one per slice;
+each index of the non-image axes is another image. An existing file keeps its other contents,
+including its XML header; only a group of the same name is replaced. Returns the path.
+"""
 function FileIO.save(f::ISMRMRDFile, img::ReconImage; group::AbstractString = "image_0")
     path = f.filename
     (; vol, extra_names, nd, orientation, spacing, thickness, affine) = _export_geometry(img)
@@ -32,12 +40,12 @@ function FileIO.save(f::ISMRMRDFile, img::ReconImage; group::AbstractString = "i
     n = 0
     for e in 1:nextra, s in 1:nslices
         n += 1
-        # MRD positions an image by its centre.
-        centre = _centre_from_offset((A * [0, 0, s - 1, 1])[1:3], A[1:3, 1:3], (nx, ny, per_image_z))
+        # MRD positions an image by its center.
+        center = _center_from_offset((A * [0, 0, s - 1, 1])[1:3], A[1:3, 1:3], (nx, ny, per_image_z))
         phase = isnothing(time_axis) ? 0 : CartesianIndices(extra_size)[e][time_axis] - 1
         headers[n] = _image_header(;
             data_type = _mrd_data_type(T), matrix_size = (nx, ny, per_image_z), fov,
-            position = centre, dirs, slice = nd == 3 ? 0 : s - 1, phase,
+            position = center, dirs, slice = nd == 3 ? 0 : s - 1, phase,
             image_index = n, attribute_string_len = ncodeunits(meta),
         )
         attributes[n] = meta
@@ -96,44 +104,65 @@ function _image_header(; data_type, matrix_size, fov, position, dirs, slice, pha
     return NTuple{_IMAGE_HEADER_SIZE, UInt8}(bytes)
 end
 
+# The header's array fields (`matrix_size`, `position`, ...) are HDF5 array members, which a
+# Julia struct with tuple fields does not produce (HDF5.jl writes those as nested compounds), so
+# the compound type is assembled through the low-level API.
 function _image_header_type()
+    API = HDF5.API
     t = API.h5t_create(API.H5T_COMPOUND, _IMAGE_HEADER_SIZE)
-    offset = 0
-    for (name, T, count) in _IMAGE_HEADER_FIELDS
-        if count == 1
-            API.h5t_insert(t, name, offset, HDF5.hdf5_type_id(T))
-        else
-            a = API.h5t_array_create(HDF5.hdf5_type_id(T), Cuint(1), API.hsize_t[count])
-            API.h5t_insert(t, name, offset, a)
-            API.h5t_close(a)
+    try
+        offset = 0
+        for (name, T, count) in _IMAGE_HEADER_FIELDS
+            if count == 1
+                API.h5t_insert(t, name, offset, HDF5.hdf5_type_id(T))
+            else
+                a = API.h5t_array_create(HDF5.hdf5_type_id(T), Cuint(1), API.hsize_t[count])
+                try
+                    API.h5t_insert(t, name, offset, a)
+                finally
+                    API.h5t_close(a)
+                end
+            end
+            offset += sizeof(T) * count
         end
-        offset += sizeof(T) * count
+    catch
+        API.h5t_close(t)
+        rethrow()
     end
     return t
 end
 
 function _write_headers(file, name, headers)
+    API = HDF5.API
     t = _image_header_type()
-    space = API.h5s_create_simple(1, API.hsize_t[length(headers)], API.hsize_t[length(headers)])
-    dset = API.h5d_create(file, name, t, space, API.H5P_DEFAULT, API.H5P_DEFAULT, API.H5P_DEFAULT)
-    API.h5d_write(dset, t, API.H5S_ALL, API.H5S_ALL, API.H5P_DEFAULT, headers)
-    API.h5d_close(dset)
-    API.h5s_close(space)
-    API.h5t_close(t)
+    try
+        space = API.h5s_create_simple(1, API.hsize_t[length(headers)], API.hsize_t[length(headers)])
+        try
+            dset = API.h5d_create(file, name, t, space, API.H5P_DEFAULT, API.H5P_DEFAULT, API.H5P_DEFAULT)
+            try
+                API.h5d_write(dset, t, API.H5S_ALL, API.H5S_ALL, API.H5P_DEFAULT, headers)
+            finally
+                API.h5d_close(dset)
+            end
+        finally
+            API.h5s_close(space)
+        end
+    finally
+        API.h5t_close(t)
+    end
     return nothing
 end
 
-# ISMRMRD stores complex samples as a compound of `real` and `imag`.
-_write_data(file, name, data::Array{<:Real}) = (write(file, name, data); nothing)
+# ISMRMRD stores complex samples as a compound of `real` and `imag`, which is the HDF5 type of
+# this struct.
+struct _MRDComplex{T}
+    real::T
+    imag::T
+end
+
+_write_data(file, name, data::Array{<:Real}) = (HDF5.write_dataset(file, name, data); nothing)
 function _write_data(file, name, data::Array{Complex{T}}) where {T}
-    t = MRIFiles.get_hdf5type_complex(T)
-    dims = API.hsize_t[reverse(size(data))...]
-    space = API.h5s_create_simple(ndims(data), dims, dims)
-    dset = API.h5d_create(file, name, t, space, API.H5P_DEFAULT, API.H5P_DEFAULT, API.H5P_DEFAULT)
-    API.h5d_write(dset, t, API.H5S_ALL, API.H5S_ALL, API.H5P_DEFAULT, data)
-    API.h5d_close(dset)
-    API.h5s_close(space)
-    API.h5t_close(t)
+    HDF5.write_dataset(file, name, collect(reinterpret(_MRDComplex{T}, data)))
     return nothing
 end
 
@@ -144,7 +173,7 @@ function _xml_header(h, matrix, fov, nslices)
         "encodedSize" => collect(Int, matrix), "encodedFOV" => collect(Float64, fov),
         "reconSize" => collect(Int, matrix), "reconFOV" => collect(Float64, fov),
         "trajectory" => "other",
-        "enc_lim_slice" => MRIFiles.Limit(0, nslices - 1, 0),
+        "enc_lim_slice" => Limit(0, nslices - 1, 0),
         "H1resonanceFrequency_Hz" => isnothing(h.field_strength) ? 0 : round(Int, h.field_strength * _GAMMA_HZ_PER_T),
     )
     isnothing(h.field_strength) || (params["systemFieldStrength_T"] = h.field_strength)

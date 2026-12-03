@@ -91,13 +91,13 @@ reaches NRMSE 0.008 where the anisotropic one reaches 0.0033.
 function ristretto_regularizer(c::BenchCase, method::Symbol, λ::Real)
     method = penalty_of(method)
     vol = c.family === :volume
-    method === :tv && return vol ? TotalVariation3D(λ) : TotalVariation2D(λ)
-    method === :atv && return vol ? AnisotropicTotalVariation3D(λ) : AnisotropicTotalVariation2D(λ)
+    method === :tv && return vol ? TotalVariation(λ; dims = 3) : TotalVariation(λ)
+    method === :atv && return vol ? AnisotropicTotalVariation(λ; dims = 3) : AnisotropicTotalVariation(λ)
     method === :wavelet && return vol ?
-        L1Wavelet3D(λ; wavelet = Ristretto.WT.db2, levels = WAVELET_LEVELS) :
-        L1Wavelet2D(λ; wavelet = Ristretto.WT.db2, levels = WAVELET_LEVELS)
-    method === :epr && return vol ? EdgePreservingRoughness3D(λ) : EdgePreservingRoughness2D(λ)
-    method === :tgv && return TotalGeneralizedVariation2D(λ; ratio = 2.0)
+        L1Wavelet(λ; wavelet = Ristretto.WT.db2, levels = WAVELET_LEVELS, dims = 3) :
+        L1Wavelet(λ; wavelet = Ristretto.WT.db2, levels = WAVELET_LEVELS)
+    method === :epr && return vol ? EdgePreservingRoughness(λ; dims = 3) : EdgePreservingRoughness(λ)
+    method === :tgv && return TotalGeneralizedVariation(λ; ratio = 2.0, dims = 2)
     method === :lowrank && return LowRank(λ; time_dim = :time)
     method === :llr && return LocallyLowRank(λ; block_size = (8, 8), time_dim = :time)
     method === :ttv && return TemporalTotalVariation(λ; time_dim = :time)
@@ -148,8 +148,7 @@ A zero-argument closure running Ristretto's reconstruction of `c` by `method`, f
 ADMM penalty `rho` (relative to `‖𝒜‖²`; ignored by the methods that do not run ADMM). The
 acquisition is built once, outside the closure; `acq` passes one in (the comparison suite reuses
 it across rows). `maxit` defaults to [`default_maxit`](@ref).
-`maxit` and `reltol = 0` are set on `IterativeReconstruction` as well as on the algorithm: the
-method's values win over the algorithm's, so both must agree to run the full count.
+`maxit` and `tol = 0` are set on the algorithm, whose own values the reconstruction then runs by.
 
 `device`, a GPU array type such as `CuArray`, reconstructs on that device: the closure moves the
 host acquisition there with `adapt` and copies the image back into a host `Array`, so the time is
@@ -169,7 +168,7 @@ function ristretto_reconstructor(
         DirectReconstruction()
     else
         reg = method === :cgsense ? () : ristretto_regularizer(c, method, λ)
-        IterativeReconstruction(; regularization = reg, algorithm = ristretto_algorithm(method, maxit; rho), maxit, reltol = 0.0)
+        IterativeReconstruction(; regularization = reg, algorithm = ristretto_algorithm(method, maxit; rho))
     end
     device === nothing && return () -> reconstruct(a, m; verbosity = Silent())
     return () -> Array(reconstruct(Ristretto.Adapt.adapt(device, a), m; verbosity = Silent()))

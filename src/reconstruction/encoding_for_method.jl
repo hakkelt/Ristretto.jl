@@ -1,14 +1,19 @@
 """
     TemporalBasis(Φ::AbstractMatrix; time_dim = nothing)
 
-Signal model representing dynamic image series expanded in a temporal subspace:
-``x(r, t) = \\sum_{k=1}^K \\Phi(t, k) c(r, k)``.
+Signal model of a dynamic series in a temporal subspace,
+``x(r, t) = \\sum_{k=1}^K \\Phi(t, k) c(r, k)``: the optimization variable holds the coefficients
+`c`, whose time dimension has size `K` instead of `Nt`.
 
 # Arguments
-- `Φ`: ``N_t \\times K`` basis matrix where ``N_t`` is the number of time frames and ``K`` is the number of subspace coefficients.
-- `time_dim`: (optional) Dimension index or name for the temporal dimension (defaults to `:time` or last image dimension).
+- `Φ`: the `Nt × K` basis, `Nt` the number of time frames.
+- `time_dim`: the time dimension of the image, as an index or a name. `nothing` (default) means the
+  dimension named `:time`. A name, and so the default, requires named k-space data; for unnamed
+  data pass the index, or an `ArgumentError` is thrown.
+
+Regularizers act on the coefficients. Task splitting keeps the time dimension whole.
 """
-struct TemporalBasis{T, M <: AbstractMatrix{T}, D}
+struct TemporalBasis{T, M <: AbstractMatrix{T}, D} <: SignalModel
     Φ::M
     time_dim::D
     function TemporalBasis(Φ::M; time_dim::D = nothing) where {T, M <: AbstractMatrix{T}, D}
@@ -18,10 +23,13 @@ struct TemporalBasis{T, M <: AbstractMatrix{T}, D}
 end
 
 """
-    signal_model_operator(method::ReconstructionMethod, acq::AcquisitionInfo; threaded::Bool)
+    signal_model_operator(method::ReconstructionMethod, acq::AcquisitionInfo; threaded = true)
+    signal_model_operator(model, acq::AcquisitionInfo; threaded = true)
 
-Constructs the signal model linear operator `ℳ` for the given reconstruction method and acquisition data.
-Returns `nothing` if no signal model is specified.
+Build the linear operator `ℳ` that maps the optimization variable of `method` (or of the signal
+model `model`) to the image, or return `nothing` when there is none. Only [`TemporalBasis`](@ref)
+has one: `ℳ` expands the coefficients into the image series, as a `NamedDimsOp` when the k-space is
+named.
 """
 signal_model_operator(::ReconstructionMethod, ::AcquisitionInfo; threaded::Bool = true) = nothing
 
@@ -30,7 +38,7 @@ function signal_model_operator(method::IterativeReconstruction, acq::Acquisition
 end
 
 signal_model_operator(::Nothing, ::AcquisitionInfo; threaded::Bool = true) = nothing
-signal_model_operator(::KSpaceToImage, ::AcquisitionInfo; threaded::Bool = true) = nothing
+signal_model_operator(::SignalModel, ::AcquisitionInfo; threaded::Bool = true) = nothing
 
 function signal_model_operator(model::TemporalBasis, acq::AcquisitionInfo; threaded::Bool = true)
     img_dims = get_image_dims(acq)
@@ -45,32 +53,10 @@ function signal_model_operator(model::TemporalBasis, acq::AcquisitionInfo; threa
     at = _array_type_of(acq)
     Φᵀ = _to_storage_of(acq, Matrix(transpose(model.Φ)))
 
-    # Construct matrix multiplication operator along time_dim
-    # For trailing time_dim, flat spatial dimension is prod(img_size[1:end-1])
-    if time_dim_idx == length(img_size)
-        N_spatial = prod(img_size[1:(end - 1)])
-        R_in = Reshape(Eye(T, (N_spatial, K); array_type = at), coeff_size...)
-        L = LMatrixOp(T, (N_spatial, K), Φᵀ; threaded)
-        R_out = Reshape(Eye(T, (N_spatial, Nt); array_type = at), img_size...)
-        ℳ = R_out * (L * R_in')
+    ℳ = if time_dim_idx == length(img_size)
+        _trailing_temporal_basis_op(T, img_size, coeff_size, Φᵀ, at; threaded)
     else
-        # General case via PermuteDims to trailing axis, LMatrixOp, and permute back.
-        # `perm` moves the time/coeff axis to the last position (output dim time_dim_idx..N-1
-        # come from input time_dim_idx+1..N, output dim N from input time_dim_idx); `inv_perm`
-        # is its inverse and restores the original axis order.
-        N = length(img_size)
-        perm = ntuple(i -> i < time_dim_idx ? i : (i == N ? time_dim_idx : i + 1), N)
-        inv_perm = ntuple(i -> i == time_dim_idx ? N : (i >= time_dim_idx ? i - 1 : i), N)
-        perm_img_size = ntuple(i -> img_size[perm[i]], length(img_size))
-        perm_coeff_size = ntuple(i -> coeff_size[perm[i]], length(coeff_size))
-
-        N_spatial = prod(perm_img_size[1:(end - 1)])
-        P_in = PermuteDims(T, coeff_size, perm; array_type = at)
-        R_in = Reshape(Eye(T, (N_spatial, K); array_type = at), perm_coeff_size...)
-        L = LMatrixOp(T, (N_spatial, K), Φᵀ; threaded)
-        R_out = Reshape(Eye(T, (N_spatial, Nt); array_type = at), perm_img_size...)
-        P_out = PermuteDims(T, perm_img_size, inv_perm; array_type = at)
-        ℳ = P_out * R_out * L * R_in' * P_in
+        _permuted_temporal_basis_op(T, img_size, coeff_size, time_dim_idx, Φᵀ, at; threaded)
     end
 
     if _has_dimnames(acq.kspace_data)
@@ -81,21 +67,56 @@ function signal_model_operator(model::TemporalBasis, acq::AcquisitionInfo; threa
     return ℳ
 end
 
+# `ℳ` for a trailing time dimension: the flat spatial dimension is `prod(img_size[1:end-1])` and
+# `Φᵀ` (`K × Nt`) multiplies along the last axis.
+function _trailing_temporal_basis_op(T, img_size, coeff_size, Φᵀ, at; threaded)
+    K, Nt = size(Φᵀ)
+    N_spatial = prod(img_size[1:(end - 1)])
+    R_in = Reshape(Eye(T, (N_spatial, K); array_type = at), coeff_size...)
+    L = LMatrixOp(T, (N_spatial, K), Φᵀ; threaded)
+    R_out = Reshape(Eye(T, (N_spatial, Nt); array_type = at), img_size...)
+    return R_out * (L * R_in')
+end
+
+# `ℳ` for any other time dimension: permute it to the trailing axis, multiply, permute back.
+# `perm` moves the time/coeff axis to the last position (output dim time_dim_idx..N-1 come from
+# input time_dim_idx+1..N, output dim N from input time_dim_idx); `inv_perm` is its inverse and
+# restores the original axis order.
+function _permuted_temporal_basis_op(T, img_size, coeff_size, time_dim_idx, Φᵀ, at; threaded)
+    K, Nt = size(Φᵀ)
+    N = length(img_size)
+    perm = ntuple(i -> i < time_dim_idx ? i : (i == N ? time_dim_idx : i + 1), N)
+    inv_perm = ntuple(i -> i == time_dim_idx ? N : (i >= time_dim_idx ? i - 1 : i), N)
+    perm_img_size = ntuple(i -> img_size[perm[i]], length(img_size))
+    perm_coeff_size = ntuple(i -> coeff_size[perm[i]], length(coeff_size))
+
+    N_spatial = prod(perm_img_size[1:(end - 1)])
+    P_in = PermuteDims(T, coeff_size, perm; array_type = at)
+    R_in = Reshape(Eye(T, (N_spatial, K); array_type = at), perm_coeff_size...)
+    L = LMatrixOp(T, (N_spatial, K), Φᵀ; threaded)
+    R_out = Reshape(Eye(T, (N_spatial, Nt); array_type = at), perm_img_size...)
+    P_out = PermuteDims(T, perm_img_size, inv_perm; array_type = at)
+    return P_out * R_out * L * R_in' * P_in
+end
+
+# `dims = nothing` on a spatial regularization stands for the dimensions the acquisition encodes.
+default_spatial_dims(method::ReconstructionMethod, ::AcquisitionInfo) = method
+function default_spatial_dims(method::IterativeReconstruction, acq::AcquisitionInfo)
+    return _with_regularization(method, default_spatial_dims(method.regularization, acq.is3D ? 3 : 2))
+end
+
 # Dimension queries for signal models and methods
 
-get_affected_dims(::Nothing, ::Any, ::Any) = ()
-get_affected_dims(model::TemporalBasis, ::Any, image_dims) = (image_dims[get_time_dim(model.time_dim, image_dims)],)
-get_affected_dims(::KSpaceToImage, ::Any, image_dims) = image_dims
+get_affected_dims(::Nothing, image_dims) = ()
+get_affected_dims(model::TemporalBasis, image_dims) = (image_dims[get_time_dim(model.time_dim, image_dims)],)
+get_affected_dims(::KSpaceToImage, image_dims) = image_dims
 
-variable_dims(method::IterativeReconstruction, acq::AcquisitionInfo) = variable_dims(method.signal_model, acq)
-variable_dims(::Nothing, acq::AcquisitionInfo) = get_image_dims(acq)
-function variable_dims(model::TemporalBasis, acq::AcquisitionInfo)
-    img_dims = get_image_dims(acq)
-    t_idx = get_time_dim(model.time_dim, img_dims)
-    return ntuple(i -> i == t_idx ? :coeff : img_dims[i], length(img_dims))
-end
-variable_dims(::KSpaceToImage, acq::AcquisitionInfo) = dimnames(acq.kspace_data)
+"""
+    variable_size(model, acq::AcquisitionInfo) -> Tuple
 
+Return the size of the optimization variable under the signal model `model` (`nothing` for none:
+the image size). See [`SignalModel`](@ref).
+"""
 variable_size(method::IterativeReconstruction, acq::AcquisitionInfo) = variable_size(method.signal_model, acq)
 variable_size(::Nothing, acq::AcquisitionInfo) = get_image_size(acq)
 function variable_size(model::TemporalBasis, acq::AcquisitionInfo)
@@ -111,27 +132,31 @@ function variable_size(::KSpaceToImage, acq::AcquisitionInfo)
     return (img_sz[1], img_sz[2], size(acq.kspace_data)[3:end]...)
 end
 
+"""
+    output_dims(model, acq::AcquisitionInfo) -> Tuple
+
+Return the dimension names of the image a reconstruction with the signal model `model` returns
+(`nothing` for none). See [`SignalModel`](@ref).
+"""
 output_dims(method::IterativeReconstruction, acq::AcquisitionInfo) = output_dims(method.signal_model, acq)
 output_dims(::Nothing, acq::AcquisitionInfo) = get_image_dims(acq)
 output_dims(::TemporalBasis, acq::AcquisitionInfo) = get_image_dims(acq)
-function output_dims(model::KSpaceToImage, acq::AcquisitionInfo)
-    return model.coil_combination isa NoCoilCombination ? get_image_dims(acq) : filter(!=(:coil), get_image_dims(acq))
-end
+output_dims(model::KSpaceToImage, acq::AcquisitionInfo) = _coil_output(model.coil_combination, acq, get_image_dims(acq), :coil)
 
 """
-    model_encoding_operator(model, acq::AcquisitionInfo; threaded::Bool, fast_planning::Bool)
+    model_encoding_operator(model, acq::AcquisitionInfo; threaded::Bool)
 
-Encoding operator mapping the reconstruction optimization variable to the measured k-space:
-- `nothing` — the physical encoding operator `𝒜`.
-- `TemporalBasis` — `𝒜 * ℳ`, with `ℳ` expanding subspace coefficients to the image series.
-- `KSpaceToImage` — just the subsampling operator `𝒫` (the variable *is* k-space).
+Return the operator mapping the optimization variable under `model` to the measured k-space:
+- `nothing`: the encoding operator `𝒜`;
+- `TemporalBasis`: `𝒜 * ℳ`, with `ℳ` expanding the subspace coefficients into the image series;
+- `KSpaceToImage`: the subsampling operator `𝒫` (the variable is the k-space).
 """
-function model_encoding_operator(::Nothing, acq::AcquisitionInfo; threaded::Bool, fast_planning::Bool)
-    return get_encoding_operator(acq; threaded, fast_planning)
+function model_encoding_operator(::Nothing, acq::AcquisitionInfo; threaded::Bool)
+    return get_encoding_operator(acq; threaded)
 end
 
-function model_encoding_operator(model::TemporalBasis, acq::AcquisitionInfo; threaded::Bool, fast_planning::Bool)
-    𝒜 = get_encoding_operator(acq; threaded, fast_planning)
+function model_encoding_operator(model::TemporalBasis, acq::AcquisitionInfo; threaded::Bool)
+    𝒜 = get_encoding_operator(acq; threaded)
     ℳ = signal_model_operator(model, acq; threaded)
     if 𝒜 isa NamedDimsOp && ℳ isa NamedDimsOp
         @argcheck dimnames(𝒜, 2) == dimnames(ℳ, 1) "signal model codomain does not match encoding operator domain"
@@ -139,7 +164,7 @@ function model_encoding_operator(model::TemporalBasis, acq::AcquisitionInfo; thr
     return 𝒜 * ℳ
 end
 
-function model_encoding_operator(::KSpaceToImage, acq::AcquisitionInfo; threaded::Bool, fast_planning::Bool)
+function model_encoding_operator(::KSpaceToImage, acq::AcquisitionInfo; threaded::Bool)
     isnothing(acq.subsampling) || return get_subsampling_operator(acq; threaded)
     raw = unname(acq.kspace_data)
     P = Eye(eltype(raw), size(raw)...; array_type = _array_type_of(raw))
@@ -158,128 +183,25 @@ function apply_signal_model(model::TemporalBasis, x̂, acq::AcquisitionInfo; thr
     return signal_model_operator(model, acq; threaded) * x̂
 end
 function apply_signal_model(model::KSpaceToImage, x̂, acq::AcquisitionInfo; threaded::Bool)
-    return _kspace_to_image(x̂, model.coil_combination, acq.sensitivity_maps, acq)
+    return _kspace_to_image(x̂, model.coil_combination, acq.sensitivity_maps, acq; threaded)
 end
 
 """
-    build_encoding_operator(acq::AcquisitionInfo, method::ReconstructionMethod; threaded::Bool = true, fast_planning::Bool = false)
+    build_encoding_operator(acq::AcquisitionInfo, method::ReconstructionMethod; threaded = true)
 
-Builds the encoding operator mapping the reconstruction optimization variable to the measured
-k-space, dispatching on the method's signal model (via the internal `model_encoding_operator`).
+Build the operator mapping `method`'s optimization variable to the measured k-space: the
+[`model_encoding_operator`](@ref) of its signal model, or the encoding operator `𝒜` for a method
+without one (every method other than `IterativeReconstruction`).
 """
 function build_encoding_operator(
         acq::AcquisitionInfo,
         method::ReconstructionMethod;
         threaded::Bool = true,
-        fast_planning::Bool = false,
     )
     model = method isa IterativeReconstruction ? method.signal_model : nothing
-    return model_encoding_operator(model, acq; threaded, fast_planning)
-end
-
-"""
-    _fast_planning(method, acq, config; threaded = config.threaded) -> Bool
-
-Whether `method`'s encoding operator plans its FFTs with `FFTW.ESTIMATE` (`true`) rather than
-`FFTW.MEASURE`, as `config.fft_planning` asks: `:estimate` and `:measure` force the choice,
-`:auto` takes `MEASURE` when [`_measure_score`](@ref) is not negative. Under a provider other
-than FFTW itself (MKL) the planner flags do nothing, and `ESTIMATE` is returned.
-"""
-function _fast_planning(method::ReconstructionMethod, acq::AcquisitionInfo, config; threaded::Bool = config.threaded)
-    config.fft_planning === :auto || return config.fft_planning === :estimate
-    FFTW.fftw_provider == "fftw" || return true
-    return _measure_score(method, acq; threaded) < 0
-end
-
-"""
-    _measure_score(method, acq; threaded) -> Float64
-
-Whether planning the encoding's FFTs with `FFTW.MEASURE` pays for itself, as a sum of `log2`
-scores; `MEASURE` is chosen when the sum is not negative. `MEASURE` times candidate algorithms
-on the real arrays, which costs about 0.1–0.2 s per 2D transform and 1–1.5 s per 3D one, whatever
-the batch, and pays back at every later transform by running faster than the plan `ESTIMATE`
-guesses. It pays when
-
-    transforms × batch × gain(grid, threads) ≥ plans × cost(grid)
-
-and the score is that inequality taken in `log2`, one term per factor:
-
-- `log2` of the transforms the reconstruction runs per batch member ([`_fft_transforms`](@ref):
-  iterations × operator applications per iteration × 2 for an iterative method, 1 for a direct
-  one);
-- `log2` of the batch, every axis after the sample axes (coils, frames, …);
-- the grid's score, `log2(gain / cost)` for one transform of the grid on one thread, which rises
-  steeply with the grid: `ESTIMATE` is within 2× of `MEASURE` below about 2¹⁴ points, and 7–9×
-  slower from 2¹⁶ on, a 256² grid (the 2× oversampled grid of a 128² non-Cartesian image)
-  included;
-- the thread score: every doubling of FFTW's threads shrinks the gap between the two plans;
-- a constant for the transforms planned per operator (forward, adjoint, and the normal
-  operator's pair).
-
-The grid and thread scores were fitted to single FFT timings, and checked against whole
-reconstructions planned from scratch (1, 4 and 16 threads, 2D, radial, 3D and cine, CG-SENSE,
-ADMM and PDHG): of those 36, the score picks the faster planner in all 35 that are not a tie; see "Performance & Threading" in
-the manual.
-"""
-function _measure_score(method::ReconstructionMethod, acq::AcquisitionInfo; threaded::Bool)
-    points, batch = _fft_grid_and_batch(acq)
-    nthreads = threaded ? Threads.nthreads() : 1
-    return log2(_fft_transforms(method)) + log2(batch) + _grid_score(points) -
-        MEASURE_THREAD_SCORE * log2(nthreads) - MEASURE_PLANS_SCORE
-end
-
-# Per doubling of FFTW's threads; see `_measure_score`.
-const MEASURE_THREAD_SCORE = 1.25
-# `log2` of the transforms one operator plans, less the one for the two transforms an operator
-# application runs.
-const MEASURE_PLANS_SCORE = 1.0
-
-# `log2(gain / cost)` of one transform of a `points`-point grid on one thread: the time `MEASURE`'s
-# plan saves over `ESTIMATE`'s per transform, over what planning it costs. -12 up to 2¹⁴ points,
-# -7 at 2¹⁶, linear in `log2(points)` between, and rising slowly beyond (-6.25 at a 128³ grid).
-_grid_score(points::Real) = max(-12.0, min(-12 + 2.5 * (log2(points) - 14), -7 + 0.15 * (log2(points) - 16)))
-
-# The transform size and the batch of the encoding's FFTs: the image grid (oversampled twice per
-# axis for a non-uniform transform, as its Toeplitz normal operator is) and the product of every
-# axis after the sample axes.
-function _fft_grid_and_batch(acq::AcquisitionInfo)
-    grid = prod(acq.image_size)
-    acq isa NonCartesianAcquisitionInfo && (grid *= 2^length(acq.image_size))
-    batch = prod(_ksp_trailing_size(acq.kspace_data, _get_sample_dims_count(acq) + 1); init = 1)
-    return grid, batch
-end
-
-"""
-    _fft_transforms(method) -> Int
-
-How many times a reconstruction with `method` transforms each batch member: once for a direct
-reconstruction, and for an iterative one twice (forward and adjoint) per operator application,
-times the applications per iteration ([`_applications_per_iteration`](@ref)), times the
-iterations, `method.maxit` or else the algorithm's own.
-"""
-_fft_transforms(::ReconstructionMethod) = 1
-function _fft_transforms(method::IterativeReconstruction)
-    maxit = something(method.maxit, _algorithm_maxit(method.algorithm))
-    return 2 * max(1, maxit) * _applications_per_iteration(method.algorithm)
+    return model_encoding_operator(model, acq; threaded)
 end
 
 _algorithm_maxit(alg::ProximalAlgorithms.IterativeAlgorithm) = alg.maxit
 _algorithm_maxit(algs::Tuple) = minimum(_algorithm_maxit, algs)
 _algorithm_maxit(_) = 100
-
-"""
-    _applications_per_iteration(algorithm) -> Int
-
-Operator applications (forward and adjoint pairs) per iteration of `algorithm`: one for CG, the
-forward-backward family and the primal-dual family, and one per inner CG step plus the right-hand
-side for ADMM, whose inner CG is counted up to `ADMM_COUNTED_CG_STEPS` steps, since it stops at
-its tolerance long before a large `cg_maxit`. A tuple of candidates, resolved only once the model
-is built, counts as its cheapest member.
-"""
-_applications_per_iteration(_) = 1
-_applications_per_iteration(algs::Tuple) = minimum(_applications_per_iteration, algs)
-function _applications_per_iteration(alg::ProximalAlgorithms.IterativeAlgorithm{<:ProximalAlgorithms.ADMMIteration})
-    return min(get(alg.kwargs, :cg_maxit, ADMM_COUNTED_CG_STEPS), ADMM_COUNTED_CG_STEPS) + 1
-end
-
-const ADMM_COUNTED_CG_STEPS = 20

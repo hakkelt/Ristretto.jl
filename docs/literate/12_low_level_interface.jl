@@ -50,15 +50,15 @@ Random.seed!(0);
 
 nx, ny, nc = 128, 128, 8
 x_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-smaps = coil_sensitivities(nx, ny, nc)
+smaps = coil_sensitivities((nx, ny), nc)
 pattern = create_sampling_pattern(
-    VariableDensitySampling(PolynomialDistribution(3), 4.0, 0.05), (nx, ny)
+    VariableDensitySampling(PolynomialDistribution(3), 4.0; center_fraction = 0.05), (nx, ny)
 )
 
 acq = AcquisitionInfo(;
     is3D = false, image_size = (nx, ny), sensitivity_maps = smaps, subsampling = pattern
 )
-data = simulate_acquisition(x_true + 0.01f0 * randn(ComplexF32, nx, ny), acq; keep_sensitivity_maps = true)
+data = simulate_acquisition(x_true + 0.01f0 * randn(ComplexF32, nx, ny), acq; inverse_crime_check = false, keep_sensitivity_maps = true)
 
 𝒮 = get_sensitivity_map_operator(data)
 ℱ = get_fourier_operator(data)
@@ -153,19 +153,20 @@ println("‖𝒜‖ (converged from below):  ", round(L_lower, digits = 5))
 # ## 3. `build_model` — what `reconstruct` builds
 #
 # `build_model` returns the `StructuredOptimization` problem `reconstruct` would solve, so you can
-# inspect it, hand it to a solver yourself, or modify it.
+# inspect it, hand it to a solver yourself, or modify it. It returns the terms, the image variable
+# and the auxiliary variables the regularizers introduced.
 
-terms = build_model(𝒜, y, (L1Wavelet2D(2.0f-3),))
+terms, x_var, auxiliaries = build_model(𝒜, y, (L1Wavelet(2.0f-3),))
 for t in terms
     println(t)
 end
 
 #-
-## The variant that also returns the variables is what you need when a regularizer introduces
-## auxiliary variables of its own (`TotalGeneralizedVariation2D` does): the image is then not at a
-## predictable position in the solver's variable tuple.
-terms_tgv, x_var, auxiliaries = Ristretto.build_model_with_variables(
-    𝒜, y, (TotalGeneralizedVariation2D(1.0f-3),)
+## Read the solution from the image variable: when a regularizer introduces auxiliary variables
+## of its own (`TotalGeneralizedVariation` does), the image is not at a predictable position in
+## the solver's variable tuple.
+terms_tgv, x_var, auxiliaries = build_model(
+    𝒜, y, (TotalGeneralizedVariation(1.0f-3),)
 )
 println("image variable:      ", size(~x_var))
 println("auxiliary variables: ", length(auxiliaries), " → ", map(a -> size(~a), auxiliaries))
@@ -186,7 +187,7 @@ println("converged in ", iterations, " iterations")
 nrmse(x) = norm(abs.(x) - abs.(x_true)) / norm(abs.(x_true))
 println("hand-written NRMSE:  ", round(nrmse(~x̂), digits = 4))
 
-x_api = reconstruct(data, IterativeReconstruction(L1Wavelet2D(λ); maxit = 60))
+x_api = reconstruct(data, IterativeReconstruction(L1Wavelet(λ); maxit = 60))
 println("`reconstruct` NRMSE: ", round(nrmse(x_api), digits = 4))
 
 ## The two are the same problem but not the same run: `reconstruct` also scales the data, hands
@@ -264,10 +265,10 @@ println("singular values after:  ", round.(svdvals(p_nuc)[1:6], digits = 3))
 #-
 ## Ristretto's regularizers expose the same thing through `calculate` (the value) and `get_operator`
 ## (the transform), which is what the extension interface is built on.
-reg = L1Wavelet2D(2.0f-3)
+reg = L1Wavelet(2.0f-3)
 println("value of the term at x_true: ", round(calculate(reg, x_true), digits = 4))
 println("its operator: ", typeof(get_operator(reg, x_true)).name.name)
-println("dimensions it couples: ", get_affected_dims(reg, nothing, (:x, :y, :slice)))
+println("dimensions it couples: ", get_affected_dims(reg, (:x, :y, :slice)))
 
 # ## 6. Adding a regularizer of your own
 #
@@ -275,7 +276,7 @@ println("dimensions it couples: ", get_affected_dims(reg, nothing, (:x, :y, :sli
 #
 # - `get_operator(reg, x; threaded)` — the linear transform it penalizes.
 # - `materialize(reg, x::Variable; threaded)` — the `StructuredOptimization.Term`.
-# - `get_affected_dims(reg, dimspec, image_dims)` — which image dimensions it couples (this is
+# - `get_affected_dims(reg, image_dims)` — which image dimensions it couples (this is
 #   what decides whether task splitting still applies across slices).
 #
 # Optionally `scale_regularization` (if the term is homogeneous, so that data scaling can adjust
@@ -295,9 +296,9 @@ end
 Ristretto.get_operator(reg::MaskedL1, x::AbstractArray; threaded::Bool = true) =
     Eye(eltype(x), size(x))
 
-## The `::Nothing` slot is the dimension specification a dimension-parameterized regularizer would
-## use; an element-wise penalty couples nothing, so it returns an empty tuple.
-Ristretto.get_affected_dims(::MaskedL1, ::Nothing, image_dims) = ()
+## `get_affected_dims` names the image dimensions the term couples, out of `image_dims`; an
+## element-wise penalty couples none, so it returns an empty tuple.
+Ristretto.get_affected_dims(::MaskedL1, image_dims) = ()
 
 ## ℓ₁ is homogeneous of degree one, so λ scales linearly with the data scaling.
 Ristretto.scale_regularization(reg::MaskedL1, factor::Real) =
@@ -332,7 +333,7 @@ jim(
 ## It works through the whole stack: `calculate` evaluates it, and task splitting still applies
 ## across batch dimensions because `get_affected_dims` says it couples nothing.
 println("value at x_true: ", round(calculate(MaskedL1(5.0f-3, weights), x_true), digits = 4))
-println("affected dims:   ", get_affected_dims(MaskedL1(5.0f-3, weights), nothing, (:x, :y, :slice)))
+println("affected dims:   ", get_affected_dims(MaskedL1(5.0f-3, weights), (:x, :y, :slice)))
 
 # ## 7. Adding an `AbstractOperators`-compatible operator
 #
@@ -583,10 +584,10 @@ println("ISTA:   ", get_assumptions(ISTA()))
 # the other — a from-scratch ISTA that is correct must track the fork's to solver tolerance.
 
 x_myista = reconstruct(
-    data, IterativeReconstruction(L1Wavelet2D(2.0f-3); algorithm = MyISTA(), maxit = 60, reltol = 0.0)
+    data, IterativeReconstruction(L1Wavelet(2.0f-3); algorithm = MyISTA(), maxit = 60, reltol = 0.0)
 )
 x_ista = reconstruct(
-    data, IterativeReconstruction(L1Wavelet2D(2.0f-3); algorithm = ISTA(), maxit = 60, reltol = 0.0)
+    data, IterativeReconstruction(L1Wavelet(2.0f-3); algorithm = ISTA(), maxit = 60, reltol = 0.0)
 )
 
 println("MyISTA NRMSE:            ", round(nrmse(x_myista), digits = 4))
@@ -606,7 +607,7 @@ using Ristretto.ProximalAlgorithms: ZeroFPR, ZeroFPRIteration
 println("ZeroFPR: ", get_assumptions(ZeroFPR()))
 
 x_zerofpr = reconstruct(
-    data, IterativeReconstruction(L1Wavelet2D(2.0f-3); algorithm = ZeroFPR(), maxit = 60)
+    data, IterativeReconstruction(L1Wavelet(2.0f-3); algorithm = ZeroFPR(), maxit = 60)
 )
 println("FISTA   NRMSE: ", round(nrmse(x_api), digits = 4))
 println("ZeroFPR NRMSE: ", round(nrmse(x_zerofpr), digits = 4))
@@ -631,7 +632,3 @@ println("ZeroFPR NRMSE: ", round(nrmse(x_zerofpr), digits = 4))
 #   Foundations and Trends in Optimization 2014 — proximal operators, their calculus and a catalog
 #   of closed forms, for §5 and §8.
 # - L. Vandenberghe's ECE236C slides on [the proximal mapping](https://www.seas.ucla.edu/~vandenbe/236C/lectures/proxop.pdf).
-
-# ## Environment
-
-print_versions()

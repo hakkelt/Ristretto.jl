@@ -1,5 +1,5 @@
 diff --git a/deps/ProximalOperators/Project.toml b/deps/ProximalOperators/Project.toml
-index 62dc2d5..ff382db 100644
+index e576b3f..89344ab 100644
 --- a/deps/ProximalOperators/Project.toml
 +++ b/deps/ProximalOperators/Project.toml
 @@ -19,14 +19,12 @@ TSVD = "9449cd9e-2762-5aa3-a617-5413e99d722e"
@@ -17,14 +17,14 @@ index 62dc2d5..ff382db 100644
  RecursiveArrayToolsExt = "RecursiveArrayTools"
  
  [compat]
-@@ -37,7 +35,6 @@ KernelAbstractions = "0.9"
+@@ -37,7 +35,6 @@ KernelAbstractions = "0.9, 0.10"
  LinearAlgebra = "1.4"
  LoopVectorization = "0.12"
- NestedThreading = "0.1.2"
+ NestedThreading = "0.2"
 -OSQP = "0.3 - 0.8"
  Polyester = "0.7"
  ProximalCore = "0.2.0"
- RecursiveArrayTools = "2, 3"
+ RecursiveArrayTools = "2, 3, 4"
 diff --git a/deps/ProximalOperators/ext/GpuExt/GpuExt.jl b/deps/ProximalOperators/ext/GpuExt/GpuExt.jl
 index 9796df4..4460ca0 100644
 --- a/deps/ProximalOperators/ext/GpuExt/GpuExt.jl
@@ -54,7 +54,7 @@ index f864744..556884a 100644
  using GPUArrays: AbstractGPUArray
  
 diff --git a/deps/ProximalOperators/src/ProximalOperators.jl b/deps/ProximalOperators/src/ProximalOperators.jl
-index 56dac6b..31f6fb4 100644
+index 85335a8..e696b8c 100644
 --- a/deps/ProximalOperators/src/ProximalOperators.jl
 +++ b/deps/ProximalOperators/src/ProximalOperators.jl
 @@ -70,7 +70,6 @@ include("functions/indNonnegative.jl")
@@ -65,7 +65,7 @@ index 56dac6b..31f6fb4 100644
  include("functions/indPSD.jl")
  include("functions/indSimplex.jl")
  include("functions/indSOC.jl")
-@@ -117,6 +116,8 @@ include("calculus/sum.jl")
+@@ -118,6 +117,8 @@ include("calculus/sum.jl")
  include("calculus/pointwiseMinimum.jl")
  include("calculus/proximalAverage.jl")
  
@@ -141,10 +141,10 @@ index 989db84..0000000
 -end
 diff --git b/deps/ProximalOperators/src/recursive_array_tools.jl b/deps/ProximalOperators/src/recursive_array_tools.jl
 new file mode 100644
-index 0000000..b283727
+index 0000000..0dfa3ef
 --- /dev/null
 +++ b/deps/ProximalOperators/src/recursive_array_tools.jl
-@@ -0,0 +1,21 @@
+@@ -0,0 +1,54 @@
 +using RecursiveArrayTools: ArrayPartition
 +
 +# An `ArrayPartition` is unwrapped to its tuple of blocks before being handed to
@@ -165,4 +165,37 @@ index 0000000..b283727
 +function gradient(g::SeparableSum, xs::ArrayPartition)
 +    grad, f_val = gradient(g, xs.x)
 +    return ArrayPartition(grad), f_val
++end
++
++# A group of several blocks becomes one `ArrayPartition`, which wraps the blocks without copying
++# them, so a prox written into the grouped output lands in the caller's blocks.
++_group(parts::Tuple) = ArrayPartition(parts...)
++# One step size per flat block: a group of blocks takes its step sizes as an `ArrayPartition` of
++# arrays, or as one number when they all agree.
++_group_gammas(gammas::Tuple{Vararg{AbstractArray}}) = ArrayPartition(gammas...)
++function _group_gammas(gammas::Tuple{Vararg{Number}})
++    all(==(first(gammas)), gammas) || throw(ArgumentError("the blocks of one group of a GroupedSeparableSum need equal scalar step sizes, got $gammas"))
++    return first(gammas)
++end
++_regroup(xs::Tuple, h::GroupedSeparableSum) = ProximalOperators.regroup(_group, xs, typeof(h))
++
++ProximalOperators.preallocate(h::GroupedSeparableSum{<:Any, Sizes}, xs::ArrayPartition) where {Sizes} =
++    (g = preallocate(h.g, _regroup(xs.x, h)); GroupedSeparableSum{typeof(g), Sizes}(g))
++
++(h::GroupedSeparableSum)(xs::ArrayPartition) = h.g(_regroup(xs.x, h))
++prox!(ys::ArrayPartition, h::GroupedSeparableSum, xs::ArrayPartition, gamma::Number) =
++    prox!(_regroup(ys.x, h), h.g, _regroup(xs.x, h), gamma)
++prox!(ys::ArrayPartition, h::GroupedSeparableSum, xs::ArrayPartition, gammas::Tuple) =
++    prox!(_regroup(ys.x, h), h.g, _regroup(xs.x, h), ProximalOperators.regroup(_group_gammas, gammas, typeof(h)))
++function prox(h::GroupedSeparableSum, xs::ArrayPartition, gamma = 1)
++    ys = similar(xs)
++    fy = prox!(ys, h, xs, gamma)
++    return ys, fy
++end
++gradient!(grads::ArrayPartition, h::GroupedSeparableSum, xs::ArrayPartition) =
++    gradient!(_regroup(grads.x, h), h.g, _regroup(xs.x, h))
++function gradient(h::GroupedSeparableSum, xs::ArrayPartition)
++    grads = similar(xs)
++    fx = gradient!(grads, h, xs)
++    return grads, fx
 +end

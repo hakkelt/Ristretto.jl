@@ -77,7 +77,7 @@ function traj_scatter(traj; title = "", kwargs...)
     )
 end
 
-## Colour each kz shell separately: with one colour for the whole cloud the discrete partitions of
+## Color each kz shell separately: with one color for the whole cloud the discrete partitions of
 ## a stack-of-stars trajectory are impossible to tell from a continuous 3D distribution.
 function traj_scatter3d(traj; title = "", by_kz = false, kwargs...)
     t = reshape(unname(traj), size(traj, 1), :)   # flatten sample/spoke/partition axes
@@ -150,7 +150,7 @@ plot(
 
 #-
 ## Each interleave of the phyllotaxis, each hub of FLORET and each shot of 3D SPARKLING in its own
-## colour. A 3D line per arm shows the path the gradients trace; the phyllotaxis interleave is
+## color. A 3D line per arm shows the path the gradients trace; the phyllotaxis interleave is
 ## drawn through its spoke tips.
 traj_phyllo = phyllotaxis_trajectory(32, 377; interleaves = 13)
 traj_floret = floret_trajectory(256, 4)
@@ -193,7 +193,7 @@ plot(
 # To keep the comparisons below honest the data avoid the *inverse crime* (see the Simulation
 # tutorial): the object is rasterized area-sampled on a grid about 1.6 times finer than the
 # reconstruction, the coil maps act on that finer grid, and the returned acquisition carries no
-# maps — §4 estimates them from the data. Images are scored against the same object area-sampled
+# maps — section 4 estimates them from the data. Images are scored against the same object area-sampled
 # at the reconstruction size.
 
 nx, ny = 96, 96
@@ -205,7 +205,7 @@ area_sampled_phantom(n) = create_shepp_logan_phantom(
     n, n, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32, supersample = 4
 )
 x_true = area_sampled_phantom(nx)
-smaps_fine = coil_sensitivities(nfine, nfine, 4)
+smaps_fine = coil_sensitivities((nfine, nfine), 4)
 
 acq_radial = AcquisitionInfo(; trajectory = traj, image_size = (nx, ny), sensitivity_maps = smaps_fine)
 data_radial = simulate_acquisition(area_sampled_phantom(nfine), acq_radial; keep_sensitivity_maps = false)
@@ -231,14 +231,14 @@ jim(
 # Density compensation is **opt-in**, and it is opt-in the same way at both levels of the API:
 #
 # - **High level.** An acquisition carries its weights in `acq.dcf`, which is empty until
-#   `density_compensation(acq; method)` (§4) fills it. `reconstruct` uses whatever is there, so
+#   `density_compensation(acq; method)` (section 4) fills it. `reconstruct` uses whatever is there, so
 #   "with DCF" versus "without DCF" is a property of the acquisition, not an argument of the call.
 # - **Low level.** `get_encoding_operator(acq)` forwards `acq.dcf` to the NFFT operator; the
 #   `dcf` keyword overrides it, with `dcf = :auto` running the Pipe–Menon estimator inline.
 #
 # The default is no weighting, and that default is a mathematical statement: with no DCF, `𝒜'` is
 # the *true* adjoint of `𝒜`, which is what an iterative solver needs. A DCF turns `𝒜'` into an
-# approximate *inverse* instead — what a one-shot gridding reconstruction needs, and what §4 is
+# approximate *inverse* instead — what a one-shot gridding reconstruction needs, and what section 4 is
 # about.
 
 𝒜_nodcf = get_encoding_operator(data_radial)
@@ -261,10 +261,10 @@ jim(abs.(x_adjoint_nodcf[:, :, 1]); title = "plain adjoint, no DCF (coil 1)", si
 #   finite weight instead of an infinite one.
 #
 # **Both estimators are wrong at the ends of a readout, and both correct it by default.** The last
-# sample of a spoke has no neighbour beyond it, and each method fails in its own way: Voronoi's
+# sample of a spoke has no neighbor beyond it, and each method fails in its own way: Voronoi's
 # clip against the bounding box has nothing to do with the sampling density, so the outermost
 # sample comes out tens of times too heavy; Pipe–Menon's iteration sees the same one-sided
-# neighbourhood and rings over the last few samples. Left alone, those weights multiply the
+# neighborhood and rings over the last few samples. Left alone, those weights multiply the
 # noisiest, highest-frequency samples of the acquisition. `edge_correction = true` (the default on
 # both) replaces `edge_samples` weights at each end of every readout with the trend of the samples
 # just inside — see `correct_dcf_edges` — and `edge_correction = false` shows what the estimator
@@ -286,7 +286,7 @@ println(
     round(raw_voronoi.dcf[1, 1] / acq_voronoi.dcf[1, 1], digits = 1), "x"
 )
 
-## A spoke runs from one edge of k-space through the centre to the other, so *both* ends of the
+## A spoke runs from one edge of k-space through the center to the other, so *both* ends of the
 ## horizontal axis are the outer edge and the dip in the middle is DC. Both panels are drawn on the
 ## same vertical scale — the corrected one's — so the uncorrected spikes run off the top of the left
 ## panel rather than squashing the ramp they are supposed to be compared against.
@@ -311,11 +311,11 @@ plot(
 # samples are not — but `estimate_sensitivities` takes the non-Cartesian acquisition directly and
 # does the gridding itself: a density-compensated NFFT adjoint, back to Cartesian k-space, then
 # the estimator. It uses `acq.dcf` when the acquisition carries one (as `acq_pipe` does now) and
-# `:auto` otherwise, so the maps do not inherit the blur the unweighted adjoint of §3 has.
+# `:auto` otherwise, so the maps do not inherit the blur the unweighted adjoint of section 3 has.
 #
-# The maps come back on the same centred image grid the non-Cartesian reconstruction uses, so
+# The maps come back on the same centered image grid the non-Cartesian reconstruction uses, so
 # they can be attached and used without any `fftshift` of your own. A series with a `:time` axis
-# is averaged over that axis before calibrating (`average_dims`); see `10_real_data_dynamic` §10,
+# is averaged over that axis before calibrating (`average_dims`); see `10_real_data_dynamic` section 10,
 # which does this on a real spiral scan.
 
 acq_pipe = estimate_sensitivities(acq_pipe; method = ESPIRiT(calib_size = 24, kernel_size = 6))
@@ -329,7 +329,7 @@ println("estimated maps: ", size(maps_estimated), " ", typeof(maps_estimated))
 ## of magnitudes; the estimate is zero where ESPIRiT's eigenvalue test finds no coil signal, which
 ## is the black background the simulated maps do not have.
 side_by_side(
-    abs.(coil_sensitivities(nx, ny, 4)[:, :, 1]), abs.(unname(maps_estimated)[:, :, 1]);
+    abs.(coil_sensitivities((nx, ny), 4)[:, :, 1]), abs.(unname(maps_estimated)[:, :, 1]);
     titles = ("|S| coil 1, simulated", "|S| coil 1, estimated"), size = (900, 420)
 )
 
@@ -356,7 +356,7 @@ println("adjoint, no DCF   ", round(aligned_nrmse(x_nodcf), digits = 4))
 println("adjoint, Pipe     ", round(aligned_nrmse(x_pipe), digits = 4))
 println("adjoint, Voronoi  ", round(aligned_nrmse(x_voronoi), digits = 4))
 
-## The no-DCF adjoint is ~10^5x the scale of the DCF-corrected ones (§3), so every panel gets its
+## The no-DCF adjoint is ~10^5x the scale of the DCF-corrected ones (section 3), so every panel gets its
 ## own color scale (`clim = :each`): on a shared one the corrected panels would be solid black,
 ## and the comparison here is about structure, not units.
 side_by_side(
@@ -365,7 +365,7 @@ side_by_side(
 )
 
 # The plain (no-DCF) adjoint is badly blurred by the oversampled k-space center, exactly as in
-# §3. Both DCF methods correct for this. With the bounding-box clipping and the edge correction,
+# section 3. Both DCF methods correct for this. With the bounding-box clipping and the edge correction,
 # `VoronoiDCF` gives a result close to `PipeMenonDCF` on this golden-angle trajectory rather than
 # the "edge samples blow up" failure an unclipped Voronoi diagram would show.
 
@@ -379,7 +379,7 @@ x_cg = reconstruct(
     data_radial, IterativeReconstruction(L2Image(1.0f-4); algorithm = CGNR(), maxit = 20)
 )
 x_tv = reconstruct(
-    data_radial, IterativeReconstruction(TotalVariation2D(1.0f-3); maxit = 40)
+    data_radial, IterativeReconstruction(TotalVariation(1.0f-3); maxit = 40)
 )
 
 println("CG-SENSE          ", round(aligned_nrmse(x_cg), digits = 4))
@@ -393,7 +393,7 @@ nspokes_us = 32
 traj_us = unname(traj)[:, :, 1:nspokes_us]
 acq_us = AcquisitionInfo(; trajectory = traj_us, image_size = (nx, ny), sensitivity_maps = smaps_fine)
 data_us = simulate_acquisition(area_sampled_phantom(nfine), acq_us; keep_sensitivity_maps = false)
-## The densely sampled k-space centre of a radial scan is enough to calibrate from, even at 32
+## The densely sampled k-space center of a radial scan is enough to calibrate from, even at 32
 ## spokes.
 maps_us = estimate_sensitivities(density_compensation(data_us); method = ESPIRiT(calib_size = 24, kernel_size = 6)).sensitivity_maps
 data_us = AcquisitionInfo(data_us; sensitivity_maps = maps_us)
@@ -403,7 +403,7 @@ println(
 )
 
 x_us_adj = reconstruct(density_compensation(data_us))
-x_us_tv = reconstruct(data_us, IterativeReconstruction(TotalVariation2D(2.0f-3); maxit = 60))
+x_us_tv = reconstruct(data_us, IterativeReconstruction(TotalVariation(2.0f-3); maxit = 60))
 
 println("adjoint + DCF ", round(aligned_nrmse(x_us_adj), digits = 4))
 println("TV            ", round(aligned_nrmse(x_us_tv), digits = 4))
@@ -416,7 +416,7 @@ side_by_side(
 # ## 6. Gradient-delay correction
 #
 # Gradient hardware delays and eddy currents move the actually sampled k-space positions away from
-# the nominal trajectory, which blurs the image and produces streak and ring artefacts. The usual
+# the nominal trajectory, which blurs the image and produces streak and ring artifacts. The usual
 # model gives each spoke with direction $\mathbf n$ the displacement $S\mathbf n$, with a
 # symmetric 2×2 delay tensor $S$ (Peters et al. [1]; Moussavi et al.): an isotropic delay
 # ($S \propto I$) slides every spoke along itself, an anisotropic one also moves it sideways. Two
@@ -438,7 +438,7 @@ dr = r[2] - r[1]
 
 ## The data are simulated from the object area-sampled on a grid about 1.6 times finer than the
 ## reconstruction (see the Simulation tutorial), so they do not share the reconstruction's
-## discretisation (no inverse crime); images are scored against the same object area-sampled at
+## discretization (no inverse crime); images are scored against the same object area-sampled at
 ## the reconstruction size.
 nxg, nyg = 64, 64
 nfine_gd = 102  # ≈ 1.6 × 64
@@ -458,25 +458,25 @@ for s in 1:Nspokes
 end
 
 ## The displacement is a fraction of a sample, invisible at full scale; what it moves is the point
-## each spoke takes for k = 0 (left: the nominal centres all sit at the origin, the actual ones on a
+## each spoke takes for k = 0 (left: the nominal centers all sit at the origin, the actual ones on a
 ## small closed curve) and the spokes' offset along and across themselves (right).
-centre(traj, s) = (sum(traj[1, :, s]) / Nsamples, sum(traj[2, :, s]) / Nsamples)
-p_centre = scatter(
-    [centre(traj_gd_actual, s)[1] for s in 1:Nspokes] ./ dr, [centre(traj_gd_actual, s)[2] for s in 1:Nspokes] ./ dr;
+spoke_center(traj, s) = (sum(traj[1, :, s]) / Nsamples, sum(traj[2, :, s]) / Nsamples)
+p_center = scatter(
+    [spoke_center(traj_gd_actual, s)[1] for s in 1:Nspokes] ./ dr, [spoke_center(traj_gd_actual, s)[2] for s in 1:Nspokes] ./ dr;
     aspect_ratio = 1, markersize = 4, markerstrokewidth = 0, label = "actual",
     xlabel = "kx (samples)", ylabel = "ky (samples)", title = "k = 0 of each spoke", legend = :outertopright,
 )
-scatter!(p_centre, [0.0], [0.0]; markersize = 6, marker = :xcross, color = :crimson, markerstrokecolor = :crimson, markerstrokewidth = 1.6, label = "nominal")
+scatter!(p_center, [0.0], [0.0]; markersize = 6, marker = :xcross, color = :crimson, markerstrokecolor = :crimson, markerstrokewidth = 1.6, label = "nominal")
 along_gd = [dot(S_true * [cos(θ), sin(θ)], [cos(θ), sin(θ)]) / dr for θ in angles]
 across_gd = [dot(S_true * [cos(θ), sin(θ)], [-sin(θ), cos(θ)]) / dr for θ in angles]
 p_shift = plot(
     rad2deg.(angles), [along_gd across_gd]; lw = 2, label = ["along the spoke" "across the spoke"],
     xlabel = "spoke angle (deg)", ylabel = "displacement (samples)", title = "displacement per spoke", legend = :outertopright,
 )
-plot(p_centre, p_shift; layout = (1, 2), size = (1100, 380))
+plot(p_center, p_shift; layout = (1, 2), size = (1100, 380))
 
 # The object is sampled where the spokes really are; a reconstruction that assumes the nominal
-# trajectory shows the artefact.
+# trajectory shows the artifact.
 
 acq_gd_actual = AcquisitionInfo(;
     trajectory = NamedDimsArray{(:coord, :kx, :ky)}(traj_gd_actual), image_size = (nxg, nyg)
@@ -518,7 +518,7 @@ for (name, acq, x) in (("nominal", acq_gd_naive, x_gd_naive), ("corrected", acq_
     )
 end
 
-side_by_side(x_gd_naive, x_gd_fixed; titles = ("uncorrected (delay artefact)", "gradient-delay corrected"), size = (700, 350))
+side_by_side(x_gd_naive, x_gd_fixed; titles = ("uncorrected (delay artifact)", "gradient-delay corrected"), size = (700, 350))
 
 #-
 ## Correction is refused on Cartesian data — there is no trajectory to correct.
@@ -530,47 +530,37 @@ end
 
 # ## 7. Accuracy vs. speed of the gridding
 #
-# `get_encoding_operator` (and `get_fourier_operator`) forward `m`, `sigma` and `precompute`
-# straight to NFFT.jl. Left at `nothing`, Ristretto uses its own default operating point
-# (`DEFAULT_NFFT_M = 3`, `DEFAULT_NFFT_SIGMA = 1.5`, `DEFAULT_NFFT_PRECOMPUTE = NFFT.TENSOR`),
-# a lower-accuracy, faster point than NFFT.jl's own default (`m = 5`, `σ = 2.0`), chosen because
-# the accuracy loss is negligible for iterative reconstruction while the speed gain compounds
-# over many forward/adjoint applications per solve. The
+# `get_encoding_operator` (and `get_fourier_operator`) take `reltol`, the relative accuracy
+# NFFT.jl is asked for; it picks the window and the oversampling that reach it at the least cost.
+# The default, `Ristretto.DEFAULT_NFFT_RELTOL = 1e-3`, is a bound: the transform's error is several
+# times below it, and far below what an iterative reconstruction notices. The
 # [Performance page](https://hakkelt.github.io/Ristretto.jl/dev/high-level/performance/#Non-Cartesian-accuracy-/-speed-trade-off)
 # has the measurements behind that choice, including its effect on iterative reconstructions.
 #
 # The table below reports `BenchmarkTools`' minimum time over a short sample, and the *ratios*
-# between the three configurations are the reproducible part rather than the absolute
-# milliseconds.
+# between the configurations are the reproducible part rather than the absolute milliseconds.
 
-using NFFT
 using BenchmarkTools: @belapsed
 
-configs = (
-    ("NFFT.jl default (m=5, σ=2.0, polynomial)", (m = 5, sigma = 2.0, precompute = NFFT.POLYNOMIAL)),
-    ("Ristretto default (m=3, σ=1.5, tensor)", (m = nothing, sigma = nothing, precompute = nothing)),
-    ("fast (m=3, σ=1.25, tensor)", (m = 3, sigma = 1.25, precompute = NFFT.TENSOR)),
-)
-
-𝒜_reference = get_encoding_operator(data_radial; m = 5, sigma = 2.0, precompute = NFFT.POLYNOMIAL)
+𝒜_reference = get_encoding_operator(data_radial; reltol = 1.0e-5)
 y_reference = 𝒜_reference * x_true
 
-results = map(configs) do (name, c)
-    𝒜 = get_encoding_operator(data_radial; m = c.m, sigma = c.sigma, precompute = c.precompute)
+results = map((1.0e-2, Ristretto.DEFAULT_NFFT_RELTOL, 1.0e-4)) do reltol
+    𝒜 = get_encoding_operator(data_radial; reltol)
     y = 𝒜 * x_true
     best_ms = 1000 * @belapsed $𝒜 * $x_true seconds = 0.5
     rel_err = norm(y - y_reference) / norm(y_reference)
-    (name = name, ms = round(best_ms, digits = 2), rel_err = round(rel_err, digits = 6))
+    (reltol = reltol, ms = round(best_ms, digits = 2), rel_err = round(rel_err, sigdigits = 2))
 end
 
-println(rpad("configuration", 42), rpad("minimum time (ms)", 20), "rel. error vs. NFFT.jl default")
+println("timed on ", Sys.cpu_info()[1].model, " with ", Threads.nthreads(), " threads")
+println(rpad("reltol", 12), rpad("minimum time (ms)", 20), "rel. error vs. reltol = 1e-5")
 for r in results
-    println(rpad(r.name, 42), rpad(r.ms, 20), r.rel_err)
+    println(rpad(r.reltol, 12), rpad(r.ms, 20), r.rel_err)
 end
 
-# Both Ristretto's default and the fast operating point stay within a fraction of a percent of NFFT.jl's
-# most accurate default, at a fraction of the cost; the ordering (accurate ≥ Ristretto default ≥ fast)
-# is what to take away.
+# Each error stays below its `reltol`, and a tenfold tighter bound costs a moderate amount of
+# time; the default sits where the reconstruction no longer depends on the transform.
 
 # ## References
 #
@@ -610,15 +600,11 @@ end
 #   and what gridding and density compensation are for.
 # - [Spiral and radial artifacts](https://mriquestions.com/spiralradial-artifacts.html) — the
 #   streaks, blurring and off-resonance swirls these trajectories fail with, including the
-#   gradient-delay artefacts §4 corrects.
+#   gradient-delay artifacts section 4 corrects.
 #
 # Lectures and tutorials elsewhere:
 #
 # - Stanford EE369C lecture notes on [non-uniform reconstruction](https://web.stanford.edu/class/ee369c/Lectures/L3_Gridding_Intro.pdf),
 #   [gridding and density estimation](https://web.stanford.edu/class/ee369c/Lectures/L4_Gridding_and_Density.pdf) and
 #   [gridding kernel design](https://web.stanford.edu/class/ee369c/Lectures/L5_Gridding_Kernel.pdf) — the NFFT and the density
-#   compensation of §3–4, and the kernel-width/oversampling trade-off of §7.
-
-# ## Environment
-
-print_versions()
+#   compensation of sections 3–4, and the accuracy trade-off of section 7.

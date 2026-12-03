@@ -15,12 +15,13 @@
 #
 # ```
 # ReconstructionMethod
-# ├── DirectMethod     → DirectReconstruction, GRAPPA, Homodyne, PhaseConstrained, …
-# └── IterativeMethod  → IterativeReconstruction, POCS, SPIRiT(iterative = true), …
+# ├── DirectMethod     → DirectReconstruction, GRAPPA, SPIRiT, Homodyne, PhaseConstrained, POCS
+# └── IterativeMethod  → IterativeReconstruction
 # ```
 #
-# Several of these methods do iterate internally, and a few of the comparisons below run
-# `IterativeReconstruction` as a reference. That is deliberately kept in the background here: how
+# Several of these methods do iterate internally (`POCS`, and `SPIRiT(iterative = true)`, which
+# `reconstruct` rewrites into an `IterativeReconstruction` before it runs), and a few of the
+# comparisons below run `IterativeReconstruction` as a reference. That is deliberately kept in the background here: how
 # the iteration is *driven* — which solver, how many iterations, what stopping tolerance, how much
 # the run prints — is the subject of the next tutorial,
 # [`06_algorithms_and_configuration`](06_algorithms_and_configuration.md). Where this tutorial
@@ -67,21 +68,21 @@ Random.seed!(0);
 # **Without sensitivity maps there is nothing to combine.** The coil axis is then not part of the
 # signal model at all: it is a batch dimension, and the reconstruction is one independent image per
 # channel. `DirectReconstruction()`'s default therefore *resolves* to `NoCoilCombination()` on such
-# an acquisition — and naming `AdjointSensitivity()` or `RootSumSquares()` explicitly raises an
-# error that says so, instead of silently handing back uncombined coils under a name that promises
-# a combined image.
+# an acquisition. `RootSumSquares()` still combines the channels, since it needs no maps, but naming
+# `AdjointSensitivity()` explicitly raises an error that says so, instead of silently handing back
+# uncombined coils under a name that promises a phase-preserving combined image.
 
 nx, ny, nc = 128, 128, 8
 x_true = NamedDimsArray{(:x, :y)}(
     create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
 )
-smaps = NamedDimsArray{(:x, :y, :coil)}(coil_sensitivities(nx, ny, nc))
+smaps = NamedDimsArray{(:x, :y, :coil)}(coil_sensitivities((nx, ny), nc))
 
 acq_full = AcquisitionInfo(
     NamedDimsArray{(:kx, :ky, :coil)}(zeros(ComplexF32, nx, ny, nc));
     is3D = false, sensitivity_maps = smaps
 )
-data_full = simulate_acquisition(x_true, acq_full; keep_sensitivity_maps = true)
+data_full = simulate_acquisition(x_true, acq_full; inverse_crime_check = false, keep_sensitivity_maps = true)
 
 ## With sensitivity maps and the default combination: one combined image.
 x_adj = reconstruct(data_full, DirectReconstruction())
@@ -99,6 +100,10 @@ println("NoCoilCombination:  ", size(x_coils), " ", dimnames(x_coils))
 acq_nomaps = AcquisitionInfo(data_full.kspace_data; is3D = false)
 x_nomaps = reconstruct(acq_nomaps, DirectReconstruction())
 println("no maps, default:   ", size(x_nomaps), " ", dimnames(x_nomaps))
+
+## Root sum of squares needs no maps, so it combines the channels here too.
+x_nomaps_rss = reconstruct(acq_nomaps, DirectReconstruction(RootSumSquares()))
+println("no maps, RSS:       ", size(x_nomaps_rss), " ", dimnames(x_nomaps_rss))
 
 ## Asking for a combination that needs maps is an error, not a silently uncombined result.
 try
@@ -141,7 +146,7 @@ println("  AdjointSensitivity ", round(mean(abs.(unname(xn_adj))[background]), d
 println("  RootSumSquares     ", round(mean(abs.(unname(xn_rss))[background]), digits = 4))
 
 #-
-## The two magnitude images share a colour scale; the difference panel needs its own (the error is
+## The two magnitude images share a color scale; the difference panel needs its own (the error is
 ## far smaller than either image), so the figure is assembled from the two shared-scale panels plus
 ## the difference panel rather than through `side_by_side` alone.
 clim_shared = (0.0, maximum(max.(abs.(unname(xn_adj)), abs.(unname(xn_rss)))))
@@ -178,7 +183,7 @@ acq_pf = simulate_acquisition(
     img_pf,
     AcquisitionInfo(;
         is3D = false, image_size = (Nx, Ny), subsampling = subsampling_pf
-    ); keep_sensitivity_maps = true
+    ); inverse_crime_check = false, keep_sensitivity_maps = true
 )
 println("acquired k-space: ", size(acq_pf.kspace_data), " of ", (Nx, Ny))
 
@@ -225,19 +230,25 @@ side_by_side(
 # The two differ in what the kernel is fitted to do:
 #
 # - **GRAPPA** (Griswold 2002) fits, for each missing-line offset, the weights that predict one
-#   target sample from a neighbourhood of *acquired* lines. It therefore needs a regular
+#   target sample from a neighborhood of *acquired* lines. It therefore needs a regular
 #   undersampling pattern, and it fills each hole once.
 # - **SPIRiT** (Lustig & Pauly 2010) fits a kernel that predicts *every* sample from all of its
-#   neighbours, acquired or not — a self-consistency relation $k = G k$ on the whole multi-channel
+#   neighbors, acquired or not — a self-consistency relation $k = G k$ on the whole multi-channel
 #   k-space. That relation is then iterated to a fixed point while the acquired samples are held.
 #   It is not restricted to a regular pattern.
 
 Nc = 8
-img_pi = ComplexF32.(abs.(create_shepp_logan_phantom(Nx, Ny, :axial; ti = MRISheppLoganIntensities())))
-sens = coil_sensitivities(Nx, Ny, Nc)
+## The phantom is area-sampled, so it can also be drawn on the 202² grid the comparison data are
+## simulated on: data made by the operator that reconstructs them would flatter every method (the
+## inverse crime, see [Simulation](03_simulation.md)). The maps act on that grid and come back
+## resampled to 128² with `keep_sensitivity_maps = true`.
+Nfine = 202
+pi_phantom(n) = ComplexF32.(abs.(create_shepp_logan_phantom(n, n, :axial; ti = MRISheppLoganIntensities(), supersample = 4)))
+img_pi = pi_phantom(Nx)
+sens = coil_sensitivities((Nx, Ny), Nc)
 
-## R = 2 with a 24-line ACS block in the centre — `RegularLatticeSampling` states exactly this
-## (tutorial 03 §3): every second phase encode, plus a fully sampled centre 24/128 of k-space wide.
+## R = 2 with a 24-line ACS block in the center — `RegularLatticeSampling` states exactly this
+## (tutorial 03 §3): every second phase encode, plus a fully sampled center 24/128 of k-space wide.
 R = 2
 subsampling_pi = create_sampling_pattern(RegularLatticeSampling(R; center_fraction = 24 / Ny), (Nx, Ny))
 println("net acceleration: ", round(Ny / sum(subsampling_pi[2]), digits = 2), "×")
@@ -246,9 +257,10 @@ println("net acceleration: ", round(Ny / sum(subsampling_pi[2]), digits = 2), "�
 ## method below recovers the phantom to within a fraction of a percent.
 acq_pi = add_noise(
     simulate_acquisition(
-        img_pi,
+        pi_phantom(Nfine),
         AcquisitionInfo(;
-            is3D = false, image_size = (Nx, Ny), subsampling = subsampling_pi, sensitivity_maps = sens
+            is3D = false, image_size = (Nx, Ny), subsampling = subsampling_pi,
+            sensitivity_maps = coil_sensitivities((Nfine, Nfine), Nc),
         ); keep_sensitivity_maps = true
     );
     snr_db = 30
@@ -274,7 +286,7 @@ side_by_side(
 # kernel over all coils, applied to every k-space location rather than only to the holes.
 #
 # > **A tuning knob worth knowing about.** `SPIRiT(; calib_λ = 1e-4)` is a relative Tikhonov
-# > penalty on the *calibration* solve (not on the reconstruction). Neighbouring ACS samples are
+# > penalty on the *calibration* solve (not on the reconstruction). Neighboring ACS samples are
 # > highly correlated, so the fit is close to rank-deficient and the unregularized kernel amplifies
 # > noise. The default is small; raise it on low-SNR data, set it to `0` for the plain
 # > least-squares fit.
@@ -307,18 +319,18 @@ println("SPIRiT (iterative)   ", round(nrmse(x_spirit_it, img_pi), digits = 4))
 #
 # Requirement 2 is the one that surprises people: **GRAPPA cannot reconstruct randomly
 # undersampled data at all.** There is no "GRAPPA kernel" for an irregular pattern — the weights
-# are defined by a fixed geometric relationship between a hole and its neighbours, and a random
-# mask does not have one. (A variable-density mask often *does* contain a fully sampled centre,
+# are defined by a fixed geometric relationship between a hole and its neighbors, and a random
+# mask does not have one. (A variable-density mask often *does* contain a fully sampled center,
 # so the presence of an ACS region is not what disqualifies it.)
 
 using Ristretto: check_applicable
 
-## A variable-density pattern (tutorial 03 §3): it even has a fully sampled centre, but its
+## A variable-density pattern (tutorial 03 §3): it even has a fully sampled center, but its
 ## acquired lines are not on any lattice.
 pattern_vd = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(3), R), (Nx, Ny))
 data_vd = simulate_acquisition(
     img_pi,
-    AcquisitionInfo(; is3D = false, image_size = (Nx, Ny), sensitivity_maps = sens, subsampling = pattern_vd); keep_sensitivity_maps = true
+    AcquisitionInfo(; is3D = false, image_size = (Nx, Ny), sensitivity_maps = sens, subsampling = pattern_vd); inverse_crime_check = false, keep_sensitivity_maps = true
 )
 try
     check_applicable(GRAPPA(), data_vd)
@@ -336,7 +348,7 @@ acq_no_acs = simulate_acquisition(
     img_pi,
     AcquisitionInfo(;
         is3D = false, image_size = (Nx, Ny), sensitivity_maps = sens, subsampling = (:, mask_no_acs)
-    ); keep_sensitivity_maps = true
+    ); inverse_crime_check = false, keep_sensitivity_maps = true
 )
 try
     check_applicable(GRAPPA(), acq_no_acs)
@@ -397,7 +409,3 @@ println("GRAPPA is applicable to the R = 2 + ACS acquisition")
 # - Stanford EE369C lecture notes on [SENSE](https://web.stanford.edu/class/ee369c/Lectures/L8_PI_SENSE.pdf),
 #   [SMASH and GRAPPA](https://web.stanford.edu/class/ee369c/Lectures/L9_PI_SMASH.pdf) and [GRAPPA calibration, SPIRiT and coil
 #   compression](https://web.stanford.edu/class/ee369c/Lectures/L10_PI_SPIRiT.pdf) — the derivations behind §3.
-
-# ## Environment
-
-print_versions()

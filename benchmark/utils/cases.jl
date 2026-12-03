@@ -333,14 +333,14 @@ end
     _nfft_forward(images, traj) -> Array{ComplexF32, 3}
 
 Non-Cartesian forward transform of each `(x, y)` image in `images` (`(x, y, k)`), returned as
-`(sample, spoke, k)`. Uses Ristretto's NFFT operator at `m = 8, σ = 2.0` -- far more accurate than any
-operating point a reconstruction uses -- single-threaded, so the simulated data are the same across
+`(sample, spoke, k)`. Uses Ristretto's NFFT operator at `reltol = 1e-5` -- far more accurate than
+the accuracy a reconstruction uses -- single-threaded, so the simulated data are the same across
 thread counts and checkouts.
 """
 function _nfft_forward(images::AbstractArray{<:Complex, 3}, traj::AbstractArray{Float32, 3})
     ns, nsp = size(traj, 2), size(traj, 3)
     op = Ristretto.get_fourier_operator(
-        zeros(ComplexF32, ns, nsp), size(images)[1:2], traj; threaded = false, m = 8, sigma = 2.0,
+        zeros(ComplexF32, ns, nsp), size(images)[1:2], traj; threaded = false, reltol = 1.0e-5,
     )
     out = Array{ComplexF32}(undef, ns, nsp, size(images, 3))
     for k in axes(images, 3)
@@ -358,7 +358,7 @@ The case as Ristretto is meant to be given it: Cartesian k-space compacted to th
 with `subsampling` recording which (a `Vector` of per-frame specs for cine), non-Cartesian k-space
 with its trajectory, and `dcf = true` attaching the ramp DCF for a gridding reconstruction.
 
-The volume case is built from plain arrays with integer `shifted_image_dims`: a `NamedDimsArray`
+The volume case is built from plain arrays: a `NamedDimsArray`
 3D k-space subsampled on ky-kz (`(:kx, :kyz, :coil)`) is rejected when sensitivity maps are given,
 because the map check demands a `:kz` axis (fixed on `fix/3d-subsampled-kspace-dimnames`; the
 plain arrays stay until every measured ref carries the fix).
@@ -374,19 +374,19 @@ function ristretto_acquisition(c::BenchCase; dcf::Bool = false)
         if c.smaps === nothing
             return CartesianAcquisitionInfo(
                 NamedDimsArray{(:kx, :ky)}(k[:, :, 1]);
-                is3D = false, image_size = (nx, ny), subsampling = (:, lines), shifted_image_dims = (:x, :y),
+                is3D = false, image_size = (nx, ny), subsampling = (:, lines),
             )
         end
         return CartesianAcquisitionInfo(
             NamedDimsArray{(:kx, :ky, :coil)}(k);
-            is3D = false, image_size = (nx, ny), subsampling = (:, lines), shifted_image_dims = (:x, :y),
+            is3D = false, image_size = (nx, ny), subsampling = (:, lines),
             sensitivity_maps = NamedDimsArray{(:x, :y, :coil)}(c.smaps),
         )
     elseif c.family === :multislice
         lines = c.mask[1, :]
         return CartesianAcquisitionInfo(
             NamedDimsArray{(:kx, :ky, :coil, :z)}(c.kspace[:, lines, :, :]);
-            is3D = false, image_size = (nx, ny), subsampling = (:, lines), shifted_image_dims = (:x, :y),
+            is3D = false, image_size = (nx, ny), subsampling = (:, lines),
             sensitivity_maps = NamedDimsArray{(:x, :y, :coil, :z)}(c.smaps),
         )
     elseif c.family === :volume
@@ -394,7 +394,7 @@ function ristretto_acquisition(c::BenchCase; dcf::Bool = false)
         yz = c.mask[1, :, :]
         k = reshape(c.kspace, nx, ny * nz, :)[:, vec(yz), :]
         return CartesianAcquisitionInfo(
-            k; is3D = true, image_size = (nx, ny, nz), subsampling = (:, yz), shifted_image_dims = (1, 2, 3),
+            k; is3D = true, image_size = (nx, ny, nz), subsampling = (:, yz),
             sensitivity_maps = c.smaps,
         )
     elseif c.family === :cine
@@ -404,7 +404,7 @@ function ristretto_acquisition(c::BenchCase; dcf::Bool = false)
         return CartesianAcquisitionInfo(
             NamedDimsArray{(:kx, :ky, :coil, :time)}(k);
             is3D = false, image_size = (nx, ny), subsampling = [(:, l) for l in lines],
-            shifted_image_dims = (:x, :y), sensitivity_maps = NamedDimsArray{(:x, :y, :coil)}(c.smaps),
+            sensitivity_maps = NamedDimsArray{(:x, :y, :coil)}(c.smaps),
         )
     end
     throw(ArgumentError("unknown family $(c.family)"))

@@ -1,30 +1,38 @@
 """
     PartialFourierFilter
 
-Abstract type representing k-space weighting filters for Homodyne reconstruction.
+Supertype of the k-space weightings accepted as `filter` by [`Homodyne`](@ref):
+[`LinearRamp`](@ref) and [`StepRamp`](@ref).
 """
 abstract type PartialFourierFilter end
 
 """
-    LinearRamp <: PartialFourierFilter
+    LinearRamp() <: PartialFourierFilter
 
-Smooth linear transition ramp across the symmetric partial Fourier overlap band.
+Homodyne weighting that falls linearly from 2 to 0 across the symmetric band around the k-space
+center, toward the unacquired side; 2 on the rest of the acquired side.
 """
 struct LinearRamp <: PartialFourierFilter end
 
 """
-    StepRamp <: PartialFourierFilter
+    StepRamp() <: PartialFourierFilter
 
-Step transition filter (hard cutoff) across the partial Fourier transition boundary.
+Homodyne weighting with a step: 1 across the symmetric band around the k-space center, 2 on the
+rest of the acquired side, 0 on the unacquired side.
 """
 struct StepRamp <: PartialFourierFilter end
 
 """
-    partial_fourier_band(acq::CartesianAcquisitionInfo)
+    partial_fourier_band(acq::CartesianAcquisitionInfo) -> NamedTuple
 
-Analyzes the subsampling mask of a Cartesian acquisition to identify the asymmetric
-partial Fourier acquisition dimension and returns a named tuple:
-`(dim, symmetric_range, acquired_range, total_size)`.
+Find the partially acquired dimension of a Cartesian acquisition from its sampling mask and return
+`(dim, symmetric_range, acquired_range, total_size)`: the dimension, the band acquired
+symmetrically around the k-space center `N ÷ 2 + 1`, the acquired range and the dimension's size.
+
+Only dimensions 1 and 2 are inspected. `dim` is the one of them whose acquired range is truncated
+when the other is fully sampled, and 2 otherwise (neither or both truncated). Throws an
+`ArgumentError` when the acquisition has no sampling mask or the acquired range does not extend
+past the k-space center on both sides.
 """
 function partial_fourier_band(acq::CartesianAcquisitionInfo)
     _reject_partitioned(acq.kspace_data, "partial-Fourier band detection")
@@ -53,6 +61,14 @@ function partial_fourier_band(acq::CartesianAcquisitionInfo)
     k_center = N ÷ 2 + 1
 
     half_band = min(k_center - k_min, k_max - k_center)
+    # The phase estimate comes from the band acquired on both sides of the center; without one,
+    # there is no symmetric band and the Homodyne ramp divides by zero.
+    half_band >= 1 || throw(
+        ArgumentError(
+            "partial-Fourier reconstruction needs the acquired $(dim == 1 ? "kx" : "ky") range to extend past the " *
+                "k-space center on both sides, but the acquired range is $(k_min):$(k_max) and the center is $k_center."
+        )
+    )
     sym_range = (k_center - half_band):(k_center + half_band)
 
     return (
@@ -63,19 +79,21 @@ function partial_fourier_band(acq::CartesianAcquisitionInfo)
     )
 end
 
-"""
-    _pf_coil_dim(acq)
+# A partial-Fourier method's `coil_combination` applied to its per-coil images `x` (coil axis `c`):
+# `AdjointSensitivity` sums them weighted by the conjugate maps, keeping the coil axis as a
+# singleton so that `_pf_finish` can drop it; the other combinations need the per-coil images.
+function _pf_combine_adjoint(x, coil_combination, acq, c)
+    coil_combination isa AdjointSensitivity && c != 0 || return x
+    return sum(x .* conj.(unname(acq.sensitivity_maps)); dims = c)
+end
 
-Integer position of the coil axis in the (full) k-space array, or `0` when there is none.
-Resolved from dimension names when the k-space is a `NamedDimsArray`, else assumed to be
-axis 3 for arrays with a third dimension.
-"""
-function _pf_coil_dim(acq::CartesianAcquisitionInfo)
-    if acq.kspace_data isa NamedDimsArray
-        idx = findfirst(==(:coil), dimnames(acq.kspace_data))
-        return isnothing(idx) ? 0 : Int(idx)
-    end
-    return ndims(acq.kspace_data) >= 3 ? 3 : 0
+# The image a partial-Fourier method returns from its per-coil (or, for `AdjointSensitivity`,
+# already combined) images `x`.
+function _pf_finish(acq, x, coil_combination, c)
+    c == 0 && return _pf_finalize(acq, coil_combination isa RootSumSquares ? abs.(x) : x, false, 0)
+    coil_combination isa AdjointSensitivity && return _pf_finalize(acq, x, true, c)
+    coil_combination isa RootSumSquares && return _pf_finalize(acq, sqrt.(sum(abs2, x; dims = c)), true, c)
+    return _pf_finalize(acq, x, false, c)
 end
 
 # Takes any `AcquisitionInfo`: the partial-Fourier methods that named it only ever pass a
@@ -126,7 +144,10 @@ function _get_full_kspace(acq::CartesianAcquisitionInfo)
         view(full_ksp_flat, sampled, :) .= reshape(raw_ksp, count(mask), :)
     elseif ndims(raw_ksp) >= 2 && size(raw_ksp, 2) == count(any(mask; dims = 1)) && size(raw_ksp, 1) == spatial_sz[1]
         acq_y = _to_storage_of(raw_ksp, findall(vec(any(mask; dims = 1))))
-        view(full_ksp, :, acq_y, :) .= reshape(raw_ksp, spatial_sz[1], length(acq_y), :)
+        view(reshape(full_ksp, spatial_sz..., :), :, acq_y, :) .= reshape(raw_ksp, spatial_sz[1], length(acq_y), :)
+    elseif ndims(raw_ksp) >= 2 && size(raw_ksp, 1) == count(any(mask; dims = 2)) && size(raw_ksp, 2) == spatial_sz[2]
+        acq_x = _to_storage_of(raw_ksp, findall(vec(any(mask; dims = 2))))
+        view(reshape(full_ksp, spatial_sz..., :), acq_x, :, :) .= reshape(raw_ksp, length(acq_x), spatial_sz[2], :)
     else
         full_ksp = copy(raw_ksp)
     end

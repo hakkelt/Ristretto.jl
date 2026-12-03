@@ -14,7 +14,7 @@
 # partial-Fourier acquisition, hence the warning rather than silence. Expect it on load.
 #
 # The reconstruction is genuinely 3D: one FFT over three axes, sensitivity maps with a kz
-# extent, and `L1Wavelet3D` rather than `L1Wavelet2D` if a prior is wanted. Coil compression
+# extent, and a 3D wavelet transform (what `L1Wavelet` applies to a 3D acquisition) if a prior is wanted. Coil compression
 # first keeps the memory bounded.
 #
 # Run: julia --project=examples examples/mridata/knee_3d_undersampled.jl
@@ -38,7 +38,7 @@ x = reconstruct(acq)
 report("direct 3D, all coils", x)
 save_image("mridata_knee3d_direct", x; z = 96)  # one axial partition
 
-acq, _ = compress_coils(acq, 4; method = SVDCompression())  # returns (acquisition, mixing matrix)
+acq = compress_coils(acq, 4; method = SVDCompression())
 acq = estimate_sensitivities(acq)
 println("  maps: $(size(acq.sensitivity_maps))")
 

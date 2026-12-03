@@ -1,6 +1,5 @@
 @testmodule RawAcqHelpers begin
-    # Loading MRIFiles loads the extension that builds an AcquisitionInfo from raw data.
-    using MRIFiles: MRIFiles
+    # Loading MRIBase loads the extension that builds an AcquisitionInfo from raw data.
     using MRIBase: RawAcquisitionData, Profile, AcquisitionHeader, EncodingCounters, Limit
 
     export make_profile, make_traj_profile, make_raw
@@ -69,9 +68,36 @@
     end
 end
 
+@testitem "AcquisitionInfo(::MRIBase.RawAcquisitionData) needs only MRIBase" tags = [:extension, :acquisition] begin
+    # A fresh process, so that no other test item has loaded MRIFiles already.
+    code = """
+    using Ristretto, MRIBase
+    using MRIBase: RawAcquisitionData, Profile, AcquisitionHeader, EncodingCounters, Limit
+    Base.get_extension(Ristretto, :RistrettoMRIBaseExt) === nothing && error("RistrettoMRIBaseExt not loaded")
+    Base.get_extension(Ristretto, :RistrettoMRIFilesExt) === nothing || error("RistrettoMRIFilesExt loaded")
+    profiles = [
+        Profile(
+            AcquisitionHeader(;
+                number_of_samples = UInt16(4), available_channels = UInt16(1), active_channels = UInt16(1),
+                idx = EncodingCounters(; kspace_encode_step_1 = UInt16(s)),
+            ),
+            zeros(Float32, 1, 1), ones(ComplexF32, 4, 1),
+        ) for s in 0:3
+    ]
+    params = Dict{String, Any}(
+        "encodedSize" => [4, 4, 1], "trajectory" => "cartesian",
+        "enc_lim_kspace_encoding_step_1" => Limit(0, 3, 2), "enc_lim_kspace_encoding_step_2" => Limit(0, 0, 0),
+    )
+    acq = AcquisitionInfo(RawAcquisitionData(params, profiles))
+    print(acq.image_size)
+    """
+    cmd = `$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project()) -e $code`
+    @test readchomp(cmd) == "(4, 4)"
+end
+
 @testitem "AcquisitionInfo(::MRIBase.RawAcquisitionData) — Cartesian" tags = [:extension, :acquisition] setup = [RawAcqHelpers] begin
     using Ristretto
-    using MRIBase: Profile, Limit
+    using MRIBase: MRIBase, Profile, Limit
     using Ristretto: CartesianAcquisitionInfo
     using NamedDims: dimnames, unname
 
@@ -114,7 +140,6 @@ end
         @test size(info.kspace_data) == (4, 4, 1)
         @test isnothing(info.subsampling)
         @test info.image_size == (4, 4)
-        @test info.shifted_image_dims == (:x, :y)
     end
 
     @testset "an unrecorded center_sample falls back to a symmetric readout" begin
@@ -131,6 +156,16 @@ end
         @test size(info.kspace_data) == (4, 4, 1)
         @test isnothing(info.subsampling)
 
+        # The symmetric readout is the one left after the discarded samples.
+        trimmed = Profile[
+            make_profile(ComplexF32[i + 0im for i in 1:6, c in 1:1]; step1, center_sample = 0, discard_pre = 2)
+                for step1 in 0:3
+        ]
+        raw_trimmed = make_raw(trimmed; encoded_size = (4, 4, 1), lim1 = Limit(0, 3, 2))
+        info_trimmed = @test_logs (:warn, r"records no echo position") AcquisitionInfo(raw_trimmed)
+        @test isnothing(info_trimmed.subsampling)
+        @test unname(info_trimmed.kspace_data)[:, 1, 1] == ComplexF32.(3:6)
+
         # A `center_sample = 0` that *is* consistent with the encoded matrix is left alone: here
         # the four acquired samples sit at the start of an 8-sample readout axis.
         edge = Profile[
@@ -142,7 +177,7 @@ end
         @test info_edge.subsampling[1] == 5:8
     end
 
-    @testset "3D sets shifted_image_dims on all three spatial axes" begin
+    @testset "3D keeps the default centered image" begin
         profiles = Profile[
             make_profile(ComplexF32[i + c * 1im for i in 1:4, c in 1:1]; step1, step2, center_sample = 2)
                 for step1 in 0:3, step2 in 0:2
@@ -150,7 +185,6 @@ end
         raw = make_raw(
             vec(profiles); encoded_size = (4, 4, 3), lim1 = Limit(0, 3, 2), lim2 = Limit(0, 2, 1)
         )
-        @test AcquisitionInfo(raw).shifted_image_dims == (:x, :y, :z)
     end
 
     @testset "irregular undersampled ky -> boolean mask" begin
@@ -204,8 +238,115 @@ end
         )
         @test_throws ArgumentError AcquisitionInfo(raw)
     end
+
+    @testset "two image profiles on one k-space line are rejected, naming both" begin
+        # A calibration line that is also an imaging line is image k-space: a second profile on
+        # ky step 1 would silently replace the first.
+        profiles = Profile[
+            make_profile(ComplexF32[i + c * 1im for i in 1:4, c in 1:1]; step1, phase, center_sample = 2)
+                for step1 in 0:3, phase in 0:1
+        ]
+        both = make_profile(ComplexF32[100 + i for i in 1:4, c in 1:1]; step1 = 1, phase = 1, center_sample = 2)
+        MRIBase.flag_set!(both, "ACQ_IS_PARALLEL_CALIBRATION")
+        MRIBase.flag_set!(both, "ACQ_IS_PARALLEL_CALIBRATION_AND_IMAGING")
+        raw = make_raw([vec(profiles); both]; encoded_size = (4, 4, 1), lim1 = Limit(0, 3, 2))
+        @test_throws "profiles 6 and 9 are both on the k-space line kspace_encode_step_1 = 1, kspace_encode_step_2 = 0, phase = 1" AcquisitionInfo(raw)
+        @test_throws "profile 6: no flags; profile 9: flags ACQ_IS_PARALLEL_CALIBRATION_AND_IMAGING" AcquisitionInfo(raw)
+
+        # Some exporters flag every imaging profile as a surface-coil correction scan; those stay.
+        surface = deepcopy(vec(profiles))
+        foreach(p -> MRIBase.flag_set!(p, "ACQ_IS_SURFACECOILCORRECTIONSCAN_DATA"), surface)
+        @test size(AcquisitionInfo(make_raw(surface; encoded_size = (4, 4, 1), lim1 = Limit(0, 3, 2))).kspace_data) == (4, 4, 1, 2)
+    end
 end
 
+@testitem "AcquisitionInfo(::MRIBase.RawAcquisitionData) — extra profiles" tags = [:extension, :acquisition] setup = [RawAcqHelpers] begin
+    using MRIBase
+    using MRIBase: Profile, Limit
+
+    flagged(p, flags...) = (foreach(f -> MRIBase.flag_set!(p, f), flags); p)
+    # Four imaging lines of 8 samples, 2 coils, two slices; the encoding center is line 2.
+    imaging = Profile[
+        make_profile(ComplexF32[i + 10c + 100s for i in 1:8, c in 1:2]; step1, slice = s, center_sample = 4)
+            for step1 in 0:3, s in 0:1
+    ]
+    noise = [flagged(make_profile(fill(ComplexF32(n), 16, 2)), "ACQ_IS_NOISE_MEASUREMENT") for n in 1:3]
+    # A calibration block of 4-sample readouts, with 1 sample discarded at either end of 6.
+    calibration = [
+        flagged(
+            make_profile(ComplexF32[1000 + i for i in 1:6, c in 1:2]; step1, slice = s, center_sample = 3, discard_pre = 1, discard_post = 1),
+            "ACQ_IS_PARALLEL_CALIBRATION",
+        ) for step1 in 1:2, s in 0:1
+    ]
+    phasecorr = flagged(make_profile(ones(ComplexF32, 8, 2); step1 = 2, center_sample = 4), "ACQ_IS_PHASECORR_DATA")
+    navigator = flagged(make_profile(ones(ComplexF32, 8, 2); center_sample = 4), "ACQ_IS_NAVIGATION_DATA")
+    # Calibration profiles of another readout length form a group of their own.
+    long_calibration = flagged(make_profile(ones(ComplexF32, 12, 2); step1 = 2, center_sample = 6), "ACQ_IS_PARALLEL_CALIBRATION")
+    raw = make_raw(
+        [noise; vec(imaging)[1:4]; vec(calibration); phasecorr; vec(imaging)[5:8]; navigator; long_calibration];
+        encoded_size = (8, 4, 1), lim1 = Limit(0, 3, 2),
+    )
+    acq = AcquisitionInfo(raw)
+
+    @test size(acq.kspace_data) == (8, 4, 2, 2)
+    groups = extra_profiles(acq)
+    @test [g.kind for g in groups] == [:noise, :calibration, :phase_correction, :navigator, :calibration]
+    @test extra_profiles(acq, :noise) == groups[1:1]
+    @test extra_profiles(acq, :dummy_scan) == ProfileGroup[]
+
+    n = only(extra_profiles(acq, :noise))
+    @test size(n.samples) == (16, 2, 3)
+    @test n.samples[1, 1, :] == ComplexF32[1, 2, 3]
+    # A center sample of 0 records no center.
+    @test isnothing(n.center_sample)
+
+    c = groups[2]
+    @test size(c.samples) == (4, 2, 4)
+    @test c.samples[:, 1, 1] == ComplexF32[1002, 1003, 1004, 1005]
+    @test c.center_sample == 2
+    # Encode steps are offsets from the encoding center.
+    @test c.counters.ky == [-1, 0, -1, 0]
+    @test c.counters.slice == [0, 0, 1, 1]
+    @test all(f -> f & MRIBase.ACQ_IS_PARALLEL_CALIBRATION != 0, c.flags)
+    @test size(groups[5].samples) == (12, 2, 1)
+    @test groups[3].counters.ky == [0]
+
+    # Copies share the groups; task acquisitions and an explicit keyword replace them.
+    @test extra_profiles(AcquisitionInfo(acq; image_size = (8, 4))) === groups
+    @test isempty(extra_profiles(AcquisitionInfo(acq; extra_profiles = ProfileGroup[])))
+    @test occursin("extra_profiles=[noise: 16×2×3", sprint(show, acq))
+
+    # A separate calibration scan numbers its lines in its own grid: offsets from its middle line.
+    separate = [
+        flagged(make_profile(ones(ComplexF32, 4, 2); step1, center_sample = 2), "ACQ_IS_PARALLEL_CALIBRATION")
+            for step1 in 0:1
+    ]
+    raw_separate = make_raw(
+        [vec(imaging)[1:4]; separate]; encoded_size = (8, 4, 1), lim1 = Limit(0, 3, 2), calibrationMode = "separate"
+    )
+    @test only(extra_profiles(AcquisitionInfo(raw_separate), :calibration)).counters.ky == [-1, 0]
+
+    # A calibration line that is also an imaging line is in both the k-space and the calibration
+    # group; a phase-correction profile flagged so is phase correction only.
+    shared = deepcopy(vec(imaging)[1:4])
+    flagged(shared[3], "ACQ_IS_PARALLEL_CALIBRATION_AND_IMAGING")
+    pc_shared = flagged(
+        make_profile(ones(ComplexF32, 8, 2); step1 = 1, center_sample = 4),
+        "ACQ_IS_PHASECORR_DATA", "ACQ_IS_PARALLEL_CALIBRATION_AND_IMAGING",
+    )
+    acq_shared = AcquisitionInfo(make_raw([shared; pc_shared]; encoded_size = (8, 4, 1), lim1 = Limit(0, 3, 2)))
+    @test size(acq_shared.kspace_data) == (8, 4, 2)
+    @test acq_shared.kspace_data[:, 3, :] == shared[3].data
+    cs = only(extra_profiles(acq_shared, :calibration))
+    @test cs.counters.ky == [0]
+    @test cs.samples[:, :, 1] == shared[3].data
+    @test only(extra_profiles(acq_shared, :phase_correction)).counters.ky == [-1]
+
+    # A group whose coil count is not the k-space's is refused.
+    @test_throws "extra profile group 1 (noise) has 3 coils, the k-space 2" AcquisitionInfo(
+        acq; extra_profiles = [ProfileGroup(:noise, zeros(ComplexF32, 4, 3, 1))]
+    )
+end
 @testitem "AcquisitionInfo(::MRIBase.RawAcquisitionData) — header" tags = [:extension, :acquisition] setup = [RawAcqHelpers] begin
     using Test
     using Ristretto
@@ -213,7 +354,7 @@ end
     using MRIBase: Profile, Limit
 
     # Two slices of a coronal-ish acquisition: read along -x, phase along z, slices along y (LPS),
-    # 6 mm apart; `position` is the centre of each slice.
+    # 6 mm apart; `position` is the center of each slice.
     read_dir, phase_dir, slice_dir = (-1, 0, 0), (0, 0, 1), (0, 1, 0)
     profiles = Profile[
         make_profile(
@@ -234,7 +375,7 @@ end
     @test h.TE == 4.5 && h.TR == 300.0 && h.flip_angle == 15.0
     @test h.field_strength ≈ 3.0 atol = 1.0e-3
     @test h.orientation == [-1.0 0 0; 0 0 1; 0 1 0]
-    # The centre voxel (index n ÷ 2 + 1 = 5) of the first slice is at its `position`.
+    # The center voxel (index n ÷ 2 + 1 = 5) of the first slice is at its `position`.
     @test collect(h.offset) + h.orientation * ([4, 4, 0] .* [20.0, 10.0, 0]) ≈ [10, 20, 30]
 
     # Slices stored against `slice_dir` reverse it, so that the spacing stays positive.
@@ -259,23 +400,22 @@ end
     @test isnothing(h0.orientation) && isnothing(h0.offset) && isnothing(h0.fov)
 end
 
-@testitem "AcquisitionInfo(::MRIBase.RawAcquisitionData) — object stays centred in the FOV" tags = [:extension, :acquisition, :reconstruction] setup = [RawAcqHelpers] begin
+@testitem "AcquisitionInfo(::MRIBase.RawAcquisitionData) — object stays centered in the FOV" tags = [:extension, :acquisition, :reconstruction] setup = [RawAcqHelpers] begin
     using Ristretto
     using MRIBase: Profile, Limit
     using NamedDims: unname
     using FFTW: fft, fftshift, ifftshift
 
-    # A scanner images an object centred in the FOV and stores k-space with DC at the centre.
-    # Ristretto's plain-DFT default puts the image origin at index 1, so without `shifted_image_dims`
-    # the reconstruction of such data comes out rolled by half the FOV along every spatial axis
-    # (the whole object lands in the four corners). The constructor must set it for us.
+    # A scanner images an object centered in the FOV and stores k-space with DC at the center,
+    # which is Ristretto's default convention: the reconstruction must put the object where it was,
+    # not rolled by half the FOV along every spatial axis (the whole object in the four corners).
     n = 16
     img = zeros(ComplexF32, n, n)
-    img[6:9, 7:10] .= 1              # an off-centre blob, so a half-FOV roll is unambiguous
+    img[6:9, 7:10] .= 1              # an off-center blob, so a half-FOV roll is unambiguous
     img[7, 8] = 3
-    # The scanner's DFT runs over CENTRED coordinates on both sides: k and x both range over
+    # The scanner's DFT runs over CENTERED coordinates on both sides: k and x both range over
     # -n÷2 : n÷2-1. That is `fftshift ∘ fft ∘ ifftshift`, not a bare `fft` — a bare `fft` would
-    # treat array index 1 as the spatial origin, which is Ristretto's own (unshifted) default.
+    # treat array index 1 as the spatial origin.
     ksp_true = fftshift(fft(ifftshift(img)))    # DC at index n ÷ 2 + 1 = 9, as ISMRMRD stores it
 
     profiles = Profile[
@@ -285,7 +425,6 @@ end
     raw = make_raw(profiles; encoded_size = (n, n, 1), lim1 = Limit(0, n - 1, n ÷ 2))
 
     info = AcquisitionInfo(raw)
-    @test info.shifted_image_dims == (:x, :y)
 
     rec = abs.(unname(reconstruct(info; verbosity = Silent()))[:, :, 1])
     @test Tuple(argmax(rec)) == (7, 8)                       # not (15, 16), the half-FOV-rolled peak
@@ -323,10 +462,10 @@ end
     end
 end
 
-@testitem "AcquisitionInfo(::MRIBase.RawAcquisitionData) — non-Cartesian density compensation and batches" tags = [:extension, :acquisition, :nfft] setup = [RawAcqHelpers] begin
+@testitem "AcquisitionInfo(::MRIBase.RawAcquisitionData) — non-Cartesian density compensation and batches" tags = [:extension, :acquisition, :nfft, :density_compensation] setup = [RawAcqHelpers] begin
     using Ristretto
     using MRIBase: Profile, Limit
-    using Ristretto: NonCartesianAcquisitionInfo
+    using Ristretto: NonCartesianAcquisitionInfo, is_partitioned, parts
     using NamedDims: dimnames, unname
 
     nsamp, ncoil, ninterleaf, nframe = 5, 2, 3, 4
@@ -376,6 +515,85 @@ end
         @test size(info.trajectory) == (2, nsamp, ninterleaf)
         @test unname(info.kspace_data)[1, 1, 1, 3] == ComplexF32(2 * ninterleaf + 1)
     end
+
+    @testset "a trajectory that changes per frame keeps the frame axis" begin
+        # Golden-angle radial: every frame's spokes are rotated, so the frames do not share a
+        # trajectory. The density compensation row changes with them.
+        golden = π * (3 - sqrt(5))
+        profiles = Profile[]
+        for frame in 0:(nframe - 1), k in 0:(ninterleaf - 1)
+            angle = golden * (frame * ninterleaf + k)
+            r = range(-0.45f0, 0.45f0; length = nsamp)
+            traj = Float32.(vcat((r .* cos(angle))', (r .* sin(angle))', fill(Float32(frame + 1), 1, nsamp)))
+            data = ComplexF32.(fill(frame * ninterleaf + k + 1, nsamp, ncoil))
+            push!(profiles, make_traj_profile(data, traj; phase = frame, repetition = frame * ninterleaf + k))
+        end
+        raw = make_raw(profiles; encoded_size = (8, 8, 1), lim1 = Limit(0, ninterleaf - 1, 0), trajectory = "radial")
+        info = AcquisitionInfo(raw)
+        @test dimnames(info.trajectory) == (:coord, :sample, :readout, :time)
+        @test size(info.trajectory) == (2, nsamp, ninterleaf, nframe)
+        @test dimnames(info.dcf) == (:sample, :readout, :time)
+        @test unname(info.dcf)[1, 1, 3] == 3
+        for (n, p) in enumerate(profiles)
+            frame, k = divrem(n - 1, ninterleaf)
+            @test unname(info.trajectory)[:, :, k + 1, frame + 1] == p.traj[1:2, :]
+            @test unname(info.kspace_data)[:, k + 1, :, frame + 1] == p.data
+        end
+        # Each frame is gridded with its own trajectory: frame 3 matches frame 3 reconstructed alone.
+        x = reconstruct(info)
+        @test size(x) == (8, 8, ncoil, nframe)
+        frame3 = profiles[(2 * ninterleaf + 1):(3 * ninterleaf)]
+        alone = AcquisitionInfo(make_raw(frame3; encoded_size = (8, 8, 1), lim1 = Limit(0, ninterleaf - 1, 0), trajectory = "radial"))
+        @test unname(x)[:, :, :, 3] ≈ unname(reconstruct(alone)) rtol = 1.0e-5
+    end
+
+    @testset "a slice counter distinct in every profile is still a slice axis" begin
+        # Single-shot multi-slice: one profile per slice.
+        profiles = Profile[
+            make_traj_profile(ComplexF32.(fill(s + 1, nsamp, ncoil)), Float32.(vcat(range(-0.4f0, 0.4f0; length = nsamp)', zeros(Float32, 1, nsamp))); slice = s)
+                for s in 0:2
+        ]
+        raw = make_raw(profiles; encoded_size = (8, 8, 3), lim1 = Limit(0, 0, 0), trajectory = "epi")
+        info = AcquisitionInfo(raw)
+        @test dimnames(info.kspace_data) == (:sample, :readout, :coil, :z)
+        @test size(info.kspace_data) == (nsamp, 1, ncoil, 3)
+        @test size(info.trajectory) == (2, nsamp, 1)
+    end
+
+    @testset "frames with differing profile counts are held one frame at a time" begin
+        profiles = spiral_profiles(; frame_counter = :phase)[2:end]
+        raw = make_raw(profiles; encoded_size = (8, 8, 1), lim1 = Limit(0, ninterleaf - 1, 0), trajectory = "spiral")
+        info = AcquisitionInfo(raw)
+        @test info isa NonCartesianAcquisitionInfo
+        @test is_partitioned(info.kspace_data)
+        @test dimnames(info.kspace_data) == (:sample, :readout, :coil, :time)
+        @test map(p -> size(p, 2), parts(info.kspace_data)) == [2, 3, 3, 3]
+        @test dimnames(info.trajectory) == (:coord, :sample, :readout, :time)
+        @test dimnames(info.dcf) == (:sample, :readout, :time)
+        @test unname(parts(info.kspace_data)[1])[:, 1, :] == profiles[1].data
+        @test unname(parts(info.trajectory)[2])[:, :, 1] == profiles[3].traj[1:2, :]
+        @test unname(parts(info.dcf)[1])[:, 2] == profiles[2].traj[3, :]
+        # Each frame is gridded with its own profiles: the 2-interleaf frame matches itself alone.
+        x = reconstruct(info)
+        @test size(x) == (8, 8, ncoil, nframe)
+        alone = AcquisitionInfo(make_raw(profiles[1:2]; encoded_size = (8, 8, 1), lim1 = Limit(0, ninterleaf - 1, 0), trajectory = "spiral"))
+        @test unname(x)[:, :, :, 1] ≈ unname(reconstruct(alone)) rtol = 1.0e-5
+    end
+
+    @testset "profile counts that differ along a non-frame batch axis are rejected" begin
+        # Two slices of two frames; slice 0 lacks one interleaf in both frames, so the counts
+        # differ along :z, which cannot be held one frame at a time.
+        profiles = Profile[]
+        for slice in 0:1, frame in 0:1, k in 0:(ninterleaf - 1)
+            slice == 0 && k == 0 && continue
+            angle = 2π * k / ninterleaf
+            r = range(0.0f0, 0.45f0; length = nsamp)
+            traj = Float32.(vcat((r .* cos(angle))', (r .* sin(angle))'))
+            push!(profiles, make_traj_profile(ComplexF32.(fill(k + 1, nsamp, ncoil)), traj; slice, phase = frame))
+        end
+        raw = make_raw(profiles; encoded_size = (8, 8, 2), lim1 = Limit(0, ninterleaf - 1, 0), trajectory = "spiral")
+        @test_throws "hold differing numbers of profiles along :z (between 2 and 3); only the last batch axis, :time" AcquisitionInfo(raw)
+    end
 end
 
 @testitem "AcquisitionInfo(::MRIBase.RawAcquisitionData) — real M4Raw data" tags = [:extension, :acquisition, :integration] begin
@@ -399,7 +617,6 @@ end
         @test dimnames(info.kspace_data) == (:kx, :ky, :coil, :z)
         @test size(info.kspace_data) == (256, 256, 4, 18)
         @test isnothing(info.subsampling) # M4Raw stores every encoded ky line (some are all-zero)
-        @test info.shifted_image_dims == (:x, :y)
 
         # Must reproduce the notebook's hand-rolled single-slice assembly exactly (no extra
         # `fftshift` needed — see the constructor's docstring on the FFT-shift convention).

@@ -59,7 +59,7 @@ using Ristretto
 using NamedDims
 ksp = rand(ComplexF32, 64, 64, 8)
 ksp_named = NamedDimsArray{(:kx, :ky, :coil)}(ksp)
-smaps = NamedDimsArray{(:x, :y, :coil)}(coil_sensitivities(64, 64, 4))
+smaps = NamedDimsArray{(:x, :y, :coil)}(coil_sensitivities((64, 64), 4))
 measured_ksp = NamedDimsArray{(:sample, :spoke, :coil)}(rand(ComplexF32, 64, 32, 4))
 ```
 
@@ -79,7 +79,7 @@ When every element keeps the same number of samples, `kspace_data` stays one den
 A dense `kspace_data` array has one length along its sample axis, so it can only hold a per-frame
 pattern when every frame selects the same number of samples. When the counts genuinely differ —
 a variable-density dynamic acquisition, rather than a shifted mask of fixed size — the measurement
-is held one frame at a time in a [`PartitionedKSpace`](@ref) instead. `simulate_acquisition`
+is held one frame at a time in a [`PartitionedArray`](@ref) instead. `simulate_acquisition`
 produces one automatically:
 
 ```@example acqinfo
@@ -95,42 +95,124 @@ frame. Reconstruction is otherwise unchanged: task splitting hands each frame it
 own spec, a temporal regularizer keeps the whole partitioned operator, and **`reconstruct` still
 returns an ordinary dense array**, because the *image* size is the same for every frame.
 
-`PartitionedKSpace` is deliberately not an `AbstractArray`: dimension `ragged_dim` has no single
+`PartitionedArray` is deliberately not an `AbstractArray`: dimension `ragged_dim` has no single
 size, and `size(ksp)` says so rather than inventing a number. Ask for `size(ksp, d)` of a
-non-ragged dimension, or reach the frames through `parts(ksp)`. Preprocessing and analysis that
-needs a rectangle — prewhitening, coil compression, sensitivity estimation, `pseudo_replica`,
-partial-Fourier band detection, GRAPPA/SPIRiT, the `KSpaceToImage` signal model — throws a clear
-error for a partitioned acquisition instead of quietly reading the wrong samples. `add_noise`
-works, since noise is well defined per frame.
+non-ragged dimension, or reach the frames through `parts(ksp)`. `add_noise`, `prewhiten` and
+`compress_coils` work frame by frame, with one matrix for all frames (coil compression computes it
+from the frames concatenated along their ragged axis), and `pseudo_replica` counts the
+acceleration of its g-factor per frame. What needs a rectangle — Cartesian sensitivity
+estimation, partial-Fourier band detection, GRAPPA/SPIRiT, the `KSpaceToImage` signal model —
+throws a clear error for a partitioned acquisition instead of quietly reading the wrong samples.
+
+A non-Cartesian series whose frames hold different numbers of profiles (5 spokes in one frame, 7
+in the next) is partitioned the same way, with its trajectory and density compensation as
+`PartitionedArray`s too, one part per frame, ragged along the same sample axis. Each frame is
+encoded with its own NFFT. `AcquisitionInfo(raw)` builds this layout from ISMRMRD data whose
+frames hold different profile counts, the last batch axis being the frames. `density_compensation`,
+`estimate_sensitivities`, `simulate_acquisition`, prewhitening, coil compression and
+`pseudo_replica` work on it, in host memory; gradient delay estimation pools the spokes
+of all frames. A solve that couples frames with different sample counts runs with FISTA, POGM,
+ADMM and `ChambollePock`, and a regularization that keeps the frames separable lets task
+splitting solve each frame on its own.
 
 ```@docs
 Ristretto.CartesianAcquisitionInfo
 Ristretto.NonCartesianAcquisitionInfo
-PartitionedKSpace
+PartitionedArray
 Ristretto.is_partitioned
+Ristretto.parts
+Ristretto.nparts
+Ristretto.ragged_dim
+Ristretto.to_array_partition
+```
+
+### Extra profiles
+
+An acquisition can carry data next to its k-space that the reconstruction does not encode but
+preprocessing reads: a noise scan, a parallel-imaging calibration block, phase-correction echoes.
+They are kept as a vector of [`ProfileGroup`](@ref)s, each holding profiles of one `kind` and one
+readout shape as `(sample, coil, profile)` samples with the profiles' counters and flags.
+`AcquisitionInfo(raw)` fills it from the ISMRMRD flags; `extra_profiles` attaches groups by hand.
+
+```julia
+acq = AcquisitionInfo(raw)
+extra_profiles(acq, :noise)                  # the noise groups
+acq = prewhiten(acq)                         # covariance from the :noise groups
+acq = compress_coils(acq, 8)                 # groups compressed with the k-space
+acq = estimate_sensitivities(acq; calibration = :extra_profiles)   # maps from the :calibration groups
+```
+
+Every group has the coil count of the k-space. `prewhiten`, `compress_coils` and `Adapt.adapt`
+transform the groups with the k-space, so they stay consistent with it; the whitened noise stays
+on the acquisition. `GeometricCompression` applies only to groups on the readout of the k-space and
+throws for others, such as a noise scan of another length. A copy shares the groups unless
+`extra_profiles` is passed, and the per-task acquisitions of task splitting carry none. An
+acquisition with `:calibration` groups needs `calibration = :kspace` or
+`calibration = :extra_profiles` in `estimate_sensitivities`, so the source of the maps is always
+stated.
+
+```@docs
+ProfileGroup
+extra_profiles
 ```
 
 ### FFT Shift Conventions
 
-K-space is assumed to have DC at the centre (`N ÷ 2 + 1`) and the image origin at index 1.
-`shifted_kspace_dims` names the axes whose k-space is stored pre-shifted (DC at index 1), and
-`shifted_image_dims` the axes whose image is centred in the field of view, as on a scanner; both
-take indices or, for named arrays, dimension names:
+K-space is assumed to have DC at the center of each axis, index `N ÷ 2 + 1` of `N` samples for
+odd and even `N` alike (where `fftshift`, numpy and BART put it), and the image to be centered in the field
+of view, its origin at voxel `N ÷ 2 + 1` of an axis of `N` voxels, as a scanner stores it. A point
+source at that voxel has flat k-space phase. A non-Cartesian trajectory places the k-space center
+by its coordinates, and its image is centered the same way.
+
+The convention is fixed: there is no keyword declaring another one. k-space stored in FFT order
+(DC at index 1) is `fftshift`ed along its spatial axes before it is passed to `AcquisitionInfo`,
+and sensitivity maps, initial guesses and prior images are centered images too; an image array in
+FFT order is `fftshift`ed the same way. An image that should come out moved by half a field of view,
+or by any other amount, is a job for [`shift_fov`](@ref) below.
 
 ```@example acqinfo
-AcquisitionInfo(ksp; is3D = false, shifted_kspace_dims = (1, 2))
-AcquisitionInfo(ksp_named; shifted_image_dims = (:x, :y))
+using FFTW: fft, fftshift
+ksp_fft_order = fft(randn(ComplexF32, 32, 32, 4), (1, 2))   # DC at index 1
+AcquisitionInfo(fftshift(ksp_fft_order, (1, 2)); is3D = false)
+```
+
+### Shifting the field of view
+
+[`shift_fov`](@ref) translates the image an acquisition reconstructs to, by a phase ramp on its
+k-space samples, without touching the encoding operator. Each entry of the shift is a number of
+voxels (fractions allowed) or a multiple of [`FOV`](@ref), and a positive entry moves the content
+toward higher indices. It is for data whose anatomy is off center, for instance a non-Cartesian
+acquisition whose in-plane offset was not applied on the scanner, or a Cartesian image whose
+readout is shifted by an off-resonant center frequency; the header positions are never applied
+automatically, so the shift is always given by hand.
+
+```julia
+acq = shift_fov(acq, (0, 20))            # 20 voxels along y
+acq = shift_fov(acq, (0.25FOV, -3.5))    # a quarter of the field of view along x
+x0 = shift_fov(x0, (0, 20))              # an image-shaped array moved the same way
+```
+
+On a Cartesian grid the shift is circular, as `circshift` is for whole voxels. Non-Cartesian
+samples off the grid are translated instead: content moved past the edge of the field of view
+leaves it rather than coming back on the other side. Sensitivity maps move with the image (shift
+before estimating maps from the same data, since a sub-voxel shift of masked maps rings), and the
+`extra_profiles` other than `:noise` get the ramp too. The header is unchanged unless
+`update_offset = true`, which moves its `offset` so that the anatomy keeps its patient coordinates.
+
+```@docs
+shift_fov
+FOV
 ```
 
 ### Building from raw ISMRMRD data (`MRIBase.RawAcquisitionData`)
 
 An `MRIBase.RawAcquisitionData`, as `MRIFiles` reads it from an ISMRMRD file (`RawAcquisitionData(ISMRMRDFile(path))`, or `MRITestData.load_raw`),
-converts directly once `MRIFiles` is loaded (MRITestData loads it). The constructor derives the encoding
+converts directly once `MRIBase` is loaded (MRIFiles and MRITestData load it). The constructor derives the encoding
 matrix, k-space layout, coil dimension, subsampling pattern and Cartesian/non-Cartesian dispatch
 directly from the ISMRMRD header, instead of hand-assembling arrays from `raw.profiles`:
 
 ```julia
-using MRIFiles  # loads the MRIFiles extension
+using MRIFiles  # reads ISMRMRD files; loads MRIBase and with it the raw-data extension
 using Ristretto
 
 info = AcquisitionInfo(raw)  # raw::MRIBase.RawAcquisitionData
@@ -149,6 +231,23 @@ info = AcquisitionInfo(raw)  # raw::MRIBase.RawAcquisitionData
   ky pattern), same as any other `AcquisitionInfo`.
 - **`sensitivity_maps`** is not derivable from raw k-space and must be passed as a keyword if
   needed: `AcquisitionInfo(raw; sensitivity_maps)`.
+- **Profiles that are not image k-space** are kept next to it, as the acquisition's
+  [`extra_profiles`](@ref): one [`ProfileGroup`](@ref) per kind and readout shape, named after
+  the ISMRMRD flag (`:noise`, `:calibration`, `:phase_correction`, `:navigator`, `:dummy_scan`,
+  `:rt_feedback`, `:hp_feedback`, `:phase_stabilization`, `:phase_stabilization_reference`).
+  Calibration profiles that are also imaging profiles (`ACQ_IS_PARALLEL_CALIBRATION_AND_IMAGING`)
+  stay in the k-space and are copied into the `:calibration` group, so that the group holds the
+  whole calibration block. See [Extra profiles](@ref) below.
+- **Two image profiles on one k-space line** (the same encode steps and counters) throw an
+  `ArgumentError` naming both and their flags, since only one could be stored.
+- **Non-Cartesian data** comes back as `(:sample, :readout, :coil, batch...)` k-space, one
+  `:readout` per profile of a batch in acquisition order, with the trajectory
+  `(:coord, :sample, :readout)`. A trajectory row beyond the encoding dimensions is read as the
+  density compensation. When the trajectory differs between batches (a golden-angle cine), the
+  batch axes it changes along stay on it as frame axes, `(:coord, :sample, :readout, :time)`. A
+  `repetition` counter that is distinct in every profile counts profiles rather than
+  repetitions and makes no dimension; any other counter does (one profile per slice is a
+  single-shot multi-slice acquisition).
 
 #### FFT-shift derivation
 
@@ -157,20 +256,13 @@ from 0, with the true k=0 line/sample at `encoding_limits.center` / `head.center
 need not be the geometric middle of the encoded axis (partial-Fourier and asymmetric-echo
 acquisitions in particular). Consistent with "FFT Shift Conventions" above (DC at
 `N ÷ 2 + 1`), this constructor places every sample at `raw_index - center + N ÷ 2` along its axis
-before construction, so the result already satisfies that convention and no `shifted_kspace_dims`
-is needed. Naively placing sample/line `i` at raw position `i + 1` (ignoring `center`) is exactly
+before construction, so the result already satisfies that convention. Naively placing sample/line `i` at raw position `i + 1` (ignoring `center`) is exactly
 the bug this avoids: it silently shifts the reconstructed image by `center - N ÷ 2` samples along
 the affected axis.
 
-The *image* domain needs the matching half of the convention, and the constructor sets that too:
-`shifted_image_dims` is `(:x, :y)`, or `(:x, :y, :z)` when `is3D`. Ristretto's own default is the
-plain-DFT one — image origin at index 1 — which round-trips consistently for k-space that Ristretto
-itself simulated, but is not how a scanner stores data: an ISMRMRD acquisition images an object
-**centred in the FOV**. Without `shifted_image_dims` every reconstruction from raw data comes out
-rolled by half the FOV along each spatial axis. With it, no manual `fftshift` is needed anywhere,
-and `estimate_sensitivities(acq)` returns maps on the same (centred) image grid — see
-[Coil Sensitivity Estimation](@ref). Maps estimated by hand from a bare k-space array are in Ristretto's
-*default* convention and must be `fftshift`ed before being attached to such an acquisition.
+In the image domain an ISMRMRD acquisition images an object **centered in the FOV**, which is
+Ristretto's convention. No manual `fftshift` is needed anywhere, and `estimate_sensitivities(acq)` returns maps on the same
+(centered) image grid; see [Coil Sensitivity Estimation](@ref).
 
 #### Non-Cartesian raw data
 
@@ -218,10 +310,10 @@ scan.
 **Coordinates.** Lengths are in mm, times in ms, angles in degrees and the field in T. Positions
 are in the patient coordinate system **LPS** (x towards the patient's left, y posterior, z
 superior), as MRD and DICOM store them; the NIfTI export converts to RAS. `orientation` is a 3×3
-matrix whose columns are the directions of the image axes x, y and z, `offset` the centre of the
+matrix whose columns are the directions of the image axes x, y and z, `offset` the center of the
 first voxel, and voxel `i` lies at `offset + orientation * ((i .- 1) .* spacing)`. The geometry
 always has three axes: `spacing` is positive along x, y and z, and for a multi-slice 2D
-acquisition its third entry is the distance between neighbouring slices, so slice `k` lies
+acquisition its third entry is the distance between neighboring slices, so slice `k` lies
 `(k - 1) * spacing[3]` along `orientation[:, 3]`; `fov` covers only the encoded axes. A voxel is
 as big as the spacing unless `voxel_size` says otherwise, as it does after a strided selection
 (`img[z = 1:2:end]`), and a slice of a 2D acquisition is `slice_thickness` thick. The slice

@@ -19,10 +19,10 @@ in 3D) nor the coil dimension: the slices of a 2D multi-slice acquisition, `:tim
 | Term | Couples |
 |---|---|
 | `L1Image`, `NonNegative`, `L0Image(; threshold)` | nothing |
-| `L1Wavelet2D`, `TotalVariation2D` and the other 2D terms | `:x`, `:y` only, so every batch dimension is split |
-| `L1Wavelet3D`, `TotalVariation3D` on multi-slice 2D data | the slice dimension too |
+| `L1Wavelet`, `TotalVariation` and the other spatial terms on a 2D acquisition | `:x`, `:y` only, so every batch dimension is split |
+| the same with `dims = (:x, :y, :z)` on multi-slice 2D data | the slice dimension too |
 | `L1TemporalFourier`, `TemporalTotalVariation` | `:time` |
-| `LowRank`, `RankLimit`, `LocallyLowRank`, `MultiScaleLowRank` | every dimension up to and including `time_dim`; dimensions after it are still split |
+| `LowRank`, `LocallyLowRank`, `MultiScaleLowRank` | every dimension up to and including `time_dim`; dimensions after it are still split |
 | `L0Image(; count)` | everything: a budget of non-zeros is a property of the whole array |
 
 A model that couples `:time` can still be split over the slices of a dynamic multi-slice
@@ -46,6 +46,12 @@ operator's threading threshold, so on 16 threads 32 such slices took 7.3 s one a
 Both are run settings: they go to `reconstruct` or to a `ReconstructionConfig`. Data in GPU
 memory are not split unless `disable_task_splitting = false` is given explicitly (see
 [GPU Reconstruction](gpu.md#gpu-task-splitting)).
+
+```@docs
+SequentialExecutor
+MultiThreadingExecutor
+Ristretto.ReconstructionExecutor
+```
 
 ## Split and Unsplit Results Differ Slightly
 

@@ -27,8 +27,8 @@ using Random
 Random.seed!(0)
 n, nc, nt = 64, 8, 8
 phantom = create_shepp_logan_phantom(n, n, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-smaps = coil_sensitivities(n, n, nc)
-pattern = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(3), 3.0, 0.08), (n, n))
+smaps = coil_sensitivities((n, n), nc)
+pattern = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(3), 3.0; center_fraction = 0.08), (n, n))
 simulate(x, acq) = add_noise(simulate_acquisition(x, acq; inverse_crime_check = false, keep_sensitivity_maps = true); snr_db = 30)
 acq = simulate(phantom, AcquisitionInfo(; image_size = (n, n), subsampling = pattern, sensitivity_maps = smaps))
 using NamedDims
@@ -50,10 +50,24 @@ Ristretto.header(img[x = 17:48]).fov   # the field of view of the crop
 ```
 
 Tagging the image (`settag!(img, :reader, "A")`) never changes the acquisition. `Array(img)` is
-a plain array, and broadcasting acts on the image data and returns a plain array.
+a plain array. Arithmetic and broadcasting act on the image data and return it without the
+header, as a `NamedDimsArray` or an `Array`; keyword indexing is what keeps the header. To carry
+the header over to a computed image of the same shape, wrap the result again:
+
+```@example recon
+magnitude = ReconImage(abs.(img), Ristretto.header(img))
+Ristretto.header(magnitude).fov == Ristretto.header(img).fov
+```
 
 ```@docs
 ReconImage
+```
+
+Regularizers, methods, scalings and the other option types print as the call that builds them,
+with the keywords left at their defaults omitted:
+
+```@example recon
+IterativeReconstruction(L1Wavelet(5e-3; dims = (:x, :y)), TotalVariation(1e-3); maxit = 50)
 ```
 
 ## Configuration Control
@@ -63,16 +77,15 @@ one question: *does it mean anything without knowing the method?*
 
 - **Method parameters** — `maxit`, `reltol`, `algorithm`, and everything else only a particular
   method can act on — go to that method's constructor. They are keyword-only there.
-- **Run settings** — scaling, output, threading, task splitting, FFT planning (`fft_planning`,
-  see [Planning FFTs](@ref)) — go to `ReconstructionConfig`, or straight to `reconstruct` as
-  keywords.
+- **Run settings** — scaling, output, threading, task splitting — go to `ReconstructionConfig`,
+  or straight to `reconstruct` as keywords.
 
 Passing `maxit`, `reltol` or `algorithm` to `reconstruct` throws rather than being silently
-ignored, which is what happened before this split.
+ignored.
 
 ```@example recon
 acq = acq_cartesian # hide
-method = IterativeReconstruction(L1Wavelet2D(5e-3); maxit = 50, reltol = 1e-5)   # method parameters
+method = IterativeReconstruction(L1Wavelet(5e-3); maxit = 50, reltol = 1e-5)   # method parameters
 reconstruct(acq, method; scaling = QuantileScaling(), verbosity = Silent())      # run settings as keywords
 config = ReconstructionConfig(; scaling = QuantileScaling())                      # or reusable
 reconstruct(acq, method; config, verbosity = Verbose())                          # keywords override it
@@ -91,7 +104,7 @@ covers what they mean and how they interact with the algorithm's own settings.
 `verbosity` takes one of three modes: `Silent()` (the default), `ProgressBar()`, or
 `Verbose(; freq, printfunc)`, a log line every `freq` iterations written through `printfunc`
 (`println` by default; pass a function that collects the lines to capture them). It also accepts
-`true`/`false` and the symbols `:verbose`, `:progress`, `:silent`.
+the symbols `:verbose`, `:progress` and `:silent`; a `Bool` is an `ArgumentError`.
 
 ```@docs
 Verbosity
@@ -159,7 +172,23 @@ NoScaling
 ```
 
 Choose one with `reconstruct(acq, method; scaling = BartScaling())`, or in a `ReconstructionConfig`.
+
+A rule of your own is a subtype of `Ristretto.Scaling` with one method of `Ristretto.get_scale`:
+
+```julia
+struct MedianScaling <: Ristretto.Scaling end
+Ristretto.get_scale(::MedianScaling, acq, x₀, 𝒜) = median(abs, unname(x₀))
+
+reconstruct(acq, method; scaling = MedianScaling())
+```
+
+```@docs
+Ristretto.Scaling
+Ristretto.get_scale
+```
 `disable_inverse_scale_output = true` returns the image in the scaled units instead of the data's.
+A direct method (`DirectReconstruction`, GRAPPA, SPIRiT, the partial-Fourier methods) solves no
+scaled problem, so its image is always in the units of the data.
 
 ## Several Terms and Components
 
@@ -171,20 +200,23 @@ combination gets. Additive models (a low-rank background plus a sparse foregroun
 ## Initial Guess
 
 `x₀` starts the solver from a given image, in the data's units: a direct reconstruction, or the
-result of a neighbouring λ in a parameter sweep.
+result of a neighboring λ in a parameter sweep. It must have the size of the variable, and only an
+iterative reconstruction accepts one: a direct method throws an `ArgumentError`.
 
 ```@example recon
-x_l1 = reconstruct(acq, IterativeReconstruction(L1Wavelet2D(5e-3)))
-x = reconstruct(acq, IterativeReconstruction(L1Wavelet2D(3e-3)); x₀ = x_l1)
+x_l1 = reconstruct(acq, IterativeReconstruction(L1Wavelet(5e-3)))
+x = reconstruct(acq, IterativeReconstruction(L1Wavelet(3e-3)); x₀ = x_l1)
 nothing # hide
 ```
 
 ## Advanced Method Options
 
-### Operator Scaling
+### Operator Norm and Step Size
 
-By default, the encoding operator is normalized to unit norm for stable step size selection;
-`IterativeReconstruction(reg; disable_operator_normalization = true)` turns that off.
+The encoding operator is not rescaled. For the proximal algorithms Ristretto estimates
+$\|\mathcal{A}\|$ and passes the step-size hint $L_f = \|\mathcal{A}\|^2$ to the algorithm; a
+constant set on the algorithm itself (`algorithm = FISTA(; Lf)`) is used instead, and the
+estimate is then skipped. See [Operator norm, step size and λ](@ref).
 
 ### Normal Operator Optimization
 

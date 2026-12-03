@@ -1,27 +1,37 @@
 """
-    Homodyne{F <: PartialFourierFilter, C <: CoilCombination} <: DirectMethod
+    Homodyne(; filter = LinearRamp(), coil_combination = nothing)
 
-Direct Homodyne reconstruction (Noll et al. 1991) for partial Fourier acquisitions.
-Weights k-space with an asymmetric Homodyne filter and restores low-frequency phase.
+Homodyne reconstruction of a partial Fourier acquisition (Noll et al. 1991): weight the k-space
+with an asymmetric filter, demodulate each coil image by the phase estimated from the symmetric
+band around the k-space center, and keep the real part.
 
-# Fields
-- `filter`: Filter profile across the symmetric band (`LinearRamp()` or `StepRamp()`).
-- `coil_combination`: Coil combination method (`AdjointSensitivity()` or `RootSumSquares()`).
+# Keywords
+- `filter`: the [`PartialFourierFilter`](@ref) across the symmetric band, [`LinearRamp`](@ref) or
+  [`StepRamp`](@ref).
+- `coil_combination`: `AdjointSensitivity()` (needs sensitivity maps), `RootSumSquares()` or
+  `NoCoilCombination()`. `nothing` (default) resolves to `AdjointSensitivity()` with sensitivity
+  maps and `NoCoilCombination()` without.
 """
-struct Homodyne{F <: PartialFourierFilter, C <: CoilCombination} <: DirectMethod
+struct Homodyne{F <: PartialFourierFilter, C <: Union{Nothing, CoilCombination}} <: DirectMethod
     filter::F
     coil_combination::C
     function Homodyne(;
             filter::PartialFourierFilter = LinearRamp(),
-            coil_combination::CoilCombination = AdjointSensitivity(),
+            coil_combination::Union{Nothing, CoilCombination} = nothing,
         )
         return new{typeof(filter), typeof(coil_combination)}(filter, coil_combination)
     end
 end
 
-function _direct_reconstruct(acq::CartesianAcquisitionInfo, method::Homodyne; progress = nothing)
+lower(method::Homodyne{<:Any, Nothing}, acq::AcquisitionInfo) =
+    Homodyne(; method.filter, coil_combination = _default_coil_combination(acq))
+
+function _direct_reconstruct(
+        acq::CartesianAcquisitionInfo, method::Homodyne;
+        progress = nothing, threaded::Bool = true,
+    )
     ksp = _get_full_kspace(acq)
-    ℱ = _cartesian_fourier_op(acq, ksp)
+    ℱ = _cartesian_fourier_op(acq, ksp; threaded)
 
     band = partial_fourier_band(acq)
     dim = band.dim
@@ -62,32 +72,18 @@ function _direct_reconstruct(acq::CartesianAcquisitionInfo, method::Homodyne; pr
     W_mat = _to_storage_of(ksp, reshape(W_1d, w_shape))
     W_sym_mat = _to_storage_of(ksp, reshape(W_sym, w_shape))
 
-    c_dim = _pf_coil_dim(acq)
-    coil_reduced = !isnothing(acq.sensitivity_maps)
+    c = _direct_image_coil_dim(acq)
+    cc = method.coil_combination
 
     # 1. Estimate phase
-    ksp_sym = ksp .* W_sym_mat
-    lowres_coil = _direct_ifft(ℱ, ksp_sym)
-    lowres_combined = if coil_reduced
-        sens = unname(acq.sensitivity_maps)
-        sum(lowres_coil .* conj.(sens); dims = c_dim)
-    else
-        lowres_coil
-    end
-    phase_est = angle.(lowres_combined)
+    phase_est = angle.(_pf_combine_adjoint(_direct_ifft(ℱ, ksp .* W_sym_mat), cc, acq, c))
 
     # 2. Homodyne weighted inverse FFT
-    ksp_hom = ksp .* W_mat
-    img_coil = _direct_ifft(ℱ, ksp_hom)
-    img_combined = if coil_reduced
-        sens = unname(acq.sensitivity_maps)
-        sum(img_coil .* conj.(sens); dims = c_dim)
-    else
-        img_coil
-    end
+    img = _pf_combine_adjoint(_direct_ifft(ℱ, ksp .* W_mat), cc, acq, c)
+    _release_device_plans!(ℱ, ksp)
 
     # 3. Demodulate phase and take real part
-    img_out = complex.(real.(img_combined .* cis.(-phase_est)))
+    img_out = complex.(real.(img .* cis.(-phase_est)))
 
-    return _pf_finalize(acq, img_out, coil_reduced, c_dim)
+    return _pf_finish(acq, img_out, cc, c)
 end

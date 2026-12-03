@@ -113,8 +113,8 @@ end
     centred_fft(x, dims) / centred_ifft(x, dims)
 
 The orthonormally unscaled DFT with the origin at the array centre on both sides,
-`fftshift(fft(ifftshift(x, dims), dims), dims)`; the convention Ristretto's `shifted_image_dims` and
-every competitor's layout converter assume.
+`fftshift(fft(ifftshift(x, dims), dims), dims)`; Ristretto's default convention, and the one
+every competitor's layout converter assumes.
 """
 centred_fft(x, dims) = fftshift(fft(ifftshift(x, dims), dims), dims)
 centred_ifft(x, dims) = fftshift(ifft(ifftshift(x, dims), dims), dims)

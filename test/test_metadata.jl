@@ -24,7 +24,7 @@ using TestItems
     @test h.extra[:site] == "A"
     delete!(h, :TR)
     @test isnothing(h.TR)
-    @test_throws Exception h.protocl
+    @test_throws r"has no field `?protocl" h.protocl
     @test_throws ArgumentError h.protocol = "x"
     @test_throws ArgumentError Header(; orientation = rand(2, 2))
     @test_throws ArgumentError Header(; offset = (1, 2))
@@ -75,6 +75,31 @@ end
     @test isnothing(header(acq3).fov)
 end
 
+@testitem "Header of a copy on another grid: own header, same field of view" tags = [:acquisition, :simulation] begin
+    using Test
+    using Ristretto
+    using Ristretto: header
+
+    acq = AcquisitionInfo(nothing; is3D = false, image_size = (16, 12), header = (; fov = (160, 120)))
+    fine = AcquisitionInfo(acq; image_size = (32, 24))
+    @test header(fine) !== header(acq)
+    @test header(fine).spacing == (5.0, 5.0) && header(fine).fov == (160.0, 120.0)
+    @test header(acq).spacing == (10.0, 10.0)
+    # The same size, also as a vector, keeps the shared header.
+    @test header(AcquisitionInfo(acq; image_size = [16, 12])) === header(acq)
+
+    # Without a fov the spacing is rescaled all the same; a 2D slice spacing and the voxel size follow.
+    bare = AcquisitionInfo(nothing; is3D = false, image_size = (16, 16), header = (; spacing = (2, 2, 5), voxel_size = (2, 2)))
+    h = header(AcquisitionInfo(bare; image_size = (8, 32)))
+    @test h.spacing == (4.0, 1.0, 5.0) && h.voxel_size == (4.0, 1.0)
+
+    # Simulating on a finer grid leaves the acquisition's geometry alone and warns about nothing.
+    img = zeros(ComplexF32, 32, 24)
+    img[9:24, 7:18] .= 1
+    sim = @test_logs simulate_acquisition(img, acq; inverse_crime_check = false)
+    @test header(sim).spacing == (10.0, 10.0) && sim.image_size == (16, 12)
+end
+
 @testitem "Tags" tags = [:acquisition] begin
     using Test
     using Ristretto
@@ -89,7 +114,7 @@ end
     @test tags(acq) == Dict("site" => "A")
 end
 
-@testitem "reconstruct returns a ReconImage with the acquisition's header" tags = [:reconstruction] begin
+@testitem "reconstruct returns a ReconImage with the acquisition's header" tags = [:reconstruction, :recon_image] begin
     using Test
     using Ristretto
     using Ristretto: header, _spatial_ndims
@@ -115,7 +140,7 @@ end
     @test img .* 2 ≈ 2 .* Array(img)
 end
 
-@testitem "ReconImage: keyword indexing moves the offset" tags = [:reconstruction] begin
+@testitem "ReconImage: keyword indexing moves the offset" tags = [:reconstruction, :recon_image] begin
     using Test
     using Ristretto
     using Ristretto: header, _spatial_ndims
@@ -168,7 +193,7 @@ end
     @test _spatial_ndims(ms) == 2
     @test collect(header(ms[z = 4]).offset) ≈ R[:, 3] .* 15
     @test _spatial_ndims(ms[z = 4]) == 2
-    @test header(ms[z = 4]).spacing == (1.0, 1.0)   # one slice has no neighbours
+    @test header(ms[z = 4]).spacing == (1.0, 1.0)   # one slice has no neighbors
     @test header(ms[x = 2:3]).spacing == (1.0, 1.0, 5.0)
     # Every other slice: twice the slice spacing, from the first slice kept.
     @test header(ms[z = 2:2:4]).spacing == (1.0, 1.0, 10.0)
@@ -183,7 +208,7 @@ end
     @test header(ms2[slice = 3]).offset == h2.offset
 end
 
-@testitem "ReconImage moves to a device with its header" tags = [:gpu, :reconstruction] setup = [GpuEnvSetup, GpuHelpers] begin
+@testitem "ReconImage moves to a device with its header" tags = [:gpu, :reconstruction, :recon_image] setup = [GpuEnvSetup, GpuHelpers] begin
     using Test
     using Ristretto
     using Ristretto: header
@@ -198,7 +223,7 @@ end
     end
 end
 
-@testitem "ReconImage: array interface and spatial axes" tags = [:reconstruction] begin
+@testitem "ReconImage: array interface and spatial axes" tags = [:reconstruction, :recon_image] begin
     using Test
     import LinearAlgebra
     using Ristretto
@@ -283,4 +308,46 @@ end
     h.fov = nothing
     @test !haskey(h, :fov)
     @test sprint(show, Header()) == "Header()"
+end
+
+@testitem "ReconImage: arithmetic returns the data, and the header is re-attached by wrapping" tags = [:reconstruction, :recon_image] begin
+    using Test
+    using Ristretto
+    using Ristretto: header
+    using NamedDims
+
+    data = NamedDimsArray{(:x, :y)}(rand(ComplexF32, 8, 8))
+    img = ReconImage(data, Header(; fov = (240, 180), TE = 4.2))
+
+    @test abs.(img) isa NamedDimsArray
+    @test !(abs.(img) isa ReconImage)
+    @test 2 .* img isa NamedDimsArray
+    @test img .- img isa NamedDimsArray
+    @test abs.(ReconImage(rand(ComplexF32, 8, 8))) isa Matrix{Float32}
+
+    magnitude = ReconImage(abs.(img), header(img))
+    @test magnitude isa ReconImage
+    @test unname(magnitude) == abs.(unname(data))
+    @test dimnames(magnitude) == (:x, :y)
+    @test header(magnitude) == header(img)
+    @test header(magnitude) !== header(img)
+
+    # Keyword indexing is what keeps the header.
+    @test img[x = 2:5] isa ReconImage
+    @test header(img[x = 2:5]).TE == 4.2
+end
+
+@testitem "Header from a NamedTuple; spacing that fits no image axis count" tags = [:acquisition] begin
+    using Test
+    using Ristretto
+    using Ristretto: CartesianAcquisitionInfo
+
+    h = Header((; TE = 3.0, protocol = "p"))
+    @test h.TE == 3.0
+    @test h[:protocol] == "p"
+
+    # A 3D image needs three spacings; the header is kept as given, with a warning.
+    @test_logs (:warn, r"spacing has 2 entries but the image has 3 axes") CartesianAcquisitionInfo(;
+        is3D = true, image_size = (8, 8, 4), header = Header(; spacing = (1.0, 1.0)),
+    )
 end

@@ -29,8 +29,13 @@ Random.seed!(0);
 # used throughout tutorial 4 — reproduced here so this tutorial runs standalone.
 
 Nx, Ny, Nc = 128, 128, 8
-img_pi = ComplexF32.(abs.(create_shepp_logan_phantom(Nx, Ny, :axial; ti = MRISheppLoganIntensities())))
-sens = coil_sensitivities(Nx, Ny, Nc)
+## Area-sampled, so the phantom can also be drawn on the 202² grid that the noisy comparison data
+## are simulated on (the inverse crime, see [Simulation](03_simulation.md)); the maps act on that
+## grid and come back resampled to 128² with `keep_sensitivity_maps = true`.
+Nfine = 202
+pi_phantom(n) = ComplexF32.(abs.(create_shepp_logan_phantom(n, n, :axial; ti = MRISheppLoganIntensities(), supersample = 4)))
+img_pi = pi_phantom(Nx)
+sens = coil_sensitivities((Nx, Ny), Nc)
 
 R = 2
 acs = (Ny ÷ 2 - 11):(Ny ÷ 2 + 12)
@@ -40,9 +45,10 @@ mask_pi[acs] .= true
 
 acq_pi = add_noise(
     simulate_acquisition(
-        img_pi,
+        pi_phantom(Nfine),
         AcquisitionInfo(;
-            is3D = false, image_size = (Nx, Ny), subsampling = (:, mask_pi), sensitivity_maps = sens
+            is3D = false, image_size = (Nx, Ny), subsampling = (:, mask_pi),
+            sensitivity_maps = coil_sensitivities((Nfine, Nfine), Nc),
         ); keep_sensitivity_maps = true
     );
     snr_db = 30
@@ -71,23 +77,25 @@ acq_pi = add_noise(
 acq_us = AcquisitionInfo(;
     is3D = false, image_size = (Nx, Ny), sensitivity_maps = sens,
     subsampling = create_sampling_pattern(
-        VariableDensitySampling(PolynomialDistribution(3), 4.0, 0.05), (Nx, Ny)
+        VariableDensitySampling(PolynomialDistribution(3), 4.0; center_fraction = 0.05), (Nx, Ny)
     ),
 )
-data_clean = simulate_acquisition(img_pi, acq_us; keep_sensitivity_maps = true)
+## Simulated on the reconstruction grid on purpose: "exact measurements" means data the model
+## reproduces exactly, which is the premise of the equality constraint.
+data_clean = simulate_acquisition(img_pi, acq_us; inverse_crime_check = false, keep_sensitivity_maps = true)
 data_us = add_noise(data_clean; snr_db = 30)
 
-x_l2 = reconstruct(data_clean, IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 40))
+x_l2 = reconstruct(data_clean, IterativeReconstruction(L1Wavelet(2.0f-3); maxit = 40))
 x_hc = reconstruct(
     data_clean,
     IterativeReconstruction(
-        L1Wavelet2D(2.0f-3); fidelity = HardConsistency(maxit = 20),
+        L1Wavelet(2.0f-3); fidelity = HardConsistency(maxit = 20),
         algorithm = DouglasRachford(), maxit = 40
     )
 )
 x_nf = reconstruct(
     data_clean,
-    IterativeReconstruction(L1Wavelet2D(2.0f-3); fidelity = NoFidelity(), algorithm = POGM(), maxit = 20)
+    IterativeReconstruction(L1Wavelet(2.0f-3); fidelity = NoFidelity(), algorithm = POGM(), maxit = 20)
 )
 
 println("zero-filled     ", round(nrmse(reconstruct(data_clean), img_pi), digits = 4))
@@ -120,7 +128,7 @@ for label in ("noiseless", "SNR 30 dB")
         x̂ = reconstruct(
             data,
             IterativeReconstruction(
-                L1Wavelet2D(2.0f-3); fidelity = HardConsistency(maxit = 20),
+                L1Wavelet(2.0f-3); fidelity = HardConsistency(maxit = 20),
                 algorithm = DouglasRachford(), maxit = maxit
             )
         )
@@ -129,7 +137,7 @@ for label in ("noiseless", "SNR 30 dB")
     println(rpad(label, 12), " HardConsistency NRMSE at maxit = 10 / 40 / 100: ", join(errs, "  "))
 end
 
-x_l2_noisy = reconstruct(data_us, IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 40))
+x_l2_noisy = reconstruct(data_us, IterativeReconstruction(L1Wavelet(2.0f-3); maxit = 40))
 println("SNR 30 dB    L2Loss NRMSE at maxit = 40:                ", round(nrmse(x_l2_noisy, img_pi), digits = 4))
 
 # On exact data more iterations help, as they should. On noisy data the same run gets *worse* with
@@ -161,7 +169,7 @@ println("SNR 30 dB    L2Loss NRMSE at maxit = 40:                ", round(nrmse(
 # Ristretto ships two: `TemporalBasis`, whose variable is a set of subspace coefficient maps, and
 # `KSpaceToImage`, whose variable is the multi-channel k-space itself.
 
-# ### 2.1 `TemporalBasis` — subspace (low-rank) modelling of the time dimension
+# ### 2.1 `TemporalBasis` — subspace (low-rank) modeling of the time dimension
 #
 # #### What a temporal basis is
 #
@@ -319,7 +327,7 @@ plot(
 # would vary it per echo, which helps considerably more — and the data is noisy, so both effects a
 # subspace model is good at are in play.
 
-smaps_dyn = NamedDimsArray{(:x, :y, :coil)}(coil_sensitivities(n, n, ncoils))
+smaps_dyn = NamedDimsArray{(:x, :y, :coil)}(coil_sensitivities((n, n), ncoils))
 
 mask_dyn = falses(n)
 mask_dyn[1:3:n] .= true
@@ -329,7 +337,7 @@ println("acceleration: ", round(n / sum(mask_dyn), digits = 2), "×")
 acq_dyn = AcquisitionInfo(;
     is3D = false, image_size = (n, n), sensitivity_maps = smaps_dyn, subsampling = (:, mask_dyn)
 )
-data_dyn = add_noise(simulate_acquisition(series, acq_dyn; keep_sensitivity_maps = true); snr_db = 25)
+data_dyn = add_noise(simulate_acquisition(series, acq_dyn; inverse_crime_check = false, keep_sensitivity_maps = true); snr_db = 25)
 println("k-space: ", size(data_dyn.kspace_data), " ", dimnames(data_dyn.kspace_data))
 
 #-
@@ -440,16 +448,13 @@ println("KSpaceToImage, no k-space prior  ", round(nrmse(x_ksp, img_pi), digits 
 
 ## Adding the SPIRiT self-consistency term is what makes the k-space variable pay off — this is the
 ## hand-built version of `SPIRiT(; iterative = true)`.
-kernel = Ristretto._calibrate_spirit_kernel(
-    acq_pi, SPIRiT(kernel_size = (5, 5), calib_size = (Nx, 24))
-)
+kernel = Ristretto.spirit_kernel(acq_pi; kernel_size = (5, 5), calib_size = (Nx, 24))
 x_ksp_spirit = reconstruct(
     acq_pi,
     IterativeReconstruction(
-        SPIRiTConsistency(kernel; λ = 1.0);
+        SPIRiTConsistency(kernel, 1.0);
         signal_model = KSpaceToImage(RootSumSquares()),
-        ## POGM carries the gradient-based adaptive restart by default, which is what the
-        ## `FISTA(adaptive = true)` this cell used to name was after.
+        ## POGM restarts adaptively, on gradients, by default.
         fidelity = HardConsistency(), algorithm = POGM(), maxit = 30
     )
 )
@@ -463,13 +468,13 @@ side_by_side(
 # ### 2.3 No calibration region at all: structured low-rank k-space
 #
 # Both methods above need an ACS block. Take it away — an irregular sampling pattern with no
-# fully-sampled centre — and GRAPPA has nothing to fit its kernel to and SPIRiT has nothing to
+# fully-sampled center — and GRAPPA has nothing to fit its kernel to and SPIRiT has nothing to
 # calibrate $G$ from. This happens in practice more often than it sounds: prospectively
 # undersampled scans that never acquired a calibration region, patterns where motion corrupted
-# the centre, and acquisitions where the ACS lines would cost too much time.
+# the center, and acquisitions where the ACS lines would cost too much time.
 #
 # The way out is to notice that the *same* relation GRAPPA and SPIRiT calibrate — every k-space
-# sample is a linear combination of its neighbours across coils — can be read off the undersampled
+# sample is a linear combination of its neighbors across coils — can be read off the undersampled
 # data itself, without ever writing the kernel down. Stack every sliding window of multi-coil
 # k-space as a row of one big matrix (a **block-Hankel** matrix, with the coils stacked as extra
 # columns) and that matrix is low rank exactly when such linear relations exist. So: fill in the
@@ -478,7 +483,7 @@ side_by_side(
 #
 # `StructuredLowRank` is that regularizer, in two forms:
 #
-# - `StructuredLowRank(; λ, window = ...)` — the nuclear norm of the lifted matrix, i.e. its
+# - `StructuredLowRank(λ; window = ...)` — the nuclear norm of the lifted matrix, i.e. its
 #   convex relaxation. This is LORAKS' C-matrix penalty (Haldar 2014).
 # - `StructuredLowRank(; max_rank, window = ...)` — a hard cap on the rank, imposed by truncating
 #   the SVD of the lifted matrix each iteration. This is SAKE (Shin et al. 2014), and it is the
@@ -487,16 +492,17 @@ side_by_side(
 # The penalty lives on k-space, not on the image, so the reconstruction is set up with
 # `signal_model = KSpaceToImage(...)` — the same trick `SPIRiT(; iterative = true)` uses above.
 
-## Calibrationless data: irregular ky sampling at R = 2, and no dense centre (the second argument
-## of `UniformRandomSampling` is the fraction of fully-sampled central lines — here, none).
-mask_cl = create_sampling_pattern(UniformRandomSampling(2.0, 0.0), (Nx, Ny))
+## Calibrationless data: irregular ky sampling at R = 2, and no dense center (`center_fraction`
+## is the fraction of fully-sampled central lines — here, none).
+mask_cl = create_sampling_pattern(UniformRandomSampling(2.0; center_fraction = 0.0), (Nx, Ny))
 println("sampled ky lines: ", sum(mask_cl[2]), " / ", Ny, "  (no ACS block)")
 
 acq_cl_maps = add_noise(
     simulate_acquisition(
-        img_pi,
+        pi_phantom(Nfine),
         AcquisitionInfo(;
-            is3D = false, image_size = (Nx, Ny), subsampling = mask_cl, sensitivity_maps = sens
+            is3D = false, image_size = (Nx, Ny), subsampling = mask_cl,
+            sensitivity_maps = coil_sensitivities((Nfine, Nfine), Nc),
         ); keep_sensitivity_maps = true
     );
     snr_db = 30
@@ -541,7 +547,7 @@ slr(reg) = reconstruct(
     )
 )
 
-x_loraks = slr(StructuredLowRank(; λ = 1.0f-2, window = (5, 5)))     # convex, LORAKS-C
+x_loraks = slr(StructuredLowRank(1.0f-2; window = (5, 5)))     # convex, LORAKS-C
 x_sake = slr(StructuredLowRank(; max_rank = 25, window = (5, 5)))    # non-convex, SAKE
 
 println("zero-filled RSS      ", round(nrmse(x_zf, img_pi), digits = 4))
@@ -590,12 +596,12 @@ side_by_side(
 #   window). LORAKS proper imposes both constraints at once, which here means two `Component`
 #   terms — one `:c`, one `:s` — each with its own `λ`.
 # - `kspace_center` tells `:s` and `:g` where DC sits. It defaults to Ristretto's centered convention
-#   (`N ÷ 2 + 1`); data declared with `shifted_kspace_dims`, where DC is at index 1, has to say so.
+#   (`N ÷ 2 + 1`), which is where k-space data passed to `AcquisitionInfo` has it.
 
 # ### 2.4 ALOHA: transform-domain weighting
 #
 # Plain structured low-rank asks only that k-space samples relate linearly across a small
-# neighbourhood and across coils. ALOHA (Jin, Lee & Ye, 2016) adds a second piece of structure:
+# neighborhood and across coils. ALOHA (Jin, Lee & Ye, 2016) adds a second piece of structure:
 # if a **transform of the image** is sparse — a finite difference (edges), a wavelet band — then
 # the Fourier-domain counterpart of that transform, applied to k-space *before* the Hankel lift,
 # makes the lifted matrix even lower rank. Concretely, ALOHA lifts $w \odot \hat k$ instead of
@@ -682,7 +688,3 @@ side_by_side(
 # - M. Jacob, M. P. Mani, J. C. Ye, [*Structured low-rank algorithms: theory, MR applications, and
 #   links to machine learning*](https://arxiv.org/abs/1910.12162), IEEE Signal Processing Magazine
 #   2020 — the annihilation relations behind SAKE, LORAKS and ALOHA (§2.3–2.4).
-
-# ## Environment
-
-print_versions()

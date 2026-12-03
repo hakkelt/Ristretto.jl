@@ -39,7 +39,8 @@ struct VCAT{
     A::L     # tuple of AbstractOperators, unmodified -- used by the (always-serial) adjoint
     # direction and by every property/introspection method (_children, is_threaded,
     # domain_type, size, ...), so a block's own threading state is never silently lost.
-    idxs::P  # indices; always NTuple{N, Int} since inner VCATs are flattened at construction
+    idxs::P  # indices: an Int for a block with one codomain, a tuple of Ints for a block whose
+    # codomain is an ArrayPartition (inner VCATs are flattened at construction instead)
     buf::C   # buffer memory
     A_par::LP  # `A` with every block forced `threaded = false`; used only by the threaded
     # forward block loop, to avoid nesting each block's own threading inside that loop.
@@ -101,17 +102,49 @@ function VCAT(AA::NTuple{N, AbstractOperator}, buf; threaded::Bool = true) where
     return _vcat_impl(AA, buf, threaded)
 end
 
+# Count the codomain slots of a VCAT's P (idxs) type: an Int is one slot, an NTuple{n, Int} n.
+@generated function _count_vcat_ncodoms(::Type{P}) where {P <: Tuple}
+    K = 0
+    for i in 1:fieldcount(P)
+        Pi = fieldtype(P, i)
+        K += Pi <: Integer ? 1 : fieldcount(Pi)
+    end
+    return :($K)
+end
+
+_ndoms_from_type(::Type{<:VCAT{N, L, P}}, dim::Int) where {N, L, P} =
+    dim == 1 ? _count_vcat_ncodoms(P) : 1
+
 @generated function _vcat_impl(AA::NTuple{N, AbstractOperator}, buf, threaded) where {N}
     if N isa Int
         N == 1 && return :(AA[1])
-        # Build idxs at compile time: inner VCATs are always flattened, so all elements have nd=1
-        idxs_literal = Expr(:tuple, (1:N)...)
+        # A block whose codomain is an ArrayPartition (a Compose ending in a VCAT or DCAT, say)
+        # takes as many consecutive slots of the codomain as it has parts.
+        K = 0
+        idx_exprs = []
+        for i in 1:N
+            nc = _ndoms_from_type(fieldtype(AA, i), 1)
+            if nc == 1
+                K += 1
+                push!(idx_exprs, K)
+            else
+                K0 = K
+                push!(idx_exprs, ntuple(j -> K0 + j, nc))
+                K += nc
+            end
+        end
+        idxs_literal = Expr(:tuple, idx_exprs...)
         return :(VCAT(AA, $idxs_literal, buf; threaded))
     else
         # N is not statically known (e.g. built up in a loop); fall back to runtime length
         return :(VCAT(AA, ntuple(identity, length(AA)), buf; threaded))
     end
 end
+
+# The part of a VCAT's codomain array that block `i` owns: one array, or an ArrayPartition of the
+# consecutive arrays of a block with a multi-part codomain. Wrapping copies nothing.
+_vcat_part(y::ArrayPartition, idx::Integer) = y.x[idx]
+_vcat_part(y::ArrayPartition, idx::Tuple) = ArrayPartition(map(i -> y.x[i], idx)...)
 
 VCAT(A::AbstractOperator) = A
 
@@ -122,8 +155,7 @@ VCAT(A::AbstractOperator) = A
     ) where {N, L, P, C, CS}
     ex = :(check(y, H, b))
     for i in 1:N
-        # P always has Int elements (inner VCATs are flattened at construction)
-        ex = :($ex; mul!(y.x[H.idxs[$i]], H.A[$i], b))
+        ex = :($ex; mul!(_vcat_part(y, H.idxs[$i]), H.A[$i], b))
     end
     ex = :($ex; return y)
     return ex
@@ -135,7 +167,7 @@ end
     ) where {N}
     ex = :(check(y, H, b))
     for i in 1:N
-        ex = :($ex; mul!(y.x[H.idxs[$i]], H.A[$i], b, α, β))
+        ex = :($ex; mul!(_vcat_part(y, H.idxs[$i]), H.A[$i], b, α, β))
     end
     return :($ex; return y)
 end
@@ -148,7 +180,7 @@ end
 # itself is the block-parallel layer, so a block that threaded internally too would nest
 # its own parallelism inside it.
 @generated function _vcat_block_fwd!(y, H::VCAT{N, L, P}, b, ::Val{I}) where {N, L, P, I}
-    return :(mul!(y.x[H.idxs[$I]], H.A_par[$I], b))
+    return :(mul!(_vcat_part(y, H.idxs[$I]), H.A_par[$I], b))
 end
 
 function mul!(
@@ -166,14 +198,13 @@ end
     ) where {N, L, P}
     ex = :(check(y, A, b); H = A.A)
 
-    # P always has Int elements (inner VCATs are flattened at construction)
-    ex = :($ex; mul!(y, H.A[1]', b.x[H.idxs[1]])) # write on y
+    ex = :($ex; mul!(y, H.A[1]', _vcat_part(b, H.idxs[1]))) # write on y
 
     # `add_mul!` is "write into `H.buf`, then add" for a general block, and a direct accumulation
     # for one that supports it (`GetIndex`). The difference is the whole cost of this loop when
     # the blocks are small and disjoint: two full passes over the domain per block, or none.
     for i in 2:N
-        ex = :($ex; add_mul!(y, H.A[$i]', b.x[H.idxs[$i]], H.buf))
+        ex = :($ex; add_mul!(y, H.A[$i]', _vcat_part(b, H.idxs[$i]), H.buf))
     end
     ex = :($ex; return y)
     return ex
@@ -183,9 +214,9 @@ end
         y::AbstractArray, A::AdjointOperator{<:VCAT{N, L, P}}, b::ArrayPartition, α::Number, β::Number
     ) where {N, L, P}
     ex = :(check(y, A, b); H = A.A)
-    ex = :($ex; add_mul!(y, H.A[1]', b.x[H.idxs[1]], H.buf, α, β))
+    ex = :($ex; add_mul!(y, H.A[1]', _vcat_part(b, H.idxs[1]), H.buf, α, β))
     for i in 2:N
-        ex = :($ex; add_mul!(y, H.A[$i]', b.x[H.idxs[$i]], H.buf, α, true))
+        ex = :($ex; add_mul!(y, H.A[$i]', _vcat_part(b, H.idxs[$i]), H.buf, α, true))
     end
     return :($ex; return y)
 end
@@ -197,10 +228,26 @@ function Base.:(==)(H1::VCAT{N, L1, P1, C}, H2::VCAT{N, L2, P2, C}) where {N, L1
 end
 
 @generated function size(H::VCAT{N, L, P}) where {N, L, P}
-    # P always has Int elements (inner VCATs are flattened at construction)
-    exprs = [:(size(H.A[$i], 1)) for i in 1:N]
+    exprs = _vcat_natural_exprs(P, i -> :(size(H.A[$i], 1)))
     natural_expr = Expr(:tuple, exprs...)
     return :((_vcat_apply_invperm($natural_expr, H.idxs), size(H.A[1], 2)))
+end
+
+# One expression per codomain slot, in block order: `f(i)` for a block with one codomain, its
+# entries `f(i)[j]` for a block with a multi-part one.
+function _vcat_natural_exprs(::Type{P}, f) where {P <: Tuple}
+    exprs = []
+    for i in 1:fieldcount(P)
+        Pi = fieldtype(P, i)
+        if Pi <: Integer
+            push!(exprs, f(i))
+        else
+            for j in 1:fieldcount(Pi)
+                push!(exprs, :($(f(i))[$j]))
+            end
+        end
+    end
+    return exprs
 end
 
 # Apply inverse permutation (from VCAT idxs) to a natural-order codomain size/type tuple.
@@ -216,8 +263,7 @@ end
 
 domain_type(L::VCAT) = domain_type.(Ref(L.A[1]))
 @generated function codomain_type(H::VCAT{N, L, P}) where {N, L, P}
-    # P always has Int elements (inner VCATs are flattened at construction)
-    exprs = [:(codomain_type(H.A[$i])) for i in 1:N]
+    exprs = _vcat_natural_exprs(P, i -> :(codomain_type(H.A[$i])))
     natural_expr = Expr(:tuple, exprs...)
     return :(_vcat_apply_invperm($natural_expr, H.idxs))
 end

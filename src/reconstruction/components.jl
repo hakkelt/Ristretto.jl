@@ -1,15 +1,17 @@
 """
     Component(name::Symbol, regs::Regularization...)
 
-One additive component of an image decomposition (e.g. the low-rank part of an
-`L+S` reconstruction). `name` is mandatory and must be unique among the components
-passed to `reconstruct`. At least one regularization is required.
+One additive component of an image decomposition (e.g. the low-rank part of an `L+S`
+reconstruction), regularized by `regs`; at least one is required. Pass two or more to
+[`IterativeReconstruction`](@ref): each is solved for as its own variable and the image is their
+sum. `name` must be unique among them and must not be `:data`, `:header` or `:components`; it is
+how the component is read from the result ([`ReconImage`](@ref)).
 
-# Example
+# Examples
 ```julia
-julia> using Ristretto
-julia> Component(:lowrank, LowRank(0.05; time_dim = :time), L1TemporalFourier(0.01; time_dim = :time))
-Component(:lowrank, LowRank(0.05), L1TemporalFourier(0.01))
+using Ristretto
+
+Component(:lowrank, LowRank(0.05; time_dim = :time), L1TemporalFourier(0.01; time_dim = :time))
 ```
 """
 struct Component{R <: Tuple{Vararg{Regularization}}}
@@ -44,17 +46,23 @@ function check_components(components::Tuple{Vararg{Component}})
     return nothing
 end
 
-function get_affected_dims(c::Component, acq_info::Union{Nothing, AcquisitionInfo}, image_dims)
+function get_affected_dims(c::Component, image_dims)
     dims = Any[]
     for reg in c.regularizations
-        append!(dims, get_affected_dims(reg, acq_info, image_dims))
+        append!(dims, get_affected_dims(reg, image_dims))
     end
     return unique(dims)
 end
 
+_to_solver_units(c::Component, scale) =
+    Component(c.name, map(reg -> _to_solver_units(reg, scale), c.regularizations)...)
+
 function scale_regularization(c::Component, factor::Real)
     return Component(c.name, map(reg -> scale_regularization(reg, factor), c.regularizations)...)
 end
+
+default_spatial_dims(c::Component, n::Int) =
+    Component(c.name, map(reg -> default_spatial_dims(reg, n), c.regularizations)...)
 
 function bind_dimensions(c::Component, image_dims)
     return Component(c.name, map(reg -> bind_dimensions(reg, image_dims), c.regularizations)...)
@@ -69,12 +77,4 @@ function materialize_with_auxiliaries(c::Component, x::Variable; threaded::Bool)
     # The constructor guarantees at least one regularization, so the reduction needs no seed.
     term_list, auxiliaries = materialize_all(c.regularizations, x; threaded)
     return reduce(+, term_list), auxiliaries
-end
-
-function rescale!(img::ReconImage, factor)
-    unname(parent(img)) .*= factor
-    for c in components(img)
-        unname(c) .*= factor
-    end
-    return img
 end

@@ -1,6 +1,6 @@
 using TestItems
 
-@testitem "LowRank regularization" tags = [:regularization] setup = [RegTestSetup] begin
+@testitem "LowRank regularization" tags = [:regularization, :low_rank] setup = [RegTestSetup] begin
     using LinearAlgebra
     using Ristretto.ProximalOperators: prox!, preallocate
     @testset "Constructor" begin
@@ -12,6 +12,20 @@ using TestItems
         @test reg2.time_dim == 3
 
         @test_throws ArgumentError LowRank(0.1; time_dim = -1)
+
+        @test reg.max_rank === nothing
+        @test_throws "LowRank requires exactly one of `λ` (penalty) or `max_rank` (constraint)" LowRank()
+        @test_throws "LowRank requires exactly one of" LowRank(0.1; max_rank = 2)
+        @test_throws "max_rank must be positive" LowRank(; max_rank = 0)
+
+        constraint = LowRank(; max_rank = 2, time_dim = :time)
+        @test constraint.λ === nothing
+        @test Ristretto.scale_regularization(constraint, 10.0) === constraint
+        bound = Ristretto.bind_dimensions(constraint, (:x, :y, :time))
+        @test bound.max_rank == 2 && bound.time_dim == 3 && bound.λ === nothing
+        @test Ristretto.scale_regularization(LowRank(0.1; time_dim = 3), 10.0).λ ≈ 1.0
+        @test Ristretto.scale_regularization(LowRank(0.2), 2.0).λ ≈ 0.4
+        @test_throws "LowRank requires a scalar λ" LowRank(fill(0.1, 3))
     end
 
     @testset "get_operator" for threaded in [false, true]
@@ -35,15 +49,16 @@ using TestItems
     end
 
     @testset "materialize" begin
-        x = Variable(Float64, 8, 8, 10)
+        x = Variable(randn(8, 8, 10))
         reg = LowRank(0.1; time_dim = 3)
         term = Ristretto.materialize(reg, x; threaded = false)
-        @test term !== nothing
+        @test term isa StructuredOptimization.Term
+        casorati = get_operator(reg, ~x; threaded = false) * ~x
+        @test term.lambda * term.f(casorati) ≈ 0.1 * sum(svdvals(reshape(~x, 64, 10)))
     end
 
-    # With dimensions after `time_dim` the penalty is one nuclear norm per batch index. It used to
-    # hand the whole `(space, time, batch...)` array to `NuclearNorm`, which has no method for it
-    # ("no `preallocate` method for NuclearNorm with an input of type Array{ComplexF64, 3}").
+    # With dimensions after `time_dim` the penalty is one nuclear norm per batch index, so
+    # `NuclearNorm` is only ever handed a Casorati matrix, never the whole `(space, time, batch...)` array.
     @testset "batch dims: one Casorati matrix per batch index" for threaded in [false, true]
         x = randn(ComplexF64, 6, 5, 4, 3, 2)
         casorati(k...) = reshape(x[:, :, :, k...], 30, 4)
@@ -51,8 +66,8 @@ using TestItems
         @test Ristretto.calculate(LowRank(0.1; time_dim = 3), x; threaded) ≈ expected
         f = Ristretto.materialize(LowRank(0.1; time_dim = 3), Variable(copy(x)); threaded).f
         X = Ristretto.get_operator(LowRank(0.1; time_dim = 3), x; threaded) * x
-        # Both the allocating prox and the preallocated one a solver uses (it used to fail on the
-        # buffers `NuclearNorm` sized for a slice view).
+        # Both the allocating prox and the preallocated one a solver uses, whose buffers
+        # `NuclearNorm` sizes for one slice.
         for g in (f, preallocate(f, X))
             Y = similar(X)
             @test prox!(Y, g, X, 1.0) ≈ 0.1 * sum(sum(max.(svdvals(casorati(k...)) .- 0.1, 0)) for k in Iterators.product(1:3, 1:2))
@@ -61,7 +76,7 @@ using TestItems
                 @test Y[:, :, k...] ≈ F.U * Diagonal(max.(F.S .- 0.1, 0)) * F.Vt
             end
         end
-        r = Ristretto.materialize(RankLimit(1; time_dim = 3), Variable(copy(x)); threaded).f
+        r = Ristretto.materialize(LowRank(; max_rank = 1, time_dim = 3), Variable(copy(x)); threaded).f
         R = similar(X)
         prox!(R, preallocate(r, X), X, 1.0)
         @test all(rank(R[:, :, k...]; atol = 1.0e-8) == 1 for k in Iterators.product(1:3, 1:2))
@@ -80,10 +95,10 @@ using TestItems
 
     @testset "get_affected_dims" begin
         reg = LowRank(0.1; time_dim = 3)
-        @test Ristretto.get_affected_dims(reg, nothing, 1:4) == 1:3
+        @test Ristretto.get_affected_dims(reg, 1:4) == 1:3
 
         reg_named = LowRank(0.1; time_dim = :time)
-        dims_named = Ristretto.get_affected_dims(reg_named, nothing, (:x, :y, :time, :coil))
+        dims_named = Ristretto.get_affected_dims(reg_named, (:x, :y, :time, :coil))
         @test dims_named == (:x, :y, :time)
     end
 
@@ -102,19 +117,24 @@ using TestItems
     end
 end
 
-@testitem "RankLimit regularization" tags = [:regularization] setup = [RegTestSetup] begin
+@testitem "LowRank rank constraint" tags = [:regularization, :low_rank] setup = [RegTestSetup] begin
     @testset "Constructor" begin
-        reg = RankLimit(5)
+        reg = LowRank(; max_rank = 5)
         @test reg.max_rank == 5
         @test isnothing(reg.time_dim)
 
-        @test_throws ArgumentError RankLimit(0)
-        @test_throws ArgumentError RankLimit(-1)
+        @test_throws ArgumentError LowRank(; max_rank = 0)
+        @test_throws ArgumentError LowRank(; max_rank = -1)
+    end
+
+    @testset "a zero matrix satisfies the constraint" begin
+        @test calculate(LowRank(; max_rank = 1, time_dim = 3), zeros(4, 4, 3)) == 0
+        @test calculate(LowRank(; max_rank = 1, time_dim = 3), zeros(ComplexF32, 4, 4, 3)) == 0
     end
 
     @testset "get_operator" for threaded in [false, true]
         x = randn(Float64, 8, 8, 10)
-        reg = RankLimit(3; time_dim = 3)
+        reg = LowRank(; max_rank = 3, time_dim = 3)
         op = get_operator(reg, x; threaded)
         @test size(op, 1) == (64, 10)
         @test size(op, 2) == size(x)
@@ -122,25 +142,29 @@ end
 
     @testset "materialize" begin
         x = Variable(Float64, 8, 8, 10)
-        reg = RankLimit(3; time_dim = 3)
+        reg = LowRank(; max_rank = 3, time_dim = 3)
         term = Ristretto.materialize(reg, x; threaded = false)
-        @test term !== nothing
+        @test term isa StructuredOptimization.Term
+        # The indicator of the rank ball: zero on a rank-3 Casorati matrix, infinite on a full-rank one.
+        op = get_operator(reg, randn(8, 8, 10); threaded = false)
+        rank3 = reshape(randn(64, 3) * randn(3, 10), 8, 8, 10)
+        @test term.f(op * rank3) == 0
+        @test term.f(op * randn(8, 8, 10)) == Inf
     end
 
     @testset "reconstruct end-to-end" begin
-        # `IndBallRank.is_proximable` used to be hardcoded `false` even though `prox!` was fully
-        # implemented, so this term could never be parsed by any solver ("Sorry, I cannot parse
-        # this problem for any of the provided solvers").
+        # The rank constraint parses only as a proximable term (`IndBallRank` has an exact prox);
+        # otherwise no solver accepts the problem.
         using NamedDims
         x = NamedDimsArray{(:x, :y, :time)}(rand(ComplexF32, 16, 16, 6))
         acq = AcquisitionInfo(is3D = false, image_size = (16, 16), subsampling = (:, trues(16)))
         data = simulate_acquisition(x, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
-        rec = reconstruct(data, IterativeReconstruction(RankLimit(2; time_dim = :time); maxit = 5); verbosity = Silent())
+        rec = reconstruct(data, IterativeReconstruction(LowRank(; max_rank = 2, time_dim = :time); maxit = 5); verbosity = Silent())
         @test size(rec) == size(x)
     end
 end
 
-@testitem "LocallyLowRank regularization" tags = [:regularization, :gpu] setup = [RegTestSetup, ProxOf, GpuEnvSetup, GpuHelpers] begin
+@testitem "LocallyLowRank regularization" tags = [:regularization, :low_rank] setup = [RegTestSetup, ProxOf] begin
     using LinearAlgebra
     using Random: Xoshiro
 
@@ -227,12 +251,10 @@ end
     end
 
     @testset "get_affected_dims couples space and time" begin
-        ksp = randn(ComplexF32, 8, 8, 10)
-        info = AcquisitionInfo(ksp; image_size = (8, 8))
         reg = LocallyLowRank(0.1f0; block_size = 4, time_dim = 3)
-        @test Ristretto.get_affected_dims(reg, info, 1:3) == 1:3
+        @test Ristretto.get_affected_dims(reg, 1:3) == 1:3
         reg_named = LocallyLowRank(0.1f0; block_size = 4, time_dim = :time)
-        @test Ristretto.get_affected_dims(reg_named, info, (:x, :y, :time)) == (:x, :y, :time)
+        @test Ristretto.get_affected_dims(reg_named, (:x, :y, :time)) == (:x, :y, :time)
     end
 
     @testset "block size validation" begin
@@ -296,6 +318,10 @@ end
         @test reg.time_dim == 3
         @test reg.shift == :none
     end
+end
+
+@testitem "LocallyLowRank regularization: device runs" tags = [:regularization, :gpu, :low_rank, :slow] setup = [RegTestSetup, ProxOf, GpuEnvSetup, GpuHelpers] begin
+    using Random: Xoshiro
 
     # The device prox gathers every block at once and thresholds them in one batch; blocks of
     # edge 4 do not tile 12 × 10, so the zero-padded edge blocks are covered too.
@@ -314,10 +340,11 @@ end
 
     # A CUDA device picks its batched solver by slice shape: a full SVD of slices up to 32 × 32,
     # an eigendecomposition of the short side's Gram matrix when only one side fits, and the
-    # generic device path otherwise. Every shape must agree with the host.
-    @testset "batched singular value thresholding on a device: $(size(A))" for A in (
-            randn(ComplexF32, 16, 6, 5), randn(Float32, 64, 6, 5), randn(ComplexF32, 6, 64, 5),
-            randn(ComplexF32, 40, 36, 2),
+    # generic device path otherwise. Every shape must agree with the host. The CPU backends take
+    # the generic path whatever the shape, so they run one complex and one real case.
+    @testset "batched singular value thresholding on a device: $(size(A))" for (A, backends) in (
+            (randn(ComplexF32, 16, 6, 5), all_backends()), (randn(Float32, 64, 6, 5), all_backends()),
+            (randn(ComplexF32, 6, 64, 5), fft_backends()), (randn(ComplexF32, 40, 36, 2), fft_backends()),
         )
         # The thresholded slices, then the thresholded and the plain nuclear norms, on A's storage.
         function svt(A)
@@ -326,18 +353,18 @@ end
             nuclear = Ristretto.ProximalOperators.batched_nuclear_norm(A)
             return vcat(vec(B), copyto!(similar(B, 2), eltype(A)[thresholded, nuclear]))
         end
-        test_on_devices(svt, A; backends = all_backends())
+        test_on_devices(svt, A; backends)
     end
 end
 
-@testitem "LocallyLowRank grid shifts" tags = [:regularization] setup = [RegTestSetup, ProxOf] begin
+@testitem "LocallyLowRank grid shifts" tags = [:regularization, :low_rank] setup = [RegTestSetup, ProxOf] begin
     using LinearAlgebra
     using Random
 
     @testset "Constructor" begin
         @test LocallyLowRank(0.1; block_size = 4).shift == :none
         @test LocallyLowRank(0.1; block_size = 4, shift = :random).shift == :random
-        @test_throws ArgumentError LocallyLowRank(0.1; block_size = 4, shift = :sometimes)
+        @test_throws "shift must be :none, :fixed or :random, got :sometimes" LocallyLowRank(0.1; block_size = 4, shift = :sometimes)
     end
 
     @testset "a shifted grid is exactly the unshifted grid on a circularly shifted image" begin
@@ -384,7 +411,7 @@ end
     end
 end
 
-@testitem "MultiScaleLowRank regularization" tags = [:regularization] setup = [RegTestSetup, ProxOf] begin
+@testitem "MultiScaleLowRank regularization" tags = [:regularization, :low_rank] setup = [RegTestSetup, ProxOf] begin
     using LinearAlgebra
 
     @testset "Constructor" begin
@@ -395,12 +422,16 @@ end
         @test_throws ArgumentError MultiScaleLowRank(0.1; block_sizes = ())
         @test_throws ArgumentError MultiScaleLowRank(0.1; block_sizes = (4, 0))
         @test_throws ArgumentError MultiScaleLowRank(0.1; block_sizes = (4, 8), weights = [1.0])
-        @test_throws ArgumentError MultiScaleLowRank(0.1; block_sizes = (4,), shift = :maybe)
+        @test_throws "shift must be :none, :fixed or :random, got :maybe" MultiScaleLowRank(0.1; block_sizes = (4,), shift = :maybe)
 
         reg_vec = MultiScaleLowRank([0.1, 0.2]; block_sizes = (4, 8))
         @test reg_vec.λ == [0.1, 0.2]
         @test_throws ArgumentError MultiScaleLowRank([0.1, 0.2, 0.3]; block_sizes = (4, 8))
         @test_throws ArgumentError MultiScaleLowRank("bogus"; block_sizes = (4, 8))
+
+        @test_throws "weights must be non-negative" MultiScaleLowRank(0.1; block_sizes = (2, 4), weights = (1.5, -0.5))
+        @test_throws "weights must sum to 1" MultiScaleLowRank(0.1; block_sizes = (2, 4), weights = (0.5, 0.6))
+        @test MultiScaleLowRank(0.1; block_sizes = (2, 4), weights = (0.25, 0.75)).weights == (0.25, 0.75)
     end
 
     @testset "per-scale λ gives each scale its own threshold" for threaded in [false, true]
@@ -478,7 +509,7 @@ end
 
     @testset "get_affected_dims couples space and time" begin
         reg = MultiScaleLowRank(0.1; block_sizes = (2, 4), time_dim = 3)
-        @test Ristretto.get_affected_dims(reg, nothing, 1:4) == 1:3
+        @test Ristretto.get_affected_dims(reg, 1:4) == 1:3
     end
 
     @testset "scale_regularization" begin
@@ -494,4 +525,33 @@ end
         @test reg_vec.λ ≈ [0.5, 1.0]
         @test reg_vec.block_sizes == (4, 8)
     end
+end
+
+@testitem "Low-rank terms leave the user's rng untouched" tags = [:regularization, :low_rank] setup = [RegTestSetup] begin
+    using Random
+    using Ristretto.StructuredOptimization
+    using Ristretto.ProximalCore: prox!
+    x = randn(8, 8, 4)
+    for reg in (
+            LocallyLowRank(0.3; block_size = 4, time_dim = 3, shift = :random, rng = Xoshiro(5)),
+            MultiScaleLowRank(0.3; block_sizes = (2, 4), time_dim = 3, shift = :random, rng = Xoshiro(5)),
+        )
+        before = copy(reg.rng)
+        f = Ristretto.materialize(reg, Variable(copy(x)); threaded = false).f
+        prox!(similar(x), f, x, 1.0)
+        @test reg.rng == before
+    end
+end
+
+@testitem "POGM is refused with a randomly shifted block grid" tags = [:regularization, :reconstruction, :low_rank] begin
+    using Ristretto
+    llr = LocallyLowRank(0.1; block_size = 4, time_dim = 3, shift = :random)
+    mslr = MultiScaleLowRank(0.1; block_sizes = (2, 4), time_dim = 3, shift = :random)
+    for reg in (llr, mslr)
+        @test_throws "pass `algorithm = FISTA()`" IterativeReconstruction(reg; algorithm = POGM())
+        @test_throws "POGM is among the default algorithms" IterativeReconstruction(reg)
+        @test_throws "POGM" IterativeReconstruction(Component(:lowrank, reg); algorithm = POGM())
+        @test IterativeReconstruction(reg; algorithm = FISTA()).algorithm isa typeof(FISTA())
+    end
+    @test IterativeReconstruction(LocallyLowRank(0.1; block_size = 4, shift = :fixed); algorithm = POGM()) isa IterativeReconstruction
 end

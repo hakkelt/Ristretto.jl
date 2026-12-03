@@ -18,6 +18,9 @@ graph LR
 
 Inter-coil noise correlation degrades reconstruction SNR and compromises optimal regularizer tuning.
 Noise prewhitening estimates the noise covariance matrix $\Psi \in \mathbb{C}^{N_c \times N_c}$ from noise-only calibration data and decorrelates both k-space and sensitivity maps by applying $L^{-1}$, where $\Psi = L L^*$.
+`prewhiten(acq)` estimates $\Psi$ from the acquisition's `:noise` [`extra_profiles`](@ref), which
+`AcquisitionInfo(raw)` fills from an MRD file's noise scan. Prewhitening and coil compression transform
+the extra profiles with the k-space.
 The whitened noise has identity covariance, so the plain $\ell_2$ data term becomes the
 maximum-likelihood fit; it is also the first step of reconstruction in SNR units (Kellman &
 McVeigh 2005).
@@ -37,12 +40,19 @@ Coil compression transforms multi-coil array data with $N_c$ channels into a sma
 `SVDCompression` (Buehrer et al. 2007, Huang et al. 2008) applies one compression matrix to the
 whole data set; `GeometricCompression` (Zhang et al. 2013) computes one per position along the
 fully sampled readout and aligns them, which keeps more signal for the same number of virtual coils.
+It needs a Cartesian readout and throws on non-Cartesian data, which `SVDCompression` handles.
+
+`compress_coils(acq, n)` returns the compressed acquisition, like every other preprocessing step, so
+the steps chain. `coil_compression_matrix(acq, n)` returns the matrix alone, and
+`compress_coils(acq, C)` applies a given one — to compress a scan with the matrix computed from its
+calibration scan, for example.
 
 ```@docs
 CoilCompression
 SVDCompression
 GeometricCompression
 compress_coils
+coil_compression_matrix
 ```
 
 ### When to use:
@@ -74,7 +84,7 @@ slice, so estimating them jointly would be wrong; they are estimated independent
 arbitrary-trajectory data **directly** — no hand-rolled gridding round trip. It grids the samples
 with a density-compensated NFFT adjoint (one image per coil), transforms those back onto a
 Cartesian grid of `acq.image_size`, and runs the chosen estimator there, returning maps on the
-centred image grid the non-Cartesian reconstruction itself uses.
+centered image grid the non-Cartesian reconstruction itself uses.
 
 - `dcf` defaults to `acq.dcf` when the acquisition carries one — vendor weights, or the output of
   [`density_compensation`](@ref) — and to `:auto` (NFFTOperators' own estimator) otherwise. It
@@ -96,20 +106,17 @@ instead. `examples/mridata/` demonstrates both.
 
 ### Methods:
 - `SelfCalibrating(; calib_size = 24)`: Smooth low-resolution calibration from central k-space auto-calibration signal (ACS) lines, normalized by root-sum-of-squares (McKenzie et al. 2002). Fastest method for Cartesian data with an ACS region.
-- `AdaptiveCombine(; kernel_size = 5)`: Local array correlation matrix eigenanalysis (Walsh et al. 2000). Needs no dedicated calibration scan and provides SNR-optimal coil combination.
-- `ESPIRiT(; calib_size = 24, kernel_size = 6)`: Calibration matrix null-space / subspace eigenanalysis (Uecker et al. 2014) yielding sensitivity maps with compact spatial support.
+- `AdaptiveCombine(; kernel_size = 5)`: Local array correlation matrix eigenanalysis (Walsh et al. 2000). Needs no calibration region and provides SNR-optimal coil combination, but it transforms the whole k-space as given, so the k-space must be fully sampled: on undersampled data the coil images are aliased, and so are the maps.
+- `ESPIRiT(; calib_size = 24, kernel_size = 6, eigenvalue_threshold = 0.8)`: Calibration matrix null-space / subspace eigenanalysis (Uecker et al. 2014) yielding sensitivity maps with compact spatial support. The per-pixel eigenvalues lie in $[0, 1]$, independent of the data scale and image size: close to 1 inside the object, lower in the background. Pixels below `eigenvalue_threshold` (0.8, the crop value of BART's `ecalib`) get zero maps; `eigenvalue_threshold = 0` keeps every pixel.
 
 ### FFT-shift convention
 
 Sensitivity maps live in the image domain, so they must sit on the same image grid as the
-reconstruction that multiplies them. Every estimator inverts centered k-space into Ristretto's *default*
-convention (image origin at index 1), so the raw-array method
-`estimate_sensitivities(kspace; ...)` returns maps in that convention. The `AcquisitionInfo`
-method `estimate_sensitivities(acq; ...)` additionally `fftshift`s the maps onto whatever axes the
-acquisition declares in `shifted_image_dims` — which raw scanner data always declares, see
-[FFT-shift derivation](@ref). Prefer passing the `AcquisitionInfo`: maps estimated by hand from a
-bare k-space array and attached to a shifted acquisition are rolled by half the FOV relative to
-every image they multiply, which does not merely displace the reconstruction — it makes it wrong
+reconstruction that multiplies them. Both methods return maps centered in the field of view, like
+the images Ristretto reconstructs (see [FFT Shift Conventions](@ref)), so maps from the raw-array
+method `estimate_sensitivities(kspace; ...)` can be attached to an acquisition as they are. Maps
+from elsewhere that are stored in FFT order must be `fftshift`ed first: maps rolled by half the FOV
+relative to the images they multiply do not merely displace the reconstruction, they make it wrong
 everywhere.
 
 ## Sensitivity Map Normalization
@@ -123,7 +130,7 @@ coil sum of squares is one wherever there is signal, which is the conventional S
 using Ristretto
 using GeometricMedicalPhantoms: create_shepp_logan_phantom, MRISheppLoganIntensities
 x = create_shepp_logan_phantom(64, 64, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-acq = AcquisitionInfo(simulate_acquisition(x, AcquisitionInfo(; image_size = (64, 64), sensitivity_maps = coil_sensitivities(64, 64, 8)); inverse_crime_check = false))
+acq = AcquisitionInfo(simulate_acquisition(x, AcquisitionInfo(; image_size = (64, 64), sensitivity_maps = coil_sensitivities((64, 64), 8)); inverse_crime_check = false))
 ```
 
 ```@docs
@@ -157,7 +164,7 @@ returned as `(dx = Sxx, dy = Syy, dxy = Sxy)` in trajectory units.
   sub-sample shift that aligns one complex profile with the reversed profile of its partner is twice
   the delay; the per-spoke delays are then fitted with $\mathbf n^T S\mathbf n$. It needs spokes
   over the full circle (golden angle, 360° orderings), and it neglects the sideways displacement
-  an anisotropic delay also causes, which biases it slightly for extended, off-centre objects.
+  an anisotropic delay also causes, which biases it slightly for extended, off-center objects.
 - `RING` (Rosenzweig et al. 2019) uses the fact that ideal spokes all cross at $k = 0$. With
   delays two non-parallel spokes meet elsewhere, at the point where they measure the same complex
   value; the intersection of each spoke with its nearest-to-orthogonal partner is found on finely
@@ -177,7 +184,8 @@ returned as `(dx = Sxx, dy = Syy, dxy = Sxy)` in trajectory units.
 `correct_gradient_delays` moves every spoke by the full displacement $S\mathbf n$, including the
 part across the spoke that an anisotropic delay causes (as `bart traj -q … -O` does; without `-O`,
 BART applies only the part along the spoke). The spokes must be straight with uniformly spaced
-samples.
+samples, and must pass through $k = 0$ with at least `region` (`RING`) or `max_delay`
+(`OpposingSpokes`) samples on both sides of it, so center-out spokes are rejected.
 
 ```@docs
 GradientDelay
@@ -190,6 +198,33 @@ correct_gradient_delays
 ### When to use:
 - Radial projection acquisitions (such as golden-angle or 3D stack-of-stars) suffering from trajectory delay artifacts.
 - Golden-angle or 360° data: either estimator; 180° orderings or few spokes: `RING`.
+
+## Custom Methods
+
+Each step dispatches on a public abstract type: [`DensityCompensation`](@ref Ristretto.DensityCompensation),
+[`CoilCompression`](@ref Ristretto.CoilCompression), [`SensitivityEstimation`](@ref Ristretto.SensitivityEstimation)
+and [`GradientDelay`](@ref Ristretto.GradientDelay). A new method subtypes one of them and adds a method,
+with the method object first, to the function that does the computation:
+
+| Supertype | Implement |
+|---|---|
+| `Ristretto.DensityCompensation` | `density_compensation(method, trajectory, image_size; array_type)` |
+| `Ristretto.CoilCompression` | `coil_compression_matrix(method, data, n_virtual, coil_dim)` |
+| `Ristretto.SensitivityEstimation` | `estimate_sensitivities(method, kspace, coil_dim, is3D)` |
+| `Ristretto.GradientDelay` | `estimate_gradient_delays(method, trajectory, kspace, image_width)` |
+
+The docstrings above give what each receives and returns. The acquisition-level forms, such as
+`estimate_sensitivities(acq; method)`, then accept the new method unchanged:
+
+```julia
+struct FlatMaps <: Ristretto.SensitivityEstimation end
+
+# One unnamed slab in, maps of the same size and element type out (FFT order).
+Ristretto.estimate_sensitivities(::FlatMaps, kspace, coil_dim::Integer, is3D) =
+    fill!(similar(kspace), one(eltype(kspace)) / sqrt(size(kspace, coil_dim)))
+
+acq = estimate_sensitivities(acq; method = FlatMaps())
+```
 
 ## References
 

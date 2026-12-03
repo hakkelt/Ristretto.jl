@@ -92,8 +92,6 @@ end
             image_size = (16, 16),
             sensitivity_maps = smaps,
             subsampling = mask,
-            shifted_kspace_dims = (1,),
-            shifted_image_dims = (2,),
         )
 
         # Override kspace_data
@@ -105,8 +103,6 @@ end
         @test c1.image_size === orig.image_size
         @test c1.sensitivity_maps === orig.sensitivity_maps
         @test c1.subsampling === orig.subsampling
-        @test c1.shifted_kspace_dims === orig.shifted_kspace_dims
-        @test c1.shifted_image_dims === orig.shifted_image_dims
 
         # Override sensitivity_maps
         new_smaps = randn(ComplexF32, 16, 16, 4)
@@ -117,7 +113,7 @@ end
         @test c2.subsampling === orig.subsampling
 
         # Override image_size
-        plain = CartesianAcquisitionInfo(ksp; is3D = false, image_size = (16, 16))
+        plain = CartesianAcquisitionInfo(nothing; is3D = false, image_size = (16, 16))
         c3 = AcquisitionInfo(plain; image_size = (32, 32))
         @test c3.image_size == (32, 32)
         @test c3.kspace_data === plain.kspace_data
@@ -129,11 +125,9 @@ end
         @test c4.subsampling === new_mask
         @test c4.kspace_data === orig.kspace_data
 
-        # Override shifted dims
-        c5 = AcquisitionInfo(orig; shifted_kspace_dims = (2,), shifted_image_dims = (1,))
-        @test c5.shifted_kspace_dims == (2,)
-        @test c5.shifted_image_dims == (1,)
-        @test c5.kspace_data === orig.kspace_data
+        # A keyword that names no field is refused, not dropped.
+        @test_throws "unknown keyword `shifted_image_dims`" AcquisitionInfo(orig; shifted_image_dims = (1,))
+        @test_throws "unknown keyword `sensitivity_map`" AcquisitionInfo(orig; sensitivity_map = new_smaps)
     end
 
     @testset "NonCartesianAcquisitionInfo individual field round-trips" begin
@@ -147,8 +141,6 @@ end
             dcf = dcf,
             sensitivity_maps = smaps,
             image_size = (16, 16),
-            shifted_kspace_dims = (1,),
-            shifted_image_dims = (2,),
         )
         @test !orig.is3D
 
@@ -162,8 +154,6 @@ end
         @test c1.sensitivity_maps === orig.sensitivity_maps
         @test c1.image_size === orig.image_size
         @test c1.is3D === orig.is3D
-        @test c1.shifted_kspace_dims === orig.shifted_kspace_dims
-        @test c1.shifted_image_dims === orig.shifted_image_dims
 
         # Override trajectory (2D to 3D)
         traj3d = randn(Float32, 3, 128)
@@ -238,6 +228,8 @@ end
         @test get_time_dim(:time, (:x, :y, :time)) == 3
         @test_throws ArgumentError get_time_dim(nothing, 1:4)  # no NamedDims, no time_dim
         @test_throws ArgumentError get_time_dim(nothing, (:x, :y, :z))  # no :time dimension
+        @test_throws "time_dim = 5 is out of bounds for an image with 4 dimensions" get_time_dim(5, 1:4)
+        @test_throws ArgumentError get_time_dim(0, 1:4)
     end
 
     @testset "get_fourier_kspace_dims - 2D" begin
@@ -308,8 +300,8 @@ end
 
     @testset "ACS band" begin
         _, mask = create_sampling_pattern(RegularLatticeSampling(4; center_fraction = 0.1), (128, 128))
-        acs = 58:70   # the fully sampled centre `get_fully_sampled_region` picks for cf = 0.1
-        @test all(mask[acs])
+        acs = 59:71   # 13 lines, 6 on each side of the DC line 65
+        @test findall(mask[56:74]) .+ 55 == sort(union(57:4:73, acs))
         # Every lattice line is still acquired, so the net acceleration is below the nominal one.
         @test all(mask[1:4:128])
         @test 1 < length(mask) / sum(mask) < 4
@@ -345,21 +337,21 @@ end
             img,
             AcquisitionInfo(;
                 is3D = false, image_size = (nx, ny), subsampling = pattern,
-                sensitivity_maps = coil_sensitivities(nx, ny, nc),
+                sensitivity_maps = coil_sensitivities((nx, ny), nc),
             ); inverse_crime_check = false, keep_sensitivity_maps = true
         )
         @test check_applicable(GRAPPA(), data) === nothing
     end
 end
 
-@testitem "PartialFourierSampling" tags = [:simulation] begin
+@testitem "PartialFourierSampling" tags = [:simulation, :partial_fourier] begin
     using Ristretto
 
     @testset "contiguous band from the first index" begin
         _, mask = create_sampling_pattern(PartialFourierSampling(0.7), (128, 128))
         last_acquired = round(Int, 0.7 * 128)
         @test findall(mask) == collect(1:last_acquired)
-        # The acquired band covers the k-space centre, which is what makes it recoverable.
+        # The acquired band covers the k-space center, which is what makes it recoverable.
         @test any(mask[60:70])
     end
 
@@ -377,6 +369,7 @@ end
     @testset "argument validation" begin
         @test_throws ArgumentError PartialFourierSampling(1.5)
         @test_throws ArgumentError PartialFourierSampling(0.0)
+        @test_throws "must be in (0.5, 1]" PartialFourierSampling(0.5)
     end
 end
 
@@ -443,30 +436,79 @@ end
         @test to_displayable_mask((rows, keep), (8, 8)) == rows .& reshape(keep, 1, :)
         @test to_displayable_mask((:, [2, 5], :), (4, 6, 3)) == [j in (2, 5) for i in 1:4, j in 1:6, k in 1:3]
         @test_throws ArgumentError to_displayable_mask((:, [1, 2]), (4, 4, 4))
+
+        # `(:, ky–kz mask)` on 3D dims: every readout sample of the selected phase encodes.
+        kykz = rand(Bool, 6, 3)
+        @test to_displayable_mask((:, kykz), (4, 6, 3)) == [kykz[j, k] for i in 1:4, j in 1:6, k in 1:3]
+        @test_throws "needs a mask of size (3, 6)" to_displayable_mask((:, kykz), (4, 3, 6))
+
+        # A single selector indexes the whole array, by linear or Cartesian indices.
+        linear = [2, 7, 12]
+        expected = falses(4, 4)
+        expected[linear] .= true
+        @test to_displayable_mask(linear, (4, 4)) == expected
+        @test to_displayable_mask((linear,), (4, 4)) == expected
+        @test to_displayable_mask(2:5:12, (4, 4)) == expected
+        @test to_displayable_mask(CartesianIndices((4, 4))[linear], (4, 4)) == expected
+        @test to_displayable_mask(:, (4, 4)) == trues(4, 4)
+        @test_throws "Unsupported pattern format" to_displayable_mask([(:, 1:2:4), (:, 2:2:4)], (4, 4))
+    end
+
+    @testset "center band and density peak sit on the DC index" begin
+        # DC is at d ÷ 2 + 1 in centered k-space, for even and odd d.
+        using Ristretto: get_fully_sampled_region, construct_weights
+        for d in (32, 33, 128)
+            band = only(get_fully_sampled_region((d,), 9 / d))
+            @test length(band) == 9
+            @test first(band) == d ÷ 2 + 1 - 4 && last(band) == d ÷ 2 + 1 + 4
+            even_band = only(get_fully_sampled_region((d,), 8 / d))
+            @test even_band == (d ÷ 2 + 1 - 4):(d ÷ 2 + 1 + 3)
+        end
+        for distribution in (GaussianDistribution(), PolynomialDistribution(2))
+            W = construct_weights(VariableDensitySampling(distribution, 4; center_fraction = 0), (32, 33))
+            @test Tuple(argmax(W)) == (17, 17)
+        end
+    end
+
+    @testset "a center band leaves the density outside it unchanged" begin
+        using Ristretto: get_fully_sampled_region, construct_weights
+        for distribution in (GaussianDistribution(), PolynomialDistribution(2)), dims in ((64,), (32, 48))
+            banded = construct_weights(VariableDensitySampling(distribution, 4; center_fraction = 0.1), dims)
+            plain = construct_weights(VariableDensitySampling(distribution, 4; center_fraction = 0), dims)
+            band = CartesianIndices(get_fully_sampled_region(dims, 0.1))
+            @test all(==(1), banded[band])
+            outside = setdiff(CartesianIndices(dims), band)
+            @test banded[outside] == plain[outside]
+        end
+    end
+
+    @testset "PoissonDiskSampling and number_of_trials errors" begin
+        @test_throws "got dims (32, 32), subsample_freq_encoding = false" create_sampling_pattern(PoissonDiskSampling(4), (32, 32))
+        @test_throws "number_of_trials must be at least 1" create_sampling_pattern(UniformRandomSampling(4), (32, 32); number_of_trials = 0)
     end
 
     @testset "Anisotropic dims and large center fractions" begin
         # The fully sampled center region must be clamped to the array bounds
-        pattern = UniformRandomSampling(2.0, 0.5)
+        pattern = UniformRandomSampling(2.0; center_fraction = 0.5)
         mask = create_sampling_pattern(pattern, (4, 100); subsample_freq_encoding = true)
         @test size(mask) == (4, 100)
         @test sum(mask) > 0
 
         # The center region may exceed the sample budget; sample count must not go negative
-        pattern = VariableDensitySampling(GaussianDistribution(), 8.0, 0.9)
+        pattern = VariableDensitySampling(GaussianDistribution(), 8.0; center_fraction = 0.9)
         result = create_sampling_pattern(pattern, (32, 32))
         @test result isa Tuple
         @test sum(result[2]) > 0
 
-        pattern = PoissonDiskSampling(16.0, 0.9)
+        pattern = PoissonDiskSampling(16.0; center_fraction = 0.9)
         mask = create_sampling_pattern(pattern, (16, 16); subsample_freq_encoding = true)
         @test sum(mask) > 0
 
-        # PolynomialDistribution with an odd exponent used to throw "Negative weight found in
-        # weight vector" at anisotropic dims/center_fraction combinations that push a grid
-        # corner's normalized distance past 1 (an even exponent hid the same out-of-range value).
+        # Anisotropic dims/center_fraction combinations push a grid corner's normalized distance
+        # past 1, where an odd-exponent PolynomialDistribution turns negative; the weights must
+        # stay valid ("Negative weight found in weight vector" otherwise).
         for (dims, R, cf) in (((64, 64, 16), 4.0, 0.1), ((64, 64, 32), 4.0, 0.1))
-            pattern = VariableDensitySampling(PolynomialDistribution(3), R, cf)
+            pattern = VariableDensitySampling(PolynomialDistribution(3), R; center_fraction = cf)
             result = create_sampling_pattern(pattern, dims)
             @test result isa Tuple
             @test sum(result[2]) > 0
@@ -474,65 +516,40 @@ end
     end
 
     @testset "PoissonDiskSampling with Real arguments" begin
-        pattern = PoissonDiskSampling(4, 1 // 10)
+        pattern = PoissonDiskSampling(4; center_fraction = 1 // 10)
         @test pattern.acceleration == 4.0
         @test pattern.center_fraction == 0.1
     end
+
+    @testset "center_fraction is a keyword" begin
+        @test UniformRandomSampling(2.0).center_fraction == 0.1
+        @test UniformRandomSampling(2.0; center_fraction = 0.2).center_fraction == 0.2
+        @test VariableDensitySampling(GaussianDistribution(), 2.0).center_fraction == 0.1
+        @test VariableDensitySampling(GaussianDistribution(), 2.0; center_fraction = 0.2).center_fraction == 0.2
+        @test PoissonDiskSampling(2.0).center_fraction == 0.1
+        @test PoissonDiskSampling(2.0; center_fraction = 0.2).center_fraction == 0.2
+        @test RegularLatticeSampling(2).center_fraction == 0.0
+        @test_throws MethodError UniformRandomSampling(2.0, 0.2)
+        @test_throws MethodError VariableDensitySampling(GaussianDistribution(), 2.0, 0.2)
+        @test_throws MethodError PoissonDiskSampling(2.0, 0.2)
+        @test_throws MethodError RegularLatticeSampling(2, 0.2)
+        @test_throws "Center fraction must be in [0, 1)" UniformRandomSampling(2.0; center_fraction = 1.0)
+    end
 end
 
-@testitem "CartesianAcquisitionInfo shifted dims" tags = [:acquisition] begin
+@testitem "CartesianAcquisitionInfo keywords" tags = [:acquisition] begin
     using Ristretto: CartesianAcquisitionInfo
     using Ristretto
-    using Ristretto: get_encoding_operator, get_fourier_operator
     using NamedDims
 
-    @testset "shifted_kspace_dims as single Integer" begin
+    @testset "k-space and image are always centered" begin
+        # Data in FFT order is fftshifted by the caller; there is no keyword declaring it.
         ksp = rand(ComplexF32, 16, 16, 2)
-        acq = AcquisitionInfo(ksp; is3D = false, shifted_kspace_dims = 1)
-        @test acq.shifted_kspace_dims == (1,)
-    end
-
-    @testset "shifted_kspace_dims as Symbol" begin
-        ksp = NamedDimsArray{(:kx, :ky, :coil)}(rand(ComplexF32, 16, 16, 2))
-        acq = AcquisitionInfo(ksp; shifted_kspace_dims = :kx)
-        @test acq.shifted_kspace_dims == (:kx,)
-    end
-
-    @testset "shifted_image_dims as single Integer" begin
-        ksp = rand(ComplexF32, 16, 16, 2)
-        acq = AcquisitionInfo(ksp; is3D = false, shifted_image_dims = 1)
-        @test acq.shifted_image_dims == (1,)
-    end
-
-    @testset "shifted_image_dims as Symbol" begin
-        ksp = NamedDimsArray{(:kx, :ky, :coil)}(rand(ComplexF32, 16, 16, 2))
-        acq = AcquisitionInfo(ksp; shifted_image_dims = :x)
-        @test acq.shifted_image_dims == (:x,)
-    end
-
-    @testset "shifted_kspace_dims as Tuple of Integers" begin
-        ksp = rand(ComplexF32, 16, 16, 2)
-        acq = AcquisitionInfo(ksp; is3D = false, shifted_kspace_dims = (1, 2))
-        @test acq.shifted_kspace_dims == (1, 2)
-    end
-
-    @testset "Symbol shifted dims build the same operator as Int dims" begin
-        ksp = NamedDimsArray{(:kx, :ky)}(rand(ComplexF32, 16, 16))
-        img = NamedDimsArray{(:x, :y)}(rand(ComplexF32, 16, 16))
-
-        acq_sym = AcquisitionInfo(ksp; shifted_kspace_dims = :kx, shifted_image_dims = :y)
-        acq_int = AcquisitionInfo(ksp; shifted_kspace_dims = 1, shifted_image_dims = 2)
-
-        F_sym = get_fourier_operator(acq_sym)
-        F_int = get_fourier_operator(acq_int)
-        @test parent(F_sym * img) ≈ parent(F_int * img)
-
-        E_sym = get_encoding_operator(acq_sym)
-        @test parent(E_sym * img) ≈ parent(F_int * img)
-
-        @test_throws ArgumentError get_fourier_operator(
-            AcquisitionInfo(ksp; shifted_kspace_dims = :kz)
-        )
+        @test_throws "shifted_kspace_dims" AcquisitionInfo(ksp; is3D = false, shifted_kspace_dims = 1)
+        @test_throws "shifted_image_dims" AcquisitionInfo(ksp; is3D = false, shifted_image_dims = (1, 2))
+        @test_throws "shifted_image_dims" CartesianAcquisitionInfo(ksp; is3D = false, shifted_image_dims = 1)
+        traj = rand(Float32, 2, 32, 8) .- 0.5f0
+        @test_throws "shifted_image_dims" AcquisitionInfo(zeros(ComplexF32, 32, 8); trajectory = traj, image_size = (16, 16), shifted_image_dims = 1)
     end
 
     @testset "NamedDims 2D multislice smaps validation" begin
@@ -545,7 +562,7 @@ end
     end
 end
 
-@testitem "3D k-space subsampled over ky–kz with sensitivity maps" tags = [:acquisition] begin
+@testitem "3D k-space subsampled over ky–kz with sensitivity maps" tags = [:acquisition, :sensitivity_maps] begin
     using Ristretto
     using Ristretto: CartesianAcquisitionInfo
     using NamedDims
@@ -587,25 +604,28 @@ end
     )
 end
 
-@testitem "GRAPPA on a phase-encode index vector" tags = [:acquisition, :reconstruction] begin
+@testitem "GRAPPA on a phase-encode index vector" tags = [:acquisition, :reconstruction, :parallel_imaging, :direct_methods] begin
     using Ristretto
     using Ristretto: CartesianAcquisitionInfo
     using NamedDims
 
-    # GRAPPA reads the pattern through `to_displayable_mask`, which used to reject an index vector
-    # with "Unsupported pattern format" although the acquisition accepts one.
+    # GRAPPA reads the pattern through `to_displayable_mask`, which must accept every pattern form
+    # the acquisition accepts, an index vector included.
     n, nc = 32, 4
     lines = sort(unique([1:2:n; 13:20]))
     ksp = NamedDimsArray{(:kx, :ky, :coil)}(rand(ComplexF32, n, length(lines), nc))
-    method = GRAPPA(kernel_size = (4, 3), calib_size = (8, 8), coil_combination = RootSumSquares())
+    method = GRAPPA(kernel_size = (4, 3), calib_size = (32, 8), coil_combination = RootSumSquares())
     by_index = CartesianAcquisitionInfo(ksp; is3D = false, image_size = (n, n), subsampling = (:, lines))
     by_mask = CartesianAcquisitionInfo(ksp; is3D = false, image_size = (n, n), subsampling = (:, in(lines).(1:n)))
-    @test parent(reconstruct(by_index, method; verbosity = Silent())) ≈ parent(reconstruct(by_mask, method; verbosity = Silent()))
+    x_index = reconstruct(by_index, method; verbosity = Silent())
+    @test dimnames(x_index) == (:x, :y)
+    @test parent(x_index) ≈ parent(reconstruct(by_mask, method; verbosity = Silent()))
+    @test parent(x_index) ≈ parent(reconstruct(by_index, method; verbosity = Silent(), disable_task_splitting = true))
 end
 
 @testitem "Adapt: an acquisition moves to a device and back" tags = [:acquisition, :gpu] setup = [GpuEnvSetup, GpuHelpers] begin
     using Ristretto
-    using Ristretto: CartesianAcquisitionInfo, NonCartesianAcquisitionInfo, PartitionedKSpace
+    using Ristretto: CartesianAcquisitionInfo, NonCartesianAcquisitionInfo, PartitionedArray
     using NamedDims
 
     ksp = NamedDimsArray{(:kx, :ky, :coil)}(rand(ComplexF32, 8, 6, 2))
@@ -617,7 +637,7 @@ end
     nc_ksp = rand(ComplexF32, 16, 3, 2)
     noncart = NonCartesianAcquisitionInfo(nc_ksp; trajectory = traj, image_size = (8, 8), dcf = rand(Float32, 16, 3))
 
-    parts = PartitionedKSpace(
+    parts = PartitionedArray(
         [rand(ComplexF32, 8, n, 2) for n in (3, 5)]; ragged_dim = 2, dimnames = (:kx, :ky, :coil, :time)
     )
 
@@ -668,4 +688,145 @@ end
         end
     end
     @test resolve_config(ReconstructionConfig(), host, DirectReconstruction()).disable_task_splitting === false
+end
+
+@testitem "create_sampling_pattern: random generator and integer sizes" tags = [:simulation] begin
+    using Random: Xoshiro
+    for sub in (
+            UniformRandomSampling(3; center_fraction = 0.1),
+            VariableDensitySampling(GaussianDistribution(), 3),
+            PoissonDiskSampling(3),
+        )
+        kw = sub isa PoissonDiskSampling ? (; subsample_freq_encoding = true) : (;)
+        a = create_sampling_pattern(sub, (32, 32); rng = Xoshiro(7), kw...)
+        b = create_sampling_pattern(sub, (Int32(32), Int16(32)); rng = Xoshiro(7), number_of_trials = Int8(5), kw...)
+        @test a == b
+    end
+    @test size(to_displayable_mask(create_sampling_pattern(UniformRandomSampling(2), (16, 16)), (Int32(16), 16))) == (16, 16)
+end
+
+@testitem "AcquisitionInfo: image_size, is3D and shifts are checked against the data" tags = [:acquisition] begin
+    using Test
+    using Ristretto
+    using NamedDims
+
+    # image_size is stored as a tuple of Int whatever integers or container it was given as.
+    @test AcquisitionInfo(zeros(ComplexF32, 16, 12); is3D = false, image_size = Int32.((16, 12))).image_size === (16, 12)
+    @test AcquisitionInfo(zeros(ComplexF32, 16, 12); is3D = false, image_size = [16, 12]).image_size === (16, 12)
+    @test_throws "image_size must be a tuple of integers" AcquisitionInfo(nothing; is3D = false, image_size = (16.0, 12.0))
+    traj = rand(Float32, 2, 32, 8) .- 0.5f0
+    @test AcquisitionInfo(zeros(ComplexF32, 32, 8); trajectory = traj, image_size = Int32[16, 16]).image_size === (16, 16)
+    @test size(Ristretto.get_encoding_operator(zeros(ComplexF32, 16, 12); is3D = false, image_size = Int32.((16, 12))), 2) == (16, 12)
+
+    # Unsubsampled k-space must have the image size.
+    @test_throws "does not match the k-space size" AcquisitionInfo(zeros(ComplexF32, 16, 16); is3D = false, image_size = (32, 32))
+    @test_throws "does not match the k-space size" AcquisitionInfo(zeros(ComplexF32, 16, 16, 4); is3D = true, image_size = (16, 16, 8))
+    # is3D and the image_size length must agree.
+    @test_throws "is3D = true" AcquisitionInfo(nothing; is3D = true, image_size = (32, 32))
+    @test_throws "is3D = false" AcquisitionInfo(nothing; is3D = false, image_size = (8, 8, 8))
+    # A :kz axis makes no sense in 2D data.
+    @test_throws ":kz" AcquisitionInfo(NamedDimsArray{(:kx, :ky, :kz)}(zeros(ComplexF32, 8, 8, 4)); is3D = false)
+    @test_throws ":kz" AcquisitionInfo(NamedDimsArray{(:kx, :ky, :kz)}(zeros(ComplexF32, 8, 4, 4)); is3D = false, subsampling = (:, 1:2:8), image_size = (8, 8))
+
+    # A trajectory decides is3D.
+    @test_throws "contradicts the trajectory" AcquisitionInfo(zeros(ComplexF32, 32, 8); trajectory = traj, image_size = (16, 16), is3D = true)
+    @test !AcquisitionInfo(zeros(ComplexF32, 32, 8); trajectory = traj, image_size = (16, 16), is3D = false).is3D
+    # A copy checks an `is3D` override against the trajectory too.
+    acq2d = AcquisitionInfo(zeros(ComplexF32, 32, 8); trajectory = traj, image_size = (16, 16))
+    @test_throws "contradicts the trajectory" AcquisitionInfo(acq2d; is3D = true)
+    @test !AcquisitionInfo(acq2d; is3D = false).is3D
+
+    # `subsampling = :` selects every sample: the acquisition is fully sampled.
+    full = AcquisitionInfo(zeros(ComplexF32, 16, 16, 2); is3D = false, subsampling = :)
+    @test full.subsampling === nothing
+    @test full.image_size == (16, 16)
+end
+
+@testitem "AcquisitionInfo refuses offset axes" tags = [:acquisition] begin
+    using Ristretto
+    using OffsetArrays
+
+    k = randn(ComplexF32, 16, 16, 4)
+    m = randn(ComplexF32, 16, 16, 4)
+    off(a) = OffsetArray(a, ntuple(_ -> -1, ndims(a)))
+    @test AcquisitionInfo(k; sensitivity_maps = m, is3D = false) isa Ristretto.CartesianAcquisitionInfo
+    @test_throws "kspace_data must be indexed from 1" AcquisitionInfo(off(k); sensitivity_maps = m, is3D = false)
+    @test_throws "sensitivity_maps must be indexed from 1" AcquisitionInfo(k; sensitivity_maps = off(m), is3D = false)
+    mask = [isodd(i) for i in 1:16]
+    @test_throws "subsampling must be indexed from 1" AcquisitionInfo(k[:, mask, :]; subsampling = (:, off(mask)), image_size = (16, 16))
+
+    traj = Float32.(rand(2, 32, 8) .- 0.5)
+    kn = randn(ComplexF32, 32, 8, 4)
+    @test AcquisitionInfo(kn; trajectory = traj, image_size = (16, 16)) isa Ristretto.NonCartesianAcquisitionInfo
+    @test_throws "kspace_data must be indexed from 1" AcquisitionInfo(off(kn); trajectory = traj, image_size = (16, 16))
+    @test_throws "trajectory must be indexed from 1" AcquisitionInfo(kn; trajectory = off(traj), image_size = (16, 16))
+    @test_throws "dcf must be indexed from 1" AcquisitionInfo(kn; trajectory = traj, dcf = off(ones(Float32, 32, 8)), image_size = (16, 16))
+
+    @test_throws "the samples of a profile group must be indexed from 1" ProfileGroup(:calibration, off(randn(ComplexF32, 16, 4, 3)))
+end
+
+@testitem "Preprocessing refuses a scattered readout and multi-slab 3D calibration" tags = [:acquisition, :preprocessing] begin
+    using Test
+    using Ristretto
+    using Ristretto: CartesianAcquisitionInfo
+    using NamedDims
+
+    # Per-readout compression matrices need the stored readout to be one contiguous range.
+    scattered = CartesianAcquisitionInfo(
+        NamedDimsArray{(:kx, :ky, :coil)}(randn(ComplexF32, 4, 8, 2)); is3D = false, image_size = (8, 8),
+        subsampling = ([1, 3, 5, 7], :),
+    )
+    @test_throws "one contiguous range of the encoded readout" compress_coils(scattered, 1; method = GeometricCompression())
+    @test_throws "use SVDCompression" coil_compression_matrix(scattered, 1; method = GeometricCompression())
+
+    # A 3D acquisition's calibration profiles must all belong to one slab.
+    Nx, Ny, Nz, Nc = 8, 8, 4, 2
+    calibration = ProfileGroup(
+        :calibration, randn(ComplexF32, Nx, Nc, 4);
+        counters = (; ky = [-1, 0, -1, 0], slice = [0, 0, 1, 1]), center_sample = Nx ÷ 2,
+    )
+    acq3 = CartesianAcquisitionInfo(
+        NamedDimsArray{(:kx, :ky, :kz, :coil)}(randn(ComplexF32, Nx, Ny, Nz, Nc)); is3D = true,
+        extra_profiles = [calibration],
+    )
+    @test_throws "belong to 2 slices (slabs); one is supported" estimate_sensitivities(
+        acq3; method = SelfCalibrating(; calib_size = 4), calibration = :extra_profiles
+    )
+end
+
+@testitem "Partial Fourier along the readout" tags = [:acquisition, :reconstruction, :partial_fourier] begin
+    using Test
+    using Ristretto
+    using Ristretto: CartesianAcquisitionInfo
+    using NamedDims
+    using FFTW
+
+    Nx, Ny = 32, 32
+    mag = zeros(Float32, Nx, Ny)
+    mag[8:24, 8:24] .= 1
+    X = [(x - Nx / 2) / Nx for x in 1:Nx, y in 1:Ny]
+    kspace = fftshift(fft(ifftshift(ComplexF32.(mag .* cis.(0.5f0 .* X)))))
+    mask = falses(Nx, Ny)
+    mask[10:32, :] .= true
+    acq = CartesianAcquisitionInfo(NamedDimsArray{(:kxy,)}(kspace[mask]); is3D = false, image_size = (Nx, Ny), subsampling = mask)
+
+    band = partial_fourier_band(acq)
+    @test band.dim == 1
+    @test band.acquired_range == 10:32
+    @test band.total_size == Nx
+    object = mag .> 0.5
+    for method in (Homodyne(), POCS(maxit = 10))
+        @test isapprox(abs.(unname(reconstruct(acq, method; verbosity = Silent())))[object], mag[object]; rtol = 0.08)
+    end
+
+    # The same lines, stored as a readout range rather than as a mask, should reconstruct the same.
+    lines = falses(Nx)
+    lines[10:32] .= true
+    stored = CartesianAcquisitionInfo(
+        NamedDimsArray{(:kx, :ky)}(kspace[lines, :]); is3D = false, image_size = (Nx, Ny), subsampling = (lines, :),
+    )
+    @test partial_fourier_band(stored).dim == 1
+    for method in (Homodyne(), POCS(maxit = 10))
+        @test unname(reconstruct(stored, method; verbosity = Silent())) ≈ unname(reconstruct(acq, method; verbosity = Silent()))
+    end
 end

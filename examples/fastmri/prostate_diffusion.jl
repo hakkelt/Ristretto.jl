@@ -33,8 +33,11 @@ setup()
 raw = load_example(FASTMRI, "fastMRI_prostate_DIFF_IDS_056_066/file_prostate_AXDIFF_056"; slice = 1)
 describe(raw)
 
+# The phase-correction (Nyquist ghost reference) echoes are not image k-space; `AcquisitionInfo`
+# keeps them next to it, as `:phase_correction` extra profiles.
 acq = AcquisitionInfo(raw)
 describe(acq)
+println("  extra profiles: ", extra_profiles(acq))
 
 x = reconstruct(acq)
 report("direct, all coils", x)

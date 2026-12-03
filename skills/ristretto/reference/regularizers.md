@@ -1,0 +1,116 @@
+# Regularizers
+
+Documentation: `docs/src/high-level/regularization.md` (one section per term, the λ table under
+"Starting Values for λ" at line 624, and the "Choosing a Regularizer" table after it); tutorials
+`docs/literate/05_regularization.jl`, `07_dynamic_and_decomposition.jl` and
+`11_advanced_reconstruction.jl`. Source: `src/regularization/*_reg.jl`.
+
+## Signatures
+
+Not every term takes λ as its first positional argument.
+
+| Term | Constructor | Notes |
+|---|---|---|
+| ℓ₂ | `L2Image(λ)`, alias `Tikhonov` | Smooth, so it is handled together with the data term; with an array λ it still runs through CG/CGNR, which support a per-element λ. |
+| ℓ₁ | `L1Image(λ)` | λ is a scalar or an array of the image's size. |
+| ℓ₀ | `L0Image(; threshold \| count)` | Exactly one of the two. |
+| wavelet ℓ₁ | `L1Wavelet(λ; wavelet = WT.db2, levels = 2, dims = nothing, padding = :free)` | λ may be an array of the size of the wavelet coefficients. A side that is not a multiple of `2^levels` is padded: `:free` solves for the margin as an extra variable and keeps FISTA/POGM; `:zero` needs ADMM. |
+| wavelet ℓ₀ | `L0Wavelet(; threshold \| count, wavelet = WT.db2, levels = 2, dims = nothing)` | |
+| TV | `TotalVariation(λ; dims = nothing)` | Isotropic; scalar λ. |
+| anisotropic TV | `AnisotropicTotalVariation(λ; dims = nothing)` | |
+| second-order TV | `SecondOrderTotalVariation(λ; dims = nothing)` | |
+| TGV | `TotalGeneralizedVariation(λ; ratio = 2.0, dims = nothing)` | Adds an auxiliary variable; solve with ADMM. |
+| Huber | `EdgePreservingRoughness(λ; δ = 0.01, dims = nothing)` | Smooth, so LBFGS is selected when it stands alone. |
+| temporal | `TemporalTotalVariation(λ; time_dim = nothing)`, `L1TemporalFourier(λ; time_dim = nothing)` | λ may be an array (the size of δₜx for TTV, of the image for the Fourier term). |
+| global low rank | `LowRank(λ; time_dim = nothing)` (nuclear-norm penalty), `LowRank(; max_rank, time_dim = nothing)` (rank constraint) | One Casorati matrix per index of the dimensions after `time_dim`. |
+| LLR | `LocallyLowRank(λ; block_size, time_dim = nothing, coil_dim = :coil, shift = :none, rng)`, alias `LLR` | Scalar λ. |
+| multi-scale LR | `MultiScaleLowRank(λ; block_sizes, time_dim = nothing, coil_dim = :coil, weights = nothing, shift = :none, rng)` | λ is a scalar or one value per scale. |
+| k-space SLR | `StructuredLowRank(λ; window, …)` or `StructuredLowRank(; max_rank, window, structure = :c, weights = nothing, batch_dims = nothing, kspace_center = nothing)` | Use with `signal_model = KSpaceToImage()`; `:s` and `:g` are about 2.7 times slower than `:c`. |
+| joint sparsity | `JointSparsity(λ; group_dim)` | ℓ₂,₁ over `group_dim`. |
+| prior image | `ReferencePrior(λ, reference)` | λ may be an array of the image's size. |
+| constraints | `NonNegative(; complex_handling = :error)`, `BoxConstraint(lower, upper; complex_handling = :error)` | |
+| plug-and-play | `PlugAndPlay(denoiser; complex_handling, strength = 1, dims = nothing)` (`complex_handling` ∈ `:magnitude`/`:split`/`:native`, required) | Called as `denoiser(img, σ)` once per slice of the `dims` spatial dimensions (the `dims` protocol below); no denoiser is bundled. |
+
+`time_dim = nothing` finds the dimension named `:time`, which only works for named data; for a plain
+array pass an integer. `WT` and `wavelet` are reexported, so
+`L1Wavelet(λ; wavelet = WT.db4)` works after `using Ristretto` alone. Every option type prints as the
+constructor call that rebuilds it, e.g. `repr(L1Wavelet(0.01; dims = 3))`.
+
+## The `dims` keyword of the spatial terms
+
+`L1Wavelet`, `L0Wavelet`, `TotalVariation`, `AnisotropicTotalVariation`, `SecondOrderTotalVariation`,
+`EdgePreservingRoughness` and `TotalGeneralizedVariation` act on the leading dimensions of the image and
+repeat over the rest. `dims` says how many leading dimensions (docs: "Spatial dimensions: the `dims`
+keyword", `regularization.md:78`):
+
+- `nothing` (the default) means the spatial dimensions the acquisition encodes: 2 for a 2D acquisition,
+  multi-slice included, and 3 for an `is3D` acquisition. `reconstruct` fills this in before anything
+  else (`default_spatial_dims`).
+- `2` or `3` means the first two or three dimensions.
+- A tuple of two or three names or indices must list the image's leading dimensions in order.
+  `dims = (:x, :y)` on a volume regularizes slice by slice; `dims = (:x, :y, :z)` on a 2D multi-slice
+  acquisition applies a 3D term across the slices, which couples them and so stops task splitting over
+  them.
+
+Outside `reconstruct` (`get_operator`, `build_model`, `calculate` on an array) there is no acquisition to
+read the default from. `nothing` then works only for a 2-D array or for a named image without a `:z`
+dimension; anything else throws an `ArgumentError` asking for `dims = 2` or `dims = 3`.
+
+A third-party spatial regularizer joins the same protocol through three public functions:
+`Ristretto.check_spatial_dims(dims, name)` validates the keyword in the constructor,
+`Ristretto.default_spatial_dims(reg, n)` returns a copy with `dims = nothing` replaced by `n`, and
+`Ristretto.resolve_spatial_dims(dims, image_dims, name)` returns the number of leading dimensions inside
+`get_operator`, `get_affected_dims` and `bind_dimensions`. The docstring of `default_spatial_dims`
+(`src/regularization/regularization.jl`) has a complete example.
+
+## Array λ
+
+`L1Image`, `L2Image`, `L1TemporalFourier` and `ReferencePrior` accept an array λ of the size of the whole
+image, `TemporalTotalVariation` one of the size of its temporal differences δₜx, and `L1Wavelet` one of
+the size of all the wavelet coefficients (`size(get_operator(reg, x), 1)`). Such a term reports every
+image dimension as coupled, so the reconstruction is not split into tasks, and a λ of the wrong size
+throws an `ArgumentError` naming the term.
+
+## λ scale
+
+The problem solved is `½‖𝒜x − y‖² + Σ R(x)`, with 𝒜 at its natural norm. The data are first divided by
+the default `QuantileScaling()` factor (the 99th percentile of the zero-filled image), so bright tissue
+is about 1 and λ is roughly independent of the data's units. Start values from the table: `L2Image`
+1e-1, `L1Image` 3e-3, `L1Wavelet` 5e-3, `TotalVariation` and
+`AnisotropicTotalVariation` 7e-3, `SecondOrderTotalVariation`, `TotalGeneralizedVariation` and
+`EdgePreservingRoughness` 5e-3, `L1TemporalFourier` 1e-3, `TemporalTotalVariation` 4e-3, `LowRank` 2e-1,
+`LocallyLowRank` 2e-2 (block 8), `MultiScaleLowRank` 2e-2 (blocks `(4, 8, 16)`), `StructuredLowRank`
+1e-2, `L0Image`/`L0Wavelet` threshold 3e-3 (narrow optimum), `JointSparsity` 1e-2, `ReferencePrior` 5e-3.
+Sweep in factors of 2 to 3. Under task splitting λ is rescaled per slice (`scale_regularization`), so the
+same λ means the same thing whether or not the reconstruction is split.
+
+## Low-rank details
+
+- `block_size` of `LocallyLowRank` is an Integer or a tuple over the dimensions before `time_dim`. An
+  Integer is expanded to every dimension before `time_dim` except the coil axis named by `coil_dim`
+  (default `:coil`, ignored when there is none). The coil axis of a maps-less image is one full-extent
+  block, so all coils are stacked into one Casorati matrix; `block_size = (b, b, 1)` keeps the coils
+  separate instead. A singleton axis with any other name (`:slice`, `:contrast`) is expanded like a
+  spatial axis, so `block_size = 8` on `(n, n, 1, nt)` becomes `(8, 8, 8)` and fails; give a tuple such
+  as `(8, 8, 1)` or point `coil_dim` at that axis.
+- With a shifted grid the blocks must divide the spatial size. `shift = :random` changes the objective
+  at every proximal evaluation, so use it only with ISTA, FISTA or ADMM. `IterativeReconstruction` refuses
+  POGM with it, the default algorithm tuple included, so pass `algorithm` explicitly.
+- The cost is one SVD of a `(∏ block_size) × n_frames` matrix per block and iteration.
+- The LLR prox forms Gram matrices in the working precision (Float32), which puts it about 6e-5 away
+  from an exact singular value thresholding (measured in a research project, not checked in the
+  package's tests).
+
+## Coupling and task splitting
+
+Element-wise terms with a scalar λ couple nothing. Spatial terms couple the dimensions `dims` resolves
+to (`:x`, `:y` for a 2D acquisition, so every batch dimension is split). Temporal terms couple
+`:time`. The low-rank terms couple every dimension up to and including `time_dim`. `L0Image(; count)`
+couples everything, and so do `L1Image`, `L2Image`, `L1Wavelet`, `L1TemporalFourier`,
+`TemporalTotalVariation` and `ReferencePrior` when λ is an array. See `docs/src/high-level/task_splitting.md`.
+
+## Not available
+
+Learned unrolled networks, a weighted LLR, weighted temporal TV with device-safe weights, and
+deterministic averaging over shifted LLR grids are not part of the package (a research project built
+its own versions; see `gotchas.md`). For custom terms, see `low-level.md`.

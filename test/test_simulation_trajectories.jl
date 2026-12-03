@@ -55,7 +55,7 @@ end
 
     Random.seed!(0)
 
-    # A disc of signal on an empty background, wide enough to contain the centred signal box and
+    # A disc of signal on an empty background, wide enough to contain the centered signal box and
     # far enough from the corners to leave them signal-free.
     n = 128
     image = ComplexF32[
@@ -78,6 +78,7 @@ end
         # One corner holds a quarter of the noise samples and still measures the same noise.
         @test isapprox(estimate_snr(noisy; corners = 1), estimate_snr(noisy); rtol = 0.15)
         @test isapprox(estimate_snr(noisy; corners = (1, 4)), estimate_snr(noisy); rtol = 0.15)
+        @test_throws "`corners` must be :all, an Integer or a collection of Integers, got :first" estimate_snr(noisy; corners = :first)
     end
 
     @testset "a noiseless image has no background noise" begin
@@ -93,7 +94,7 @@ end
     @testset "snr_masks is the pair of regions estimate_snr measures over" begin
         noisy = add_noise(image; snr = 50, rng = MersenneTwister(3))
         sig, noise = snr_masks(noisy)
-        # A centred box of n ÷ 8 a side, and four corner boxes of the same size.
+        # A centered box of n ÷ 8 a side, and four corner boxes of the same size.
         @test count(sig) == (n ÷ 8)^2
         @test count(noise) == 4 * (n ÷ 8)^2
         @test !any(sig .& noise)
@@ -242,6 +243,14 @@ end
         @test length(unique(raw[3, 1, 1, :])) == 6
         @test all(==(raw[3, 1, 1, 3]), raw[3, :, :, 3])
     end
+
+    @testset "kz grid has k = 0 at the center index for odd and even counts" begin
+        for n in (1, 5, 6)
+            kz = unname(stack_of_stars_trajectory(8, 4, n))[3, 1, 1, :]
+            @test kz ≈ ((0:(n - 1)) .- n ÷ 2) ./ n
+            @test kz[n ÷ 2 + 1] == 0
+        end
+    end
 end
 
 @testitem "kooshball_trajectory" tags = [:simulation, :nfft] begin
@@ -260,6 +269,11 @@ end
         outer = raw[:, end, :]
         dirs = outer ./ mapslices(norm, outer; dims = 1)
         @test norm(sum(dirs; dims = 2)) / size(dirs, 2) < 0.15
+    end
+
+    @testset "no spoke direction repeats" begin
+        raw = unname(kooshball_trajectory(Float64, 4, 20_000))
+        @test length(unique(eachcol(round.(raw[:, end, :]; digits = 12)))) == 20_000
     end
 
     @testset "half spokes" begin
@@ -409,7 +423,7 @@ end
         bends = [norm(k[:, i + 1, s] - 2k[:, i, s] + k[:, i - 1, s]) for i in 2:(size(k, 2) - 1), s in axes(k, 3)]
         return maximum(steps), maximum(bends)
     end
-    # Radius-binned sample counts against those of the target density, both normalised.
+    # Radius-binned sample counts against those of the target density, both normalized.
     function radial_profile(k, edges)
         r = vec(sqrt.(sum(abs2, k; dims = 1)))
         return [count(x -> lo <= x < hi, r) for (lo, hi) in zip(edges[1:(end - 1)], edges[2:end])] ./ length(r)
@@ -455,7 +469,7 @@ end
     using Ristretto: NonCartesianAcquisitionInfo
 
     traj = radial_trajectory(16, 4)
-    smaps = coil_sensitivities(16, 16, 3)
+    smaps = coil_sensitivities((16, 16), 3)
 
     # No positional k-space argument at all, and `kspace_data = nothing` explicitly: both work
     # without inventing a placeholder array.
@@ -465,6 +479,8 @@ end
 
     acq2 = AcquisitionInfo(nothing; trajectory = traj, image_size = (16, 16))
     @test isnothing(acq2.kspace_data)
+
+    @test_throws "a non-Cartesian acquisition has no subsampling operator" Ristretto.get_subsampling_operator(acq1)
 end
 
 @testitem "subsampling: tuple of indexing expressions (default idiom)" tags = [:acquisition, :simulation] begin
@@ -496,5 +512,65 @@ end
         @test size(data.kspace_data) == (nx, length(grappa_lines))
         rec = reconstruct(data, DirectReconstruction(); verbosity = Silent())
         @test size(rec) == (nx, ny)
+    end
+end
+
+@testitem "trajectory generators: element type and integer arguments" tags = [:simulation, :nfft] begin
+    using NamedDims: dimnames, unname
+    # Any integer type is accepted for the sizes.
+    @test radial_trajectory(Int32(16), Int16(5)) == radial_trajectory(16, 5)
+    @test size(stack_of_stars_trajectory(UInt8(8), 4, Int32(3))) == (3, 8, 4, 3)
+    @test size(phyllotaxis_trajectory(8, 6; interleaves = Int32(2))) == (3, 8, 6)
+    @test size(floret_trajectory(8, 4; nhubs = Int8(2))) == (3, 8, 4, 2)
+
+    # The default element type is Float32; a leading type selects another one.
+    cases = (
+        T -> radial_trajectory(T, 16, 5),
+        T -> stack_of_stars_trajectory(T, 16, 5, 3),
+        T -> kooshball_trajectory(T, 16, 5),
+        T -> phyllotaxis_trajectory(T, 16, 5),
+        T -> spiral_trajectory(T, 16, 3),
+        T -> floret_trajectory(T, 16, 3),
+        T -> sparkling_trajectory(T, 16, 3; iterations = 2),
+    )
+    for make in cases
+        t32 = make(Float32)
+        t64 = make(Float64)
+        @test eltype(t32) === Float32
+        @test eltype(t64) === Float64
+        @test dimnames(t64) == dimnames(t32)
+        @test unname(t64) ≈ unname(t32) rtol = 1.0e-5
+        @test all(x -> -0.5 <= x < 0.5, t64)
+    end
+    @test eltype(radial_trajectory(16, 5)) === Float32
+    @test_throws "floating-point type" radial_trajectory(Int, 16, 5)
+end
+
+@testitem "coil_sensitivities" tags = [:simulation, :sensitivity_maps] begin
+    s2 = coil_sensitivities((12, 10), 4)
+    @test size(s2) == (12, 10, 4)
+    @test eltype(s2) === ComplexF32
+    @test all(≈(1; atol = 1.0e-3), sqrt.(sum(abs2, s2; dims = 3)))
+
+    s3 = coil_sensitivities((12, 10, 3), Int32(4))
+    @test size(s3) == (12, 10, 3, 4)
+    @test all(z -> s3[:, :, z, :] == s2, 1:3)
+
+    s64 = coil_sensitivities(ComplexF64, (Int16(12), 10), 4)
+    @test eltype(s64) === ComplexF64
+    @test s64 ≈ s2 rtol = 1.0e-5
+
+    @test_throws "dims must be (nx, ny) or (nx, ny, nz)" coil_sensitivities((12,), 4)
+    @test_throws "ncoils must be positive" coil_sensitivities((12, 10), 0)
+    @test_throws "element type must be complex" coil_sensitivities(Float32, (12, 10), 4)
+end
+
+@testitem "add_noise keeps the storage of the data" tags = [:simulation, :gpu] setup = [GpuEnvSetup, GpuHelpers] begin
+    using Ristretto
+    using Random
+
+    k = randn(ComplexF32, 16, 8)
+    test_on_devices(k; backends = all_backends()) do x
+        add_noise(x; noise_std = 0.1, rng = Xoshiro(1))
     end
 end

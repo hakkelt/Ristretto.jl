@@ -11,12 +11,12 @@ using GeometricMedicalPhantoms: create_shepp_logan_phantom, MRISheppLoganIntensi
 using Random
 Random.seed!(0)
 x = create_shepp_logan_phantom(128, 128, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-smaps = coil_sensitivities(128, 128, 8)
-pattern = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(3), 4.0, 0.05), (128, 128))
+smaps = coil_sensitivities((128, 128), 8)
+pattern = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(3), 4.0; center_fraction = 0.05), (128, 128))
 acq = AcquisitionInfo(; image_size = (128, 128), subsampling = pattern, sensitivity_maps = smaps)
 data = acq = add_noise(simulate_acquisition(x, acq; inverse_crime_check = false, keep_sensitivity_maps = true); snr_db = 30)
 reference = x
-regularization = reg = L1Wavelet2D(5e-3)
+regularization = reg = L1Wavelet(5e-3)
 ```
 
 ## Quick Algorithm Selection
@@ -34,23 +34,29 @@ nothing # hide
 ```
 Is your problem smooth (no L1, TV, etc.)?
 ├─ Yes → Is every term quadratic (data term, Tikhonov)?
-│   ├─ Yes → Use CGNR (Conjugate Gradient Normal Residual)
+│   ├─ Yes → Is the data term's operator square?
+│   │   ├─ Yes → Use CG (Conjugate Gradient)
+│   │   └─ No → Use CGNR (Conjugate Gradient Normal Residual)
 │   └─ No → Use LBFGS (an edge-preserving roughness penalty, say)
-└─ No → Does it have a single non-smooth regularizer where the wrapped operator is symmetric* (e.g. wavelets, temporal Fourier)?
+└─ No → Does it have a single non-smooth regularizer whose operator W has a diagonal W Wᴴ* (e.g. wavelets, temporal Fourier)?
     ├─ Yes → Use POGM (Proximal Optimized Gradient Method)
     └─ No → Use ADMM (Alternating Direction Method of Multipliers)
+             DouglasRachford, last in the list, takes two proximable terms ADMM does not take
 ```
 
-*Symmetric means the operator satisfies `E' * E = E * E'`, e.g. Fourier-based operators. But actually a more loose condition (`is_AAc_diagonal` from `OperatorCore.jl`) is used: `E' * E = diag(d)` for some `d`, i.e. the normal operator is equal to element-wise scaling.
+*The condition is that the regularizer's operator `W` satisfies `W * W' = diag(d)` for some `d` (`is_AAc_diagonal` from `OperatorCore.jl`): then the proximal map of `g(W x)` has a closed form, so the term is a proximal term `g` of the algorithm. An orthogonal wavelet transform or a Fourier transform along time qualifies; a finite-difference operator (total variation) does not.
 
 ## ProximalAlgorithms.jl Interface
 
-Ristretto builds on [ProximalAlgorithms.jl](https://github.com/JuliaFirstOrder/ProximalAlgorithms.jl). All algorithms from that package can be used directly. There are four recommended algorithms for MRI reconstruction used by default in `reconstruct()`:
+Ristretto builds on [ProximalAlgorithms.jl](https://github.com/JuliaFirstOrder/ProximalAlgorithms.jl). All algorithms from that package can be used directly. There are six algorithms for MRI reconstruction used by default in `reconstruct()`, tried in this order:
+- `CG`: Conjugate Gradient for quadratic problems whose data term has a square operator
 - `CGNR`: Conjugate Gradient Normal Residual for quadratic problems
 - `LBFGS`: limited-memory BFGS for smooth, non-quadratic problems (`NCG` solves the same problems)
 - `POGM`: Proximal Optimized Gradient Method for a single non-smooth regularizer (`FISTA` solves the
   same problems and is one `algorithm = FISTA()` away)
 - `ADMM`: Alternating Direction Method of Multipliers for multiple regularizers
+- `DouglasRachford`: Douglas-Rachford splitting for two proximable terms, the fallback for a
+  problem none of the others takes
 
 All algorithms from this library share a common interface with the following parameters:
 * `maxit::Int`: maximum number of iteration
@@ -154,7 +160,7 @@ where `f` is smooth.
 
 **Parameters:**
 - `mf=0`: convexity modulus `f` (the smooth part of the objective, usually data fidelity term)
-- `Lf=nothing`: Lipschitz constant of the gradient of `f` (usually equals to 1 because the Lipschitz contant of squared L2 norm is 1 and `get_encoding_operator` returns a normalized operator)
+- `Lf=nothing`: Lipschitz constant of the gradient of `f`. Left out, `reconstruct` sets it from an estimate of `‖𝒜‖²` plus the curvature of any smooth regularization term; pass it to use your own value.
 - `gamma=nothing`: stepsize, defaults to `1/Lf` if `Lf` is set, and `nothing` otherwise.
 - `adaptive=true`: makes `gamma` adaptively adjust during the iterations; this is by default `gamma === nothing`.
 - `minimum_gamma=1e-7`: lower bound to `gamma` in case `adaptive == true`.
@@ -178,7 +184,7 @@ where `f` is smooth.
 
 **Example:**
 ```@example algorithms
-img = reconstruct(data, IterativeReconstruction(L1Wavelet2D(5e-3); algorithm = FISTA(), maxit = 100));
+img = reconstruct(data, IterativeReconstruction(L1Wavelet(5e-3); algorithm = FISTA(), maxit = 100));
 nothing # hide
 ```
 
@@ -215,10 +221,11 @@ convergence rate twice as tight as FISTA's is wanted.
 **Cons:**
 - ❌ Only one regularizer, same as FISTA
 - ❌ Requires Lipschitz constant (usually auto-estimated)
+- ❌ Momentum and restart assume one objective throughout, so `IterativeReconstruction` refuses POGM with a term whose objective changes from one iteration to the next (`LocallyLowRank(; shift = :random)`); use `FISTA` there
 
 **Example:**
 ```@example algorithms
-img = reconstruct(data, IterativeReconstruction(L1Wavelet2D(5e-3); algorithm = POGM(), maxit = 100));
+img = reconstruct(data, IterativeReconstruction(L1Wavelet(5e-3); algorithm = POGM(), maxit = 100));
 nothing # hide
 ```
 
@@ -245,8 +252,8 @@ where:
 - `P_is_inverse=false`: whether `P` is the inverse of the preconditioner
 - `eps_abs=0`: absolute tolerance for convergence
 - `eps_rel=1`: relative tolerance for convergence
-- `cg_tol=1e-6`: CG tolerance
-- `cg_maxit=100`: maximum CG iterations
+- `cg_tol`: tolerance of the inner CG solve; `ADMM()` derives it from the outer tolerance as `min(1e-2, 100 tol)`
+- `cg_maxit`: maximum CG iterations per outer iteration; `reconstruct` sets 10 unless given, since the inner CG is warm-started from the previous outer iterate (`ProximalAlgorithms`' own default is 100)
 - `y0=nothing`: initial dual variables
 - `z0=nothing`: initial auxiliary variables
 - `penalty_sequence=nothing`: penalty sequence for adaptive rho updating. The following options are available:
@@ -284,7 +291,7 @@ for their specific update rules and references.
 **Example:**
 ```@example algorithms
 # Multiple regularizers
-regs = (L1Wavelet2D(5e-3), TotalVariation2D(1e-3))
+regs = (L1Wavelet(5e-3), TotalVariation(1e-3))
 img = reconstruct(data, IterativeReconstruction(regs...; algorithm = ADMM(), maxit = 50));
 nothing # hide
 ```
@@ -355,7 +362,7 @@ every block, the large-norm data block dictates it, and the data dual barely mov
   the two
 
 ```@example algorithms
-img = reconstruct(acq, IterativeReconstruction(TotalVariation2D(1e-2); algorithm = PDHG(), maxit = 500))
+img = reconstruct(acq, IterativeReconstruction(TotalVariation(1e-2); algorithm = PDHG(), maxit = 500))
 nothing # hide
 ```
 
@@ -378,7 +385,7 @@ as `beta_f`, which caps the primal step at about ``2/\|\mathcal{A}\|^2``.
 - `maxit`, `tol`.
 
 ```@example algorithms
-img = reconstruct(acq, IterativeReconstruction(TotalVariation2D(1e-2); algorithm = VuCondat(), maxit = 500))
+img = reconstruct(acq, IterativeReconstruction(TotalVariation(1e-2); algorithm = VuCondat(), maxit = 500))
 nothing # hide
 ```
 
@@ -411,7 +418,7 @@ Polak-Ribière+, `LBFGS` keeps the last `memory` correction pairs.
 - ❌ Smooth terms only: a non-smooth regularizer or a constraint needs a proximal method
 
 ```@example algorithms
-img = reconstruct(acq, IterativeReconstruction(EdgePreservingRoughness2D(1e-2; δ = 0.01); algorithm = LBFGS(), maxit = 50))
+img = reconstruct(acq, IterativeReconstruction(EdgePreservingRoughness(1e-2; δ = 0.01); algorithm = LBFGS(), maxit = 50))
 nothing # hide
 ```
 
@@ -420,18 +427,22 @@ nothing # hide
 Typical iteration counts: CG/CGNR 10–50, FISTA/POGM 50–200, ADMM 20–100. Run once with
 `verbosity = Verbose()` and a generous `maxit` to see where the objective plateaus.
 
-`maxit` and `reltol` on `IterativeReconstruction` take precedence over `maxit` and `tol` on the
-algorithm object. To let the algorithm's own values through instead, set the method's to
-`nothing`:
+`IterativeReconstruction` runs `maxit = 100` iterations and stops at `reltol = 1e-4` unless told
+otherwise. An algorithm constructed with its own `maxit`, or its own `tol` (or `stop`), runs by
+that instead; setting the same limit on both the method and the algorithm is an `ArgumentError`.
+`nothing` on the method defers to the algorithm's values, its defaults included (10 000 iterations
+for FISTA).
 
 ```@example algorithms
-img = reconstruct(acq, IterativeReconstruction(reg; algorithm = FISTA(maxit = 200), maxit = nothing))
+img = reconstruct(acq, IterativeReconstruction(reg; algorithm = FISTA(maxit = 200)))   # 200 iterations
 nothing # hide
 ```
 
 ### Convergence Tolerance
 
-`reltol` controls early stopping; `reltol = 0` disables it.
+`reltol` controls early stopping; `reltol = 0` disables it, so the solve runs exactly `maxit`
+iterations. CG and CGNR are the exception: they still stop at an exact solution, where their
+recurrence would divide by a zero residual.
 
 Ristretto's tolerance is **relative**, which is why it is called `reltol`: the absolute threshold handed
 to the solver is `max(10*eps, reltol * maximum(abs, x₀))`. `ProximalAlgorithms`' own `tol`, on the
@@ -456,7 +467,7 @@ nrmse(x, ref) = sqrt(sum(abs2, x .- ref) / sum(abs2, ref))
 trace = IterationTrace(x -> nrmse(x, reference))
 img = reconstruct(
     acq,
-    IterativeReconstruction(L1Wavelet2D(0.01); algorithm = FISTA(), maxit = 60, on_iteration = trace);
+    IterativeReconstruction(L1Wavelet(0.01); algorithm = FISTA(), maxit = 60, on_iteration = trace);
     verbosity = Silent(),
 )
 
@@ -486,6 +497,10 @@ the sort:
 | `CG`, `CGNR` | `residual_norm` |
 | `ChambollePock` | `primal_change`, `dual_change` |
 | `NCG`, `LBFGS` | `objective`, `stepsize`, `gradient_norm` |
+
+For `FISTA`, `ISTA` and `POGM`, `smooth_value` (and so `objective`) is evaluated from the residual
+at the solver's current point, which costs one more application of the encoding operator per
+iteration while a callback is installed.
 
 So an objective-vs-iteration curve for FISTA is `[m.objective for m in trace.metrics]`, while for
 ADMM the comparable curve is `[m.primal_residual for m in trace.metrics]`. Test

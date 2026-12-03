@@ -60,10 +60,10 @@ animate_slices(x3d; title = i -> "3D Shepp-Logan, slice $i of 32", fps = 6, size
 
 # ## 2. Coil sensitivity maps
 #
-# `coil_sensitivities(nx, ny[, nz], ncoils)` returns smooth complex profiles arranged around the
+# `coil_sensitivities((nx, ny[, nz]), ncoils)` returns smooth complex profiles arranged around the
 # field of view — enough structure for parallel imaging to be non-trivial.
 
-smaps = coil_sensitivities(128, 128, 8)
+smaps = coil_sensitivities((128, 128), 8)
 println(size(smaps), " ", eltype(smaps))
 jim(smaps; title = "Coil sensitivity maps (magnitude)", nrow = 2, size = (800, 400))
 
@@ -73,14 +73,14 @@ jim(angle.(smaps); title = "Coil sensitivity phase", nrow = 2, size = (800, 400)
 
 #-
 ## 3D maps: (nx, ny, nz, ncoils).
-smaps3d = coil_sensitivities(64, 64, 16, 8)
+smaps3d = coil_sensitivities((64, 64, 16), 8)
 println(size(smaps3d))
 jim(smaps3d[:, :, 8, :]; title = "3D maps, central slice", nrow = 2, size = (800, 400))
 
 # ## 3. Sampling patterns
 #
 # A `Subsampling` object describes *how* to sample; `create_sampling_pattern` draws one
-# realisation for a given image size. By default the frequency-encoding direction is fully
+# realization for a given image size. By default the frequency-encoding direction is fully
 # sampled, so the returned pattern is `(:, mask)` — that is the default because frequency encoding
 # is essentially free (the whole readout arrives during one gradient echo), and it is undersampled
 # only in rare cases.
@@ -93,9 +93,9 @@ println(typeof(pattern))
 println("acquired phase encodes: ", sum(pattern[2]), " of 256")
 
 #-
-## Uniform random sampling with different fully-sampled centre fractions.
+## Uniform random sampling with different fully-sampled center fractions.
 p1 = jim(to_displayable_mask(create_sampling_pattern(UniformRandomSampling(3.0), (256, 256)), (256, 256)); title = "cf = 0.1", kaxes...)
-p2 = jim(to_displayable_mask(create_sampling_pattern(UniformRandomSampling(3.0, 0.3), (256, 256)), (256, 256)); title = "cf = 0.3", kaxes...)
+p2 = jim(to_displayable_mask(create_sampling_pattern(UniformRandomSampling(3.0; center_fraction = 0.3), (256, 256)), (256, 256)); title = "cf = 0.3", kaxes...)
 p3 = jim(
     to_displayable_mask(
         create_sampling_pattern(UniformRandomSampling(3.0), (256, 256); subsample_freq_encoding = true),
@@ -106,7 +106,7 @@ jim(p1, p2, p3; layout = (1, 3), size = (1000, 320))
 
 # ### Variable density
 #
-# The compressed-sensing workhorse: sample the centre of k-space densely and the periphery
+# The compressed-sensing workhorse: sample the center of k-space densely and the periphery
 # sparsely. The density profile is either Gaussian or polynomial.
 
 using Ristretto: construct_weights
@@ -136,7 +136,7 @@ show_density(VariableDensitySampling(PolynomialDistribution(4), 3.0), "Polynomia
 # ### Poisson disk
 #
 # Keeps a minimum distance between samples, so the coverage is uniform without the clumping of
-# purely random sampling — the incoherent-but-even pattern favoured for 2D-undersampled 3D
+# purely random sampling — the incoherent-but-even pattern favored for 2D-undersampled 3D
 # acquisitions.
 
 pat_pd = create_sampling_pattern(PoissonDiskSampling(3.0), (128, 128); subsample_freq_encoding = true)
@@ -146,10 +146,10 @@ jim(to_displayable_mask(pat_pd, (128, 128)); title = "Poisson disk, R = 3", size
 #
 # The other half of the sampling world: not incoherent at all, but exactly the pattern
 # autocalibrated parallel imaging needs. `RegularLatticeSampling` acquires every R-th phase
-# encode, optionally with a fully sampled autocalibration (ACS) band in the centre. It is
-# deterministic — one realisation *is* the pattern — and it is what
+# encode, optionally with a fully sampled autocalibration (ACS) band in the center. It is
+# deterministic — one realization *is* the pattern — and it is what
 # [`GRAPPA`](04_reconstruction_methods.md) requires: its kernel is defined by a fixed geometric
-# relation between a hole and its neighbours, which only a regular lattice has.
+# relation between a hole and its neighbors, which only a regular lattice has.
 #
 # `PartialFourierSampling` is a separate generator, not an option of the lattice. It acquires a
 # contiguous band from one end of k-space and nothing past it, exploiting the Hermitian symmetry
@@ -178,7 +178,8 @@ jim(
 
 # ## 4. Patterns in 3D
 #
-# In 3D both phase-encoding directions can be undersampled, and the pattern is a 3-tuple.
+# In 3D both phase-encoding directions can be undersampled. The pattern is then `(:, mask)`: the
+# readout fully sampled, and a ky × kz mask over the two phase-encoding axes.
 
 pat3d = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(2), 4.0), (128, 128, 64))
 mask3d = zeros(Bool, 128, 128, 64)
@@ -223,7 +224,7 @@ println("phase encodes: ", length(subsampling_pf[2]), " of ", ny)
 ## directly; recovering either number from a boolean mask would mean scanning it (or plotting
 ## it, as below) instead of just reading the expression.
 acs_half = 10
-subsampling_grappa = (:, sort(union(1:4:ny, (ny ÷ 2 - acs_half):(ny ÷ 2 + acs_half))))
+subsampling_grappa = (:, sort(union(1:4:ny, (ny ÷ 2 + 1 - acs_half):(ny ÷ 2 + 1 + acs_half))))
 acq_grappa_like = AcquisitionInfo(
     nothing; is3D = false, image_size = (256, 256), subsampling = subsampling_grappa
 )
@@ -261,8 +262,8 @@ jim(
 
 nx, ny, nc = 128, 128, 8
 x = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-smaps = coil_sensitivities(nx, ny, nc)
-pattern = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(3), 4.0, 0.05), (nx, ny))
+smaps = coil_sensitivities((nx, ny), nc)
+pattern = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(3), 4.0; center_fraction = 0.05), (nx, ny))
 
 acq = AcquisitionInfo(;
     is3D = false, image_size = (nx, ny), sensitivity_maps = smaps, subsampling = pattern
@@ -281,14 +282,13 @@ jim(
 )
 
 #-
-## 3D acquisition. (The variable-density weights need a reasonably long kz axis; a very short
-## one — 16 partitions, say — makes the polynomial density go negative and throws.)
+## 3D acquisition.
 x3 = create_shepp_logan_phantom(64, 64, 32; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
 acq3 = AcquisitionInfo(;
     image_size = (64, 64, 32),
-    sensitivity_maps = coil_sensitivities(64, 64, 32, 4),
+    sensitivity_maps = coil_sensitivities((64, 64, 32), 4),
     subsampling = create_sampling_pattern(
-        VariableDensitySampling(PolynomialDistribution(3), 4.0, 0.05), (64, 64, 32)
+        VariableDensitySampling(PolynomialDistribution(3), 4.0; center_fraction = 0.05), (64, 64, 32)
     ),
 )
 data3 = simulate_acquisition(x3, acq3; keep_sensitivity_maps = true)
@@ -305,7 +305,7 @@ println("3D k-space: ", size(data3.kspace_data))
 # on, and only the frequencies the reconstruction grid can represent are kept. The phantom should
 # be area-sampled (`supersample`), and about 1.6 times finer per axis is enough for the
 # simulation error to fall to the noise level of 30 dB data; a round ratio such as 2 is avoided,
-# since it leaves every reconstruction voxel centre on a phantom voxel centre. Coil maps act on
+# since it leaves every reconstruction voxel center on a phantom voxel center. Coil maps act on
 # the phantom, so they are made at its size; the returned acquisition carries none unless
 # `keep_sensitivity_maps = true`, because a reconstruction that reuses the simulation's maps is
 # part of the same crime.
@@ -325,7 +325,7 @@ area_sampled_phantom(n) = create_shepp_logan_phantom(
 nfine = 202  # ≈ 1.58 × 128
 x_fine = area_sampled_phantom(nfine)
 acq_fine = AcquisitionInfo(;
-    is3D = false, image_size = (nx, ny), sensitivity_maps = coil_sensitivities(nfine, nfine, nc),
+    is3D = false, image_size = (nx, ny), sensitivity_maps = coil_sensitivities((nfine, nfine), nc),
     subsampling = pattern,
 )
 data_fine = simulate_acquisition(x_fine, acq_fine)
@@ -344,7 +344,7 @@ println("sensitivity maps returned: ", data_fine.sensitivity_maps)
 x_truth = area_sampled_phantom(nx)
 data_fine_maps = simulate_acquisition(x_fine, acq_fine; keep_sensitivity_maps = true)
 
-tv = IterativeReconstruction(TotalVariation2D(1.0f-3); maxit = 60)
+tv = IterativeReconstruction(TotalVariation(1.0f-3); maxit = 60)
 x_rec_crime = reconstruct(data, tv; verbosity = Silent())
 x_rec_fine = reconstruct(data_fine_maps, tv; verbosity = Silent())
 
@@ -383,7 +383,7 @@ side_by_side(
 # absolute complex standard deviation instead. Passing an `AcquisitionInfo` adds noise to its
 # k-space and returns a new configuration via the copy constructor. This is the signal-processing
 # definition: amplitude SNR in decibels, computable from the data alone with no regions to draw.
-# Two consequences worth keeping in mind: the RMS is dominated by the centre of k-space, so the
+# Two consequences worth keeping in mind: the RMS is dominated by the center of k-space, so the
 # image-domain SNR that results is higher than the number passed and the exact relation depends on
 # the object; and because it is relative to the data's own RMS, the same `snr_db` means the same
 # thing across phantoms and scalings.
@@ -391,15 +391,15 @@ side_by_side(
 # **On an image**, `snr` targets the *clinical* definition instead, and `estimate_snr` measures it
 # back the way a scanner acceptance test does — NEMA MS 1, method 1 of Dietrich et al. (2007):
 #
-# $$\mathrm{SNR} = 0.6551 \; \frac{\overline{S}_\text{centre box}}{\sigma_\text{corner boxes}}$$
+# $$\mathrm{SNR} = 0.6551 \; \frac{\overline{S}_\text{center box}}{\sigma_\text{corner boxes}}$$
 #
-# the mean signal in a box at the centre of the image, divided by the standard deviation of the
+# the mean signal in a box at the center of the image, divided by the standard deviation of the
 # background in boxes placed in its corners. The factor is not a fudge: in a corner there is no
 # signal, so the *magnitude* of complex Gaussian noise is Rayleigh- rather than Gaussian-distributed,
 # and a Rayleigh distribution's standard deviation is $\sqrt{2 - \pi/2} \approx 0.6551$ times the
 # noise level the ratio wants. Leaving it out overstates the SNR by about 53%.
 #
-# Both regions are boxes whose size the caller gives **in voxels** — `signal_box` for the centre one,
+# Both regions are boxes whose size the caller gives **in voxels** — `signal_box` for the center one,
 # `noise_box` for the corners, and `corners` to use only some of them when part of the field of view
 # is not signal-free. Nothing is segmented and no threshold is applied anywhere in the estimator.
 # That is the point rather than a simplification: a threshold moves with the noise it is supposed to
@@ -432,12 +432,12 @@ end
 jim(noisy_images...; layout = (1, 3), size = (1100, 340))
 
 #-
-## The two regions the number is actually computed from, shown rather than described: the centre box
+## The two regions the number is actually computed from, shown rather than described: the center box
 ## the mean signal is averaged over, and the four corner boxes the noise standard deviation is taken
 ## in. Each is displayed as the image masked to that region, so it is visible *which* voxels
 ## contribute and what they contain — note that the corner panel is pure noise, which is the
-## assumption the whole method rests on. The centre panel is a fair warning about the other half:
-## a Shepp–Logan phantom has its small structures exactly where a centred box lands, so the box
+## assumption the whole method rests on. The center panel is a fair warning about the other half:
+## a Shepp–Logan phantom has its small structures exactly where a centered box lands, so the box
 ## straddles three intensities rather than sitting in uniform tissue. The round trip still holds
 ## because `add_noise(; snr)` measures over the same box, but on real data a box placed like this
 ## would be reporting the mean of an edge. A uniform-phantom acceptance test does not have the
@@ -447,7 +447,7 @@ mag = abs.(img20)
 sig_mask, noise_mask = snr_masks(img20)          # the default boxes: an eighth of each dimension
 signal_mean = sum(mag[sig_mask]) / count(sig_mask)
 noise_std = std(mag[noise_mask])
-println("mean signal in the centre box: ", round(signal_mean, digits = 4))
+println("mean signal in the center box: ", round(signal_mean, digits = 4))
 println("std over the corner boxes:     ", round(noise_std, digits = 4))
 println(
     "0.6551 * ratio = ", round(sqrt(2 - π / 2) * signal_mean / noise_std, digits = 2),
@@ -456,7 +456,7 @@ println(
 
 jim(
     jim(mag; title = "|noisy image|"),
-    jim(mag .* sig_mask; title = "signal: centre box\n($(count(sig_mask)) voxels)"),
+    jim(mag .* sig_mask; title = "signal: center box\n($(count(sig_mask)) voxels)"),
     jim(mag .* noise_mask; title = "noise: four corner boxes\n($(count(noise_mask)) voxels)");
     layout = (1, 3), size = (1150, 380),
 )
@@ -465,8 +465,8 @@ jim(
 #
 # A batch dimension (here `:time`) is simulated exactly like anything else. For a realistic
 # dynamic series, `create_torso_phantom` from GeometricMedicalPhantoms.jl (already a dependency
-# of these tutorials) takes a `respiratory_signal` (in litres, from `generate_respiratory_signal`)
-# and `cardiac_volumes` (chamber volumes in millilitres, from `generate_cardiac_signals`), and
+# of these tutorials) takes a `respiratory_signal` (in liters, from `generate_respiratory_signal`)
+# and `cardiac_volumes` (chamber volumes in milliliters, from `generate_cardiac_signals`), and
 # returns a 4D `(nx, ny, nz, nt)` phantom that breathes and beats along with them. A single coronal
 # slice (through the diaphragm, where respiratory motion is largest, and through the heart) gives a
 # 2D dynamic series driven by both motions instead of a hand-rolled bolus.
@@ -522,7 +522,7 @@ animate_slices(
 # already the right idiom for "a different pattern per frame" when every frame selects the same
 # *number* of samples (see below).
 
-smaps_dyn = coil_sensitivities(64, 64, 4)
+smaps_dyn = coil_sensitivities((64, 64), 4)
 subsampling_same = (:, 1:2:64)
 acq_dyn_same = AcquisitionInfo(
     nothing; is3D = false, image_size = (64, 64),
@@ -557,7 +557,7 @@ println(dimnames(data_dyn_varying.kspace_data), " ", size(data_dyn_varying.kspac
 #
 # When the per-frame specs select *different numbers* of samples — a more aggressive schedule
 # for later frames, say — the result can no longer be one dense array. `simulate_acquisition`
-# detects this automatically and returns a `PartitionedKSpace` instead, wrapping one dense
+# detects this automatically and returns a `PartitionedArray` instead, wrapping one dense
 # k-space array per frame. `reconstruct` still returns a plain `Array`: the partitioning is an
 # internal storage detail of the measurement, not something that propagates to the image.
 
@@ -590,7 +590,3 @@ println(typeof(rec_unequal), " ", size(rec_unequal))
 #   behind §7's `snr` keyword, and why the background-region recipe needs a correction factor.
 # - [Parallel imaging: noise](https://mriquestions.com/noise-in-pi.html) — where the g-factor comes
 #   from once these patterns are reconstructed.
-
-# ## Environment
-
-print_versions()

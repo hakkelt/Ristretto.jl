@@ -275,8 +275,8 @@ function is_diagonal(L::Compose)
     return all(is_diagonal.(L.A[is_sliced(L) ? (2:end) : (1:end)]))
 end
 is_invertible(L::Compose) = all(is_invertible.(L.A))
-is_AAc_diagonal(L::Compose) = all(is_AAc_diagonal.(L.A))
-is_AcA_diagonal(L::Compose) = all(is_AcA_diagonal.(L.A))
+is_AAc_diagonal(L::Compose) = _compose_gram_diag(L, Val(:AAc)) !== nothing
+is_AcA_diagonal(L::Compose) = _compose_gram_diag(L, Val(:AcA)) !== nothing
 
 is_sliced(L::Compose) = is_sliced(L.A[1])
 get_slicing_expr(L::Compose) = get_slicing_expr(L.A[1])
@@ -344,11 +344,51 @@ function _chain_opnorm_bound(factors::Tuple)
     return bound
 end
 function diag_AAc(L::Compose)
-    return if is_AAc_diagonal(L)
-        diag_AAc(L.A[2])
-    else
-        error("is_AAc_diagonal( $(typeof(L)) ) == false")
+    d = _compose_gram_diag(L, Val(:AAc))
+    d === nothing && error("is_AAc_diagonal( $(typeof(L)) ) == false")
+    return d
+end
+function diag_AcA(L::Compose)
+    d = _compose_gram_diag(L, Val(:AcA))
+    d === nothing && error("is_AcA_diagonal( $(typeof(L)) ) == false")
+    return d
+end
+
+# The diagonal of AAᴴ (or AᴴA) of the composition, or `nothing` when it is not diagonal.
+# Every factor having a diagonal AAᴴ is not enough: for A = A₂A₁, AAᴴ = A₂(A₁A₁ᴴ)A₂ᴴ, and
+# A₂DA₂ᴴ is diagonal for a general diagonal D only when A₂ is itself diagonal. The Gram
+# product is therefore built from the factor applied first (last, for AᴴA) outwards: while it
+# is a scalar c, the next factor contributes c·diag(AₖAₖᴴ) if its own AAᴴ is diagonal; once it
+# is an array, only a square diagonal factor keeps it diagonal, contributing |dₖ|² elementwise.
+function _compose_gram_diag(L::Compose, ::Val{side}) where {side}
+    is_gram_diag, gram_diag = side === :AAc ? (is_AAc_diagonal, diag_AAc) : (is_AcA_diagonal, diag_AcA)
+    ops = side === :AAc ? L.A : reverse(L.A)
+    is_gram_diag(ops[1]) || return nothing
+    d = gram_diag(ops[1])
+    for A in Base.tail(ops)
+        # A multi-part codomain (a VCAT's) has a Gram diagonal per part; a later factor mixes
+        # the parts, so nothing is certified past it.
+        d isa Tuple && return nothing
+        if d isa AbstractArray && !(is_diagonal(A) && size(A, 1) == size(A, 2))
+            d = _constant_gram_diag(d)
+            d === nothing && return nothing
+        end
+        if d isa Number
+            is_gram_diag(A) || return nothing
+            d = d * gram_diag(A)
+        else
+            d = gram_diag(A) .* d
+        end
     end
+    return d
+end
+
+# A Gram diagonal with the same value everywhere, as the scalar it then is, or `nothing`. Gram
+# diagonals are real and nonnegative, so the spread of the real parts decides; the tolerance
+# only absorbs rounding, such as that of |dᵢ|² for a computed unit-modulus phase ramp.
+function _constant_gram_diag(d::AbstractArray)
+    lo, hi = minimum(real, d), maximum(real, d)
+    return hi - lo <= 8 * eps(float(typeof(hi))) * abs(hi) ? (lo + hi) / 2 : nothing
 end
 
 # utils

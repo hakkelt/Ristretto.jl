@@ -32,11 +32,17 @@ end
     @test g.spacing == (2.0, 2.0, 4.0) && g.orientation == h.orientation
     @test g.affine * [4, 5, 2, 1] ≈ [voxel_lps(5, 6, 3); 1]
 
-    # A 2D image without a slice axis gets one of length one; a bare header still exports.
-    g = @test_logs (:warn,) _export_geometry(ReconImage(NamedDimsArray{(:x, :y, :echo)}(rand(8, 6, 2)), Header(); spatial_ndims = 2))
+    # A 2D image without a slice axis gets one of length one; a header with only a spacing exports.
+    g = _export_geometry(ReconImage(NamedDimsArray{(:x, :y, :echo)}(rand(8, 6, 2)), Header(; spacing = (1, 1)); spatial_ndims = 2))
     @test size(g.vol) == (8, 6, 1, 2) && g.extra_names == [:echo]
     @test g.affine[1:3, 1:3] == I(3)
     @test g.affine * [4, 3, 0, 1] ≈ [0, 0, 0, 1]
+
+    # Without spacing or fov the voxel size is unknown, and nothing is exported.
+    for nd in (2, 3)
+        bare = ReconImage(NamedDimsArray{(:x, :y, :z)}(rand(4, 5, 6)), Header(); spatial_ndims = nd)
+        @test_throws "neither spacing nor fov" _export_geometry(bare)
+    end
 
     @test_throws ArgumentError _export_geometry(ReconImage(rand(4); spatial_ndims = 1))
     @test _json(Dict("a" => Any[1, 2.5], "b\"" => nothing, "c" => "x\ny")) == "{\"a\": [1, 2.5], \"b\\\"\": null, \"c\": \"x\\u000ay\"}"
@@ -99,6 +105,12 @@ end
     @test JSON.parse(d[(0x0020, 0x4000)])["subject"] == "s01"
     pixels = d[(0x0028, 0x1053)] .* permutedims(d[(0x7FE0, 0x0010)])
     @test pixels ≈ abs.(Array(img)[:, :, 2, 2]) rtol = 1.0e-4
+
+    # DICOM pixels are integers: a NaN has no value to be stored as.
+    a = ComplexF32.(ones(24, 16))
+    a[3, 4] = NaN
+    bad = ReconImage(NamedDimsArray{(:x, :y)}(a), h; spatial_ndims = 2)
+    @test_throws "1 non-finite (NaN or Inf) values" save(joinpath(mktempdir(), "nan.dcm"), bad)
 end
 
 @testitem "export: MRD images" tags = [:export, :extension] setup = [ExportCase] begin
@@ -120,7 +132,7 @@ end
         @test collect(h5.matrix_size) == [24, 16, 1]
         @test h5.data_type == 7 && h5.image_type == 5
         @test h5.slice == 1 && h5.phase == 1 && h5.image_index == 5
-        # MRD positions an image by its centre voxel, (n ÷ 2) from the first one.
+        # MRD positions an image by its center voxel, (n ÷ 2) from the first one.
         @test collect(h5.position) ≈ voxel_lps(13, 9, 2) rtol = 1.0e-6
         @test collect(h5.read_dir) ≈ [0, 1, 0] && collect(h5.slice_dir) ≈ [1, 0, 0]
         attributes = read(f["dataset/image_0/attributes"])
@@ -188,5 +200,29 @@ end
         @test only(read(f["dataset/xml"])) == "<ismrmrdHeader>raw</ismrmrdHeader>"
         @test length(read(f["dataset/image_0/header"])) == 6
         @test length(read(f["dataset/image_1/header"])) == 3
+    end
+end
+
+@testitem "export: MRD images of real data" tags = [:export, :extension] begin
+    using Test
+    using Ristretto
+    using MRIFiles
+    using FileIO: save
+    using NamedDims
+
+    HDF5 = MRIFiles.HDF5
+    h = Header(; spacing = (2, 2, 4))
+    # ISMRMRD data types: 5 is float, 6 is double; image type 1 is magnitude.
+    for (data, T, data_type) in ((rand(Float64, 6, 4, 2), Float64, 6), (rand(1:9, 6, 4, 2), Float32, 5))
+        img = ReconImage(NamedDimsArray{(:x, :y, :z)}(data), h; spatial_ndims = 2)
+        path = save(ISMRMRDFile(joinpath(mktempdir(), "real.h5")), img)
+        HDF5.h5open(path) do f
+            stored = read(f["dataset/image_0/data"])
+            @test eltype(stored) == T
+            @test size(stored) == (6, 4, 1, 1, 2)
+            @test stored[:, :, 1, 1, 2] ≈ data[:, :, 2]
+            heads = read(f["dataset/image_0/header"])
+            @test all(hd -> hd.data_type == data_type && hd.image_type == 1, heads)
+        end
     end
 end

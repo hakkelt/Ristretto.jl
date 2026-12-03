@@ -7,7 +7,7 @@
 # Needs a CUDA device; run it through benchmark/slurm/gpu_task_splitting.sh on an A100.
 
 using GPUEnv
-GPUEnv.activate(; include_jlarrays = false)
+GPUEnv.activate(; include_cpu_backends = false)
 using CUDA, NamedDims, Printf, Statistics, Random
 using Ristretto
 const Adapt = Ristretto.Adapt
@@ -21,8 +21,8 @@ const REPS = length(ARGS) >= 1 ? parse(Int, ARGS[1]) : 5
 function stack_acquisition(n, nc, nb, name)
     Random.seed!(0)
     img = [ComplexF32(exp(-((x - n / 2)^2 + (y - n / 2)^2) / (n / 4)^2)) for x in 1:n, y in 1:n]
-    smaps = ComplexF32.(coil_sensitivities(n, n, nc))
-    pattern = create_sampling_pattern(UniformRandomSampling(2.0, 0.1), (n, n))
+    smaps = ComplexF32.(coil_sensitivities((n, n), nc))
+    pattern = create_sampling_pattern(UniformRandomSampling(2.0; center_fraction = 0.1), (n, n))
     one_slice = AcquisitionInfo(is3D = false, image_size = (n, n), sensitivity_maps = smaps, subsampling = pattern)
     ksp = stack(unname(simulate_acquisition((1 + 0.1f0 * b) .* img, one_slice; inverse_crime_check = false, keep_sensitivity_maps = true).kspace_data) for b in 1:nb)
     maps = name === :z ?
@@ -45,7 +45,7 @@ end
 
 methods = (
     "CG-SENSE (20 it)" => IterativeReconstruction(L2Image(0.01f0); maxit = 20),
-    "TV (20 it)" => IterativeReconstruction(TotalVariation2D(0.001f0); maxit = 20),
+    "TV (20 it)" => IterativeReconstruction(TotalVariation(0.001f0); maxit = 20),
 )
 cases = [
     ("multislice", 64, 8, 16, :z),

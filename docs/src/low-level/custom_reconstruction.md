@@ -30,14 +30,14 @@ by hand (§3–4).
 
 ## Building the Model Yourself
 
-`reconstruct` assembles the optimization problem through `build_model`. The variant that also
-hands back the variables is useful when a regularization introduces auxiliary variables of its
-own — [`TotalGeneralizedVariation2D`](@ref) is the example — because the solver's variable
-ordering is then no longer a reliable way to find the image.
+`reconstruct` assembles the optimization problem through `build_model`, which returns the terms
+together with the image variable and any auxiliary variables. Read the solution from the image
+variable: when a regularization introduces auxiliary variables of its own —
+[`TotalGeneralizedVariation`](@ref) is the example — the solver's variable ordering is no
+longer a reliable way to find the image.
 
 ```@docs
 build_model
-Ristretto.build_model_with_variables
 Ristretto.materialize
 Ristretto.materialize_with_auxiliaries
 ```
@@ -61,11 +61,14 @@ partial-Fourier method and an unregularized CG solve share the one entry point.
 - **Lowering.** `reconstruct` first calls `lower(method, acq)`, which may rewrite a method into the
   one that executes it: `DirectReconstruction()` resolves its coil combination against the
   acquisition, and `SPIRiT(; iterative = true)` becomes an `IterativeReconstruction` with a
-  calibrated [`SPIRiTConsistency`](@ref) term, so the iterative path exists once.
+  calibrated [`SPIRiTConsistency`](@ref) term, so the iterative path exists once. A new method
+  type lowers to one of the package's own methods, which are the only ones `reconstruct` runs.
 - **Configuration axes are types.** Every choice that selects code — data fidelity
   ([`L2Loss`](@ref), [`HardConsistency`](@ref), [`NoFidelity`](@ref)), coil combination, signal
   model, partial-Fourier filter, scaling, verbosity — is a type and a type parameter of its owner,
-  never a `Symbol`, so it is resolved by dispatch and can be extended downstream.
+  so it is resolved by dispatch and can be extended downstream. `verbosity` also accepts
+  `:verbose`, `:progress` and `:silent`, converted to its types. Options inside one component that
+  are not meant to be extended stay symbols (`LocallyLowRank(; shift = :random)`).
 - **What the variable is, is a signal model.** `signal_model = nothing` optimizes the image;
   [`TemporalBasis`](@ref) optimizes subspace coefficients through $\mathcal{A}\Phi$;
   [`KSpaceToImage`](@ref) optimizes the multi-channel k-space with $\mathcal{P}$ as the encoding
@@ -77,7 +80,7 @@ partial-Fourier method and an unregularized CG solve share the one entry point.
   before any operator is built, so a mismatch is an `ArgumentError` naming the requirement rather
   than a shape error deep in a solve: [`GRAPPA`](@ref) rejects non-Cartesian data and irregular
   phase-encoding patterns, and an explicit `AdjointSensitivity()` rejects an acquisition without
-  sensitivity maps. It is the one hook a new method overrides (see
+  sensitivity maps. A new method may override it, next to the `lower` it implements (see
   [Reconstruction Methods](../high-level/methods.md)).
 - **Task splitting follows the method.** Every regularizer and the signal model report the
   dimensions they couple through `get_affected_dims`; the remaining batch dimensions are solved as

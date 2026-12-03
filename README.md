@@ -3,6 +3,7 @@
 [![CI](https://github.com/hakkelt/Ristretto.jl/actions/workflows/CI.yml/badge.svg)](https://github.com/hakkelt/Ristretto.jl/actions/workflows/CI.yml)
 [![Docs](https://img.shields.io/badge/docs-dev-blue.svg)](https://hakkelt.github.io/Ristretto.jl/dev/)
 [![Codecov](https://codecov.io/gh/hakkelt/Ristretto.jl/graph/badge.svg)](https://codecov.io/gh/hakkelt/Ristretto.jl)
+[![Aqua QA](https://juliatesting.github.io/Aqua.jl/dev/assets/badge.svg)](https://github.com/JuliaTesting/Aqua.jl)
 
 **Ristretto** (*Regularized Imaging Solvers Toolbox: Rapid, Efficient, Threaded, Tunable, Open*)
 reconstructs MRI images from k-space data: Cartesian and non-Cartesian, single- and multi-coil,
@@ -19,7 +20,7 @@ Install Julia with [juliaup](https://github.com/JuliaLang/juliaup)
 
 ```julia
 using Pkg
-Pkg.add("Ristretto")
+Pkg.add(url = "https://github.com/hakkelt/Ristretto.jl")
 ```
 
 ## Examples
@@ -38,7 +39,7 @@ img = reconstruct(acq)
 img = reconstruct(acq, IterativeReconstruction(; maxit = 30))
 
 # Compressed sensing: ℓ₁-wavelet and total-variation penalties.
-img = reconstruct(acq, IterativeReconstruction(L1Wavelet2D(2.0f-3), TotalVariation2D(1.0f-3); maxit = 50))
+img = reconstruct(acq, IterativeReconstruction(L1Wavelet(2.0f-3), TotalVariation(1.0f-3); maxit = 50))
 ```
 
 The result is a `ReconImage` carrying the acquisition's geometry, which FileIO's `save` writes to
@@ -58,6 +59,23 @@ x = Variable(A' * acq.kspace_data)
 @minimize ls(A * x - acq.kspace_data) + 2.0f-3 * norm(W * x, 1) with FISTA(maxit = 50)
 img = ~x
 ```
+
+## Using Ristretto with a coding agent
+
+The repository ships an agent skill in `skills/ristretto/`: a map of the API, the data and
+dimension conventions, where each topic is documented, and the known pitfalls. It follows the
+`SKILL.md` format of Claude Code and other agents that read skills. Copy it into the agent's skill
+directory, for example `~/.claude/skills/` for every project or `.claude/skills/` for one:
+
+```julia-repl
+julia> using Ristretto
+
+julia> mkpath(expanduser("~/.claude/skills"));
+
+julia> cp(joinpath(pkgdir(Ristretto), "skills", "ristretto"), expanduser("~/.claude/skills/ristretto"); force = true);
+```
+
+The skill describes the version it ships with; copy it again after updating Ristretto.
 
 ## Performance
 

@@ -1,6 +1,6 @@
 @testmodule DelaySim begin
     # Radial data of an analytic object sampled where a gradient delay really puts the spokes.
-    # The object is a sum of off-centre Gaussian blobs (centres and widths in pixels), whose
+    # The object is a sum of off-center Gaussian blobs (centers and widths in pixels), whose
     # spectrum is known in closed form, so the data contain no gridding or NFFT error.
     using LinearAlgebra
     using Random
@@ -184,6 +184,15 @@ end
     bent[:, 1:8, :] .*= 1.2
     acq = NonCartesianAcquisitionInfo(data(nominal); trajectory = bent, image_size = (32, 32))
     @test_throws ArgumentError estimate_gradient_delays(acq; method = RING())
+
+    # Center-out spokes start at k = 0: neither estimator has a profile on both sides to compare.
+    N = 64
+    center_out = spokes(golden(40), N; offset = N ÷ 2)
+    @test all(iszero, center_out[:, 1, :])
+    acq = NonCartesianAcquisitionInfo(data(center_out); trajectory = center_out, image_size = (32, 32))
+    @test_throws "at least region = 5.0 samples on both sides" estimate_gradient_delays(acq; method = RING())
+    @test_throws "at least max_delay = 8.0 samples on both sides" estimate_gradient_delays(acq; method = OpposingSpokes())
+    @test_throws "spoke 1 has k = 0 at sample 1.0 of 64" correct_gradient_delays(acq)
 end
 
 @testitem "Gradient delays: RING starts and per-spoke phase" tags = [:preprocessing, :acquisition] setup = [DelaySim] begin
@@ -201,7 +210,9 @@ end
     for init in (:auto, :intersections, :opposing, :grid)
         @test maximum(abs, tensor(estimate_gradient_delays(acq; method = RING(; init))) - S) < 0.01 * dr
     end
-    @test_throws ArgumentError estimate_gradient_delays(acq; method = RING(; init = :nearest))
+    @test_throws "RING init must be one of (:auto, :intersections, :opposing, :grid), got :nearest" RING(; init = :nearest)
+    @test_throws "RING needs at least one partner spoke" RING(; pairs = 0)
+    @test_throws "RING upsampling must be positive" RING(; upsampling = 0)
 
     # A per-spoke phase ψx cos θ + ψy sin θ (B0 eddy currents) breaks the plain RING condition;
     # fitting it alongside the tensor recovers S.
