@@ -16,7 +16,7 @@ Not every term takes λ as its first positional argument.
 | ℓ₀ | `L0Image(; threshold \| count)` | Exactly one of the two. |
 | wavelet ℓ₁ | `L1Wavelet(λ; wavelet = WT.db2, levels = 2, dims = nothing, padding = :free)` | λ may be an array of the size of the wavelet coefficients. A side that is not a multiple of `2^levels` is padded: `:free` solves for the margin as an extra variable and keeps FISTA/POGM; `:zero` needs ADMM. |
 | wavelet ℓ₀ | `L0Wavelet(; threshold \| count, wavelet = WT.db2, levels = 2, dims = nothing)` | |
-| multiscale transform ℓ₁ | `L1MSTransform(λ, transform; dims = nothing)` | Any AbstractMultiscaleTransforms transform; load its package (Contourlets: `NSCT`, `CT`, `TICT`, `STICT`; Surfacelets: `NSSurfacelet`, `Surfacelet`; Shearlets: `BandlimitedShearlets`, `CompactShearlets`, `NSSTShearlets`). `dims = nothing` takes the transform's own 2 or 3 (`Ristretto.transform_ndims`), else the acquisition's. Scalar λ; no λ start value measured. |
+| multiscale transform ℓ₁ | `L1MSTransform(λ, transform; dims = nothing)` | Any AbstractMultiscaleTransforms transform; load its package (Contourlets: `NSCT`, `CT`, `TICT`, `STICT`; Surfacelets: `NSSurfacelet`, `Surfacelet`; Shearlets: `BandlimitedShearlets`, `CompactShearlets`, `NSSTShearlets`). `dims = nothing` takes the transform's own 2 or 3 (`Ristretto.transform_ndims`), else the acquisition's. Scalar λ. Start λ ≈ `1e-3` for `NSCT`/`CT`, `7e-4` for 2D `BandlimitedShearlets`, `5e-5` for `NSSurfacelet` (about a fifth of the `L1Wavelet` λ in 2D, a thirtieth for the surfacelets). |
 | TV | `TotalVariation(λ; dims = nothing)` | Isotropic; scalar λ. |
 | anisotropic TV | `AnisotropicTotalVariation(λ; dims = nothing)` | |
 | second-order TV | `SecondOrderTotalVariation(λ; dims = nothing)` | |
