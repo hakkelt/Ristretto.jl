@@ -89,7 +89,10 @@ _is_identity(A) = false
 # Re⟨∇f(z) - ∇f(x), z - x⟩, so that inner product bounded by α/(2γ) ‖x - z‖² implies the
 # condition. It is at most twice the Bregman distance for a quadratic `f`, so the γ this
 # accepts stays within a factor two of what the test on values accepts in exact arithmetic.
-function _sufficient_descent(f, f_Ax::R, f_Az::R, f_Az_upp::R, A, At_grad_f_Ax, grad_f_Az, res, gamma, alpha) where {R}
+# `f` may evaluate in a wider type than the iterate (a Float64 scale on Float32 data), so the values need not share
+# one type; the rounding allowance is that of the wider one.
+function _sufficient_descent(f, f_Ax, f_Az, f_Az_upp, A, At_grad_f_Ax, grad_f_Az, res, gamma, alpha)
+    R = float(real(promote_type(typeof(f_Az), typeof(f_Az_upp))))
     f_Az <= f_Az_upp + 10 * eps(R) * (1 + abs(f_Az)) && return true
     (_is_identity(A) && is_convex(f)) || return false
     # Re⟨∇f(z) - ∇f(x), z - x⟩, with res = x - z
