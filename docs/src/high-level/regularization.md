@@ -83,8 +83,9 @@ unpadded image. `padding = :zero` fills the margin with zeros, which needs `ADMM
 
 #### [Spatial dimensions: the `dims` keyword](@id spatial-dims)
 
-Every spatial regularizer — the wavelet, total-variation, edge-preserving and total generalized
-variation terms, and the denoiser window of `PlugAndPlay` — acts on two or three dimensions of the image and repeats over the others.
+Every spatial regularizer — the wavelet, multiscale transform, total-variation, edge-preserving and
+total generalized variation terms, and the denoiser window of `PlugAndPlay` — acts on two or three
+dimensions of the image and repeats over the others.
 Which ones is the `dims` keyword:
 
 | `dims` | acts on | example |
@@ -95,6 +96,49 @@ Which ones is the `dims` keyword:
 
 A 3D term across the slices of a multi-slice acquisition couples the slices, so they are no longer
 reconstructed as separate tasks (see [Task Splitting](task_splitting.md)).
+
+### Multiscale Directional Transforms
+
+Promotes sparsity in the domain of a directional multiscale transform. Like a wavelet transform it
+splits the image by scale, and it splits every scale further by orientation, so elongated, oriented
+structure (vessels, curved edges, organ boundaries) needs fewer coefficients than in a separable
+wavelet basis. Any transform of the
+[AbstractMultiscaleTransforms](https://github.com/hakkelt/AbstractMultiscaleTransforms.jl)
+interface works; Ristretto depends only on the interface, so load the package that provides the
+transform:
+
+| Package | Transforms | Dimensions |
+|---|---|---|
+| [Contourlets.jl](https://github.com/hakkelt/Contourlets.jl) | `NSCT`, `CT`, `TICT`, `STICT` | 2 |
+| [Surfacelets.jl](https://github.com/hakkelt/Surfacelets.jl) | `NSSurfacelet`, `Surfacelet` | 3 |
+| [Shearlets.jl](https://github.com/hakkelt/Shearlets.jl) | `BandlimitedShearlets`, `CompactShearlets` | 2 or 3 |
+| | `NSSTShearlets` | 2 |
+
+```@docs
+L1MSTransform
+```
+
+```julia
+using Contourlets: NSCT
+reg = L1MSTransform(1e-3, NSCT(scales = 3))       # dims = 2: slice by slice
+
+using Surfacelets: NSSurfacelet
+reg = L1MSTransform(1e-3, NSSurfacelet(scales = 3))   # dims = 3
+```
+
+`dims` is filled in from the transform when it takes one number of dimensions, so a contourlet term
+on a 3D acquisition acts slice by slice; a shearlet system follows the acquisition, as
+`L1Wavelet` does. A transform from another package declares its number of dimensions with
+[`Ristretto.transform_ndims`](@ref).
+
+**When to use:**
+- Anatomy with long, thin or curved structure that a wavelet basis represents poorly
+- With a nonsubsampled transform (`NSCT`, `NSSurfacelet`, the shearlet systems), for a
+  shift-invariant penalty without the blocking a decimated transform can leave
+
+**Cost:** the nonsubsampled transforms are redundant, one image-sized subband per direction and
+scale, so an iteration costs several times as much as with `L1Wavelet` and needs that much more
+memory. The decimated `CT` and `Surfacelet` have about 1.3 and 4 coefficients per voxel.
 
 ### Total Variation
 
@@ -636,7 +680,7 @@ The ranges below are the λ whose error was within 5 % of the best on each of th
 joined: a Shepp-Logan phantom simulated off-grid (128², 8 coils, 4× variable density, 30 dB),
 tutorial 9's real 0.3 T brain slice (3× variable density), tutorial 7's torso cine (its fixed ky
 lines, and a variant with the lines shifted from frame to frame), a 64³ phantom for
-`L1Wavelet` and `TotalVariation`, and the sweeps on real OCMR
+`L1Wavelet`, `TotalVariation` and `NSSurfacelet`, and the sweeps on real OCMR
 cine data printed in tutorial 10. The start value is near the middle of the cases' optima. Data
 simulated on the reconstruction grid with little noise, as in tutorial 5, want λ at the bottom of
 the range or below it. They
@@ -648,6 +692,10 @@ blurry → decrease it; move in factors of 2–3.
 | `L2Image` | `1e-1` | `1e-2` … `3e-1` | on the phantom anything below `3e-2` is equally good; on the brain slice and OCMR the optimum is `8e-2` … `2e-1` |
 | `L1Image` | `3e-3` | `1e-3` … `1e-2` | only for images sparse in themselves; on the brain slice it hardly changes the error |
 | `L1Wavelet` | `5e-3` | `2e-3` … `3e-2` | |
+| `L1MSTransform`, `NSCT` | `1e-3` | `3e-5` … `1e-2` | optimum `1e-4` on the phantom and `5e-3` on the brain slice, a fifth to a third of the `L1Wavelet` optimum on the same data (`7e-4`, `1.5e-2`) |
+| `L1MSTransform`, `CT` | `1e-3` | `1.5e-5` … `2e-2` | optimum `1.5e-4` on the phantom, where the error is flat over two decades, and `1e-2` on the brain slice |
+| `L1MSTransform`, `BandlimitedShearlets` (2D) | `7e-4` | `2e-5` … `1e-2` | optimum `1.5e-4` on the phantom and `3e-3` on the brain slice, a fifth of the `L1Wavelet` optimum; the 3D system was not measured |
+| `L1MSTransform`, `NSSurfacelet` | `5e-5` | `2e-5` … `3e-4` | measured only on the 64³ phantom, where the `L1Wavelet` optimum is `1.5e-3` |
 | `TotalVariation`, `AnisotropicTotalVariation` | `7e-3` | `1.5e-3` … `1.5e-2` | |
 | `SecondOrderTotalVariation` | `5e-3` | `1e-3` … `1.5e-2` | |
 | `TotalGeneralizedVariation` | `5e-3` | `1e-3` … `1.5e-2` | `ratio` left at `2.0` |
@@ -673,6 +721,7 @@ blurry → decrease it; move in factors of 2–3.
 |---|---|---|
 | Static 2D/3D anatomy | [`L1Wavelet`](@ref) | + [`TotalVariation`](@ref) |
 | Piecewise-constant anatomy, strong edges | [`TotalVariation`](@ref) | + [`L1Wavelet`](@ref) |
+| Elongated or curved structure (vessels, boundaries) | [`L1MSTransform`](@ref) | + [`TotalVariation`](@ref) |
 | Edges *and* smooth intensity variation (staircasing is a problem) | [`TotalGeneralizedVariation`](@ref) | infimal convolution: [`TotalVariation`](@ref) + [`SecondOrderTotalVariation`](@ref) as components |
 | Smooth penalty wanted (gradient-based solver, model-based recon) | [`EdgePreservingRoughness`](@ref) | + [`L1Wavelet`](@ref) |
 | ℓ₁ amplitude bias is a problem | [`L0Image`](@ref) / [`L0Wavelet`](@ref) | warm-started from an ℓ₁ solution |
@@ -707,6 +756,7 @@ Ristretto.materialize_all
 Ristretto.default_spatial_dims
 Ristretto.resolve_spatial_dims
 Ristretto.check_spatial_dims
+Ristretto.transform_ndims
 ```
 
 ## References

@@ -21,6 +21,7 @@ include("../deps/NFFT/src/NFFT.jl")
 include("../deps/NFFT/lib/NFFTTools/src/NFFTTools.jl")
 include("../deps/AbstractOperators/NFFTOperators/src/NFFTOperators.jl")
 include("../deps/AbstractOperators/WaveletOperators/src/WaveletOperators.jl")
+include("../deps/AbstractOperators/MultiscaleTransformOperators/src/MultiscaleTransformOperators.jl")
 include("../deps/ProximalOperators/src/ProximalOperators.jl")
 include("../deps/ProximalAlgorithms/src/ProximalAlgorithms.jl")
 include("../deps/StructuredOptimization/src/StructuredOptimization.jl")
@@ -34,6 +35,8 @@ using .NFFTOperators: NFFTOp
 import NestedThreading
 using NestedThreading: @budgeted_threads, capacity, with_threads_disabled, with_threads_enabled, with_thread_default
 using .WaveletOperators: WaveletOp, WT, wavelet
+using .MultiscaleTransformOperators: MSTransformOp
+using AbstractMultiscaleTransforms: AbstractMultiscaleTransform
 using .FFTWOperators: FFTWOperators, DFT, fftshift_op, ifftshift_op
 using RecursiveArrayTools: ArrayPartition
 using FFTL: fft, ifft, bfft!, rfft, plan_rfft, plan_irfft, fftshift, ifftshift
@@ -64,7 +67,7 @@ const LBFGS = ProximalAlgorithms.LimitedMemoryBFGS
 # See NAMING.md for the rules governing this split.
 
 # Regularization terms
-export L2Image, L1Image, L1Wavelet, TotalVariation, L1TemporalFourier, LowRank
+export L2Image, L1Image, L1Wavelet, L1MSTransform, TotalVariation, L1TemporalFourier, LowRank
 export AnisotropicTotalVariation
 export TemporalTotalVariation, JointSparsity, LocallyLowRank, ReferencePrior, NonNegative, BoxConstraint
 export SecondOrderTotalVariation, MultiScaleLowRank, StructuredLowRank
@@ -136,7 +139,7 @@ public is_partitioned, parts, nparts, ragged_dim, to_array_partition
 public DensityCompensation, CoilCompression, SensitivityEstimation, GradientDelay
 public get_operator, materialize, materialize_with_auxiliaries, materialize_all
 public get_affected_dims, scale_regularization, bind_dimensions, calculate
-public default_spatial_dims, resolve_spatial_dims, check_spatial_dims
+public default_spatial_dims, resolve_spatial_dims, check_spatial_dims, transform_ndims
 public lower, check_applicable
 public spirit_kernel
 public get_encoding_operator, get_fourier_operator, get_sensitivity_map_operator, get_subsampling_operator
@@ -175,6 +178,7 @@ include("encoding/encoding_operators.jl")
 include("regularization/regularization.jl")
 include("regularization/image_domain_reg.jl")
 include("regularization/wavelet_reg.jl")
+include("regularization/ms_transform_reg.jl")
 include("regularization/total_variation_reg.jl")
 include("regularization/temporal_fourier_reg.jl")
 include("regularization/temporal_total_variation_reg.jl")

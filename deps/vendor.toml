@@ -501,6 +501,16 @@ branch = "feat/fftl-transforms"
 parent = "feat/nfft-1.0"
 pr = "hakkelt/AbstractOperators.jl#64"
 
+# MultiscaleTransformOperators: `MSTransformOp` turns any transform of the
+# AbstractMultiscaleTransforms interface (Contourlets.jl, Surfacelets.jl, Shearlets.jl) into a
+# linear operator. Its test environment loads Contourlets, which needs FastBroadcast 1 and
+# NestedThreading 0.2 together (both arrive with `feat/nfft-1.0`), and it lists the subpackage in
+# the README next to `feat/fftl-transforms`' edit there, so it is stacked on that branch.
+[[AbstractOperators.stack]]
+branch = "feat/multiscale-transform-operators"
+parent = "feat/fftl-transforms"
+pr = "hakkelt/AbstractOperators.jl#69"
+
 [ProximalOperators]
 fork = "https://github.com/hakkelt/ProximalOperators.jl.git"
 upstream = "https://github.com/JuliaFirstOrder/ProximalOperators.jl.git"

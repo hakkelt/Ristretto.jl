@@ -11,7 +11,7 @@
 # **Contents**
 # 1. The common test problem
 # 2. Image-domain terms — `L2Image`, `L1Image`
-# 3. Transform sparsity — `L1Wavelet`
+# 3. Transform sparsity — `L1Wavelet`, `L1MSTransform`
 # 4. Total variation — `TotalVariation`, anisotropic, second order, TGV, Huber
 # 5. Non-convex sparsity — `L0Image`, `L0Wavelet`
 # 6. Plug-and-play priors
@@ -24,6 +24,7 @@ using .NotebookUtils
 
 using Ristretto
 using Ristretto: get_operator
+using Contourlets: NSCT
 using GeometricMedicalPhantoms: create_shepp_logan_phantom, MRISheppLoganIntensities,
     create_tubes_phantom, TubesIntensities
 using MIRTjim: jim
@@ -264,6 +265,59 @@ jim(x3d_wav[:, :, 9:4:29]; title = "L1Wavelet, four slices", nrow = 1, size = (1
 # >
 # > The same applies to every other spatial regularizer in this tutorial (`TotalVariation`,
 # > `AnisotropicTotalVariation`, and the rest).
+
+# ### `L1MSTransform`: directional transforms
+#
+# **Problem:** $\min_x \tfrac12\|\mathcal{A}x - y\|_2^2 + \lambda\|\mathcal{T}x\|_1$
+#
+# **Description:** The same ℓ₁ penalty in the domain of a directional multiscale transform. Like a
+# wavelet transform it splits the image by scale, and it splits every scale further by orientation,
+# so a curved edge is represented by a few coefficients along it rather than by many small ones
+# across scales. Ristretto depends only on the
+# [AbstractMultiscaleTransforms](https://github.com/hakkelt/AbstractMultiscaleTransforms.jl)
+# interface; the transform comes from the package that defines it. Here it is the nonsubsampled
+# contourlet transform `NSCT` of Contourlets.jl; the shearlet systems of Shearlets.jl and the 3D
+# surfacelet transforms of Surfacelets.jl are passed the same way. The nonsubsampled transforms are
+# redundant, one image-sized subband per direction and scale, so an iteration costs several times
+# as much as with `L1Wavelet`.
+#
+# The coefficients of a redundant transform are smaller than an orthogonal wavelet's, so the λ
+# that suits it is smaller too: on this phantom the best `NSCT` λ is about `1e-4`, against
+# `2e-3` for the wavelet above. The
+# [Regularization reference](https://hakkelt.github.io/Ristretto.jl/dev/high-level/regularization/#Starting-Values-for-λ)
+# lists a starting λ for each transform.
+#
+# **References:**
+#
+# - M. N. Do and M. Vetterli, "The contourlet transform: an efficient directional multiresolution
+#   image representation," *IEEE Transactions on Image Processing*, vol. 14, no. 12,
+#   pp. 2091–2106, 2005, doi: [10.1109/TIP.2005.859376](https://doi.org/10.1109/TIP.2005.859376)
+#   — the contourlet transform.
+# - A. L. da Cunha, J. Zhou, and M. N. Do, "The nonsubsampled contourlet transform: theory, design,
+#   and applications," *IEEE Transactions on Image Processing*, vol. 15, no. 10, pp. 3089–3101,
+#   2006, doi: [10.1109/TIP.2006.877507](https://doi.org/10.1109/TIP.2006.877507) — its
+#   shift-invariant, nonsubsampled form used here.
+# - X. Qu, W. Zhang, D. Guo, C. Cai, S. Cai, and Z. Chen, "Iterative thresholding compressed
+#   sensing MRI based on contourlet transform," *Inverse Problems in Science and Engineering*,
+#   vol. 18, no. 6, pp. 737–758, 2010,
+#   doi: [10.1080/17415977.2010.492509](https://doi.org/10.1080/17415977.2010.492509) — contourlet
+#   sparsity in compressed-sensing MRI.
+#
+# **Availability in other toolboxes:**
+#
+# - BART — none; its sparsifying transforms are wavelets, finite differences and the like.
+# - SigPy — none; `sigpy.linop` has no directional transform.
+# - MRIReco.jl — no directional transform of its own; any operator can be passed as `regTrafo`, as
+#   for the wavelet above.
+
+x_nsct = show_recon(IterativeReconstruction(L1MSTransform(1.0f-4, NSCT(scales = 3)); maxit = 60), "L1MSTransform NSCT λ=1e-4")
+side_by_side(
+    x_wav, x_nsct;
+    titles = (
+        "L1Wavelet\nNRMSE $(round(nrmse1(x_wav), digits = 3))",
+        "L1MSTransform, NSCT\nNRMSE $(round(nrmse1(x_nsct), digits = 3))",
+    ),
+)
 
 # ## 4. Total variation
 #
