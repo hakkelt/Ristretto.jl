@@ -737,7 +737,7 @@ pr = "hakkelt/ProximalAlgorithms.jl#21"
 [[ProximalAlgorithms.stack]]
 branch = "fix/state-value-eltype"
 parent = "fix/pogm-gradient-restart"
-pr = ""
+pr = "hakkelt/ProximalAlgorithms.jl#24"
 
 # Backtracking tests a step that fails on values once more on gradients (convex `f`), so a value
 # that is rounding noise near the solution no longer shrinks γ without bound. `master` owns the
