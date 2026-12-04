@@ -218,4 +218,20 @@ end
         @test length(collect(idx2)) == length(idx2)
     end
 
+    # A least-squares term with a displacement keeps the problem's precision: its value is Float32
+    # for Float32 data, as the state of every forward-backward solver requires.
+    @testset "Float32 least squares with a displacement" begin
+        Random.seed!(19)
+        x = Variable(ComplexF32, 4, 4)
+        b = randn(ComplexF32, 4, 4)
+        vars = SO.extract_variables(ls(x - b))
+        asm = ProximalAlgorithms.SimpleTerm(:f => (SO.is_smooth,))
+        f = SO.prepare(ls(x - b), asm, vars)[1].second
+        @test f(randn(ComplexF32, 4, 4)) isa Float32
+
+        @minimize ls(x - b) + 1.0f-2 * norm(x, 1) with ProximalAlgorithms.FastForwardBackward(; Lf = 1.0f0, maxit = 5)
+        @test ~x isa Matrix{ComplexF32}
+        @test norm(~x - b) < norm(b)
+    end
+
 end
