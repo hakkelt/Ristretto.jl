@@ -786,3 +786,38 @@ end
     # And the penalty reaches the image: λ changes the result.
     @test norm(rec(data, 1.0) - x1) / norm(x1) > 1.0e-2
 end
+
+@testitem "ADMM's stopping rule does not depend on the scale of the data" tags = [:minimizer, :reconstruction, :admm] begin
+    using LinearAlgebra
+
+    # With `NoScaling`, multiplying the data and λ by `c` multiplies the solution by `c`, so the
+    # stopping rule must stop both solves at the same iterate. A k-space unknown is the sensitive
+    # case: the first x-update leaves the zero-filled k-space unchanged, and a rule that compares
+    # residuals against a tolerance in data units then stops there once the data are large.
+    n = 32
+    img = zeros(ComplexF32, n, n)
+    img[10:22, 10:22] .= 1
+    img[14:18, 6:26] .= 0.5f0
+    mask = falses(n)
+    mask[1:2:end] .= true
+    mask[(n ÷ 2 - 3):(n ÷ 2 + 4)] .= true
+    with_maps = AcquisitionInfo(; is3D = false, image_size = (n, n), subsampling = (:, mask), sensitivity_maps = coil_sensitivities((n, n), 4))
+    coil_data = simulate_acquisition(img, with_maps; inverse_crime_check = false).kspace_data
+    acq(c) = AcquisitionInfo(coil_data .* c; is3D = false, image_size = (n, n), subsampling = (:, mask))
+    rec(c) = unname(
+        reconstruct(
+            acq(c),
+            IterativeReconstruction(
+                StructuredLowRank(0.01f0 * c; window = (5, 5));
+                signal_model = KSpaceToImage(RootSumSquares()), algorithm = ADMM(), maxit = 40
+            );
+            scaling = NoScaling()
+        )
+    )
+    x1 = rec(1.0f0)
+    x_zf = sqrt.(dropdims(sum(abs2, unname(reconstruct(acq(1.0f0))); dims = 3); dims = 3))
+    @test norm(x1 - x_zf) / norm(x_zf) > 0.05
+    for c in (1.0f-3, 1.0f3)
+        @test norm(rec(c) ./ c - x1) / norm(x1) < 1.0e-2
+    end
+end
