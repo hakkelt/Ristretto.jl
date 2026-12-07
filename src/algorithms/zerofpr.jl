@@ -83,23 +83,26 @@ function Base.iterate(iter::ZeroFPRIteration{R}) where {R}
     x = copy(iter.x0)
     Ax = iter.A * x
     f_Ax, grad_f_Ax = value_and_gradient(iter.f, Ax)
-    gamma =
+    # `f` and `g` may evaluate in a wider type than the iterate (a Float64 weight on Float32 data); the state holds
+    # their values, like the stepsize, in the iterate's real type.
+    gamma = R(
         iter.gamma === nothing ?
         iter.alpha / lower_bound_smoothness_constant(iter.f, iter.A, x, grad_f_Ax) :
         iter.gamma
+    )
     At_grad_f_Ax = iter.A' * grad_f_Ax
     y = x - gamma .* At_grad_f_Ax
     xbar, g_xbar = prox(iter.g, y, gamma)
     state = ZeroFPRState(
         x = x,
         Ax = Ax,
-        f_Ax = f_Ax,
+        f_Ax = R(f_Ax),
         grad_f_Ax = grad_f_Ax,
         At_grad_f_Ax = At_grad_f_Ax,
         gamma = gamma,
         y = y,
         xbar = xbar,
-        g_xbar = g_xbar,
+        g_xbar = R(g_xbar),
         res = x - xbar,
         H = initialize(iter.directions, x),
     )

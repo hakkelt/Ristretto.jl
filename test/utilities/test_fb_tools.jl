@@ -108,3 +108,17 @@ end
     @test minimum(gammas) >= R(0.25) / Lf
     @test norm(z - x) <= R(1e-3) * norm(x)
 end
+
+@testset "Backtracking with values in a wider type than the iterate" begin
+    # A Float64 least-squares term on Float32 data: the values come back in Float32, and a step
+    # that is exact for the quadratic is accepted as it is.
+    Random.seed!(2)
+    A = randn(16, 8)
+    b = randn(16)
+    f = ExpandedLeastSquares(A' * A, A' * b, dot(b, b) / 2)
+    x = randn(Float32, 8)
+    gamma = Float32(0.9 / opnorm(A)^2)
+    result = ProximalAlgorithms.backtrack_stepsize!(gamma, f, I, Zero(), x)
+    @test result isa NTuple{4, Float32}
+    @test result[1] == gamma
+end
