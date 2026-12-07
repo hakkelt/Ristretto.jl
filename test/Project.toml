@@ -36,7 +36,7 @@ TestItems = "1c621080-faea-4a02-84b6-bbd5e436b8fe"
 [compat]
 Aqua = "0.8"
 CodeComplexity = "0.2"
-Contourlets = "0.2"
+Contourlets = "0.2.1"
 DICOM = "0.11"
 Dates = "1"
 ExplicitImports = "1.15"
@@ -60,9 +60,3 @@ Statistics = "1"
 Surfacelets = "0.1"
 Test = "1"
 julia = "1"
-
-# Contourlets 0.2.0 caps KernelAbstractions at 0.9, which NFFT's FFTL dependency rules out next to
-# a GPU backend, and its CT workspace rejects a slice of an image stack; the branch has both fixes
-# (hakkelt/Contourlets.jl#13, #14).
-[sources]
-Contourlets = {url = "https://github.com/hakkelt/Contourlets.jl", rev = "fix/scratch-arena-views"}
