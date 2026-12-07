@@ -318,15 +318,14 @@ time-to-accuracy) and the hardware. Generated from the committed snapshot, so re
 half-FOV declaration next to it.
 
 ### 27. Surfacelet and shearlet sparsifiers
-**Status:** todo. **Tier:** Deferred.
+**Status:** done. **Tier:** Deferred.
 
-1. Finish the surfacelet transform in Contourlets.jl (`src/transforms/surfacelet3d.jl`, with its
-   GPU extension).
-2. Implement shearlets there as well.
-3. Integrate them, together with the contourlets, as sparsifying transforms through the
-   AbstractMultiscaleTransforms interface: a generic operator in the AbstractOperators fork and a
-   regularizer in `src/regularization/` with tests and a section in
-   `docs/src/high-level/regularization.md`.
+Contourlets.jl, Surfacelets.jl and Shearlets.jl implement the AbstractMultiscaleTransforms
+interface. `L1MSTransform(λ, transform; dims)` (`src/regularization/ms_transform_reg.jl`) takes
+any of their transforms through `MSTransformOp` from the AbstractOperators fork's
+`MultiscaleTransformOperators`; Ristretto depends on the interface only, and package extensions
+give `transform_ndims` for the transforms with a fixed number of dimensions. Not done: `λ` start
+values (the λ table has no measured row) and a section in tutorial 5.
 
 ## Performance (fork branches)
 
