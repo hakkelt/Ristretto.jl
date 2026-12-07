@@ -5,8 +5,8 @@
 # modwt_step kernel — each thread computes one output element
 # ============================================================================
 
-import Wavelets.Transforms: modwt_step
-import Wavelets.Transforms: imodwt_step
+import ..Wavelets.Transforms: modwt_step
+import ..Wavelets.Transforms: imodwt_step
 
 # One launch computes both scaling and detail coefficients for a single MODWT level.
 @kernel function _modwt_step_kernel!(

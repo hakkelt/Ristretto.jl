@@ -66,8 +66,8 @@ Contourlets 90 ms, RecursiveArrayTools 73 ms. Target: 0.5–1 s.
 - Distributed arrives through ProgressMeter; Ristretto's own `[deps]` entry is unused by `src/`.
   Replace ProgressMeter (ProgressLogging.jl, ProgressBars.jl, or a minimal in-house printer).
 - `src/Ristretto.jl` includes the vendored DSPOperators, which no Ristretto code uses.
-- DSP is otherwise needed only by Wavelets: vendor Wavelets and inline the few DSP functions it
-  uses.
+- Wavelets is vendored (`deps/Wavelets`) without its DSP dependency. DSP itself stays: the vendored
+  StructuredOptimization binds DSPOperators' functions.
 - SparseArrays arrives through IterativeSolvers, StatsBase and Polynomials.
 - LoopVectorization stays (a deep dependency of many packages).
 - Features are switched off through Preferences.jl opt-outs, not package extensions: an extension

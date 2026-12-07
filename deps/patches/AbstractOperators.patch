@@ -117,7 +117,8 @@ index 0ea8cc2..e571199 100644
  
 -using AbstractOperators
 +using ..AbstractOperators
- using Wavelets
+-using Wavelets
++using ..Wavelets
  import LinearAlgebra: mul!, opnorm
  import Base: size
 -import AbstractOperators:
