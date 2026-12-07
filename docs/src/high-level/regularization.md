@@ -136,6 +136,13 @@ on a 3D acquisition acts slice by slice; a shearlet system follows the acquisiti
 - With a nonsubsampled transform (`NSCT`, `NSSurfacelet`, the shearlet systems), for a
   shift-invariant penalty without the blocking a decimated transform can leave
 
+**Which transform:** `NSCT`, the shearlet systems or `NSSurfacelet`. The contourlet transforms
+are not tight frames, so the solver uses their synthesis in place of the adjoint and does not solve
+exactly `λ‖𝒯x‖₁`. On a small denoising test this cost `NSCT` almost nothing (NRMSE 0.117 against
+0.115 with the true adjoint) and `CT` most of its benefit (0.140 against 0.117, from 0.153 noisy).
+`TICT` and `STICT` were not part of that test; their synthesis differs from their adjoint about as
+much as `NSCT`'s does, and `TICT` has more coefficients per pixel than `NSCT`.
+
 **Cost:** the nonsubsampled transforms are redundant, one image-sized subband per direction and
 scale, so an iteration costs several times as much as with `L1Wavelet` and needs that much more
 memory. The decimated `CT` and `Surfacelet` have about 1.3 and 4 coefficients per voxel.
@@ -693,7 +700,7 @@ blurry → decrease it; move in factors of 2–3.
 | `L1Image` | `3e-3` | `1e-3` … `1e-2` | only for images sparse in themselves; on the brain slice it hardly changes the error |
 | `L1Wavelet` | `5e-3` | `2e-3` … `3e-2` | |
 | `L1MSTransform`, `NSCT` | `1e-3` | `3e-5` … `1e-2` | optimum `1e-4` on the phantom and `5e-3` on the brain slice, a fifth to a third of the `L1Wavelet` optimum on the same data (`7e-4`, `1.5e-2`) |
-| `L1MSTransform`, `CT` | `1e-3` | `1.5e-5` … `2e-2` | optimum `1.5e-4` on the phantom, where the error is flat over two decades, and `1e-2` on the brain slice |
+| `L1MSTransform`, `CT` | `1e-3` | `1.5e-5` … `2e-2` | optimum `1.5e-4` on the phantom, where the error is flat over two decades, and `1e-2` on the brain slice; `CT` is not recommended (see [Multiscale Directional Transforms](#Multiscale-Directional-Transforms)) |
 | `L1MSTransform`, `BandlimitedShearlets` (2D) | `7e-4` | `2e-5` … `1e-2` | optimum `1.5e-4` on the phantom and `3e-3` on the brain slice, a fifth of the `L1Wavelet` optimum; the 3D system was not measured |
 | `L1MSTransform`, `NSSurfacelet` | `5e-5` | `2e-5` … `3e-4` | measured only on the 64³ phantom, where the `L1Wavelet` optimum is `1.5e-3` |
 | `TotalVariation`, `AnisotropicTotalVariation` | `7e-3` | `1.5e-3` … `1.5e-2` | |

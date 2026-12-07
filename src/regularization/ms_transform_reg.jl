@@ -21,7 +21,10 @@ coefficients than a separable wavelet transform.
 !!! note
     `𝒯'` is the synthesis, which inverts the analysis but is its adjoint only for a tight frame.
     The nonsubsampled surfacelet transform and the band-limited shearlets are Parseval frames; the
-    contourlet transforms with their default biorthogonal filters are not. `λ` is a scalar.
+    contourlet transforms are not, and Contourlets.jl offers no filters that make them one. With a
+    contourlet transform the solver therefore uses the synthesis where the adjoint belongs, and its
+    fixed point is not exactly the minimizer of `λ‖𝒯x‖₁`. The difference is small for `NSCT` and
+    large for `CT`: prefer `NSCT` or a tight frame. `λ` is a scalar.
 
 # Arguments
 - `λ`: a non-negative scalar.
