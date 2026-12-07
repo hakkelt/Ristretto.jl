@@ -2,15 +2,15 @@ module MultiscaleTransformOperators
 
 export MSTransformOp
 
-using AbstractOperators
+using ..AbstractOperators
 using AbstractMultiscaleTransforms: AbstractMultiscaleTransform, SubbandVector, SubbandLayout,
     analyze!, synthesize!, make_workspace, similar_coefficients
 import LinearAlgebra: mul!
 import Base: size
-import AbstractOperators:
+import ..AbstractOperators:
     domain_type, codomain_type, domain_array_type, codomain_array_type,
     fun_name, is_thread_safe, _normalize_array_type
-import OperatorCore: is_invertible
+import ..OperatorCore: is_invertible
 
 """
     MSTransformOp(t::AbstractMultiscaleTransform, T::Type, dim_in::Dims; array_type = Array{T}, threaded = nothing)
