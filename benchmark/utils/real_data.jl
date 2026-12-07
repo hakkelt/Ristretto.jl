@@ -70,6 +70,9 @@ const REAL_SOURCES = Dict(
 
 # Bumped whenever the preparation below changes, so stale cached cases are not reused.
 const REAL_CACHE_VERSION = 1
+# Cases whose preparation changed on its own: their version replaces REAL_CACHE_VERSION in the cache
+# key, so the other cases keep their cached arrays.
+const REAL_CASE_VERSION = Dict("real_3d_multichannel_cartesian" => 2)
 
 function _mritestdata()
     return Base.require(Base.PkgId(Base.UUID("b3f1a2c4-5d6e-4a7b-9c8d-0e1f2a3b4c5d"), "MRITestData"))
@@ -139,7 +142,7 @@ function load_real_case(real_id::AbstractString, analogue::AbstractString)
             push!(errors, "$(s.source):$(s.id) is gated and neither cached nor registered")
             continue
         end
-        path = joinpath(work_dir(), string(real_id, "__", replace(s.source * "_" * s.id, r"[^A-Za-z0-9_.-]" => "_"), "__v", REAL_CACHE_VERSION, ".jls"))
+        path = joinpath(work_dir(), string(real_id, "__", replace(s.source * "_" * s.id, r"[^A-Za-z0-9_.-]" => "_"), "__v", get(REAL_CASE_VERSION, real_id, REAL_CACHE_VERSION), ".jls"))
         if isfile(path)
             c = deserialize(path)
             c isa BenchCase && return c
@@ -191,7 +194,11 @@ function _prepare_real(real_id, analogue, s::RealSource)
         mask = line_mask(nx, intersect(lines, findall(sampled)), ny)
         return _real_cartesian(real_id, analogue, :multislice, ref, maps, k4, mask, label, seed)
     elseif real_id == "real_3d_multichannel_cartesian"
-        k = _assemble_cartesian_3d_centre(raw, (128, 128, 128))                  # (kx, ky, kz, coil)
+        # Every partition first: the kz encodes come back only from the whole stack of slices.
+        nslab = maximum(Int(_idx(p).slice) for p in raw.profiles) + 1
+        k = _partitions_to_kz(_assemble_cartesian_3d_centre(raw, (128, 128, nslab)))
+        zc = nslab ÷ 2 + 1
+        k = k[:, :, (zc - 64):(zc + 63), :]                                       # (kx, ky, kz, coil)
         nx, ny, nz, nc = size(k)
         maps = _espirit_3d(k)
         ref = _sense_combine(centred_ifft(k, (1, 2, 3)), maps)
@@ -328,6 +335,20 @@ function _assemble_cartesian_3d_centre(raw, target::NTuple{3, Int})
         end
     end
     return k
+end
+
+"""
+    _partitions_to_kz(k)
+
+`(kx, ky, kz, coil)` k-space from `(kx, ky, z, coil)` partitions stored already inverse-Fourier
+transformed along kz by an uncentered transform, one image slice per `idx.slice` with adjacent slices
+of opposite sign, as in the MRIDATA Stanford 3D FSE knees. Undoes the sign and transforms back along
+z, which puts the k-space center in the middle of the third axis.
+"""
+function _partitions_to_kz(k::AbstractArray{<:Complex, 4})
+    Base.require_one_based_indexing(k)
+    sign = reshape([isodd(z) ? -1 : 1 for z in 0:(size(k, 3) - 1)], 1, 1, :, 1)
+    return centred_fft(k .* sign, (3,))
 end
 
 # (kx, ky, coil, time) of the middle slice, frames in `idx.phase`.
