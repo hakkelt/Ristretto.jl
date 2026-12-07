@@ -92,15 +92,15 @@ end
 x_dyn_direct = reconstruct(data_dyn)
 report(&quot;direct&quot;, x_dyn_direct)</code></pre><pre><code class="nohighlight hljs">direct                     global: 0.2294, lv_blood: 0.0919, rv_blood: 0.0778, heart: 0.2003, lung: 0.7583, bones: 0.2569
 </code></pre><h2 id="2.-Temporal-regularizers"><a class="docs-heading-anchor" href="#2.-Temporal-regularizers">2. Temporal regularizers</a><a id="2.-Temporal-regularizers-1"></a><a class="docs-heading-anchor-permalink" href="#2.-Temporal-regularizers" title="Permalink"></a></h2><h3 id="L1TemporalFourier"><a class="docs-heading-anchor" href="#L1TemporalFourier"><code>L1TemporalFourier</code></a><a id="L1TemporalFourier-1"></a><a class="docs-heading-anchor-permalink" href="#L1TemporalFourier" title="Permalink"></a></h3><p>Sparsity along the temporal frequency axis — the k-t SPARSE transform. Ideal when the dynamics are periodic or smooth (cine, cardiac), which is exactly what a one-beat cine is.</p><h3 id="TemporalTotalVariation"><a class="docs-heading-anchor" href="#TemporalTotalVariation"><code>TemporalTotalVariation</code></a><a id="TemporalTotalVariation-1"></a><a class="docs-heading-anchor-permalink" href="#TemporalTotalVariation" title="Permalink"></a></h3><p>Penalizes frame-to-frame differences instead. Right for irregular dynamics: free-breathing, real-time, first-pass perfusion. It is the temporal counterpart of spatial TV and, like it, falls back to ADMM.</p><pre><code class="language-julia hljs">x_tf = reconstruct(
-    data_dyn, IterativeReconstruction(L1TemporalFourier(2.0f-2; time_dim = :time); maxit = 60)
+    data_dyn, IterativeReconstruction(L1TemporalFourier(1.2f0; time_dim = :time); maxit = 60)
 )
 x_ttv = reconstruct(
-    data_dyn, IterativeReconstruction(TemporalTotalVariation(2.0f-2; time_dim = :time); maxit = 60)
+    data_dyn, IterativeReconstruction(TemporalTotalVariation(1.2f0; time_dim = :time); maxit = 60)
 )
 x_spatiotemporal = reconstruct(
     data_dyn,
     IterativeReconstruction(
-        TotalVariation(1.0f-3), TemporalTotalVariation(2.0f-2; time_dim = :time);
+        TotalVariation(0.06f0), TemporalTotalVariation(1.2f0; time_dim = :time);
         algorithm = ADMM(), maxit = 60
     )
 )
@@ -109,9 +109,9 @@ report(&quot;direct&quot;, x_dyn_direct)
 report(&quot;L1TemporalFourier&quot;, x_tf)
 report(&quot;TemporalTotalVariation&quot;, x_ttv)
 report(&quot;spatial TV + temporal TV&quot;, x_spatiotemporal)</code></pre><pre><code class="nohighlight hljs">direct                     global: 0.2294, lv_blood: 0.0919, rv_blood: 0.0778, heart: 0.2003, lung: 0.7583, bones: 0.2569
-L1TemporalFourier          global: 0.1744, lv_blood: 0.0957, rv_blood: 0.0828, heart: 0.2244, lung: 0.7226, bones: 0.2087
-TemporalTotalVariation     global: 0.0886, lv_blood: 0.0437, rv_blood: 0.0343, heart: 0.0813, lung: 0.3182, bones: 0.1104
-spatial TV + temporal TV   global: 0.0319, lv_blood: 0.0209, rv_blood: 0.0156, heart: 0.0533, lung: 0.0534, bones: 0.0469
+L1TemporalFourier          global: 0.168, lv_blood: 0.0929, rv_blood: 0.0804, heart: 0.2179, lung: 0.678, bones: 0.2063
+TemporalTotalVariation     global: 0.0885, lv_blood: 0.0437, rv_blood: 0.0342, heart: 0.0808, lung: 0.318, bones: 0.1103
+spatial TV + temporal TV   global: 0.0318, lv_blood: 0.0207, rv_blood: 0.0154, heart: 0.0526, lung: 0.0528, bones: 0.047
 </code></pre><p>Read the columns, not just the first one. Every method improves the global number, but the ranking inside the <em>lung</em> — low signal, and moving with the diaphragm — is different from the ranking inside the blood pools, and the lung is where each method&#39;s error is largest.</p><pre><code class="language-julia hljs">frame = 8
 side_by_side(
     unname(series)[:, :, frame], unname(x_dyn_direct)[:, :, frame],
@@ -127,7 +127,7 @@ side_by_side(
 # block sizes at once) and there is no reason their best λ would coincide. Each sweep is checked
 # for an interior optimum (neither endpoint is the winner); an edge optimum would mean the range
 # needs widening, not that the method is simply &quot;worse&quot;.
-λs = [2.0f-3, 3.5f-3, 5.0f-3, 1.0f-2, 2.0f-2, 3.5f-2, 5.0f-2, 7.0f-2, 1.0f-1]
+λs = [0.12f0, 0.2f0, 0.3f0, 0.6f0, 1.2f0, 2.0f0, 3.0f0, 4.3f0, 6.0f0]
 
 function sweep(build_reg)
     results = map(λs) do λ
@@ -151,21 +151,21 @@ end
 report(&quot;LowRank&quot;, x_lr)
 report(&quot;LocallyLowRank(8)&quot;, x_llr)
 report(&quot;MultiScaleLowRank&quot;, x_mslr)</code></pre><pre><code class="nohighlight hljs">best λ (interior optimum unless noted):
-LowRank              λ = 0.002  NRMSE 0.116  (EDGE — widen the sweep)
-LocallyLowRank(8)    λ = 0.01  NRMSE 0.1016
-MultiScaleLowRank    λ = 0.02  NRMSE 0.1034
+LowRank              λ = 0.12  NRMSE 0.116  (EDGE — widen the sweep)
+LocallyLowRank(8)    λ = 0.6  NRMSE 0.1017
+MultiScaleLowRank    λ = 1.2  NRMSE 0.1034
 LowRank                    global: 0.116, lv_blood: 0.0499, rv_blood: 0.0448, heart: 0.1069, lung: 0.4059, bones: 0.1549
-LocallyLowRank(8)          global: 0.1016, lv_blood: 0.038, rv_blood: 0.033, heart: 0.087, lung: 0.3193, bones: 0.1459
-MultiScaleLowRank          global: 0.1034, lv_blood: 0.0423, rv_blood: 0.0353, heart: 0.0923, lung: 0.3068, bones: 0.1526
+LocallyLowRank(8)          global: 0.1017, lv_blood: 0.0381, rv_blood: 0.033, heart: 0.0871, lung: 0.32, bones: 0.1459
+MultiScaleLowRank          global: 0.1034, lv_blood: 0.0423, rv_blood: 0.0353, heart: 0.0923, lung: 0.3077, bones: 0.1525
 </code></pre><p><code>MultiScaleLowRank</code> also accepts one λ per scale instead of a single shared one — coarser blocks capture more of the signal energy, so they often want a different threshold than fine blocks. Comparing a per-scale λ against the best shared one shows what the extra degree of freedom buys.</p><pre><code class="language-julia hljs">x_mslr_per_scale = reconstruct(
     data_dyn,
     IterativeReconstruction(
-        MultiScaleLowRank([3.0f-2, 5.0f-2, 8.0f-2]; block_sizes = (4, 8, 16), time_dim = :time); maxit = 60
+        MultiScaleLowRank([1.8f0, 3.0f0, 4.9f0]; block_sizes = (4, 8, 16), time_dim = :time); maxit = 60
     )
 )
 report(&quot;MultiScaleLowRank, shared λ&quot;, x_mslr)
-report(&quot;MultiScaleLowRank, per-scale λ&quot;, x_mslr_per_scale)</code></pre><pre><code class="nohighlight hljs">MultiScaleLowRank, shared λ global: 0.1034, lv_blood: 0.0423, rv_blood: 0.0353, heart: 0.0923, lung: 0.3068, bones: 0.1526
-MultiScaleLowRank, per-scale λ global: 0.1079, lv_blood: 0.0479, rv_blood: 0.0407, heart: 0.1016, lung: 0.2924, bones: 0.1627
+report(&quot;MultiScaleLowRank, per-scale λ&quot;, x_mslr_per_scale)</code></pre><pre><code class="nohighlight hljs">MultiScaleLowRank, shared λ global: 0.1034, lv_blood: 0.0423, rv_blood: 0.0353, heart: 0.0923, lung: 0.3077, bones: 0.1525
+MultiScaleLowRank, per-scale λ global: 0.1079, lv_blood: 0.0478, rv_blood: 0.0406, heart: 0.1015, lung: 0.2932, bones: 0.1626
 </code></pre><pre><code class="language-julia hljs"># `shift = :random` redraws the block grid before every proximal step, which averages out the
 # block boundaries a fixed grid can leave at large λ. It changes the objective from iteration to
 # iteration, so it should not be combined with an algorithm that compares objective values across
@@ -174,7 +174,7 @@ MultiScaleLowRank, per-scale λ global: 0.1079, lv_blood: 0.0479, rv_blood: 0.04
 x_llr_shift = reconstruct(
     data_dyn,
     IterativeReconstruction(
-        LocallyLowRank(5.0f-2; block_size = 8, time_dim = :time, shift = :random);
+        LocallyLowRank(3.0f0; block_size = 8, time_dim = :time, shift = :random);
         algorithm = FISTA(), maxit = 60
     )
 )
@@ -191,11 +191,11 @@ plot(
     yscale = :log10, xlabel = &quot;index&quot;, ylabel = &quot;singular value&quot;, size = (650, 350)
 )
 plot!(svdvals(casorati(x_dyn_direct))[1:12]; label = &quot;direct&quot;, lw = 2, marker = :circle)
-plot!(svdvals(casorati(x_lr))[1:12]; label = &quot;LowRank&quot;, lw = 2, marker = :circle)</code></pre><p><img src="../07_dynamic_and_decomposition-img7.png" alt/></p><h2 id="4.-Image-decomposition-—-low-rank-sparse"><a class="docs-heading-anchor" href="#4.-Image-decomposition-—-low-rank-sparse">4. Image decomposition — low-rank + sparse</a><a id="4.-Image-decomposition-—-low-rank-sparse-1"></a><a class="docs-heading-anchor-permalink" href="#4.-Image-decomposition-—-low-rank-sparse" title="Permalink"></a></h2><p><code>Component(name, regularizers...)</code> declares one additive part of the image. The data term sees the <em>sum</em> of the components, so its cost is that of a single-image reconstruction; each part gets its own prior. The classic model (Otazo, Candès &amp; Sodickson 2015) is a low-rank background plus a temporally sparse foreground, and a cardiac cine is what it was designed for: the static chest is the background, the beating heart is the foreground.</p><p>The sparse part is penalized with <code>L1Image</code>, as in RPCA and in Otazo&#39;s L+S, rather than with a temporal-difference term — and that choice is what makes the split work at all. A <em>static</em> background costs <code>TemporalTotalVariation</code> nothing, so with that as the sparse term the &quot;sparse&quot; component absorbs the whole image at every λ and the low-rank one is left holding a few percent of the energy. An ℓ₁ penalty on the pixels themselves is expensive for a static background, so the background goes where it belongs.</p><p>The two λ then control the split directly. At <code>(8e-2, 2e-3)</code> the low-rank part carries about 98 % of the image energy and the sparse part is non-zero on roughly a seventh of the voxels — most of the energy in <code>L</code>, and an <code>S</code> that is neither empty nor a second copy of the image.</p><pre><code class="language-julia hljs">img_ls = reconstruct(
+plot!(svdvals(casorati(x_lr))[1:12]; label = &quot;LowRank&quot;, lw = 2, marker = :circle)</code></pre><p><img src="../07_dynamic_and_decomposition-img7.png" alt/></p><h2 id="4.-Image-decomposition-—-low-rank-sparse"><a class="docs-heading-anchor" href="#4.-Image-decomposition-—-low-rank-sparse">4. Image decomposition — low-rank + sparse</a><a id="4.-Image-decomposition-—-low-rank-sparse-1"></a><a class="docs-heading-anchor-permalink" href="#4.-Image-decomposition-—-low-rank-sparse" title="Permalink"></a></h2><p><code>Component(name, regularizers...)</code> declares one additive part of the image. The data term sees the <em>sum</em> of the components, so its cost is that of a single-image reconstruction; each part gets its own prior. The classic model (Otazo, Candès &amp; Sodickson 2015) is a low-rank background plus a temporally sparse foreground, and a cardiac cine is what it was designed for: the static chest is the background, the beating heart is the foreground.</p><p>The sparse part is penalized with <code>L1Image</code>, as in RPCA and in Otazo&#39;s L+S, rather than with a temporal-difference term — and that choice is what makes the split work at all. A <em>static</em> background costs <code>TemporalTotalVariation</code> nothing, so with that as the sparse term the &quot;sparse&quot; component absorbs the whole image at every λ and the low-rank one is left holding a few percent of the energy. An ℓ₁ penalty on the pixels themselves is expensive for a static background, so the background goes where it belongs.</p><p>The two λ then control the split directly. At <code>(4.9, 0.12)</code> the low-rank part carries about 98 % of the image energy and the sparse part is non-zero on roughly a seventh of the voxels — most of the energy in <code>L</code>, and an <code>S</code> that is neither empty nor a second copy of the image.</p><pre><code class="language-julia hljs">img_ls = reconstruct(
     data_dyn,
     IterativeReconstruction(
-        Component(:lowrank, LowRank(8.0f-2; time_dim = :time)),
-        Component(:sparse, L1Image(2.0f-3));
+        Component(:lowrank, LowRank(4.9f0; time_dim = :time)),
+        Component(:sparse, L1Image(0.12f0));
         maxit = 80
     )
 )
@@ -204,7 +204,7 @@ println(typeof(img_ls).name.name)
 println(&quot;components: &quot;, keys(components(img_ls)))
 report(&quot;L+S&quot;, img_ls)</code></pre><pre><code class="nohighlight hljs">ReconImage
 components: (:lowrank, :sparse)
-L+S                        global: 0.1059, lv_blood: 0.0511, rv_blood: 0.0417, heart: 0.0984, lung: 0.3583, bones: 0.1418
+L+S                        global: 0.1058, lv_blood: 0.0513, rv_blood: 0.0417, heart: 0.0982, lung: 0.3583, bones: 0.1415
 </code></pre><pre><code class="language-julia hljs"># The result behaves as an array equal to the sum of its parts …
 println(&quot;sum of components == total: &quot;, sum(values(components(img_ls))) ≈ total_image(img_ls))
 
@@ -231,31 +231,31 @@ end</code></pre><p><img src="../07_dynamic_and_decomposition-img8.gif" alt/></p>
 img_multi = reconstruct(
     data_dyn,
     IterativeReconstruction(
-        Component(:structured, LowRank(5.0f-2; time_dim = :time), TotalVariation(5.0f-4)),
-        Component(:sparse, L1Image(5.0f-3));
+        Component(:structured, LowRank(3.0f0; time_dim = :time), TotalVariation(0.03f0)),
+        Component(:sparse, L1Image(0.3f0));
         maxit = 40
     )
 )
-report(&quot;two-reg component&quot;, img_multi)</code></pre><pre><code class="nohighlight hljs">two-reg component          global: 0.0651, lv_blood: 0.0237, rv_blood: 0.0223, heart: 0.0722, lung: 0.1616, bones: 0.1
+report(&quot;two-reg component&quot;, img_multi)</code></pre><pre><code class="nohighlight hljs">two-reg component          global: 0.0648, lv_blood: 0.0235, rv_blood: 0.0222, heart: 0.0719, lung: 0.1614, bones: 0.0995
 </code></pre><pre><code class="language-julia hljs"># The initial guess can be given per component (a `NamedTuple` keyed by component name). By
 # default the first component starts from the direct reconstruction and the rest from zero —
 # the usual L+S/RPCA warm start.
 img_warm = reconstruct(
     data_dyn,
     IterativeReconstruction(
-        Component(:lowrank, LowRank(8.0f-2; time_dim = :time)),
-        Component(:sparse, L1Image(2.0f-3));
+        Component(:lowrank, LowRank(4.9f0; time_dim = :time)),
+        Component(:sparse, L1Image(0.12f0));
         maxit = 40
     );
     x₀ = (lowrank = x_dyn_direct, sparse = zero(x_dyn_direct))
 )
-report(&quot;warm-started L+S&quot;, img_warm)</code></pre><pre><code class="nohighlight hljs">warm-started L+S           global: 0.1083, lv_blood: 0.046, rv_blood: 0.0396, heart: 0.1041, lung: 0.3611, bones: 0.146
+report(&quot;warm-started L+S&quot;, img_warm)</code></pre><pre><code class="nohighlight hljs">warm-started L+S           global: 0.1082, lv_blood: 0.0459, rv_blood: 0.0394, heart: 0.1041, lung: 0.3606, bones: 0.1459
 </code></pre><pre><code class="language-julia hljs"># A single component is rejected — that is just the plain regularization API.
 try
-    reconstruct(data_dyn, IterativeReconstruction(Component(:only, LowRank(5.0f-2))))
+    reconstruct(data_dyn, IterativeReconstruction(Component(:only, LowRank(3.0f0))))
 catch e
     println(sprint(showerror, e))
 end</code></pre><pre><code class="nohighlight hljs">ArgumentError: Image decomposition needs at least two components; use the plain regularization API for a single component.
 length(components) &gt;= 2 must hold. Got
 length(components) =&gt; 1
-</code></pre><h2 id="Further-reading"><a class="docs-heading-anchor" href="#Further-reading">Further reading</a><a id="Further-reading-1"></a><a class="docs-heading-anchor-permalink" href="#Further-reading" title="Permalink"></a></h2><p>The acquisitions these temporal models are built for, from <em>Questions and Answers in MRI</em>:</p><ul><li><a href="https://mriquestions.com/real-time-cine.html">Real-time cine</a> — the regime where every frame is drastically undersampled, which is what the temporal priors here exploit.</li><li><a href="https://mriquestions.com/cine-parameters.html">SSFP cardiac cine</a> — the segmented alternative, and the temporal-resolution budget it works under.</li><li><a href="https://mriquestions.com/compressed-sensing.html">Compressed sensing</a> — why a different sampling pattern per frame is what makes these priors work.</li></ul><p>Lectures and tutorials elsewhere:</p><ul><li>Stanford EE369C lecture notes on <a href="https://web.stanford.edu/class/ee369c/Lectures/L18_Low_Rank.pdf">low-rank methods</a> — the Casorati matrix and why dynamic series are low rank.</li></ul></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../06_algorithms_and_configuration/">« Algorithms and configuration</a><a class="docs-footer-nextpage" href="../08_non_cartesian/">Non-Cartesian acquisitions »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Monday 7 December 2026 17:56">Monday 7 December 2026</span>. Using Julia version 1.13.4.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
+</code></pre><h2 id="Further-reading"><a class="docs-heading-anchor" href="#Further-reading">Further reading</a><a id="Further-reading-1"></a><a class="docs-heading-anchor-permalink" href="#Further-reading" title="Permalink"></a></h2><p>The acquisitions these temporal models are built for, from <em>Questions and Answers in MRI</em>:</p><ul><li><a href="https://mriquestions.com/real-time-cine.html">Real-time cine</a> — the regime where every frame is drastically undersampled, which is what the temporal priors here exploit.</li><li><a href="https://mriquestions.com/cine-parameters.html">SSFP cardiac cine</a> — the segmented alternative, and the temporal-resolution budget it works under.</li><li><a href="https://mriquestions.com/compressed-sensing.html">Compressed sensing</a> — why a different sampling pattern per frame is what makes these priors work.</li></ul><p>Lectures and tutorials elsewhere:</p><ul><li>Stanford EE369C lecture notes on <a href="https://web.stanford.edu/class/ee369c/Lectures/L18_Low_Rank.pdf">low-rank methods</a> — the Casorati matrix and why dynamic series are low rank.</li></ul></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../06_algorithms_and_configuration/">« Algorithms and configuration</a><a class="docs-footer-nextpage" href="../08_non_cartesian/">Non-Cartesian acquisitions »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Monday 7 December 2026 21:49">Monday 7 December 2026</span>. Using Julia version 1.13.4.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
