@@ -31,7 +31,10 @@ reconstruct(acq, m; config = conf, verbosity = Verbose())                    # k
 Scaling (`src/scaling.jl`): `QuantileScaling(p = 0.99)` (the default), `NoScaling()`, `BartScaling()`,
 `MaxScaling()`, `StdScaling()`, `NoiseLevelScaling()`, `MeasurementBasedScaling()`,
 `KSpaceNormScaling(target = 100)`, `SystemMatrixBasedScaling()` and `FixedScaling(scale)`, all with
-positional arguments. The output is scaled back to data units unless `disable_inverse_scale_output = true`.
+positional arguments, and `KSpaceNoiseScaling(; rmin = 0.4)`: the noise level of `x₀`, from the MAD of the
+k-space at `|k| ≥ rmin` (cycles per voxel) times the white-noise gain of `𝒜ᴴ`, so `λ` is in noise units.
+It assumes white noise, one level for all coils; noise-free data (nothing nonzero at `|k| ≥ rmin`) warn
+and fall back to `QuantileScaling(0.99)`. The output is scaled back to data units unless `disable_inverse_scale_output = true`.
 `pseudo_replica` requires `NoScaling` or `FixedScaling`. A custom rule subtypes `Ristretto.Scaling` and
 implements `Ristretto.get_scale(scaling, acq, x₀, 𝒜)` returning a positive factor (see `low-level.md`).
 

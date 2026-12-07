@@ -47,6 +47,7 @@ using ArgCheck: @argcheck
 import Adapt
 using Printf: @sprintf
 using Statistics: median, mean, std
+using SpecialFunctions: erfinv
 using Base.Threads: @threads, @spawn, nthreads
 using StatsBase: sample, ProbabilityWeights
 
@@ -81,7 +82,7 @@ export Tikhonov, LLR
 export build_model, reconstruct, ReconstructionConfig, SequentialExecutor, MultiThreadingExecutor
 export Silent, ProgressBar, Verbose
 export IterationTrace
-export BartScaling, FixedScaling, KSpaceNormScaling, MaxScaling, MeasurementBasedScaling, NoiseLevelScaling
+export BartScaling, FixedScaling, KSpaceNoiseScaling, KSpaceNormScaling, MaxScaling, MeasurementBasedScaling, NoiseLevelScaling
 export NoScaling, QuantileScaling, StdScaling, SystemMatrixBasedScaling
 export ISTA, FISTA, POGM, ADMM, DouglasRachford, CG, CGNR, ChambollePock, VuCondat, NCG, LBFGS
 # Established second name for `ChambollePock` (NAMING.md rule 2.1)

@@ -99,8 +99,112 @@ end
             )
             @test get_scale(s, dacq, dx̂, dA) ≈ get_scale(s, noisy, noisy_x̂, A) rtol = 1.0e-4
         end
+        # Medians of device-computed images: rounding moves which value is the median.
+        @test get_scale(KSpaceNoiseScaling(), dacq, dx̂, dA) ≈ get_scale(KSpaceNoiseScaling(), noisy, noisy_x̂, A) rtol = 1.0e-3
     end
 end
+@testitem "KSpaceNoiseScaling" tags = [:reconstruction, :sensitivity_maps, :nfft] begin
+    using Ristretto
+    using Ristretto: get_scale, get_encoding_operator, _measurement, unname, NonCartesianAcquisitionInfo, parts, GAUSSIAN_MAD
+    using GeometricMedicalPhantoms, NamedDims
+    using LinearAlgebra, Random, Statistics
+
+    nx, ny, nc = 64, 64, 6
+    img = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
+    smaps = coil_sensitivities((nx, ny), nc)
+    pattern = create_sampling_pattern(UniformRandomSampling(3.0; center_fraction = 0.1), (nx, ny))
+    cart = simulate_acquisition(img, AcquisitionInfo(is3D = false, sensitivity_maps = smaps, subsampling = pattern); inverse_crime_check = false, keep_sensitivity_maps = true)
+    nsamp, nspokes = 128, 64
+    traj = zeros(Float32, 2, nsamp, nspokes)
+    for s in 1:nspokes, q in 1:nsamp
+        θ = (s - 1) * π / nspokes
+        r = (q - 1 - nsamp / 2) / nsamp
+        traj[:, q, s] .= r .* (cos(θ), sin(θ))
+    end
+    radial = simulate_acquisition(img, NonCartesianAcquisitionInfo(trajectory = traj, image_size = (nx, ny), sensitivity_maps = smaps); keep_sensitivity_maps = true, inverse_crime_check = false)
+    single = simulate_acquisition(img, AcquisitionInfo(is3D = false, image_size = (nx, ny), subsampling = pattern); inverse_crime_check = false)
+
+    # MAD standard deviation of the nonzero real and imaginary parts.
+    part_std(v) = median(abs.(filter(!iszero, vcat(real.(v), imag.(v))))) / GAUSSIAN_MAD
+    adjoint_std(A, k) = part_std(vec(unname(A' * _measurement(k))))
+    with_kspace(acq, f) = AcquisitionInfo(acq; kspace_data = (z = copy(acq.kspace_data); unname(z) .= f(unname(z)); z))
+
+    # White noise strong enough to dominate the phantom's outer k-space, the rule's premise, on the
+    # measured samples only. Returns the noisy acquisition, its operator and the noise's own adjoint
+    # standard deviation.
+    function with_noise(acq)
+        k = unname(acq.kspace_data)
+        n = randn(Xoshiro(9), ComplexF32, size(k)) .* (0.3f0 * maximum(abs, k)) .* .!iszero.(k)
+        noisy = with_kspace(acq, z -> z .+ n)
+        A = get_encoding_operator(noisy; threaded = false)
+        return noisy, A, adjoint_std(A, with_kspace(acq, _ -> n).kspace_data)
+    end
+
+    @testset "the factor is the noise standard deviation of the adjoint image: $name" for (name, acq) in (
+            "Cartesian SENSE" => cart, "Cartesian coil images" => AcquisitionInfo(cart; sensitivity_maps = nothing),
+            "radial SENSE" => radial, "single coil" => single,
+        )
+        noisy, A, truth = with_noise(acq)
+        @test get_scale(KSpaceNoiseScaling(), noisy, nothing, A) ≈ truth rtol = 0.1
+    end
+
+    @testset "k-space rounded to integers, noise about one unit" begin
+        # The k-space an integer ADC stores: the plain MAD of such samples is an integer itself.
+        coil = AcquisitionInfo(cart; sensitivity_maps = nothing)
+        k = unname(coil.kspace_data)
+        mask = .!iszero.(k)
+        σ = 0.8
+        noisy = k .* (2 / maximum(abs, k)) .+ randn(Xoshiro(3), ComplexF64, size(k)) .* σ
+        acq = with_kspace(coil, _ -> ComplexF32.(round.(real.(noisy)) .+ im .* round.(imag.(noisy))) .* mask)
+        A = get_encoding_operator(acq; threaded = false)
+        unit = with_kspace(coil, _ -> randn(Xoshiro(4), ComplexF32, size(k)) .* sqrt(2.0f0) .* mask)
+        # The estimate is of the noise before rounding, each part of variance σ²/2. About a third of
+        # the measured samples are 0 in both parts.
+        expected = σ / sqrt(2) * adjoint_std(A, unit.kspace_data)
+        @test get_scale(KSpaceNoiseScaling(), acq, nothing, A) ≈ expected rtol = 0.1
+    end
+
+    @testset "per-frame partitioned k-space" begin
+        counts = [40, 48, 40, 48]
+        nt, ns = length(counts), 128
+        golden = Float32(π * (3 - sqrt(5)))
+        r = (-(ns ÷ 2):(ns - ns ÷ 2 - 1)) ./ ns
+        spokes(m, f) = Float32.(stack(vcat((r .* cos(golden * k))', (r .* sin(golden * k))') for k in f:(f + m - 1)))
+        first_spoke = cumsum([0; counts[1:(end - 1)]])
+        tparts = [NamedDimsArray{(:coord, :sample, :spoke)}(spokes(counts[t], first_spoke[t])) for t in 1:nt]
+        ptraj = PartitionedArray(tparts; ragged_dim = 3, dimnames = (:coord, :sample, :spoke, :time))
+        frames = NamedDimsArray{(:x, :y, :time)}(stack(fill(img, nt)))
+        template = NonCartesianAcquisitionInfo(; trajectory = ptraj, sensitivity_maps = NamedDimsArray{(:x, :y, :coil)}(smaps), image_size = (nx, ny))
+        pacq = simulate_acquisition(frames, template; inverse_crime_check = false, keep_sensitivity_maps = true)
+        k = pacq.kspace_data
+        σ = 0.3f0 * maximum(p -> maximum(abs, unname(p)), parts(k))
+        noise = [randn(Xoshiro(t), ComplexF32, size(p)) .* σ for (t, p) in enumerate(parts(k))]
+        partitioned(f) = PartitionedArray([NamedDimsArray{dimnames(p)}(f(unname(p), n)) for (p, n) in zip(parts(k), noise)]; ragged_dim = k.ragged_dim, dimnames = k.dimnames)
+        noisy = AcquisitionInfo(pacq; kspace_data = partitioned(+))
+        A = get_encoding_operator(noisy; threaded = false)
+        @test get_scale(KSpaceNoiseScaling(), noisy, nothing, A) ≈ adjoint_std(A, partitioned((_, n) -> n)) rtol = 0.1
+    end
+
+    @testset "degree-1 homogeneous in the data" begin
+        noisy, A, _ = with_noise(cart)
+        c = 4.0f0
+        scaled = AcquisitionInfo(noisy; kspace_data = c .* noisy.kspace_data)
+        @test get_scale(KSpaceNoiseScaling(), scaled, nothing, A) ≈ c * get_scale(KSpaceNoiseScaling(), noisy, nothing, A) rtol = 1.0e-5
+    end
+
+    @testset "falls back to QuantileScaling(0.99) when the outer k-space holds no noise" begin
+        A = get_encoding_operator(cart; threaded = false)
+        zero_data = AcquisitionInfo(cart; kspace_data = zero(cart.kspace_data))
+        x̂ = A' * _measurement(zero_data.kspace_data)
+        @test (@test_logs (:warn, r"every k-space sample at \|k\| ≥ 0.4 is zero") get_scale(KSpaceNoiseScaling(), zero_data, x̂, A)) == get_scale(QuantileScaling(0.99), zero_data, x̂, A)
+        inner = NonCartesianAcquisitionInfo(radial.kspace_data; trajectory = 0.5f0 .* traj, image_size = (nx, ny), sensitivity_maps = smaps)
+        Ai = get_encoding_operator(inner; threaded = false)
+        x̂i = Ai' * _measurement(inner.kspace_data)
+        @test (@test_logs (:warn, r"no k-space sample lies at \|k\| ≥ 0.4") get_scale(KSpaceNoiseScaling(), inner, x̂i, Ai)) == get_scale(QuantileScaling(0.99), inner, x̂i, Ai)
+        @test_throws "rmin must lie in (0, 0.5)" KSpaceNoiseScaling(rmin = 0.5)
+    end
+end
+
 @testitem "a custom Scaling implements get_scale" tags = [:reconstruction] begin
     using Ristretto
     using Statistics: median

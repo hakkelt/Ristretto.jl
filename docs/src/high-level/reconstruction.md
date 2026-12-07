@@ -130,6 +130,7 @@ what makes the result independent of the data's intensity: `reconstruct` of `c·
 | [`MaxScaling`](@ref) | maximum of `\|𝒜ᴴy\|` | fastMRI | no |
 | [`StdScaling`](@ref) | standard deviation of `𝒜ᴴy` | fastMRI baselines | partly |
 | [`NoiseLevelScaling`](@ref) | noise level of `𝒜ᴴy` (MAD of the finest Haar details) | Donoho and Johnstone 1994 | yes |
+| [`KSpaceNoiseScaling`](@ref) | noise level of outer k-space (MAD) times the white-noise gain of `𝒜ᴴ` | Donoho and Johnstone 1994 | yes |
 | [`MeasurementBasedScaling`](@ref) | mean `\|y\|` | RegularizedLeastSquares.jl | yes |
 | [`KSpaceNormScaling`](@ref) | `‖y‖₂ / 100` | BART `nlinv` | yes |
 | [`SystemMatrixBasedScaling`](@ref) | `trace(𝒜ᴴ𝒜) / N` | RegularizedLeastSquares.jl | not data-dependent |
@@ -158,12 +159,17 @@ voxel's own factor. The rules that read only the k-space or only the operator do
 between k-space and image, which differs between a Cartesian and a radial encoding by six orders of
 magnitude (`‖𝒜‖² ≈ 1` against `≈ 2·10⁶`).
 
+[`KSpaceNoiseScaling`](@ref) was not measured on that harness. It makes `λ` a multiple
+of the noise standard deviation of `𝒜ᴴy`, so it suits measured data, where the signal-to-noise
+ratio varies between acquisitions; on noise-free simulated data it falls back to `QuantileScaling`.
+
 ```@docs
 QuantileScaling
 BartScaling
 MaxScaling
 StdScaling
 NoiseLevelScaling
+KSpaceNoiseScaling
 MeasurementBasedScaling
 KSpaceNormScaling
 SystemMatrixBasedScaling
