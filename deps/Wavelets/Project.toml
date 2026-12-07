@@ -1,0 +1,29 @@
+name = "Wavelets"
+uuid = "29a6e085-ba6d-5f35-a997-948ac2efa89a"
+version = "0.10.2"
+author = ["Gudmundur Adalsteinsson and contributors"]
+
+[workspace]
+projects = ["test", "benchmark"]
+
+[deps]
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+Reexport = "189a3867-3050-52da-a836-e630ba90ab69"
+SpecialFunctions = "276daf66-3868-5448-9aa4-cd146d93841b"
+Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
+
+[weakdeps]
+GPUArrays = "0c68f7d7-f131-5f86-a1c3-88cf8149b2d7"
+KernelAbstractions = "63c18a36-062a-441e-b654-da1e3ab1ce7c"
+
+[extensions]
+WaveletsGPUExt = ["GPUArrays", "KernelAbstractions"]
+
+[compat]
+GPUArrays = "10.3, 11, 12.0"
+KernelAbstractions = "0.9, 0.10"
+LinearAlgebra = "1"
+Reexport = "0.2, 1.0"
+SpecialFunctions = "0.7.1, 0.8, 0.9, 0.10, 1, 2"
+Statistics = "1"
+julia = "1.10"

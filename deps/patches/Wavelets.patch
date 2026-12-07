@@ -1,0 +1,40 @@
+diff --git a/deps/Wavelets/ext/WaveletsGPUExt/WaveletsGPUExt.jl b/deps/Wavelets/ext/WaveletsGPUExt/WaveletsGPUExt.jl
+index 7839b49..2315218 100644
+--- a/deps/Wavelets/ext/WaveletsGPUExt/WaveletsGPUExt.jl
++++ b/deps/Wavelets/ext/WaveletsGPUExt/WaveletsGPUExt.jl
+@@ -1,15 +1,15 @@
+ module WaveletsGPUExt
+ 
+-using Wavelets
++using ..Wavelets
+ using GPUArrays
+ using GPUArrays: AbstractGPUVector, AbstractGPUMatrix, AbstractGPUArray
+ using KernelAbstractions
+ using KernelAbstractions: Adapt
+ 
+-import Wavelets: WT, Util
+-using Wavelets.WT: OrthoFilter, GLS
+-import Wavelets.Transforms: _dwt!, _wpt!, modwt, imodwt, modwt_step, imodwt_step
+-import Wavelets.Util: detailindex, detailn, detailrange,
++import ..Wavelets: WT, Util
++using ..Wavelets.WT: OrthoFilter, GLS
++import ..Wavelets.Transforms: _dwt!, _wpt!, modwt, imodwt, modwt_step, imodwt_step
++import ..Wavelets.Util: detailindex, detailn, detailrange,
+     maxtransformlevels, maxmodwttransformlevels,
+     sufficientpoweroftwo,
+     isvalidtree, maketree, iscube
+diff --git a/deps/Wavelets/ext/WaveletsGPUExt/modwt_gpu.jl b/deps/Wavelets/ext/WaveletsGPUExt/modwt_gpu.jl
+index c9aa69e..274d0c2 100644
+--- a/deps/Wavelets/ext/WaveletsGPUExt/modwt_gpu.jl
++++ b/deps/Wavelets/ext/WaveletsGPUExt/modwt_gpu.jl
+@@ -5,8 +5,8 @@
+ # modwt_step kernel — each thread computes one output element
+ # ============================================================================
+ 
+-import Wavelets.Transforms: modwt_step
+-import Wavelets.Transforms: imodwt_step
++import ..Wavelets.Transforms: modwt_step
++import ..Wavelets.Transforms: imodwt_step
+ 
+ # One launch computes both scaling and detail coefficients for a single MODWT level.
+ @kernel function _modwt_step_kernel!(

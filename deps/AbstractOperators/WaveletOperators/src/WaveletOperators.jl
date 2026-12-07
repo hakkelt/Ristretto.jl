@@ -3,7 +3,7 @@ module WaveletOperators
 export WaveletOp, wavelet, WT
 
 using ..AbstractOperators
-using Wavelets
+using ..Wavelets
 import LinearAlgebra: mul!, opnorm
 import Base: size
 import ..AbstractOperators:

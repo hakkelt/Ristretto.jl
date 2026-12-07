@@ -50,7 +50,7 @@ is unnamed into a `Variable`.
 
 `AbstractOperators` (+ `FFTWOperators`, `NFFTOperators`, `WaveletOperators`, `DSPOperators`),
 `StructuredOptimization`, `ProximalOperators`, `ProximalAlgorithms`, `OperatorCore`, `NFFT`,
-`NestedThreading`. These are local checkouts under `deps/` — never `Pkg.add` an upstream version;
+`Wavelets`, `NestedThreading`. These are local checkouts under `deps/` — never `Pkg.add` an upstream version;
 `Pkg.instantiate` the existing Manifest.
 
 They are inlined as **submodules** of `Ristretto` (see the `include`s at the top of
@@ -73,7 +73,7 @@ They are inlined as **submodules** of `Ristretto` (see the `include`s at the top
   when Ristretto does not need it — OSQP, and with it `IndPolyhedral`, is not vendored for that reason.
   The GPU extensions (AbstractOperators', FFTWOperators' and ProximalOperators' `ext/GpuExt`,
   ProximalOperators' `GpuRecursiveArrayToolsExt`, NFFTOperators' `NFFTOperatorsGPUArraysExt`, NFFT's
-  `NFFTGPUExt`) are the third case: they stay under `deps/` and
+  `NFFTGPUExt`, Wavelets' `WaveletsGPUExt`) are the third case: they stay under `deps/` and
   `ext/RistrettoGPUExt.jl` `include`s each one, into a module of its own where it
   imports relatively. ProximalOperators' `ProximalOperatorsCUDAExt` is included the same way by
   `ext/RistrettoCUDAExt.jl`.

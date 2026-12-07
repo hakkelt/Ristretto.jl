@@ -1,0 +1,2 @@
+test/data/*.txt -linguist-detectable
+example/*.ipynb -linguist-detectable

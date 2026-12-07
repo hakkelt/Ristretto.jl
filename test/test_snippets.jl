@@ -9,7 +9,7 @@ using TestItems
     using Ristretto.AbstractOperators
     using Ristretto.StructuredOptimization
     using NamedDims
-    using Wavelets
+    using Ristretto.Wavelets
 end
 
 @testmodule ProxOf begin

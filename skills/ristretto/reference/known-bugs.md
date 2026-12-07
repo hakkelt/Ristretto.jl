@@ -4,12 +4,7 @@ Open problems in the source on 2026-12-01. Paths are relative to the repository.
 entry against the source before acting on it, and fix a bug in `deps/` code on the owning fork branch (`package-dev.md`), never in
 `deps/` itself.
 
-**`L1Wavelet` on a GPU needs Wavelets.jl from `master`.** `WaveletOp` runs on a device through
-Wavelets.jl's KernelAbstractions kernels, which no release has (0.10.2 is the latest). With the registered
-version every device solve with `L1Wavelet` fails with "Scalar indexing is disallowed" inside
-`Wavelets.Transforms.dwt_transform_strided!`. Ristretto's own Manifest pins `master`; an environment that
-loads Ristretto as a dependency has to add it itself:
-`Pkg.add(url = "https://github.com/JuliaDSP/Wavelets.jl", rev = "master")`.
+None open.
 
 ## Reports checked and not reproduced (2026-12-01)
 
