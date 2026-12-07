@@ -80,7 +80,7 @@ end
 MSTransformOp(t::AbstractMultiscaleTransform, dim_in::Dims; kwargs...) = MSTransformOp(t, Float64, dim_in; kwargs...)
 
 function MSTransformOp(t::AbstractMultiscaleTransform, x::AbstractArray; threaded::Union{Bool, Nothing} = nothing)
-    array_type = typeof(x isa SubArray ? parent(x) : x)
+    array_type = typeof(AbstractOperators._storage_owner(x))
     return MSTransformOp(t, eltype(x), size(x); array_type, threaded)
 end
 
@@ -105,8 +105,24 @@ codomain_type(::MSTransformOp{T, Tc}) where {T, Tc} = Tc
 domain_array_type(::MSTransformOp{T, Tc, N, Tr, W, Lt, Sz, DA}) where {T, Tc, N, Tr, W, Lt, Sz, DA} = DA
 codomain_array_type(::MSTransformOp{T, Tc, N, Tr, W, Lt, Sz, DA, CA}) where {T, Tc, N, Tr, W, Lt, Sz, DA, CA} = CA
 
-is_invertible(::MSTransformOp) = true
+# The synthesis inverts the analysis from the left; it is a two-sided inverse only when the
+# transform is not redundant.
+is_invertible(L::MSTransformOp) = prod(L.dim_out) == prod(L.dim_in)
+AbstractOperators.is_full_column_rank(::MSTransformOp) = true
 is_thread_safe(::MSTransformOp) = false
+
+# `threaded = nothing` leaves the choice to the transform, which may thread.
+AbstractOperators.supports_threading(::MSTransformOp) = true
+AbstractOperators.is_threaded(L::MSTransformOp) = L.threaded !== false
+
+function AbstractOperators._copy_operator_impl(
+        L::MSTransformOp{T, Tc, N, Tr, W, Lt, Sz, DA}; storage_type = nothing, threaded = nothing
+    ) where {T, Tc, N, Tr, W, Lt, Sz, DA}
+    array_type = storage_type === nothing ? DA : storage_type
+    return MSTransformOp(
+        L.transform, T, L.dim_in; array_type, threaded = threaded === nothing ? L.threaded : threaded
+    )
+end
 
 fun_name(L::MSTransformOp) = string(nameof(typeof(L.transform)))
 

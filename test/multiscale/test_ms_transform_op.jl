@@ -80,7 +80,8 @@ end
     @test codomain_type(op) == Float64
     @test domain_array_type(op) == Array{Float64}
     @test codomain_array_type(op) == Array{Float64}
-    @test is_invertible(op)
+    @test !is_invertible(op)
+    @test is_full_column_rank(op)
     @test !is_thread_safe(op)
     @test occursin("NSCT", sprint(show, op))
 
@@ -141,6 +142,12 @@ end
     op = MSTransformOp(t, x)
     @test domain_type(op) == Float32 && size(op, 2) == (n, n)
     @test domain_type(MSTransformOp(t, view(x, :, :))) == Float32
+    # Wrapped arrays give the array type of the storage they wrap.
+    for w in (reshape(vec(x), n, n), PermutedDimsArray(x, (2, 1)), view(reshape(vec(x), n, n), :, :))
+        opw = MSTransformOp(t, w)
+        @test domain_array_type(opw) == Array{Float32}
+        @test opw * collect(w) ≈ analyze(t, collect(w))
+    end
 end
 
 @testitem "MSTransformOp: any AbstractMultiscaleTransforms transform" tags = [:multiscale, :MSTransformOp] setup = [TestUtils, MSHaar] begin
@@ -150,6 +157,7 @@ end
     for dims in ((8,), (8, 6), (4, 3, 2))
         op = MSTransformOp(Haar(), dims)
         @test size(op) == (dims, dims)
+        @test is_invertible(op)
         @test AbstractOperators.fun_name(op) == "Haar"
         x1 = randn(dims...)
         y1 = randn(dims...)
@@ -193,9 +201,21 @@ end
     for threaded in (true, false, nothing)
         op = MSTransformOp(NSCT(scales = 2, direction_levels = [1, 2]), ComplexF64, (n, n); threaded)
         @test op.threaded === threaded
+        @test is_threaded(op) == (threaded !== false)
         @test op * x1 ≈ reference
         assert_cpu_approx(op' * (op * x1), x1)
     end
+    # A copy for a threaded batch loop runs serially and owns its workspace.
+    op = MSTransformOp(NSCT(scales = 2, direction_levels = [1, 2]), ComplexF64, (n, n); threaded = true)
+    @test supports_threading(op)
+    serial = adapt_operator(op; threaded = false)
+    @test !is_threaded(serial)
+    @test serial.workspace !== op.workspace
+    @test serial * x1 ≈ reference
+    @test copy_operator(op).threaded === true
+    batch = BatchOp(op, (3,); threaded = true)
+    xb = repeat(x1, 1, 1, 3)
+    @test batch * xb ≈ repeat(reference, 1, 1, 1, 3)
 end
 
 @testitem "MSTransformOp (GPU)" tags = [:gpu, :multiscale, :MSTransformOp] setup = [TestUtils, MSHaar] begin
