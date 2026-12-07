@@ -148,17 +148,23 @@ end
 """
     KSpaceNoiseScaling(; rmin = 0.4) <: Scaling
 
-Scale by the noise standard deviation of `x₀`, the adjoint of the encoding operator applied to the
-measured k-space data. The noise is measured in k-space and carried through the adjoint:
+Scale by the noise standard deviation of the real and imaginary parts of `x₀`, the adjoint of the
+encoding operator applied to the measured k-space data. This is `1/√2` times the complex standard
+deviation `√E|z|²` that [`NoiseLevelScaling`](@ref) estimates. The noise is measured in k-space and
+carried through the adjoint:
 
 - `σₖ`: the standard deviation that the median absolute deviation of the real and imaginary parts of the
   k-space samples at a distance of at least `rmin` from the k-space center (coordinates in cycles
   per voxel, the edge of the sampled band at 0.5) implies for Gaussian noise, pooled over coils and
-  frames. Parts that are exactly zero (zero-filled samples) are left out.
+  frames. Parts that are exactly zero (zero-filled samples) are left out. When every part is an
+  integer, as k-space stored by an integer ADC is, `σₖ` is fitted to a Gaussian rounded to integers
+  instead, since the median of a few integer levels is biased by up to half a unit. That fit is
+  not proportional to the data: `σₖ` of `c·y` differs from `c` times that of `y` when the noise
+  spans only a few units.
 - `g`: the same statistic of `𝒜ᴴw` for complex white noise `w` of the measurement's shape,
   each part of unit variance (a fixed seed, so the factor is deterministic).
 
-The factor is `σₖ · g`, so `λ` is in units of the noise standard deviation of `x₀` and the
+The factor is `σₖ · g`, so `λ` is in units of that noise standard deviation and the
 same `λ` suits acquisitions of different signal-to-noise ratio. The estimate assumes the outer
 k-space of measured data is dominated by noise, which holds for typical images. Simulated data
 without noise, or with signal that reaches the edge of k-space, violate it: when no sample lies

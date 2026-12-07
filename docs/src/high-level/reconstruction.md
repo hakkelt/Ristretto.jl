@@ -121,7 +121,9 @@ homogeneous penalty (every norm-based regularizer) dividing the data by `s` is t
 multiplying `λ` by `s`, so each rule below is equally a rule for the effective `λ`. Every rule but
 `SystemMatrixBasedScaling`, `FixedScaling` and `NoScaling` is proportional to the data, which is
 what makes the result independent of the data's intensity: `reconstruct` of `c·y` is `c` times
-`reconstruct` of `y`.
+`reconstruct` of `y`. The one exception is `KSpaceNoiseScaling` on integer k-space (raw ADC
+samples) whose noise spans only a few units: it fits the rounding to integers there, which `c·y`
+no longer shows, so its scale changes by slightly more or less than `c`.
 
 | scaling | `s` | source | robust to a few hot voxels |
 |---|---|---|---|
