@@ -283,6 +283,8 @@ function get_scale(scaling::KSpaceNoiseScaling, acq_data::AcquisitionInfo, x₀,
     σₖ = _kspace_noise(acq_data, scaling.rmin)
     reason = if isnothing(σₖ)
         "no k-space sample lies at |k| ≥ $(scaling.rmin)"
+    elseif isnan(σₖ)
+        "the noise of the integer k-space samples at |k| ≥ $(scaling.rmin) is below one unit"
     elseif iszero(σₖ)
         "every k-space sample at |k| ≥ $(scaling.rmin) is zero"
     else
@@ -314,7 +316,8 @@ function _kspace_noise(acq_data::AcquisitionInfo, rmin::Real)
         for v in values
             # An exactly zero sample was not measured (zero filling); a single zero part is noise.
             iszero(v) && continue
-            push!(parts, abs(real(v)), abs(imag(v)))
+            push!(parts, abs(real(v)))
+            v isa Complex && push!(parts, abs(imag(v)))
         end
     end
     isempty(parts) && return 0.0
@@ -335,7 +338,7 @@ function _far_indices(r::AbstractMatrix, n::Int, rmin::Real, sel)
         u = t - 1 - starts[f]
         nf = length(far[f])
         s, m = far[f][u % nf + 1], u ÷ nf
-        out[j] = s + S * (m + M * (f - 1))
+        out[j] = LinearIndices((S, M, F))[s, m + 1, f]
     end
     return out
 end
@@ -367,7 +370,7 @@ function _radius_blocks(acq::CartesianAcquisitionInfo)
     # One pattern per batch element: the radii of every sample, through the operator itself.
     𝒫 = unname(get_subsampling_operator(acq; threaded = false))
     full = unname(_full_kspace_template(k, acq.image_size, subs))
-    full .= complex.(G)
+    full .= copyto!(similar(full, size(G)), complex.(G))
     rk = 𝒫 * full
     if rk isa ArrayPartition
         return [(kp, reshape(real.(Array(rp)), :, 1)) for (kp, rp) in zip(parts(k), rk.x)]
@@ -445,7 +448,7 @@ end
 _fill_unit_noise!(w::ArrayPartition, rng) = foreach(p -> _fill_unit_noise!(p, rng), w.x)
 function _fill_unit_noise!(w::AbstractArray{T}, rng) where {T}
     # `randn` of a complex type has parts of variance 1/2.
-    host = randn(rng, T, size(w)) .* sqrt(real(T)(2))
+    host = T <: Complex ? randn(rng, T, size(w)) .* sqrt(real(T)(2)) : randn(rng, T, size(w))
     copyto!(w, host)
     return w
 end
@@ -488,21 +491,32 @@ _gaussian_std_from_mad(abs_parts::AbstractVector) = _quantile_select!(abs_parts,
 # of standard deviation σ rounded to integers has |x| ≤ k with probability c(k) = erf((k + 1/2) / (σ√2)),
 # which is solved for σ at the k whose fraction is closest to one half. `abs_parts` holds both parts
 # of every sample that is not exactly zero, so the observed fractions are (c(k) − c(0)²) / (1 − c(0)²);
-# their value at k = 0, c(0) / (1 + c(0)), gives c(0) and with it every c(k).
+# their value at k = 0, c(0) / (1 + c(0)), gives c(0) and with it every c(k). NaN when the noise is
+# below the rounding step, where more than half of the parts are zero.
 function _gaussian_std_from_integers(abs_parts::AbstractVector)
     n = length(abs_parts)
-    m = ceil(Int, _quantile_select!(abs_parts, 0.5))
-    counts = zeros(Int, m + 1)
-    for v in abs_parts
-        v <= m && (counts[Int(v) + 1] += 1)
+    sorted = sort!(abs_parts)
+    observed(k) = searchsortedlast(sorted, k) / n
+    o0 = observed(0)
+    c0 = o0 / (1 - o0)
+    c0 < 1 || return NaN
+    c(k) = observed(k) * (1 - c0^2) + c0^2
+    # c is nondecreasing and is one at the largest part: the k closest to one half is the first k
+    # with c(k) ≥ 1/2 or, preferred on a tie, the first k of the step below it. Bisection keeps the
+    # cost independent of the size of the parts.
+    lo, hi = 0, Int(sorted[end])
+    while lo < hi
+        mid = (lo + hi) ÷ 2
+        c(mid) >= 1 // 2 ? (hi = mid) : (lo = mid + 1)
     end
-    observed = cumsum(counts) ./ n
-    c0 = observed[1] / (1 - observed[1])
-    c0 < 1 || return 0.0
-    c = @. observed * (1 - c0^2) + c0^2
-    i = argmin(abs.(c .- 1 // 2))
-    c[i] < 1 || return 0.0
-    return (i - 1 // 2) / (sqrt(2) * erfinv(c[i]))
+    k = hi
+    if hi > 0
+        below = searchsortedlast(sorted, hi - 1)
+        lo = below == 0 ? 0 : Int(sorted[below])
+        abs(c(lo) - 1 // 2) <= abs(c(hi) - 1 // 2) && (k = lo)
+    end
+    c(k) < 1 || return NaN
+    return (k + 1 // 2) / (sqrt(2) * erfinv(c(k)))
 end
 
 # `|x|` at the subsample indices, on the CPU.

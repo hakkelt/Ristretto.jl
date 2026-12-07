@@ -102,6 +102,19 @@ end
         # Medians of device-computed images: rounding moves which value is the median.
         @test get_scale(KSpaceNoiseScaling(), dacq, dx̂, dA) ≈ get_scale(KSpaceNoiseScaling(), noisy, noisy_x̂, A) rtol = 1.0e-3
     end
+    @testset "one mask per frame: $(backend.name)" for backend in fft_backends()
+        rng = Xoshiro(5)
+        n, nc, nt, ns = 32, 4, 3, 12
+        mask() = (m = falses(n); m[randperm(rng, n)[1:ns]] .= true; m)
+        cine = Ristretto.CartesianAcquisitionInfo(
+            randn(rng, ComplexF32, n, ns, nc, nt); is3D = false, image_size = (n, n),
+            subsampling = [(:, mask()) for _ in 1:nt], sensitivity_maps = randn(rng, ComplexF32, n, n, nc)
+        )
+        cA = get_encoding_operator(cine; threaded = false)
+        dcine = to_device(backend, cine)
+        dcA = get_encoding_operator(dcine; threaded = false)
+        @test get_scale(KSpaceNoiseScaling(), dcine, nothing, dcA) ≈ get_scale(KSpaceNoiseScaling(), cine, nothing, cA) rtol = 1.0e-3
+    end
 end
 @testitem "KSpaceNoiseScaling" tags = [:reconstruction, :sensitivity_maps, :nfft] begin
     using Ristretto
@@ -162,6 +175,16 @@ end
         # the measured samples are 0 in both parts.
         expected = σ / sqrt(2) * adjoint_std(A, unit.kspace_data)
         @test get_scale(KSpaceNoiseScaling(), acq, nothing, A) ≈ expected rtol = 0.1
+
+        # Noise below the rounding step leaves most parts zero, which the fit cannot resolve.
+        faint = with_kspace(coil, _ -> ComplexF32.(round.(0.2 .* randn(Xoshiro(5), ComplexF64, size(k)))) .* mask)
+        Af = get_encoding_operator(faint; threaded = false)
+        x̂f = Af' * _measurement(faint.kspace_data)
+        @test (@test_logs (:warn, r"below one unit") get_scale(KSpaceNoiseScaling(), faint, x̂f, Af)) == get_scale(QuantileScaling(0.99), faint, x̂f, Af)
+
+        # Large integer parts cost no more than small ones, and match the plain MAD there.
+        big = abs.(round.(1.0e8 .* randn(Xoshiro(6), 10_000)))
+        @test Ristretto._gaussian_std_from_integers(copy(big)) ≈ Ristretto._gaussian_std_from_mad(copy(big)) rtol = 1.0e-3
     end
 
     @testset "per-frame partitioned k-space" begin
