@@ -680,7 +680,7 @@ The ranges below are the λ whose error was within 5 % of the best on each of th
 joined: a Shepp-Logan phantom simulated off-grid (128², 8 coils, 4× variable density, 30 dB),
 tutorial 9's real 0.3 T brain slice (3× variable density), tutorial 7's torso cine (its fixed ky
 lines, and a variant with the lines shifted from frame to frame), a 64³ phantom for
-`L1Wavelet` and `TotalVariation`, and the sweeps on real OCMR
+`L1Wavelet`, `TotalVariation` and `NSSurfacelet`, and the sweeps on real OCMR
 cine data printed in tutorial 10. The start value is near the middle of the cases' optima. Data
 simulated on the reconstruction grid with little noise, as in tutorial 5, want λ at the bottom of
 the range or below it. They
@@ -692,7 +692,10 @@ blurry → decrease it; move in factors of 2–3.
 | `L2Image` | `1e-1` | `1e-2` … `3e-1` | on the phantom anything below `3e-2` is equally good; on the brain slice and OCMR the optimum is `8e-2` … `2e-1` |
 | `L1Image` | `3e-3` | `1e-3` … `1e-2` | only for images sparse in themselves; on the brain slice it hardly changes the error |
 | `L1Wavelet` | `5e-3` | `2e-3` … `3e-2` | |
-| `L1MSTransform` | — | — | not measured; the scale of the coefficients differs between transforms, so sweep from the `L1Wavelet` range |
+| `L1MSTransform`, `NSCT` | `1e-3` | `3e-5` … `1e-2` | optimum `1e-4` on the phantom and `5e-3` on the brain slice, a fifth to a third of the `L1Wavelet` optimum on the same data (`7e-4`, `1.5e-2`) |
+| `L1MSTransform`, `CT` | `1e-3` | `1.5e-5` … `2e-2` | optimum `1.5e-4` on the phantom, where the error is flat over two decades, and `1e-2` on the brain slice |
+| `L1MSTransform`, `BandlimitedShearlets` (2D) | `7e-4` | `2e-5` … `1e-2` | optimum `1.5e-4` on the phantom and `3e-3` on the brain slice, a fifth of the `L1Wavelet` optimum; the 3D system was not measured |
+| `L1MSTransform`, `NSSurfacelet` | `5e-5` | `2e-5` … `3e-4` | measured only on the 64³ phantom, where the `L1Wavelet` optimum is `1.5e-3` |
 | `TotalVariation`, `AnisotropicTotalVariation` | `7e-3` | `1.5e-3` … `1.5e-2` | |
 | `SecondOrderTotalVariation` | `5e-3` | `1e-3` … `1.5e-2` | |
 | `TotalGeneralizedVariation` | `5e-3` | `1e-3` … `1.5e-2` | `ratio` left at `2.0` |
