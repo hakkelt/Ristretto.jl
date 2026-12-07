@@ -85,4 +85,4 @@ The signature is `reconstruct(acq, method = DirectReconstruction(); x₀ = nothi
 | Phantoms, sampling patterns, trajectories, noise, pseudo-replica and SNR, NIfTI/DICOM/MRD | `reference/simulation-analysis-export.md` |
 | Encoding operators, `build_model`, `@minimize`, custom regularizers, signal models and scalings | `reference/low-level.md` |
 | Changing the package: tests, docs, commits, vendoring | `reference/package-dev.md` |
-| Something errors or looks wrong | `reference/known-bugs.md`, then `reference/gotchas.md` |
+| Something errors or looks wrong | `reference/gotchas.md` |

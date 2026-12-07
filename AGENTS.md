@@ -229,8 +229,8 @@ hashed by its parsed form, so comment, docstring and formatting edits keep the p
 executed again logs which inputs changed. Code lines
 prefixed `#nb` run in the notebook only and appear on the page as a plain code block: the
 timing measurements use this, with a `#md` table measured once in their place.
-`skills/ristretto/` is an agent skill for Ristretto's users (a map of the API, conventions and known
-bugs); it is not loaded automatically here. Keep it in step when public API or a convention changes.
+`skills/ristretto/` is an agent skill for Ristretto's users (a map of the API, conventions and
+pitfalls); it is not loaded automatically here. Keep it in step when public API or a convention changes.
 The cross-toolkit benchmarks and the feature comparison live in
 [RistrettoBenchmarking](https://github.com/hakkelt/RistrettoBenchmarking); the related-packages
 page only describes each toolbox and links there.
@@ -281,8 +281,3 @@ Replace `<model>` with the exact model name, e.g.:
 Assisted-by: Gemini 3.7 Flash <gemini@localhost>
 Assisted-by: Gemini 2.5 Pro <gemini@localhost>
 ```
-
-## Known issues
-
-None recorded. Verify any suspected issue against current source before acting — entries here are
-removed when fixed.
