@@ -30,6 +30,8 @@ pkg> add DSPOperators
 pkg> add NFFTOperators
 
 pkg> add WaveletOperators
+
+pkg> add MultiscaleTransformOperators
 ```
 
 ## Usage
@@ -131,6 +133,7 @@ Subpackage-specific exceptions are:
 
 - `NFFTOperators.jl` supports GPU execution only with CUDA.jl
 - `WaveletOperators.jl` currently works on CPU only
+- `MultiscaleTransformOperators.jl` runs on a GPU when the transform it wraps does
 
 ## Credits
 

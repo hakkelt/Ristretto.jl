@@ -1,0 +1,16 @@
+name = "MultiscaleTransformOperators"
+uuid = "fbd4960e-3671-40f8-8bf4-ee9f350b7a18"
+version = "0.1.0"
+
+[deps]
+AbstractMultiscaleTransforms = "bb7a9938-a16c-4a85-ac5b-efa2b8f5fd01"
+AbstractOperators = "d9c5613a-d543-52d8-9afd-8f241a8c3f1c"
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+OperatorCore = "3945cd23-d97e-4db0-9df2-35342dbd287d"
+
+[compat]
+AbstractMultiscaleTransforms = "0.1"
+AbstractOperators = "0.4"
+LinearAlgebra = "1.10.0"
+OperatorCore = "0.1"
+julia = "1.10"
