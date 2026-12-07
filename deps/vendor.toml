@@ -92,6 +92,26 @@ branch = "feat/frame-nodes"
 parent = ""
 pr = "hakkelt/NFFT.jl#4"
 
+# Wavelets.jl, for WaveletOperators: its device kernels allow GPUArrays 12 and KernelAbstractions
+# 0.10 only on upstream `master`, which no release has yet. `ext/WaveletsGPUExt` is kept and
+# included by `RistrettoGPUExt`.
+[Wavelets]
+fork = "https://github.com/hakkelt/Wavelets.jl.git"
+upstream = "https://github.com/JuliaDSP/Wavelets.jl.git"
+base = "upstream/master"
+prefix = "deps/Wavelets"
+prune = [
+    "test", "benchmark", "perf", "example", ".github", "Manifest.toml", "*/Manifest.toml",
+    "wavelets.png",
+]
+
+# `makewavelet` convolves by direct summation instead of `DSP.conv`, which drops DSP and, through
+# it, FFTW.
+[[Wavelets.stack]]
+branch = "refactor/drop-dsp"
+parent = ""
+pr = "hakkelt/Wavelets.jl#1"
+
 [AbstractOperators]
 fork = "https://github.com/hakkelt/AbstractOperators.jl.git"
 upstream = "https://github.com/kul-optec/AbstractOperators.jl.git"
