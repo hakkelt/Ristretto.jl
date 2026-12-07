@@ -1,6 +1,6 @@
 using TestItems
 
-@testitem "L1MSTransform Regularization" tags = [:regularization] setup = [RegTestSetup] begin
+@testitem "L1MSTransform Regularization" tags = [:regularization, :extension, :threading] setup = [RegTestSetup] begin
     using LinearAlgebra: dot
     using Contourlets: Contourlets, CT, NSCT, STICT, TICT
     using Surfacelets: NSSurfacelet, Surfacelet
@@ -120,6 +120,8 @@ using TestItems
         x = NamedDimsArray(rand(32, 32, 2), (:x, :y, :time))
         @test dimnames(get_operator(L1MSTransform(0.1, nsct), x) * x) == (:x, :y, :subband, :time)
         @test dimnames(get_operator(L1MSTransform(0.1, CT(scales = 2)), x) * x) == (:coefficient, :time)
+        @test Ristretto._ms_coefficient_dimnames((:x, :y), 2) == (:x, :y)
+        @test_throws "have no dimension names" Ristretto._ms_coefficient_dimnames((:x, :y), 4)
         @test Ristretto.calculate(L1MSTransform(0.1, nsct), x; threaded = false) ≈
             Ristretto.calculate(L1MSTransform(0.1, nsct), parent(x); threaded = false)
     end
@@ -147,7 +149,7 @@ using TestItems
     end
 end
 
-@testitem "L1MSTransform in reconstruction" tags = [:regularization, :reconstruction, :integration] setup = [TestHelpers] begin
+@testitem "L1MSTransform in reconstruction" tags = [:regularization, :reconstruction, :integration, :extension] setup = [TestHelpers] begin
     using Test
     using Ristretto
     using LinearAlgebra: norm
@@ -197,7 +199,7 @@ end
     end
 end
 
-@testitem "L1MSTransform: device runs" tags = [:regularization, :gpu] setup = [GpuEnvSetup, GpuHelpers] begin
+@testitem "L1MSTransform: device runs" tags = [:regularization, :gpu, :extension] setup = [GpuEnvSetup, GpuHelpers] begin
     using Ristretto: get_operator
     using Contourlets: CT, NSCT
     using Shearlets: BandlimitedShearlets

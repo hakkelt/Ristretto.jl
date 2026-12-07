@@ -85,12 +85,20 @@ function _ms_transform_operator(transform, ::Val{N}, x::AbstractArray{T}; thread
         𝒯 = BatchOp(𝒯, size(x_plain)[(N + 1):end]; threaded)
     end
     if x isa NamedDimsArray
-        # Coefficients stacked over the spatial axes gain a subband axis; a flat coefficient
-        # vector (subbands of different sizes) replaces the spatial axes.
-        coefficient_dimnames = coefficient_ndims == N + 1 ? (dimnames(x)[1:N]..., :subband) : (:coefficient,)
+        coefficient_dimnames = _ms_coefficient_dimnames(dimnames(x)[1:N], coefficient_ndims)
         𝒯 = NamedDimsOp{dimnames(x), (coefficient_dimnames..., dimnames(x)[(N + 1):end]...)}(𝒯)
     end
     return 𝒯
+end
+
+# Coefficients packed into an array of the image's shape keep the spatial names; coefficients
+# stacked over the spatial axes gain a subband axis; a flat coefficient vector (subbands of
+# different sizes) replaces the spatial axes.
+function _ms_coefficient_dimnames(spatial_names::NTuple{N, Symbol}, coefficient_ndims::Int) where {N}
+    coefficient_ndims == N && return spatial_names
+    coefficient_ndims == N + 1 && return (spatial_names..., :subband)
+    coefficient_ndims == 1 && return (:coefficient,)
+    throw(ArgumentError("L1MSTransform: coefficients with $coefficient_ndims dimensions of a transform over $N dimensions have no dimension names; expected $N, $(N + 1) or 1"))
 end
 
 function get_operator(reg::L1MSTransform, x::AbstractArray; threaded::Bool = true)

@@ -324,8 +324,7 @@ Contourlets.jl, Surfacelets.jl and Shearlets.jl implement the AbstractMultiscale
 interface. `L1MSTransform(λ, transform; dims)` (`src/regularization/ms_transform_reg.jl`) takes
 any of their transforms through `MSTransformOp` from the AbstractOperators fork's
 `MultiscaleTransformOperators`; Ristretto depends on the interface only, and package extensions
-give `transform_ndims` for the transforms with a fixed number of dimensions. Not done: `λ` start
-values (the λ table has no measured row) and a section in tutorial 5.
+give `transform_ndims` for the transforms with a fixed number of dimensions.
 
 ## Performance (fork branches)
 
