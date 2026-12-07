@@ -159,7 +159,7 @@ voxel's own factor. The rules that read only the k-space or only the operator do
 between k-space and image, which differs between a Cartesian and a radial encoding by six orders of
 magnitude (`‖𝒜‖² ≈ 1` against `≈ 2·10⁶`).
 
-[`KSpaceNoiseScaling`](@ref) was not measured on that harness. It makes `λ` a multiple
+[`KSpaceNoiseScaling`](@ref) makes `λ` a multiple
 of the noise standard deviation of `𝒜ᴴy`, so it suits measured data, where the signal-to-noise
 ratio varies between acquisitions; on noise-free simulated data it falls back to `QuantileScaling`.
 

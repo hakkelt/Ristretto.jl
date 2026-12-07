@@ -84,8 +84,8 @@ struct StdScaling <: Scaling end
 
 Scale by the noise level of `x₀`, where `x₀` is the adjoint of the encoding operator applied to
 the measured k-space data, estimated as the median absolute deviation of its finest Haar details
-along the first (readout) axis, converted to a standard deviation as for Gaussian noise: the complex standard deviation `√E|z|²` of the
-noise (Donoho and Johnstone, "Ideal spatial adaptation
+along the first (readout) axis, converted to a standard deviation as for Gaussian noise: the
+complex standard deviation `√E|z|²` of the noise (Donoho and Johnstone, "Ideal spatial adaptation
 by wavelet shrinkage", Biometrika 81(3), 1994). `λ` is then in units of the noise standard
 deviation, as a wavelet threshold is in the universal threshold `σ√(2 log N)`.
 
@@ -309,7 +309,7 @@ function _kspace_noise(acq_data::AcquisitionInfo, rmin::Real)
     parts = Float64[]
     offset = 0
     for ((k, r), n) in zip(blocks, counts)
-        sel = filter(t -> offset < t <= offset + n, idx) .- offset
+        sel = idx[searchsortedfirst(idx, offset + 1):searchsortedlast(idx, offset + n)] .- offset
         offset += n
         isempty(sel) && continue
         values = _gather(k, _far_indices(r, length(k), rmin, sel))
@@ -333,12 +333,13 @@ function _far_indices(r::AbstractMatrix, n::Int, rmin::Real, sel)
     far = [findall(>=(rmin), view(r, :, f)) for f in 1:F]
     starts = cumsum([0; [length(v) * M for v in far]])
     out = Vector{Int}(undef, length(sel))
+    L = LinearIndices((S, M, F))
     for (j, t) in pairs(sel)
         f = searchsortedlast(starts, t - 1)
         u = t - 1 - starts[f]
         nf = length(far[f])
         s, m = far[f][u % nf + 1], u ÷ nf
-        out[j] = LinearIndices((S, M, F))[s, m + 1, f]
+        out[j] = L[s, m + 1, f]
     end
     return out
 end
@@ -396,7 +397,7 @@ end
 
 # Distance from the center of a k-space grid of `img_size`, DC at `N ÷ 2 + 1` on each axis.
 function _grid_radius(img_size::Tuple)
-    axes_k = map(n -> ((1:n) .- (n ÷ 2 + 1)) ./ n, img_size)
+    axes_k = map(n -> _axis_frequencies(n, false) ./ n, img_size)
     return [sqrt(sum(abs2, getindex.(axes_k, Tuple(I)))) for I in CartesianIndices(img_size)]
 end
 
