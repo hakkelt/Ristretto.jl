@@ -114,9 +114,9 @@ that ignores it makes the iterates oscillate. The problem solved is
 ```
 
 so `λ` weights the regularizer against the data term directly. The data are divided by the
-default [`QuantileScaling`](@ref) first, so `λ` acts on an image whose bright tissue is about 1
-(see [Scaling](reconstruction.md#Scaling)); the reconstructed image comes back in the data's own
-units.
+default [`KSpaceNoiseScaling`](@ref) first, so `λ` is in units of the noise standard deviation of
+the zero-filled image (see [Scaling](reconstruction.md#Scaling)); the reconstructed image comes
+back in the data's own units.
 
 !!! note "Why the encoding operator is not rescaled to unit norm"
     A common alternative is to normalize the operator and solve

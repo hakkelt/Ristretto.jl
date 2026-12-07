@@ -34,7 +34,7 @@ nrmse(x, ref) = sqrt(sum(abs2, x .- ref) / sum(abs2, ref))
 trace = IterationTrace(x -> nrmse(x, reference))
 reconstruct(
     acq,
-    IterativeReconstruction(L1Image(0.01); algorithm = FISTA(), maxit = 20, on_iteration = trace),
+    IterativeReconstruction(L1Image(1.0); algorithm = FISTA(), maxit = 20, on_iteration = trace),
 )
 
 trace.iterations   # iteration numbers

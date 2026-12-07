@@ -32,8 +32,8 @@ methods, 05 regularization, 06 algorithms and configuration, 07 dynamic data and
 using Ristretto
 acq = AcquisitionInfo(ksp; sensitivity_maps = smaps, subsampling = (:, mask_ky), image_size = (nx, ny))
 x0  = reconstruct(acq)                     # DirectReconstruction(): adjoint, coil-combined with the maps
-m   = IterativeReconstruction(L1Wavelet(5e-3), TotalVariation(7e-3); maxit = 50, reltol = 1e-4)
-x   = reconstruct(acq, m; scaling = QuantileScaling(), verbosity = ProgressBar())
+m   = IterativeReconstruction(L1Wavelet(0.2), TotalVariation(0.3); maxit = 50, reltol = 1e-4)
+x   = reconstruct(acq, m; scaling = KSpaceNoiseScaling(), verbosity = ProgressBar())
 x   = reconstruct(acq, m; config = ReconstructionConfig(; verbosity = Verbose()), disable_task_splitting = true)
 img = unname(x)                            # x is a ReconImage (an AbstractArray carrying a Header)
 ```
@@ -85,4 +85,4 @@ The signature is `reconstruct(acq, method = DirectReconstruction(); x₀ = nothi
 | Phantoms, sampling patterns, trajectories, noise, pseudo-replica and SNR, NIfTI/DICOM/MRD | `reference/simulation-analysis-export.md` |
 | Encoding operators, `build_model`, `@minimize`, custom regularizers, signal models and scalings | `reference/low-level.md` |
 | Changing the package: tests, docs, commits, vendoring | `reference/package-dev.md` |
-| Something errors or looks wrong | `reference/known-bugs.md`, then `reference/gotchas.md` |
+| Something errors or looks wrong | `reference/gotchas.md` |

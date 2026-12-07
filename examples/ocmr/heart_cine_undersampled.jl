@@ -63,6 +63,6 @@ xs = reconstruct(acq)
 report("SENSE (all frames)", xs)
 save_image("ocmr_cine_undersampled_sense", xs)
 
-xcs = reconstruct(acq, IterativeReconstruction(L1TemporalFourier(1.0f-3); maxit = 30))
+xcs = reconstruct(acq, IterativeReconstruction(L1TemporalFourier(0.03f0); maxit = 30))
 report("CS, x-f sparsity", xcs)
 save_image("ocmr_cine_undersampled_cs", xcs)

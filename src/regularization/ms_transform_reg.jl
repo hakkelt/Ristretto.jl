@@ -41,9 +41,9 @@ coefficients than a separable wavelet transform.
 # Examples
 ```julia
 using Contourlets, Shearlets
-reg = L1MSTransform(1e-3, NSCT(scales = 3))                   # 2D, slice by slice
-reg = L1MSTransform(1e-3, BandlimitedShearlets(scales = 3))   # the acquisition's dimensions
-reg = L1MSTransform(1e-3, BandlimitedShearlets(scales = 3); dims = 2)
+reg = L1MSTransform(0.03, NSCT(scales = 3))                   # 2D, slice by slice
+reg = L1MSTransform(0.03, BandlimitedShearlets(scales = 3))   # the acquisition's dimensions
+reg = L1MSTransform(0.03, BandlimitedShearlets(scales = 3); dims = 2)
 ```
 """
 struct L1MSTransform{T <: Real, Tr <: AbstractMultiscaleTransform, D} <: Regularization

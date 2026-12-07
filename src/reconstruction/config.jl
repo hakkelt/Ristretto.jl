@@ -1,5 +1,5 @@
 """
-    ReconstructionConfig(; scaling = QuantileScaling(), verbosity = Silent(),
+    ReconstructionConfig(; scaling = KSpaceNoiseScaling(), verbosity = Silent(),
                          threaded = Threads.nthreads() > 1, task_executor = nothing,
                          disable_inverse_scale_output = false, disable_task_splitting = nothing)
     ReconstructionConfig(config::ReconstructionConfig; kwargs...)
@@ -11,8 +11,8 @@ where it belongs, as does any unknown keyword.
 
 # Keywords
 - `scaling`: the rule that picks the factor the data are divided by before an iterative solve:
-  [`QuantileScaling`](@ref) (default), [`NoScaling`](@ref), [`BartScaling`](@ref),
-  [`MaxScaling`](@ref), [`StdScaling`](@ref), [`NoiseLevelScaling`](@ref),
+  [`KSpaceNoiseScaling`](@ref) (default), [`QuantileScaling`](@ref), [`NoScaling`](@ref),
+  [`BartScaling`](@ref), [`MaxScaling`](@ref), [`StdScaling`](@ref), [`NoiseLevelScaling`](@ref),
   [`MeasurementBasedScaling`](@ref), [`KSpaceNormScaling`](@ref),
   [`SystemMatrixBasedScaling`](@ref) or [`FixedScaling`](@ref).
 - `verbosity`: [`Silent`](@ref) (default), [`ProgressBar`](@ref) or [`Verbose`](@ref), or one of
@@ -40,7 +40,7 @@ acq = AcquisitionInfo(kspace; is3D = false, sensitivity_maps = smaps)
 
 config = ReconstructionConfig(; verbosity = ProgressBar())
 config = ReconstructionConfig(config; disable_task_splitting = true, verbosity = :silent)
-img = reconstruct(acq, IterativeReconstruction(L1Wavelet(2.0f-3), TotalVariation(1.0f-3); maxit = 20); config)
+img = reconstruct(acq, IterativeReconstruction(L1Wavelet(0.2f0), TotalVariation(0.1f0); maxit = 20); config)
 ```
 """
 struct ReconstructionConfig
@@ -53,7 +53,7 @@ struct ReconstructionConfig
     slice_id::Union{Nothing, String}
 
     function ReconstructionConfig(;
-            scaling::Scaling = QuantileScaling(),
+            scaling::Scaling = KSpaceNoiseScaling(),
             verbosity = Silent(),
             threaded::Bool = nthreads() > 1,
             task_executor::Union{Nothing, ReconstructionExecutor} = nothing,

@@ -29,10 +29,10 @@ spatial dimensions, applied separately at every index of the other dimensions.
 
 # Examples
 ```julia
-reg = L1Wavelet(5e-3)                                   # the acquisition's spatial dimensions
-reg = L1Wavelet(5e-3; wavelet = WT.db4, levels = 3, dims = 3)
-reg = L1Wavelet(5e-3; dims = (:x, :y))                  # a 3D volume, slice by slice
-reg = L1Wavelet(5e-3; dims = (:x, :y, :z))              # 3D across the slices of a multi-slice scan
+reg = L1Wavelet(0.2)                                   # the acquisition's spatial dimensions
+reg = L1Wavelet(0.2; wavelet = WT.db4, levels = 3, dims = 3)
+reg = L1Wavelet(0.2; dims = (:x, :y))                  # a 3D volume, slice by slice
+reg = L1Wavelet(0.2; dims = (:x, :y, :z))              # 3D across the slices of a multi-slice scan
 ```
 """
 struct L1Wavelet{T, W, D} <: Regularization

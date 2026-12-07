@@ -250,9 +250,9 @@ spatial blocks, and the nuclear norm of each block's Casorati matrix (voxels × 
 ```julia
 using Random
 
-reg = LocallyLowRank(1e-2; block_size = 8)                  # 8 × 8 (× 8) blocks
-reg = LocallyLowRank(1e-2; block_size = (8, 4), time_dim = :time)
-reg = LLR(1e-2; block_size = 8, shift = :random, rng = Random.Xoshiro(1))
+reg = LocallyLowRank(1.0; block_size = 8)                  # 8 × 8 (× 8) blocks
+reg = LocallyLowRank(1.0; block_size = (8, 4), time_dim = :time)
+reg = LLR(1.0; block_size = 8, shift = :random, rng = Random.Xoshiro(1))
 ```
 """
 struct LocallyLowRank{T, B, D, C, RNG} <: Regularization

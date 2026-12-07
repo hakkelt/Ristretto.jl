@@ -344,7 +344,7 @@ println("sensitivity maps returned: ", data_fine.sensitivity_maps)
 x_truth = area_sampled_phantom(nx)
 data_fine_maps = simulate_acquisition(x_fine, acq_fine; keep_sensitivity_maps = true)
 
-tv = IterativeReconstruction(TotalVariation(1.0f-3); maxit = 60)
+tv = IterativeReconstruction(TotalVariation(0.08f0); maxit = 60)
 x_rec_crime = reconstruct(data, tv; verbosity = Silent())
 x_rec_fine = reconstruct(data_fine_maps, tv; verbosity = Silent())
 

@@ -145,7 +145,7 @@ side_by_side(
 # - SigPy — `sigpy.prox.L1Reg`.
 # - MRIReco.jl — `L1Regularization(λ)`.
 
-x_l1 = show_recon(IterativeReconstruction(L1Image(5.0f-3); maxit = 40), "L1Image λ=5e-3")
+x_l1 = show_recon(IterativeReconstruction(L1Image(0.5f0); maxit = 40), "L1Image λ=0.5")
 jim(x_l1; title = "L1Image", size = (400, 350))
 
 # ## 3. Transform sparsity
@@ -179,11 +179,11 @@ jim(x_l1; title = "L1Image", size = (400, 350))
 #   transform is given as a separate operator argument (`MRIReco.jl` builds one with
 #   `MRIOperators.WaveletOp(shape)`), and the ℓ₁ penalty is applied to its output.
 
-reg_w = L1Wavelet(2.0f-3)
+reg_w = L1Wavelet(0.2f0)
 𝒲 = get_operator(reg_w, x_true)
 coeffs = 𝒲 * x_noisy
 
-x_wav = show_recon(IterativeReconstruction(reg_w; maxit = 60), "L1Wavelet λ=2e-3")
+x_wav = show_recon(IterativeReconstruction(reg_w; maxit = 60), "L1Wavelet λ=0.2")
 jim(
     jim(log.(abs.(coeffs) .+ 1.0f-4); title = "wavelet coefficients (log)"),
     jim(x_wav; title = "L1Wavelet reconstruction");
@@ -192,8 +192,8 @@ jim(
 
 #-
 ## Options: the wavelet family and the number of decomposition levels.
-x_haar = show_recon(IterativeReconstruction(L1Wavelet(2.0f-3; wavelet = WT.haar); maxit = 60), "Haar")
-x_db8 = show_recon(IterativeReconstruction(L1Wavelet(2.0f-3; wavelet = WT.db8, levels = 3); maxit = 60), "db8, 3 levels")
+x_haar = show_recon(IterativeReconstruction(L1Wavelet(0.2f0; wavelet = WT.haar); maxit = 60), "Haar")
+x_db8 = show_recon(IterativeReconstruction(L1Wavelet(0.2f0; wavelet = WT.db8, levels = 3); maxit = 60), "db8, 3 levels")
 
 jim(
     jim(x_haar; title = "Haar"),
@@ -245,9 +245,9 @@ pattern3d = create_sampling_pattern(
 acq3d = AcquisitionInfo(;
     image_size = (64, 64, 32), sensitivity_maps = smaps3d, subsampling = pattern3d
 )
-data3d = simulate_acquisition(x3d, acq3d; inverse_crime_check = false, keep_sensitivity_maps = true)
+data3d = add_noise(simulate_acquisition(x3d, acq3d; inverse_crime_check = false, keep_sensitivity_maps = true); snr_db = 30)
 
-x3d_wav = reconstruct(data3d, IterativeReconstruction(L1Wavelet(2.0f-3; dims = 3); maxit = 30))
+x3d_wav = reconstruct(data3d, IterativeReconstruction(L1Wavelet(0.2f0; dims = 3); maxit = 30))
 println("3D NRMSE: ", round(nrmse(x3d_wav, x3d), digits = 4))
 jim(x3d_wav[:, :, 9:4:29]; title = "L1Wavelet, four slices", nrow = 1, size = (1000, 280))
 
@@ -282,8 +282,8 @@ jim(x3d_wav[:, :, 9:4:29]; title = "L1Wavelet, four slices", nrow = 1, size = (1
 # as much as with `L1Wavelet`.
 #
 # The coefficients of a redundant transform are smaller than an orthogonal wavelet's, so the λ
-# that suits it is smaller too: on this phantom the best `NSCT` λ is about `1e-4`, against
-# `2e-3` for the wavelet above. The
+# that suits it is smaller too: on this phantom the best `NSCT` λ is about `0.01`, against
+# `0.2` for the wavelet above. The
 # [Regularization reference](https://hakkelt.github.io/Ristretto.jl/dev/high-level/regularization/#Starting-Values-for-λ)
 # lists a starting λ for each transform.
 #
@@ -310,7 +310,7 @@ jim(x3d_wav[:, :, 9:4:29]; title = "L1Wavelet, four slices", nrow = 1, size = (1
 # - MRIReco.jl — no directional transform of its own; any operator can be passed as `regTrafo`, as
 #   for the wavelet above.
 
-x_nsct = show_recon(IterativeReconstruction(L1MSTransform(1.0f-4, NSCT(scales = 3)); maxit = 60), "L1MSTransform NSCT λ=1e-4")
+x_nsct = show_recon(IterativeReconstruction(L1MSTransform(0.01f0, NSCT(scales = 3)); maxit = 60), "L1MSTransform NSCT λ=0.01")
 side_by_side(
     x_wav, x_nsct;
     titles = (
@@ -354,11 +354,11 @@ side_by_side(
 #   `GradientOp` transform instead, because `TVRegularization` routes through an inexact nested
 #   dual solve.
 
-reg_tv = TotalVariation(1.0f-3)
+reg_tv = TotalVariation(0.1f0)
 ∇ = get_operator(reg_tv, x_true)
 grad = ∇ * x_noisy
 
-x_tv = show_recon(IterativeReconstruction(reg_tv; maxit = 60), "TotalVariation λ=1e-3")
+x_tv = show_recon(IterativeReconstruction(reg_tv; maxit = 60), "TotalVariation λ=0.1")
 jim(
     jim(grad[:, :, 1]; title = "dx"),
     jim(grad[:, :, 2]; title = "dy"),
@@ -386,7 +386,7 @@ jim(
 #   shape and the dimensions the gradient acts over, so 3D is the same type with different
 #   arguments.
 
-x3d_tv = reconstruct(data3d, IterativeReconstruction(TotalVariation(1.0f-3; dims = 3); maxit = 30))
+x3d_tv = reconstruct(data3d, IterativeReconstruction(TotalVariation(0.02f0; dims = 3); maxit = 30))
 println("3D TV NRMSE: ", round(nrmse(x3d_tv, x3d), digits = 4))
 jim(x3d_tv[:, :, 9:4:29]; title = "TotalVariation, four slices", nrow = 1, size = (1000, 280))
 
@@ -425,8 +425,8 @@ jim(x3d_tv[:, :, 9:4:29]; title = "TotalVariation, four slices", nrow = 1, size 
 #   (its `TVRegularization` is the isotropic one).
 
 x_tv_aniso = show_recon(
-    IterativeReconstruction(AnisotropicTotalVariation(1.0f-3); maxit = 60),
-    "AnisotropicTotalVariation λ=1e-3"
+    IterativeReconstruction(AnisotropicTotalVariation(0.1f0); maxit = 60),
+    "AnisotropicTotalVariation λ=0.1"
 )
 jim(
     jim(x_tv; title = "isotropic TV"),
@@ -476,15 +476,15 @@ jim(
 
 x_tv2 = show_recon(
     IterativeReconstruction(
-        TotalVariation(1.0f-3), SecondOrderTotalVariation(2.0f-3);
+        TotalVariation(0.1f0), SecondOrderTotalVariation(0.2f0);
         algorithm = ADMM(), maxit = 60
     ),
     "TV + second-order TV"
 )
 
 x_tgv = show_recon(
-    IterativeReconstruction(TotalGeneralizedVariation(1.0f-3); algorithm = ADMM(), maxit = 60),
-    "TotalGeneralizedVariation λ=1e-3"
+    IterativeReconstruction(TotalGeneralizedVariation(0.1f0); algorithm = ADMM(), maxit = 60),
+    "TotalGeneralizedVariation λ=0.1"
 )
 
 jim(
@@ -554,7 +554,7 @@ println("δ from the 15th percentile of |∇x_direct|: ", round(δ, digits = 5))
 ## solve that inner least-squares problem with CG. Ristretto has no such surrogate; L-BFGS builds
 ## its curvature model from the gradients instead.
 x_huber = show_recon(
-    IterativeReconstruction(EdgePreservingRoughness(1.0f-3; δ = δ); maxit = 300, reltol = 0.0),
+    IterativeReconstruction(EdgePreservingRoughness(0.1f0; δ = δ); maxit = 300, reltol = 0.0),
     "EdgePreservingRoughness"
 )
 jim(x_huber; title = "Huber roughness penalty", size = (400, 350))
@@ -597,7 +597,7 @@ jim(x_huber; title = "Huber roughness penalty", size = (400, 350))
 # `LowRank(; max_rank)`.
 
 x_hard = show_recon(
-    IterativeReconstruction(L0Wavelet(threshold = 2.0f-4); maxit = 40),
+    IterativeReconstruction(L0Wavelet(threshold = 2.0f0); maxit = 40),
     "L0Wavelet threshold (warm start)"; x₀ = x_wav
 )
 
@@ -621,7 +621,7 @@ jim(
 # and the cell below shows exactly that.
 
 x_l0_image = show_recon(
-    IterativeReconstruction(L0Image(threshold = 2.0f-4); maxit = 40),
+    IterativeReconstruction(L0Image(threshold = 2.0f0); maxit = 40),
     "L0Image threshold (warm start)"; x₀ = x_wav
 )
 x_l0_image_count = show_recon(
@@ -691,7 +691,7 @@ jim(
 ## `L1Image(λ)` corresponds to thresholding at `σ²` — hence `strength = sqrt(λ)` below.
 soft(image, σ) = sign.(image) .* max.(abs.(image) .- σ^2, 0)
 
-λ_pnp = 5.0f-3
+λ_pnp = 0.5f0
 x_pnp = show_recon(
     IterativeReconstruction(
         PlugAndPlay(soft; complex_handling = :magnitude, strength = sqrt(λ_pnp));
@@ -758,11 +758,11 @@ acq_me = AcquisitionInfo(;
         VariableDensitySampling(PolynomialDistribution(3), 3.0; center_fraction = 0.05), (n, n)
     ),
 )
-data_me = simulate_acquisition(echoes, acq_me; inverse_crime_check = false, keep_sensitivity_maps = true)
+data_me = add_noise(simulate_acquisition(echoes, acq_me; inverse_crime_check = false, keep_sensitivity_maps = true); snr_db = 30)
 println(dimnames(data_me.kspace_data), " ", size(data_me.kspace_data))
 
 x_joint = reconstruct(
-    data_me, IterativeReconstruction(JointSparsity(5.0f-3; group_dim = :echo); maxit = 40)
+    data_me, IterativeReconstruction(JointSparsity(0.9f0; group_dim = :echo); maxit = 40)
 )
 println("joint NRMSE: ", round(nrmse(x_joint, echoes), digits = 4))
 jim(x_joint; title = "JointSparsity — three echoes", nrow = 1, size = (900, 300))
@@ -803,7 +803,7 @@ jim(x_joint; title = "JointSparsity — three echoes", nrow = 1, size = (900, 30
 
 x_ref = x_wav                                   # pretend this is a prior high-quality scan
 x_piccs = show_recon(
-    IterativeReconstruction(ReferencePrior(1.0f-2, x_ref), L1Wavelet(1.0f-3); maxit = 40),
+    IterativeReconstruction(ReferencePrior(1.0f0, x_ref), L1Wavelet(0.1f0); maxit = 40),
     "ReferencePrior + L1Wavelet"
 )
 jim(x_piccs; title = "reference-constrained reconstruction", size = (400, 350))
@@ -845,7 +845,7 @@ println(NonNegative())
 println(BoxConstraint(0.0, 1.0))
 
 try
-    reconstruct(data, IterativeReconstruction(TotalVariation(1.0f-3), NonNegative()))
+    reconstruct(data, IterativeReconstruction(TotalVariation(0.1f0), NonNegative()))
 catch e
     println("\nOn complex data, default (:error): ", sprint(showerror, e))
 end
@@ -856,9 +856,9 @@ end
 # TV alone already returns an almost real, almost non-negative image, so the projection has little
 # left to correct and the two NRMSEs below differ only in the third decimal.
 
-x_tv_only = show_recon(IterativeReconstruction(TotalVariation(1.0f-3); maxit = 60), "TV alone")
+x_tv_only = show_recon(IterativeReconstruction(TotalVariation(0.1f0); maxit = 60), "TV alone")
 x_tv_pos = show_recon(
-    IterativeReconstruction(TotalVariation(1.0f-3), NonNegative(; complex_handling = :real); maxit = 60),
+    IterativeReconstruction(TotalVariation(0.1f0), NonNegative(; complex_handling = :real); maxit = 60),
     "TV + NonNegative(:real)"
 )
 println("NRMSE change from the constraint: ", round(nrmse1(x_tv_pos) - nrmse1(x_tv_only), digits = 4))
@@ -872,7 +872,7 @@ side_by_side(x_tv_only, x_tv_pos; titles = ("TV alone", "TV + NonNegative(:real)
 # `algorithm = ...` keyword is needed here either.
 
 x_combo = show_recon(
-    IterativeReconstruction(L1Wavelet(1.5f-3), TotalVariation(5.0f-4); maxit = 60),
+    IterativeReconstruction(L1Wavelet(0.15f0), TotalVariation(0.05f0); maxit = 60),
     "L1Wavelet + TotalVariation"
 )
 jim(
@@ -883,22 +883,19 @@ jim(
 
 # ### Starting values for λ
 #
-# The default `QuantileScaling` divides the data by the 99th percentile of the direct
-# reconstruction before the solve and multiplies the image back afterwards, so λ acts on an image
-# whose bright tissue is about 1, whatever the scanner's units, and the reconstructed image comes
-# back in the data's own units.
+# The default `KSpaceNoiseScaling` divides the data by the noise standard deviation of the direct
+# reconstruction, measured in the outer k-space, before the solve, and multiplies the image back
+# afterwards. λ is therefore a multiple of the noise level, whatever the scanner's units and the
+# signal-to-noise ratio, and the reconstructed image comes back in the data's own units.
 #
 # The [Regularization reference](https://hakkelt.github.io/Ristretto.jl/dev/high-level/regularization/#Starting-Values-for-λ)
-# lists a measured starting λ and range for every term. The λ in this tutorial sit at or below
-# the bottom of those ranges, and that is right for this phantom: it is simulated on the
-# reconstruction grid (the inverse crime, tutorial 03 §6) with little noise, so there is little
-# noise and no model error for a penalty to suppress. On this data the total-variation terms do
-# best at about `1e-3`, and `TotalVariation` at the table's `7e-3` has about four times the
-# error. Measured or off-grid data put the optimum higher.
+# lists a measured starting λ and range for every term. On this phantom `L1Wavelet` does best
+# near the table's `0.2` and `TotalVariation` between `0.3` and `1`; the `0.1` used above for the
+# total-variation terms is slightly on the low side, which keeps their fine detail visible.
 #
 # Too noisy or aliased → increase λ; too smooth → decrease it; move in factors of 2–3.
 
-λs = [8.0e-4, 2.0e-3, 5.0e-3, 1.2e-2]
+λs = [0.08, 0.2, 0.5, 1.2]
 sweep = map(λs) do λ
     x̂ = reconstruct(data, IterativeReconstruction(L1Wavelet(λ); maxit = 40))
     jim(x̂; title = "λ = $λ\nNRMSE $(round(nrmse1(x̂), digits = 3))")

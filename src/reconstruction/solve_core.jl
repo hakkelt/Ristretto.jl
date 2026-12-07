@@ -112,7 +112,19 @@ function _reltol_stopping_criterion(method, algorithm, x₀_or_x₀s)
     method.reltol == 0 && !_is_krylov_solver(algorithm) && return (_, _) -> false
     ϵ = eps(real(eltype(_first_x0(x₀_or_x₀s))))
     tol = method.reltol == 0 ? 0 : max(ϵ * 10, method.reltol * _max_abs(x₀_or_x₀s))
-    return (iter, state) -> ProximalAlgorithms.default_stopping_criterion(tol, iter, state)
+    return (iter, state) -> _stop(tol, method.reltol, iter, state)
+end
+
+_stop(tol, reltol, iter, state) = ProximalAlgorithms.default_stopping_criterion(tol, iter, state)
+
+# ADMM's own rule compares the residuals with `tol` times their normalization, which mixes the
+# absolute `tol` with a magnitude and makes the test depend on the scale of the data. The residual
+# ratios are dimensionless, so they are compared with `reltol` itself.
+function _stop(tol, reltol, ::ProximalAlgorithms.ADMMIteration, state)
+    isfinite(state.Δx_norm) || return true
+    return state.Δx_norm <= tol &&
+        all(state.rᵏ_norm .<= reltol .* state.ϵᵖʳⁱ) &&
+        all(state.sᵏ_norm .<= reltol .* state.ϵᵈᵘᵃ)
 end
 
 """

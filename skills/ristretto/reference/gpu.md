@@ -6,7 +6,7 @@ and `ext/RistrettoCUDAExt.jl`. Source: `src/acquisition_data/adapt.jl`.
 ```julia
 using Ristretto, Adapt, CUDA
 acq_gpu = adapt(CuArray, acq)        # k-space, maps and dcf move; trajectory and subsampling stay on the host
-img_gpu = reconstruct(acq_gpu, IterativeReconstruction(TotalVariation(7e-3)))
+img_gpu = reconstruct(acq_gpu, IterativeReconstruction(TotalVariation(0.3)))
 img = Array(img_gpu)
 ```
 

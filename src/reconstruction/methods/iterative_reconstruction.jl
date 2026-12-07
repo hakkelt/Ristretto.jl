@@ -57,14 +57,14 @@ concurrently, so it must be thread-safe; [`IterationTrace`](@ref) is.
 using Ristretto
 
 # ℓ₁ penalty solved by FISTA, with its own iteration limit and tolerance
-method = IterativeReconstruction(L1Wavelet(2.0f-3); algorithm = FISTA(), maxit = 50, reltol = 1.0e-5)
+method = IterativeReconstruction(L1Wavelet(0.2f0); algorithm = FISTA(), maxit = 50, reltol = 1.0e-5)
 
 # Two penalties; the algorithm is chosen from the default tuple
-method = IterativeReconstruction(L1Wavelet(2.0f-3), TotalVariation(1.0f-3); maxit = 50)
+method = IterativeReconstruction(L1Wavelet(0.2f0), TotalVariation(0.1f0); maxit = 50)
 
 # Image decomposition: one variable per component, the image is their sum
 method = IterativeReconstruction(
-    Component(:smooth, L2Image(0.01)), Component(:sparse, L1Image(0.05)); maxit = 30,
+    Component(:smooth, L2Image(0.01)), Component(:sparse, L1Image(5.0)); maxit = 30,
 )
 ```
 """

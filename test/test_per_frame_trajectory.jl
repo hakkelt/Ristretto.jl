@@ -408,15 +408,16 @@ end
     @test size(x_cs) == (n, n, nt)
     @test all(isfinite, unname(x_cs))
 
-    # A solve that couples the frames runs with FISTA, POGM and ChambollePock. ChambollePock's
+    # A solve that couples the frames runs with FISTA, POGM and ChambollePock. The data are noise-free,
+    # so λ is set against the image intensity, not a noise level. ChambollePock's
     # default steps come with density weights per frame; with steps of its own the data term is
     # one function of all the frames' blocks.
-    fista = reconstruct(acq, coupled(FISTA(maxit = 300)); verbosity = Silent())
-    pogm = reconstruct(acq, coupled(POGM(maxit = 300)); verbosity = Silent())
+    fista = reconstruct(acq, coupled(FISTA(maxit = 300)); scaling = QuantileScaling(), verbosity = Silent())
+    pogm = reconstruct(acq, coupled(POGM(maxit = 300)); scaling = QuantileScaling(), verbosity = Silent())
     @test norm(unname(pogm) - unname(fista)) / norm(unname(fista)) < 0.05
-    cp = reconstruct(acq, coupled(ChambollePock(maxit = 300)); verbosity = Silent())
+    cp = reconstruct(acq, coupled(ChambollePock(maxit = 300)); scaling = QuantileScaling(), verbosity = Silent())
     @test norm(unname(cp) - unname(fista)) / norm(unname(fista)) < 0.05
-    cp_steps = reconstruct(acq, coupled(ChambollePock(maxit = 20, tau = 1.0f-3, sigma = 1.0f-3)); verbosity = Silent())
+    cp_steps = reconstruct(acq, coupled(ChambollePock(maxit = 20, tau = 1.0f-3, sigma = 1.0f-3)); scaling = QuantileScaling(), verbosity = Silent())
     @test all(isfinite, unname(cp_steps))
 end
 

@@ -179,7 +179,10 @@ println("auxiliary variables: ", length(auxiliaries), " → ", map(a -> size(~a)
 𝒲 = WaveletOp(ComplexF32, wavelet(WT.db4), (nx, ny))
 
 v = Variable(copy(x_adj))                      # warm start from the direct reconstruction
-λ = 2.0f-3
+## `reconstruct` divides the data by the factor its scaling rule returns, so its λ, here 0.15,
+## is this problem's λ divided by that factor.
+s = Ristretto.get_scale(KSpaceNoiseScaling(), data, x_adj, 𝒜)
+λ = 0.15f0 * Float32(s)
 
 x̂, iterations = @minimize ls(𝒜 * v - y) + λ * norm(𝒲 * v, 1) with FISTA(maxit = 60, verbose = false)
 println("converged in ", iterations, " iterations")
@@ -187,7 +190,7 @@ println("converged in ", iterations, " iterations")
 nrmse(x) = norm(abs.(x) - abs.(x_true)) / norm(abs.(x_true))
 println("hand-written NRMSE:  ", round(nrmse(~x̂), digits = 4))
 
-x_api = reconstruct(data, IterativeReconstruction(L1Wavelet(λ); maxit = 60))
+x_api = reconstruct(data, IterativeReconstruction(L1Wavelet(0.15f0); maxit = 60))
 println("`reconstruct` NRMSE: ", round(nrmse(x_api), digits = 4))
 
 ## The two are the same problem but not the same run: `reconstruct` also scales the data, hands
@@ -265,7 +268,7 @@ println("singular values after:  ", round.(svdvals(p_nuc)[1:6], digits = 3))
 #-
 ## Ristretto's regularizers expose the same thing through `calculate` (the value) and `get_operator`
 ## (the transform), which is what the extension interface is built on.
-reg = L1Wavelet(2.0f-3)
+reg = L1Wavelet(0.15f0)
 println("value of the term at x_true: ", round(calculate(reg, x_true), digits = 4))
 println("its operator: ", typeof(get_operator(reg, x_true)).name.name)
 println("dimensions it couples: ", get_affected_dims(reg, (:x, :y, :slice)))
@@ -315,9 +318,9 @@ end
 radius = [sqrt((i - nx / 2)^2 + (j - ny / 2)^2) for i in 1:nx, j in 1:ny]
 weights = Float32.(ifelse.(radius .< 0.42nx, 0.1, 1.0))
 
-x_masked = reconstruct(data, IterativeReconstruction(MaskedL1(5.0f-3, weights); maxit = 60))
+x_masked = reconstruct(data, IterativeReconstruction(MaskedL1(0.39f0, weights); maxit = 60))
 println("MaskedL1 NRMSE: ", round(nrmse(x_masked), digits = 4))
-println("plain L1Image:  ", round(nrmse(reconstruct(data, IterativeReconstruction(L1Image(5.0f-3); maxit = 60))), digits = 4))
+println("plain L1Image:  ", round(nrmse(reconstruct(data, IterativeReconstruction(L1Image(0.39f0); maxit = 60))), digits = 4))
 
 jim(
     jim(weights; title = "penalty weights"),
@@ -332,8 +335,8 @@ jim(
 
 ## It works through the whole stack: `calculate` evaluates it, and task splitting still applies
 ## across batch dimensions because `get_affected_dims` says it couples nothing.
-println("value at x_true: ", round(calculate(MaskedL1(5.0f-3, weights), x_true), digits = 4))
-println("affected dims:   ", get_affected_dims(MaskedL1(5.0f-3, weights), (:x, :y, :slice)))
+println("value at x_true: ", round(calculate(MaskedL1(0.39f0, weights), x_true), digits = 4))
+println("affected dims:   ", get_affected_dims(MaskedL1(0.39f0, weights), (:x, :y, :slice)))
 
 # ## 7. Adding an `AbstractOperators`-compatible operator
 #
@@ -459,13 +462,13 @@ println("values agree:      ", val_mine ≈ val_fork, "  (", round(val_mine, dig
 # the same constructor `MaskedL1`'s `materialize` used in §6.
 
 v_custom = Variable(copy(x_adj))
-term_custom = StructuredOptimization.Term(1, MyNormL1(5.0f-3), Eye(ComplexF32, (nx, ny)) * v_custom)
+term_custom = StructuredOptimization.Term(1, MyNormL1(0.39f0 * Float32(s)), Eye(ComplexF32, (nx, ny)) * v_custom)
 p_custom = problem(ls(𝒜 * v_custom - y), term_custom)
 x̂_custom, _ = solve(p_custom, FISTA(maxit = 60, verbose = false))
 
 x_mynorm = reconstruct(
     data,
-    IterativeReconstruction(L1Image(5.0f-3); maxit = 60)   # Ristretto's own L1Image, for reference
+    IterativeReconstruction(L1Image(0.39f0); maxit = 60)   # Ristretto's own L1Image, for reference
 )
 println("Ristretto's L1Image NRMSE:    ", round(nrmse(x_mynorm), digits = 4))
 println("hand-written MyNormL1:  ", round(nrmse(~v_custom), digits = 4))
@@ -584,10 +587,10 @@ println("ISTA:   ", get_assumptions(ISTA()))
 # the other — a from-scratch ISTA that is correct must track the fork's to solver tolerance.
 
 x_myista = reconstruct(
-    data, IterativeReconstruction(L1Wavelet(2.0f-3); algorithm = MyISTA(), maxit = 60, reltol = 0.0)
+    data, IterativeReconstruction(L1Wavelet(0.15f0); algorithm = MyISTA(), maxit = 60, reltol = 0.0)
 )
 x_ista = reconstruct(
-    data, IterativeReconstruction(L1Wavelet(2.0f-3); algorithm = ISTA(), maxit = 60, reltol = 0.0)
+    data, IterativeReconstruction(L1Wavelet(0.15f0); algorithm = ISTA(), maxit = 60, reltol = 0.0)
 )
 
 println("MyISTA NRMSE:            ", round(nrmse(x_myista), digits = 4))
@@ -607,7 +610,7 @@ using Ristretto.ProximalAlgorithms: ZeroFPR, ZeroFPRIteration
 println("ZeroFPR: ", get_assumptions(ZeroFPR()))
 
 x_zerofpr = reconstruct(
-    data, IterativeReconstruction(L1Wavelet(2.0f-3); algorithm = ZeroFPR(), maxit = 60)
+    data, IterativeReconstruction(L1Wavelet(0.15f0); algorithm = ZeroFPR(), maxit = 60)
 )
 println("FISTA   NRMSE: ", round(nrmse(x_api), digits = 4))
 println("ZeroFPR NRMSE: ", round(nrmse(x_zerofpr), digits = 4))

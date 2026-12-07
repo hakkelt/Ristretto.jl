@@ -40,11 +40,11 @@ acq = AcquisitionInfo(kspace; is3D = false, sensitivity_maps = smaps)
 img = reconstruct(acq)                    # 𝒜'y, coils combined with the maps
 
 config = ReconstructionConfig(; verbosity = Silent())
-img = reconstruct(acq, IterativeReconstruction(L1Wavelet(2.0f-3), TotalVariation(1.0f-3); maxit = 20); config)
+img = reconstruct(acq, IterativeReconstruction(L1Wavelet(0.2f0), TotalVariation(0.1f0); maxit = 20); config)
 size(img), Array(img)
 
 method = IterativeReconstruction(
-    Component(:smooth, L2Image(0.01)), Component(:sparse, L1Image(0.05)); maxit = 20,
+    Component(:smooth, L2Image(0.01)), Component(:sparse, L1Image(5.0)); maxit = 20,
 )
 img = reconstruct(acq, method)
 total_image(img)          # the sum of the components

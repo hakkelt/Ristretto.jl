@@ -46,7 +46,7 @@ the components to `IterativeReconstruction`:
 ```@example decomposition
 img = reconstruct(acq, IterativeReconstruction(
     Component(:smooth, L2Image(0.01)),
-    Component(:sparse, L1Image(0.05)); maxit = 30))
+    Component(:sparse, L1Image(5.0)); maxit = 30))
 nothing # hide
 ```
 
@@ -79,8 +79,8 @@ carrying the dynamic foreground.
 img = reconstruct(
     acq_dynamic,
     IterativeReconstruction(
-        Component(:lowrank, LowRank(5e-2; time_dim = 3)),
-        Component(:sparse, TemporalTotalVariation(2e-2; time_dim = 3)); maxit = 100))
+        Component(:lowrank, LowRank(5.0; time_dim = 3)),
+        Component(:sparse, TemporalTotalVariation(2.0; time_dim = 3)); maxit = 100))
 
 background = img.lowrank   # e.g. static anatomy
 dynamics   = img.sparse    # e.g. contrast uptake, motion
@@ -135,8 +135,8 @@ regularization API:
 
 ```@example decomposition
 IterativeReconstruction(
-    Component(:structured, L1Wavelet(0.01), TotalVariation(0.005)),
-    Component(:sparse, L1Image(0.05)))
+    Component(:structured, L1Wavelet(1.0), TotalVariation(0.5)),
+    Component(:sparse, L1Image(5.0)))
 ```
 
 ## Choosing λ per Component
@@ -156,7 +156,7 @@ L+S/RPCA warm start. Override this with `x₀` as a `Tuple` (component order) or
 `NamedTuple` (by component name):
 
 ```@example decomposition
-method = IterativeReconstruction(Component(:smooth, L2Image(0.01)), Component(:sparse, L1Image(0.05)); maxit = 30) # hide
+method = IterativeReconstruction(Component(:smooth, L2Image(0.01)), Component(:sparse, L1Image(5.0)); maxit = 30) # hide
 x̂ = reconstruct(acq)
 img = reconstruct(acq, method; x₀ = (smooth = x̂, sparse = zero(x̂)))
 nothing # hide

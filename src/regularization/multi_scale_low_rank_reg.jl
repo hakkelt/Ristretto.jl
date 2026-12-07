@@ -26,8 +26,8 @@ terms (see [`ProximalAverage`](@ref)).
 
 # Examples
 ```julia
-reg = MultiScaleLowRank(1e-2; block_sizes = (4, 8, 16))
-reg = MultiScaleLowRank([1e-2, 2e-2]; block_sizes = (4, (8, 8)), weights = [0.25, 0.75], shift = :random)
+reg = MultiScaleLowRank(1.2; block_sizes = (4, 8, 16))
+reg = MultiScaleLowRank([1.0, 2.0]; block_sizes = (4, (8, 8)), weights = [0.25, 0.75], shift = :random)
 ```
 """
 struct MultiScaleLowRank{T, B, D, C, W, RNG} <: Regularization

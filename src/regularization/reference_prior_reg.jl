@@ -11,7 +11,7 @@ a temporal average).
 
 # Notes
 - The reference is in the units of the reconstructed image; automatic data scaling (see
-  [`QuantileScaling`](@ref)) converts it together with the data.
+  [`KSpaceNoiseScaling`](@ref)) converts it together with the data.
 - The reference has the size of the full image, so this term disables
   [task splitting](../high-level/task_splitting.md) over batch dimensions.
 - Add an ordinary sparsity term for the PICCS combination, e.g.
