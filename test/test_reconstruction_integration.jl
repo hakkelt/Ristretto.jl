@@ -60,7 +60,8 @@
 
             img_recon = test_type_stable(
                 Matrix{ComplexF32},
-                reconstruct(acq_with_data, IterativeReconstruction(L1Wavelet(0.005; dims = 2); maxit = 50); verbosity = Silent()),
+                # Noise-free data: λ is set against the image intensity, not a noise level.
+                reconstruct(acq_with_data, IterativeReconstruction(L1Wavelet(0.005; dims = 2); maxit = 50); scaling = QuantileScaling(), verbosity = Silent()),
             )
 
             error_norm = norm(img_recon - img_true) / norm(img_true)
@@ -136,7 +137,8 @@
 
             img_recon = test_type_stable(
                 Matrix{ComplexF32},
-                reconstruct(acq_with_data, IterativeReconstruction(L1Wavelet(0.005; dims = 2); maxit = 30); x₀ = x_init, verbosity = Silent()),
+                # Noise-free data: λ is set against the image intensity, not a noise level.
+                reconstruct(acq_with_data, IterativeReconstruction(L1Wavelet(0.005; dims = 2); maxit = 30); x₀ = x_init, scaling = QuantileScaling(), verbosity = Silent()),
             )
 
             error_norm = norm(img_recon - img_true) / norm(img_true)

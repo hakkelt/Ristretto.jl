@@ -45,6 +45,6 @@ report("gridded, all coils", x)
 save_image("fastmri_breast_sos_direct", x)
 
 # Total variation suits the streaking a radial undersampling produces better than wavelets.
-xcs = reconstruct(acq, IterativeReconstruction(TotalVariation(1.0f-2); maxit = 20))
+xcs = reconstruct(acq, IterativeReconstruction(TotalVariation(0.3f0); maxit = 20))
 report("CS, total variation", xcs)
 save_image("fastmri_breast_sos_cs", xcs)

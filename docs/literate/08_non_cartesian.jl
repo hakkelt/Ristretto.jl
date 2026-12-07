@@ -208,7 +208,7 @@ x_true = area_sampled_phantom(nx)
 smaps_fine = coil_sensitivities((nfine, nfine), 4)
 
 acq_radial = AcquisitionInfo(; trajectory = traj, image_size = (nx, ny), sensitivity_maps = smaps_fine)
-data_radial = simulate_acquisition(area_sampled_phantom(nfine), acq_radial; keep_sensitivity_maps = false)
+data_radial = add_noise(simulate_acquisition(area_sampled_phantom(nfine), acq_radial; keep_sensitivity_maps = false); snr_db = 30)
 
 println("radial k-space: ", size(data_radial.kspace_data))
 ## Radial Nyquist needs about (π/2)·N spokes; fewer than that is undersampling.
@@ -379,7 +379,7 @@ x_cg = reconstruct(
     data_radial, IterativeReconstruction(L2Image(1.0f-4); algorithm = CGNR(), maxit = 20)
 )
 x_tv = reconstruct(
-    data_radial, IterativeReconstruction(TotalVariation(1.0f-3); maxit = 40)
+    data_radial, IterativeReconstruction(TotalVariation(1.0f0); maxit = 40)
 )
 
 println("CG-SENSE          ", round(aligned_nrmse(x_cg), digits = 4))
@@ -392,7 +392,7 @@ side_by_side(x_pipe, x_cg, x_tv; titles = ("gridded adjoint", "CG-SENSE", "TV co
 nspokes_us = 32
 traj_us = unname(traj)[:, :, 1:nspokes_us]
 acq_us = AcquisitionInfo(; trajectory = traj_us, image_size = (nx, ny), sensitivity_maps = smaps_fine)
-data_us = simulate_acquisition(area_sampled_phantom(nfine), acq_us; keep_sensitivity_maps = false)
+data_us = add_noise(simulate_acquisition(area_sampled_phantom(nfine), acq_us; keep_sensitivity_maps = false); snr_db = 30)
 ## The densely sampled k-space center of a radial scan is enough to calibrate from, even at 32
 ## spokes.
 maps_us = estimate_sensitivities(density_compensation(data_us); method = ESPIRiT(calib_size = 24, kernel_size = 6)).sensitivity_maps
@@ -403,7 +403,7 @@ println(
 )
 
 x_us_adj = reconstruct(density_compensation(data_us))
-x_us_tv = reconstruct(data_us, IterativeReconstruction(TotalVariation(2.0f-3); maxit = 60))
+x_us_tv = reconstruct(data_us, IterativeReconstruction(TotalVariation(0.4f0); maxit = 60))
 
 println("adjoint + DCF ", round(aligned_nrmse(x_us_adj), digits = 4))
 println("TV            ", round(aligned_nrmse(x_us_tv), digits = 4))

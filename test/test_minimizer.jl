@@ -300,15 +300,16 @@ end
     using LinearAlgebra
 
     (; reg) = phantom = radial_pdhg_phantom()
+    # Noise-free data: λ is set against the image intensity, not a noise level.
     data = radial_pdhg_data(phantom)
 
     # 1500 iterations are within 4e-4 of the solution 6000 reach, far inside the 1e-2 tested below.
     ref = IterativeReconstruction(reg; algorithm = VuCondat(maxit = 1500, tol = 0.0))
-    x_ref = reconstruct(data, ref; verbosity = Silent())
+    x_ref = reconstruct(data, ref; scaling = QuantileScaling(), verbosity = Silent())
     # The density-compensated, block-preconditioned steps reconstruct derives...
     err(x) = norm(x - x_ref) / norm(x_ref)
     cp = IterativeReconstruction(reg; algorithm = ChambollePock(maxit = 300, tol = 0.0))
-    @test err(reconstruct(data, cp; verbosity = Silent())) < 1.0e-2
+    @test err(reconstruct(data, cp; scaling = QuantileScaling(), verbosity = Silent())) < 1.0e-2
     # A density compensation that is zero at the k-space center, as a ramp is: the zero weights are
     # raised to the smallest positive one, so the center samples stay in the data term.
     dcf0 = copy(unname(density_compensation(data).dcf))
@@ -319,10 +320,10 @@ end
     weights_of = Ristretto._density_weights_per_trajectory()
     @test weights_of(data) === weights_of(AcquisitionInfo(data; kspace_data = copy(data.kspace_data)))
     @test weights_of(data) ≈ Ristretto._density_weights(data)
-    @test err(reconstruct(data0, cp; verbosity = Silent())) < 1.0e-2
+    @test err(reconstruct(data0, cp; scaling = QuantileScaling(), verbosity = Silent())) < 1.0e-2
     # ...against one scalar step, which a given `ratio` leaves in place: further from the
     # solution after the same number of iterations.
-    short(alg) = err(reconstruct(data, IterativeReconstruction(reg; algorithm = alg); verbosity = Silent()))
+    short(alg) = err(reconstruct(data, IterativeReconstruction(reg; algorithm = alg); scaling = QuantileScaling(), verbosity = Silent()))
     @test short(ChambollePock(maxit = 60, tol = 0.0)) < short(ChambollePock(maxit = 60, tol = 0.0, ratio = 1))
 end
 
@@ -334,6 +335,7 @@ end
     using LinearAlgebra
 
     (; nx, ny, img, smaps, reg) = radial_pdhg_phantom()
+    # Noise-free data: λ is set against the image intensity, not a noise level.
     ref = IterativeReconstruction(reg; algorithm = VuCondat(maxit = 1500, tol = 0.0))
     cp = IterativeReconstruction(reg; algorithm = ChambollePock(maxit = 300, tol = 0.0))
 
@@ -344,8 +346,8 @@ end
         zeros(ComplexF32, 64, 24, 4, nt); trajectory = Float32.(traj_t), image_size = (nx, ny), sensitivity_maps = smaps,
     )
     data_t = simulate_acquisition(stack(fill(img, nt)), acq_t; inverse_crime_check = false, keep_sensitivity_maps = true)
-    x_ref_t = reconstruct(data_t, ref; verbosity = Silent(), disable_task_splitting = true)
-    x_cp_t = reconstruct(data_t, cp; verbosity = Silent(), disable_task_splitting = true)
+    x_ref_t = reconstruct(data_t, ref; scaling = QuantileScaling(), verbosity = Silent(), disable_task_splitting = true)
+    x_cp_t = reconstruct(data_t, cp; scaling = QuantileScaling(), verbosity = Silent(), disable_task_splitting = true)
     @test norm(x_cp_t - x_ref_t) / norm(x_ref_t) < 1.0e-2
 end
 

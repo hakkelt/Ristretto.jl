@@ -570,13 +570,12 @@ end
     )
 
     e_zf = nrmse(unname(reconstruct(acq, DirectReconstruction(); verbosity = Silent())), img)
-    # The S matrix is the strong one, and it holds across λ: 0.123-0.136 against 0.182 zero-filled
+    # The S matrix is the strong one, and it holds across λ: 0.084-0.117 against 0.182 zero-filled
     # over λ ∈ [0.005, 0.08].
     e_s = nrmse(solve(StructuredLowRank(0.02; window = (5, 5), structure = :s)), img)
     @test e_s < 0.85 * e_zf
     # The G matrix helps too, but it is the weaker construction (the paper expects it to be merely
-    # rank-deficient), and its λ has to be picked rather than trusted: the same sweep runs
-    # 0.132-0.173, non-monotonically.
+    # rank-deficient): the same sweep runs 0.115-0.132.
     e_g = nrmse(solve(StructuredLowRank(0.01; window = (5, 5), structure = :g)), img)
     @test e_g < 0.9 * e_zf
 end

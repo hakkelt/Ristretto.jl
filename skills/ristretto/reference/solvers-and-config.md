@@ -8,7 +8,7 @@ Documentation: `docs/src/high-level/methods.md`, `reconstruction.md`, `algorithm
 
 ```julia
 reconstruct(acq, method = DirectReconstruction(); x₀ = nothing, kwargs...)   # reconstruct.jl:41
-ReconstructionConfig(; scaling = QuantileScaling(), verbosity = Silent(), threaded = Threads.nthreads() > 1,
+ReconstructionConfig(; scaling = KSpaceNoiseScaling(), verbosity = Silent(), threaded = Threads.nthreads() > 1,
     task_executor = nothing, disable_inverse_scale_output = false, disable_task_splitting = nothing)  # config.jl:63
 ReconstructionConfig(conf; disable_task_splitting = true)                    # extend an existing one
 reconstruct(acq, m; config = conf, verbosity = Verbose())                    # keywords override config
@@ -28,13 +28,14 @@ reconstruct(acq, m; config = conf, verbosity = Verbose())                    # k
 - `x₀` must live where the k-space lives and have the full variable size (`Ristretto.variable_size(method, acq)`),
   split or not. Only an iterative method takes one; a direct method throws `ArgumentError`.
 
-Scaling (`src/scaling.jl`): `QuantileScaling(p = 0.99)` (the default), `NoScaling()`, `BartScaling()`,
-`MaxScaling()`, `StdScaling()`, `NoiseLevelScaling()`, `MeasurementBasedScaling()`,
-`KSpaceNormScaling(target = 100)`, `SystemMatrixBasedScaling()` and `FixedScaling(scale)`, all with
-positional arguments, and `KSpaceNoiseScaling(; rmin = 0.4)`: the noise level of `x₀`, from the MAD of the
-k-space at `|k| ≥ rmin` (cycles per voxel) times the white-noise gain of `𝒜ᴴ`, so `λ` is in noise units.
-It assumes white noise, one level for all coils; noise-free data (nothing nonzero at `|k| ≥ rmin`) warn
-and fall back to `QuantileScaling(0.99)`. The output is scaled back to data units unless `disable_inverse_scale_output = true`.
+Scaling (`src/scaling.jl`): `KSpaceNoiseScaling(; rmin = 0.4)` (the default): the noise level of `x₀`, from
+the MAD of the k-space at `|k| ≥ rmin` (cycles per voxel) times the white-noise gain of `𝒜ᴴ`, so `λ` is in
+noise units. It assumes white noise, one level for all coils; noise-free data (nothing nonzero at
+`|k| ≥ rmin`) warn and fall back to `QuantileScaling(0.99)`, and simulations without noise should pass
+`QuantileScaling()` explicitly. The others take positional arguments: `QuantileScaling(p = 0.99)`,
+`NoScaling()`, `BartScaling()`, `MaxScaling()`, `StdScaling()`, `NoiseLevelScaling()`,
+`MeasurementBasedScaling()`, `KSpaceNormScaling(target = 100)`, `SystemMatrixBasedScaling()` and
+`FixedScaling(scale)`. The output is scaled back to data units unless `disable_inverse_scale_output = true`.
 `pseudo_replica` requires `NoScaling` or `FixedScaling`. A custom rule subtypes `Ristretto.Scaling` and
 implements `Ristretto.get_scale(scaling, acq, x₀, 𝒜)` returning a positive factor (see `low-level.md`).
 

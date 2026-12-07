@@ -41,6 +41,6 @@ xs = reconstruct(acq)
 report("SENSE", xs)
 save_image("fastmri_knee_multicoil_test_sense", xs)
 
-xcs = reconstruct(acq, IterativeReconstruction(L1Wavelet(1.0f-3); maxit = 50))
+xcs = reconstruct(acq, IterativeReconstruction(L1Wavelet(0.2f0); maxit = 50))
 report("CS, wavelet sparsity", xcs)
 save_image("fastmri_knee_multicoil_test_cs", xcs)

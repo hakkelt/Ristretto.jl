@@ -39,7 +39,7 @@ img = reconstruct(acq)
 img = reconstruct(acq, IterativeReconstruction(; maxit = 30))
 
 # Compressed sensing: ℓ₁-wavelet and total-variation penalties.
-img = reconstruct(acq, IterativeReconstruction(L1Wavelet(2.0f-3), TotalVariation(1.0f-3); maxit = 50))
+img = reconstruct(acq, IterativeReconstruction(L1Wavelet(0.2f0), TotalVariation(0.1f0); maxit = 50))
 ```
 
 The result is a `ReconImage` carrying the acquisition's geometry, which FileIO's `save` writes to

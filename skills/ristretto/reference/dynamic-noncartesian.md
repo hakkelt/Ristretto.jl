@@ -36,7 +36,7 @@ ksp  = NamedDimsArray{(:sample, :spoke, :coil, :time)}(Y)     # ComplexF32
 acq  = AcquisitionInfo(ksp; trajectory = traj, image_size = (n, n))
 acq  = estimate_sensitivities(density_compensation(acq))      # maps from the time-averaged gridding
 acq  = AcquisitionInfo(acq; dcf = nothing)                    # iterate with the true adjoint
-x    = reconstruct(acq, IterativeReconstruction(TemporalTotalVariation(4e-3), TotalVariation(7e-3); maxit = 50))
+x    = reconstruct(acq, IterativeReconstruction(TemporalTotalVariation(0.2), TotalVariation(0.3); maxit = 50))
 ```
 
 With maps the image dimensions are `(:x, :y, :time)`; the temporal term couples `:time`, so nothing is
@@ -71,10 +71,10 @@ non-Cartesian direct or unregularized solve is not split on the host either (`_s
 ## L+S and subspace models
 
 ```julia
-m = IterativeReconstruction(Component(:L, LowRank(2e-1; time_dim = :time)),
-                            Component(:S, TemporalTotalVariation(4e-3; time_dim = :time)); maxit = 100)
+m = IterativeReconstruction(Component(:L, LowRank(10.0; time_dim = :time)),
+                            Component(:S, TemporalTotalVariation(0.2; time_dim = :time)); maxit = 100)
 img = reconstruct(acq, m); img.L; img.S
-m2 = IterativeReconstruction(L1Wavelet(5e-3); signal_model = TemporalBasis(Φ; time_dim = :time))  # Φ: Nt × K
+m2 = IterativeReconstruction(L1Wavelet(0.2); signal_model = TemporalBasis(Φ; time_dim = :time))  # Φ: Nt × K
 ```
 
 `x₀` for components is a Tuple (in component order) or a NamedTuple. `Component`s and bare terms cannot be

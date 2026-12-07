@@ -120,10 +120,10 @@ L1MSTransform
 
 ```julia
 using Contourlets: NSCT
-reg = L1MSTransform(1e-3, NSCT(scales = 3))       # dims = 2: slice by slice
+reg = L1MSTransform(0.03, NSCT(scales = 3))       # dims = 2: slice by slice
 
 using Surfacelets: NSSurfacelet
-reg = L1MSTransform(1e-3, NSSurfacelet(scales = 3))   # dims = 3
+reg = L1MSTransform(0.003, NSSurfacelet(scales = 3))  # dims = 3
 ```
 
 `dims` is filled in from the transform when it takes one number of dimensions, so a contourlet term
@@ -143,10 +143,10 @@ L1Surfacelets
 
 ```julia
 using Contourlets
-reg = L1Contourlets(1e-3)                # L1MSTransform(1e-3, NSCT(scales = 3))
+reg = L1Contourlets(0.03)                # L1MSTransform(0.03, NSCT(scales = 3))
 
 using Shearlets
-reg = L1Shearlets(7e-4; scales = 3)      # L1MSTransform(7e-4, BandlimitedShearlets(scales = 3))
+reg = L1Shearlets(0.03; scales = 3)      # L1MSTransform(0.03, BandlimitedShearlets(scales = 3))
 ```
 
 **When to use:**
@@ -180,7 +180,7 @@ TotalVariation
 - Brain imaging with gray/white matter boundaries
 - When you want strong edge preservation
 
-**Practical tip:** TV can create a "cartoon-like" appearance. Use lower λ values (1e-4 to 5e-3) to preserve texture.
+**Practical tip:** TV can create a "cartoon-like" appearance. Use lower λ values (0.01 to 0.3) to preserve texture.
 
 #### Anisotropic Total Variation
 
@@ -214,7 +214,7 @@ SecondOrderTotalVariation
 **Example:**
 ```@example reg
 # first-order TV for the edges, second-order for the ramps
-img = reconstruct(acq, IterativeReconstruction(TotalVariation(1e-3), SecondOrderTotalVariation(2e-3)))
+img = reconstruct(acq, IterativeReconstruction(TotalVariation(0.1), SecondOrderTotalVariation(0.2)))
 nothing # hide
 ```
 
@@ -237,7 +237,7 @@ TotalGeneralizedVariation
 
 **Example:**
 ```@example reg
-img = reconstruct(acq, IterativeReconstruction(TotalGeneralizedVariation(1e-3); algorithm = ADMM(), maxit = 500))
+img = reconstruct(acq, IterativeReconstruction(TotalGeneralizedVariation(0.1); algorithm = ADMM(), maxit = 500))
 nothing # hide
 ```
 
@@ -254,8 +254,8 @@ image decomposition into a piecewise-constant "cartoon" part and a piecewise-lin
 
 ```@example reg
 components = (
-    Component(:cartoon, TotalVariation(1e-3)),
-    Component(:ramp, SecondOrderTotalVariation(1e-3)),
+    Component(:cartoon, TotalVariation(0.1)),
+    Component(:ramp, SecondOrderTotalVariation(0.1)),
 )
 img = reconstruct(acq, IterativeReconstruction(components...; algorithm = ADMM(), maxit = 500))
 img.cartoon   # the edges, shorthand for img.components.cartoon
@@ -282,7 +282,7 @@ EdgePreservingRoughness
 
 **Example:**
 ```@example reg
-img = reconstruct(acq, IterativeReconstruction(EdgePreservingRoughness(1e-3; δ = 0.01)))
+img = reconstruct(acq, IterativeReconstruction(EdgePreservingRoughness(0.1; δ = 0.01)))
 nothing # hide
 ```
 
@@ -309,7 +309,7 @@ L1TemporalFourier
 
 **Example:**
 ```@example reg
-img = reconstruct(acq_dynamic, IterativeReconstruction(L1TemporalFourier(1e-2; time_dim = 3)))
+img = reconstruct(acq_dynamic, IterativeReconstruction(L1TemporalFourier(1.0; time_dim = 3)))
 nothing # hide
 ```
 
@@ -330,11 +330,11 @@ TemporalTotalVariation
 
 **Example:**
 ```@example reg
-img = reconstruct(acq_dynamic, IterativeReconstruction(TemporalTotalVariation(2e-2; time_dim = 3)))
+img = reconstruct(acq_dynamic, IterativeReconstruction(TemporalTotalVariation(2.0; time_dim = 3)))
 nothing # hide
 ```
 
-**Practical tip:** Like spatial TV, this term uses a non-tight operator, so reconstruction falls back to ADMM. It is the temporal counterpart of [`TotalVariation`](@ref) and is often combined with it (`(TotalVariation(1e-3), TemporalTotalVariation(2e-2))`) — the "spatiotemporal TV" of the golden-angle radial sparse parallel (GRASP) literature.
+**Practical tip:** Like spatial TV, this term uses a non-tight operator, so reconstruction falls back to ADMM. It is the temporal counterpart of [`TotalVariation`](@ref) and is often combined with it (`(TotalVariation(0.1), TemporalTotalVariation(2.0))`) — the "spatiotemporal TV" of the golden-angle radial sparse parallel (GRASP) literature.
 
 ### Low-Rank Regularization
 
@@ -356,7 +356,7 @@ LowRank
 **Example:**
 ```@example reg
 # Dynamic series with low-rank structure
-img = reconstruct(acq_dynamic, IterativeReconstruction(LowRank(1e-1; time_dim = 3)))
+img = reconstruct(acq_dynamic, IterativeReconstruction(LowRank(10.0; time_dim = 3)))
 
 # The same model with the rank limited to 3 instead of penalized
 img = reconstruct(acq_dynamic, IterativeReconstruction(LowRank(; max_rank = 3, time_dim = 3)))
@@ -380,7 +380,7 @@ LLR
 
 **Example:**
 ```@example reg
-img = reconstruct(acq_dynamic, IterativeReconstruction(LocallyLowRank(5e-2; block_size = 8, time_dim = 3)))
+img = reconstruct(acq_dynamic, IterativeReconstruction(LocallyLowRank(5.0; block_size = 8, time_dim = 3)))
 nothing # hide
 ```
 
@@ -406,7 +406,7 @@ line searches (`PANOC`, `PANOCplus`, `ZeroFPR`) and the default `POGM`, whose ad
 `algorithm` explicitly.
 
 ```@example reg
-img = reconstruct(acq_dynamic, IterativeReconstruction(LocallyLowRank(5e-2; block_size = 8, time_dim = 3, shift = :random); algorithm = FISTA()))
+img = reconstruct(acq_dynamic, IterativeReconstruction(LocallyLowRank(5.0; block_size = 8, time_dim = 3, shift = :random); algorithm = FISTA()))
 nothing # hide
 ```
 
@@ -424,7 +424,7 @@ MultiScaleLowRank
 
 **Example:**
 ```@example reg
-img = reconstruct(acq_dynamic, IterativeReconstruction(MultiScaleLowRank(5e-2; block_sizes = (4, 8, 16), time_dim = 3)))
+img = reconstruct(acq_dynamic, IterativeReconstruction(MultiScaleLowRank(5.0; block_sizes = (4, 8, 16), time_dim = 3)))
 nothing # hide
 ```
 
@@ -435,7 +435,7 @@ which also gives you the separated scales:
 
 ```@example reg
 components = Tuple(
-    Component(Symbol(:scale, b), LocallyLowRank(5e-2; block_size = b, time_dim = 3)) for b in (4, 8, 16)
+    Component(Symbol(:scale, b), LocallyLowRank(5.0; block_size = b, time_dim = 3)) for b in (4, 8, 16)
 )
 ```
 
@@ -445,7 +445,7 @@ Cost grows linearly with the number of scales, so two or three are usually enoug
 thresholds instead of the single value applied everywhere:
 
 ```@example reg
-MultiScaleLowRank([2e-2, 5e-2, 1e-1]; block_sizes = (4, 8, 16), time_dim = 3)
+MultiScaleLowRank([2.0, 5.0, 10.0]; block_sizes = (4, 8, 16), time_dim = 3)
 ```
 
 This is a different knob from `weights`: `λⱼ` is scale `j`'s own nuclear-norm threshold, while
@@ -483,7 +483,7 @@ acq = acq_calibrationless # hide
 rec = reconstruct(
     acq,
     IterativeReconstruction(
-        StructuredLowRank(0.03; window = (6, 6));
+        StructuredLowRank(3.0; window = (6, 6));
         signal_model = KSpaceToImage(RootSumSquares()),
         algorithm = ADMM(),
         maxit = 100,
@@ -520,7 +520,7 @@ partial-Fourier problem (62 % of `ky` from one side) they cut the NRMSE from 0.1
 0.123 (`:s`) and 0.132 (`:g`).
 
 ```@example reg
-StructuredLowRank(0.02; window = (5, 5), structure = :s)
+StructuredLowRank(2.0; window = (5, 5), structure = :s)
 ```
 
 The reflection about DC uses Ristretto's centered k-space convention by default; pass `kspace_center`
@@ -539,7 +539,7 @@ first entry of a built-in model is the approximation band — the plain unweight
 difference weight vanishes at DC and the detail bands alone constrain nothing there.
 
 ```@example reg
-StructuredLowRank(0.03; window = (6, 6), weights = :tv)
+StructuredLowRank(3.0; window = (6, 6), weights = :tv)
 ```
 
 !!! note "When the weighting pays"
@@ -567,8 +567,8 @@ L0Wavelet
 **Example:**
 ```@example reg
 # ℓ₀ penalty on wavelet coefficients, warm-started from an ℓ₁ solution
-x_l1 = reconstruct(acq, IterativeReconstruction(L1Wavelet(1e-3)))
-img = reconstruct(acq, IterativeReconstruction(L0Wavelet(threshold = 1e-3)); x₀ = x_l1)
+x_l1 = reconstruct(acq, IterativeReconstruction(L1Wavelet(0.1)))
+img = reconstruct(acq, IterativeReconstruction(L0Wavelet(threshold = 5.0)); x₀ = x_l1)
 nothing # hide
 ```
 
@@ -626,11 +626,11 @@ JointSparsity
 **Example:**
 ```@example reg
 # echoes stored along dimension 3, sharing the same support
-img = reconstruct(acq_multiecho, IterativeReconstruction(JointSparsity(1e-2; group_dim = 3)))
+img = reconstruct(acq_multiecho, IterativeReconstruction(JointSparsity(1.0; group_dim = 3)))
 nothing # hide
 ```
 
-**Practical tip:** Joint sparsity is most effective on a sparsifying transform of the images. Combining `JointSparsity` with a wavelet regularizer per contrast (`(JointSparsity(1e-2; group_dim = 3), L1Wavelet(1e-3))`) is a common compromise.
+**Practical tip:** Joint sparsity is most effective on a sparsifying transform of the images. Combining `JointSparsity` with a wavelet regularizer per contrast (`(JointSparsity(1.0; group_dim = 3), L1Wavelet(0.1))`) is a common compromise.
 
 ### Reference-Image Prior
 
@@ -647,8 +647,8 @@ ReferencePrior
 
 **Example:**
 ```@example reg
-x_ref = reconstruct(acq_reference, IterativeReconstruction(L1Wavelet(1e-3)))
-img = reconstruct(acq, IterativeReconstruction(ReferencePrior(1e-2, x_ref), L1Wavelet(1e-3)))
+x_ref = reconstruct(acq_reference, IterativeReconstruction(L1Wavelet(0.1)))
+img = reconstruct(acq, IterativeReconstruction(ReferencePrior(1.0, x_ref), L1Wavelet(0.1)))
 nothing # hide
 ```
 
@@ -682,7 +682,7 @@ RegularizedLeastSquares.jl (used by MRIReco.jl) has `PositiveRegularization` and
 ```@example reg
 # MRI images are complex: project onto the real non-negative orthant each iteration
 img = reconstruct(
-    acq, IterativeReconstruction(TotalVariation(1e-3), NonNegative(; complex_handling = :real))
+    acq, IterativeReconstruction(TotalVariation(0.1), NonNegative(; complex_handling = :real))
 )
 nothing # hide
 ```
@@ -694,50 +694,54 @@ that can handle the combination (ADMM as soon as there is more than one non-smoo
 non-tight operator):
 
 ```@example reg
-method = IterativeReconstruction(L1Wavelet(5e-3), TotalVariation(1e-3), L1TemporalFourier(2e-2))
+method = IterativeReconstruction(L1Wavelet(0.5), TotalVariation(0.1), L1TemporalFourier(2.0))
 ```
 
 ## Starting Values for λ
 
-The default [`QuantileScaling`](@ref) divides the data by the 99th percentile of the zero-filled
-image, so λ is relative to an image whose bright tissue is about 1, whatever the scanner's units.
-The ranges below are the λ whose error was within 5 % of the best on each of these test cases,
-joined: a Shepp-Logan phantom simulated off-grid (128², 8 coils, 4× variable density, 30 dB),
-tutorial 9's real 0.3 T brain slice (3× variable density), tutorial 7's torso cine (its fixed ky
-lines, and a variant with the lines shifted from frame to frame), a 64³ phantom for
-`L1Wavelet`, `TotalVariation` and `NSSurfacelet`, and the sweeps on real OCMR
-cine data printed in tutorial 10. The start value is near the middle of the cases' optima. Data
-simulated on the reconstruction grid with little noise, as in tutorial 5, want λ at the bottom of
-the range or below it. They
-are starting points for a sweep, not settings: too noisy or aliased → increase λ; too smooth or
-blurry → decrease it; move in factors of 2–3.
+The default [`KSpaceNoiseScaling`](@ref) divides the data by the noise standard deviation of the
+zero-filled image, so λ is a multiple of the noise level, whatever the scanner's units and the
+acquisition's signal-to-noise ratio. The ranges below are the λ whose error was within 5 % of the
+best on each of these test cases, joined: a Shepp-Logan phantom simulated off-grid (128², 8 coils,
+4× variable density, 30 dB), tutorial 9's real 0.3 T brain slice (3× variable density), tutorial
+7's torso cine (its fixed ky lines, and a variant with the lines shifted from frame to frame), an
+area-sampled 64³ phantom for `L1Wavelet`, `TotalVariation` and `NSSurfacelet`, tutorial 8's
+radial and Cartesian phantoms for `TotalVariation`, and the sweeps on real OCMR cine data printed
+in tutorial 10. The start value is near the middle of the cases' optima. They are starting points
+for a sweep, not settings: too noisy or aliased → increase λ; too smooth or blurry → decrease it;
+move in factors of 2–3.
+
+Simulated data without noise give the default nothing to measure: it then warns and falls back to
+[`QuantileScaling`](@ref), under which λ is relative to the bright tissue's intensity and these
+values do not apply.
 
 | Regularizer | Start | Range | Notes |
 |---|---|---|---|
-| `L2Image` | `1e-1` | `1e-2` … `3e-1` | on the phantom anything below `3e-2` is equally good; on the brain slice and OCMR the optimum is `8e-2` … `2e-1` |
-| `L1Image` | `3e-3` | `1e-3` … `1e-2` | only for images sparse in themselves; on the brain slice it hardly changes the error |
-| `L1Wavelet` | `5e-3` | `2e-3` … `3e-2` | |
-| `L1MSTransform`, `NSCT` | `1e-3` | `3e-5` … `1e-2` | optimum `1e-4` on the phantom and `5e-3` on the brain slice, a fifth to a third of the `L1Wavelet` optimum on the same data (`7e-4`, `1.5e-2`) |
-| `L1MSTransform`, `CT` | `1e-3` | `1.5e-5` … `2e-2` | optimum `1.5e-4` on the phantom, where the error is flat over two decades, and `1e-2` on the brain slice; `CT` is not recommended (see [Multiscale Directional Transforms](#Multiscale-Directional-Transforms)) |
-| `L1MSTransform`, `BandlimitedShearlets` (2D) | `7e-4` | `2e-5` … `1e-2` | optimum `1.5e-4` on the phantom and `3e-3` on the brain slice, a fifth of the `L1Wavelet` optimum; the 3D system was not measured |
-| `L1MSTransform`, `NSSurfacelet` | `5e-5` | `2e-5` … `3e-4` | measured only on the 64³ phantom, where the `L1Wavelet` optimum is `1.5e-3` |
-| `TotalVariation`, `AnisotropicTotalVariation` | `7e-3` | `1.5e-3` … `1.5e-2` | |
-| `SecondOrderTotalVariation` | `5e-3` | `1e-3` … `1.5e-2` | |
-| `TotalGeneralizedVariation` | `5e-3` | `1e-3` … `1.5e-2` | `ratio` left at `2.0` |
-| `EdgePreservingRoughness` | `5e-3` | `1e-3` … `1.5e-2` | `δ` at the 15th percentile of the gradient magnitudes of an unregularized reconstruction |
-| `L1TemporalFourier` | `1e-3` | `3e-4` … `2e-3` | |
-| `TemporalTotalVariation` | `4e-3` | `3e-3` … `1e-2` | |
-| `LowRank` | `2e-1` | `1e-1` … `3e-1` | on OCMR the optimum is `3e-1` with fixed and with interleaved lines; on tutorial 7's synthetic cine with the same lines in every frame no λ beat the unregularized solve |
+| `L2Image` | `0.1` | `0.01` … `0.3` | the penalty is quadratic, so its λ does not depend on the scaling; on the phantom anything below `0.03` is equally good; on the brain slice and OCMR the optimum is `0.08` … `0.2` |
+| `L1Image` | `0.1` | `0.05` … `0.5` | only for images sparse in themselves; on the brain slice it hardly changes the error |
+| `L1Wavelet` | `0.2` | `0.03` … `1` | optimum `0.08` on the phantom, `0.36` on the brain slice, `0.09` on the 64³ phantom and `0.6` on OCMR |
+| `L1MSTransform`, `NSCT` | `0.03` | `0.007` … `0.2` | optimum `0.011` on the phantom and `0.11` on the brain slice, a seventh to a third of the `L1Wavelet` optimum on the same data |
+| `L1MSTransform`, `CT` | `0.05` | `0.01` … `0.3` | optimum `0.016` on the phantom and `0.23` on the brain slice; `CT` is not recommended (see [Multiscale Directional Transforms](#Multiscale-Directional-Transforms)) |
+| `L1MSTransform`, `BandlimitedShearlets` (2D) | `0.03` | `0.007` … `0.15` | optimum `0.016` on the phantom and `0.074` on the brain slice, a fifth of the `L1Wavelet` optimum; the 3D system was not measured |
+| `L1MSTransform`, `NSSurfacelet` | `0.003` | `0.002` … `0.05` | measured only on the 64³ phantom, where the `L1Wavelet` optimum is `0.09` |
+| `TotalVariation`, `AnisotropicTotalVariation` | `0.3` | `0.07` … `1.2` | in 2D: optimum `0.5` on the phantom, `0.24` on the brain slice, `1.1` and `0.4` on tutorial 8's radial and Cartesian phantoms; in 3D it is ten times lower, `0.02` on both 64³ phantoms |
+| `SecondOrderTotalVariation` | `0.15` | `0.05` … `0.35` | |
+| `TotalGeneralizedVariation` | `0.2` | `0.04` … `0.8` | `ratio` left at `2.0` |
+| `EdgePreservingRoughness` | `0.2` | `0.1` … `1` | `δ` at the 15th percentile of the nonzero gradient magnitudes of an unregularized reconstruction |
+| `L1TemporalFourier` | `0.03` | `0.014` … `0.1` | optimum `0.2` on OCMR |
+| `TemporalTotalVariation` | `0.2` | `0.1` … `0.6` | optimum `0.24` on the cine with shifted lines and `0.6` on OCMR; with fixed lines the error is flat from `0.008` to `0.5` |
+| `LowRank` | `10` | `5` … `60` | optimum `5.6` on the cine with shifted lines and `60` on OCMR; on the cine with the same lines in every frame no λ beat the unregularized solve |
 | `LowRank`, `max_rank` form | — | — | no λ; the rank is the number of temporal components to keep |
-| `LocallyLowRank` | `2e-2` | `5e-3` … `3e-2` | `block_size = 8` |
-| `MultiScaleLowRank` | `2e-2` | `5e-3` … `5e-2` | `block_sizes = (4, 8, 16)` |
-| `StructuredLowRank`, `λ` form | `1e-2` | `2e-3` … `1` | measured only on tutorial 11's calibrationless phantom, where the error is flat above `2e-3` and rises steeply below it |
+| `LocallyLowRank` | `1` | `0.4` … `6` | `block_size = 8`; optimum `6` on OCMR |
+| `MultiScaleLowRank` | `1.2` | `0.3` … `3` | `block_sizes = (4, 8, 16)` |
+| `StructuredLowRank`, `λ` form | `2.5` | `0.5` … `4` | measured only on tutorial 11's calibrationless phantom |
 | `StructuredLowRank`, `max_rank` form | — | — | no λ; read the rank off the singular values of `𝓗 k` on the zero-filled data |
-| `L0Image`, `L0Wavelet`, `threshold` form | `3e-3` | `3e-4` … `3e-2` | the good range of each case is narrow (a factor of 1.5) and its place differs 15–20× between the phantom and the brain; sweep finely, and retune rather than reuse an ℓ₁ λ |
+| `L0Wavelet`, `threshold` form | `5` | `3` … `15` | warm-started from an `L1Wavelet` solution; optimum `4.4` on the phantom and `11` on the brain slice, where the error jumps between neighboring values; the penalty is quadratic in the scaling, so retune rather than reuse an ℓ₁ λ |
+| `L0Image`, `threshold` form | `70` | `70` … `110` | measured on the phantom; on the brain slice no threshold beat the unregularized solve |
 | `L0Image`, `L0Wavelet`, `count` form | — | — | no λ; the coefficient budget from the expected sparsity |
-| `JointSparsity` | `1e-2` | `1e-2` … `1.5e-2` | measured only on tutorial 5's three-echo phantom |
-| `ReferencePrior` | `5e-3` | `2e-3` … `1.5e-2` | next to `L1Wavelet(3e-3)`, with a prior that differs from the image in one region |
-| `PlugAndPlay` | — | — | depends on the denoiser; `strength` is in image intensity units. A soft-threshold denoiser at `strength = sqrt(λ)` has the prox of `L1Image(λ)` (tutorial 5) |
+| `JointSparsity` | `0.9` | `0.3` … `1.6` | measured only on tutorial 5's three-echo phantom |
+| `ReferencePrior` | `0.5` | `0.2` … `1.5` | next to `L1Wavelet(0.3)`, with a prior that differs from the image in one region |
+| `PlugAndPlay` | — | — | depends on the denoiser; `strength` is in the units of the scaled image, where the noise standard deviation is 1. A soft-threshold denoiser at `strength = sqrt(λ)` has the prox of `L1Image(λ)` (tutorial 5) |
 | `NonNegative`, `BoxConstraint` | — | — | no parameter |
 
 ## Choosing a Regularizer

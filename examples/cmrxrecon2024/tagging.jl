@@ -41,6 +41,6 @@ report("SENSE, one slice/phase", xs)
 save_image("cmrx2024_tagging_sense", xs)
 
 # Compare the two images: the wavelet penalty is what a strain analysis has to survive.
-xcs = reconstruct(acq1, IterativeReconstruction(L1Wavelet(1.0f-3); maxit = 30))
+xcs = reconstruct(acq1, IterativeReconstruction(L1Wavelet(0.2f0); maxit = 30))
 report("CS, wavelet sparsity", xcs)
 save_image("cmrx2024_tagging_cs", xcs)

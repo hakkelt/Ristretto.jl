@@ -18,8 +18,8 @@ Requires `using Contourlets`; Ristretto defines the transform in the extension t
 # Examples
 ```julia
 using Contourlets
-reg = L1Contourlets(1e-3)
-reg = L1Contourlets(1e-3; scales = 4, direction_levels = [2, 2, 3, 3])
+reg = L1Contourlets(0.03)
+reg = L1Contourlets(0.03; scales = 4, direction_levels = [2, 2, 3, 3])
 ```
 """
 struct L1Contourlets{T <: Real, L, D} <: Regularization
@@ -62,9 +62,9 @@ Requires `using Shearlets`; Ristretto defines the transform in the extension tha
 # Examples
 ```julia
 using Shearlets
-reg = L1Shearlets(7e-4)                                   # the acquisition's dimensions
-reg = L1Shearlets(7e-4; scales = 3, dims = 2)             # slice by slice
-reg = L1Shearlets(7e-4; system = :nsst)
+reg = L1Shearlets(0.03)                                   # the acquisition's dimensions
+reg = L1Shearlets(0.03; scales = 3, dims = 2)             # slice by slice
+reg = L1Shearlets(0.03; system = :nsst)
 ```
 """
 struct L1Shearlets{T <: Real, S, L, D} <: Regularization
@@ -105,7 +105,7 @@ Requires `using Surfacelets`; Ristretto defines the transform in the extension t
 # Examples
 ```julia
 using Surfacelets
-reg = L1Surfacelets(5e-5)
+reg = L1Surfacelets(0.003)
 ```
 """
 struct L1Surfacelets{T <: Real, L, D} <: Regularization

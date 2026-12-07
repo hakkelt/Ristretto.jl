@@ -11,7 +11,7 @@ how the component is read from the result ([`ReconImage`](@ref)).
 ```julia
 using Ristretto
 
-Component(:lowrank, LowRank(0.05; time_dim = :time), L1TemporalFourier(0.01; time_dim = :time))
+Component(:lowrank, LowRank(5.0; time_dim = :time), L1TemporalFourier(1.0; time_dim = :time))
 ```
 """
 struct Component{R <: Tuple{Vararg{Regularization}}}

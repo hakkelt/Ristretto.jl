@@ -45,6 +45,6 @@ save_image("fastmri_brain_test_sense", xs)
 
 # The undersampling is what compressed sensing is for: with 23 of 213 lines, the wavelet
 # prior does the work the missing lines cannot.
-xcs = reconstruct(acq1, IterativeReconstruction(L1Wavelet(1.0f-3); maxit = 50))
+xcs = reconstruct(acq1, IterativeReconstruction(L1Wavelet(0.2f0); maxit = 50))
 report("CS, wavelet sparsity", xcs)
 save_image("fastmri_brain_test_cs", xcs)

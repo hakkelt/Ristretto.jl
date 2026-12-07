@@ -59,6 +59,6 @@ save_image("usc_spiral_frame1", x)
 save_image("usc_spiral_frame$(nframes)", x; time = nframes)
 
 # Total variation in the image plane suits the low-SNR spiral frames better than wavelets.
-xcs = reconstruct(acq, IterativeReconstruction(TotalVariation(1.0f-2); maxit = 20))
+xcs = reconstruct(acq, IterativeReconstruction(TotalVariation(0.3f0); maxit = 20))
 report("CS, total variation", xcs)
 save_image("usc_spiral_cs_frame1", xcs)

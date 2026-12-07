@@ -53,6 +53,6 @@ xg = reconstruct(acq, GRAPPA(; calibration = :extra_profiles))
 report("GRAPPA", xg)
 save_image("mridata_knee2d_grappa", xg)
 
-xcs = reconstruct(acq, IterativeReconstruction(L1Wavelet(1.0f-3); maxit = 30))
+xcs = reconstruct(acq, IterativeReconstruction(L1Wavelet(0.2f0); maxit = 30))
 report("CS, wavelet sparsity", xcs)
 save_image("mridata_knee2d_cs", xcs)

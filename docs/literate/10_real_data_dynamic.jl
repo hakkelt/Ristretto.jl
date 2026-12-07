@@ -355,15 +355,10 @@ end
 #
 # Three or four points is coarse: the best λ is accurate to a factor of ~3, which is enough to stop a
 # method being shown at a grossly wrong setting but not enough to split hairs between two methods
-# that land within a percent of each other. The brackets below are not arbitrary — they are the
-# third iteration. The first pass used one shared decade per family, and five of the seven methods
-# came back with their optimum sitting on an *end point* of their own grid, which means the search
-# never bracketed the minimum and the number it reported was a bound, not an optimum. Each grid was
-# recentered on that result; two of them (`L2Image` and `L1TemporalFourier`) came back on an end
-# point a second time and had to be moved again. Then each grid was cut to the three points around
-# its optimum, except for the two whose optimum lies between two grid points: on the fixed pattern
-# `TemporalTotalVariation` scores the same at 3e-3 and 1e-2, and L+S has its best λ at 0.3 on one
-# pattern and at 0.6 on the other. Every grid below has its minimum strictly inside it — you can
+# that land within a percent of each other. Each grid is the three points around its method's
+# optimum, except for the two whose optimum lies between two grid points: on the fixed pattern
+# `TemporalTotalVariation` scores the same at 0.6 and 2, and L+S has its best λ at 60 on one
+# pattern and at 120 on the other. Every grid below has its minimum strictly inside it — you can
 # check that yourself in the sweep numbers printed by the next cell.
 # **Always check it**: an optimum at the edge of your sweep is not a result.
 #
@@ -374,21 +369,21 @@ sweeps = (
     "L2Image (per frame)" =>
         ([2.0e-2, 8.0e-2, 3.0e-1], λ -> IterativeReconstruction(L2Image(λ); maxit = 20)),
     "L1Wavelet (per frame)" =>
-        ([1.0e-3, 3.0e-3, 1.0e-2], λ -> IterativeReconstruction(L1Wavelet(λ); maxit = 30)),
+        ([0.2, 0.6, 2.0], λ -> IterativeReconstruction(L1Wavelet(λ); maxit = 30)),
     "L1TemporalFourier" =>
-        ([3.0e-4, 1.0e-3, 3.0e-3], λ -> IterativeReconstruction(L1TemporalFourier(λ; time_dim = :time); maxit = 30)),
+        ([0.06, 0.2, 0.6], λ -> IterativeReconstruction(L1TemporalFourier(λ; time_dim = :time); maxit = 30)),
     "TemporalTotalVariation" =>
-        ([3.0e-4, 1.0e-3, 3.0e-3, 1.0e-2], λ -> IterativeReconstruction(TemporalTotalVariation(λ; time_dim = :time); maxit = 30)),
+        ([0.06, 0.2, 0.6, 2.0], λ -> IterativeReconstruction(TemporalTotalVariation(λ; time_dim = :time); maxit = 30)),
     "LowRank" =>
-        ([1.0e-1, 3.0e-1, 1.0], λ -> IterativeReconstruction(LowRank(λ; time_dim = :time); maxit = 30)),
+        ([20.0, 60.0, 200.0], λ -> IterativeReconstruction(LowRank(λ; time_dim = :time); maxit = 30)),
     "LocallyLowRank" =>
-        ([1.0e-2, 3.0e-2, 1.0e-1], λ -> IterativeReconstruction(LocallyLowRank(λ; block_size = 8, time_dim = :time); maxit = 30)),
+        ([2.0, 6.0, 20.0], λ -> IterativeReconstruction(LocallyLowRank(λ; block_size = 8, time_dim = :time); maxit = 30)),
     ## L+S has two knobs, not one. Sweeping both would be sixteen reconstructions per pattern, so
     ## the sparse weight is held at a value swept separately (a two-parameter grid, off to one
-    ## side, over λ_L ∈ [1e-2, 2] × λ_S ∈ [1e-4, 3e-2]) and only λ_L is swept here. Tying the two
+    ## side, over λ_L ∈ [2, 400] × λ_S ∈ [0.02, 6]) and only λ_L is swept here. Tying the two
     ## at a fixed ratio — the obvious shortcut — does not work: at the λ_L this model actually
-    ## wants, a ratio of 1/5 puts λ_S around 6e-2, which soft-thresholds S to *exactly zero* and
-    ## quietly turns "L+S" into a plain `LowRank` run under another name. λ_S = 3e-3 is where the
+    ## wants, a ratio of 1/5 puts λ_S around 12, which soft-thresholds S to *exactly zero* and
+    ## quietly turns "L+S" into a plain `LowRank` run under another name. λ_S = 0.6 is where the
     ## separate sweep put the minimum, and it leaves S non-zero on a few per cent of the voxels.
     ##
     ## The sparse term is a plain `L1Image`, which is what Otazo's L+S actually uses: an entrywise
@@ -398,10 +393,10 @@ sweeps = (
     ## looking low-rank.
     "L+S (LowRank+L1Image)" =>
         (
-        [1.0e-1, 3.0e-1, 6.0e-1, 1.0],
+        [20.0, 60.0, 120.0, 200.0],
         λ -> IterativeReconstruction(
             Component(:lowrank, LowRank(λ; time_dim = :time)),
-            Component(:sparse, L1Image(3.0f-3));
+            Component(:sparse, L1Image(0.6f0));
             maxit = 30
         ),
     ),
@@ -534,7 +529,7 @@ end
 #nb end
 
 #md # Measured on 2026-10-15 on one AMD EPYC 7763 node with Julia 1.13.1, best of two after a
-#md # warm-up, at λ = 0.08, 0.003, 0.001, 0.003, 0.3, 0.03 and 0.6 in the order of the rows:
+#md # warm-up, at λ = 0.08, 0.6, 0.2, 0.6, 60, 6 and 120 in the order of the rows:
 #md #
 #md # | method | 1 thread | 4 threads | 16 threads |
 #md # |---|---:|---:|---:|
@@ -790,11 +785,11 @@ end
 #-
 sweeps_sp = (
     "L1Wavelet (per frame)" =>
-        ([1.0e-2, 3.0e-2, 1.0e-1], λ -> IterativeReconstruction(L1Wavelet(λ); maxit = 40)),
+        ([0.2, 0.6, 2.0], λ -> IterativeReconstruction(L1Wavelet(λ); maxit = 40)),
     "L1TemporalFourier" =>
-        ([1.0e-3, 3.0e-3, 1.0e-2], λ -> IterativeReconstruction(L1TemporalFourier(λ; time_dim = :time); maxit = 40)),
+        ([0.02, 0.06, 0.2], λ -> IterativeReconstruction(L1TemporalFourier(λ; time_dim = :time); maxit = 40)),
     "LowRank" =>
-        ([3.0e-1, 1.0, 3.0], λ -> IterativeReconstruction(LowRank(λ; time_dim = :time); maxit = 40)),
+        ([6.0, 20.0, 60.0], λ -> IterativeReconstruction(LowRank(λ; time_dim = :time); maxit = 40)),
 )
 
 x_sp_adjoint = reconstruct(acq_spiral_us)

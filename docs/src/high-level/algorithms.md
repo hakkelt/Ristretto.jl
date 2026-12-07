@@ -16,7 +16,7 @@ pattern = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution
 acq = AcquisitionInfo(; image_size = (128, 128), subsampling = pattern, sensitivity_maps = smaps)
 data = acq = add_noise(simulate_acquisition(x, acq; inverse_crime_check = false, keep_sensitivity_maps = true); snr_db = 30)
 reference = x
-regularization = reg = L1Wavelet(5e-3)
+regularization = reg = L1Wavelet(0.2)
 ```
 
 ## Quick Algorithm Selection
@@ -184,7 +184,7 @@ where `f` is smooth.
 
 **Example:**
 ```@example algorithms
-img = reconstruct(data, IterativeReconstruction(L1Wavelet(5e-3); algorithm = FISTA(), maxit = 100));
+img = reconstruct(data, IterativeReconstruction(L1Wavelet(0.5); algorithm = FISTA(), maxit = 100));
 nothing # hide
 ```
 
@@ -225,7 +225,7 @@ convergence rate twice as tight as FISTA's is wanted.
 
 **Example:**
 ```@example algorithms
-img = reconstruct(data, IterativeReconstruction(L1Wavelet(5e-3); algorithm = POGM(), maxit = 100));
+img = reconstruct(data, IterativeReconstruction(L1Wavelet(0.5); algorithm = POGM(), maxit = 100));
 nothing # hide
 ```
 
@@ -291,7 +291,7 @@ for their specific update rules and references.
 **Example:**
 ```@example algorithms
 # Multiple regularizers
-regs = (L1Wavelet(5e-3), TotalVariation(1e-3))
+regs = (L1Wavelet(0.5), TotalVariation(0.1))
 img = reconstruct(data, IterativeReconstruction(regs...; algorithm = ADMM(), maxit = 50));
 nothing # hide
 ```
@@ -362,7 +362,7 @@ every block, the large-norm data block dictates it, and the data dual barely mov
   the two
 
 ```@example algorithms
-img = reconstruct(acq, IterativeReconstruction(TotalVariation(1e-2); algorithm = PDHG(), maxit = 500))
+img = reconstruct(acq, IterativeReconstruction(TotalVariation(1.0); algorithm = PDHG(), maxit = 500))
 nothing # hide
 ```
 
@@ -385,7 +385,7 @@ as `beta_f`, which caps the primal step at about ``2/\|\mathcal{A}\|^2``.
 - `maxit`, `tol`.
 
 ```@example algorithms
-img = reconstruct(acq, IterativeReconstruction(TotalVariation(1e-2); algorithm = VuCondat(), maxit = 500))
+img = reconstruct(acq, IterativeReconstruction(TotalVariation(1.0); algorithm = VuCondat(), maxit = 500))
 nothing # hide
 ```
 
@@ -418,7 +418,7 @@ Polak-Ribière+, `LBFGS` keeps the last `memory` correction pairs.
 - ❌ Smooth terms only: a non-smooth regularizer or a constraint needs a proximal method
 
 ```@example algorithms
-img = reconstruct(acq, IterativeReconstruction(EdgePreservingRoughness(1e-2; δ = 0.01); algorithm = LBFGS(), maxit = 50))
+img = reconstruct(acq, IterativeReconstruction(EdgePreservingRoughness(1.0; δ = 0.01); algorithm = LBFGS(), maxit = 50))
 nothing # hide
 ```
 
@@ -467,7 +467,7 @@ nrmse(x, ref) = sqrt(sum(abs2, x .- ref) / sum(abs2, ref))
 trace = IterationTrace(x -> nrmse(x, reference))
 img = reconstruct(
     acq,
-    IterativeReconstruction(L1Wavelet(0.01); algorithm = FISTA(), maxit = 60, on_iteration = trace);
+    IterativeReconstruction(L1Wavelet(1.0); algorithm = FISTA(), maxit = 60, on_iteration = trace);
     verbosity = Silent(),
 )
 

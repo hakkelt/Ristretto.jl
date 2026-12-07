@@ -159,15 +159,15 @@ report("direct", x_dyn_direct)
 # falls back to ADMM.
 
 x_tf = reconstruct(
-    data_dyn, IterativeReconstruction(L1TemporalFourier(2.0f-2; time_dim = :time); maxit = 60)
+    data_dyn, IterativeReconstruction(L1TemporalFourier(1.2f0; time_dim = :time); maxit = 60)
 )
 x_ttv = reconstruct(
-    data_dyn, IterativeReconstruction(TemporalTotalVariation(2.0f-2; time_dim = :time); maxit = 60)
+    data_dyn, IterativeReconstruction(TemporalTotalVariation(1.2f0; time_dim = :time); maxit = 60)
 )
 x_spatiotemporal = reconstruct(
     data_dyn,
     IterativeReconstruction(
-        TotalVariation(1.0f-3), TemporalTotalVariation(2.0f-2; time_dim = :time);
+        TotalVariation(0.06f0), TemporalTotalVariation(1.2f0; time_dim = :time);
         algorithm = ADMM(), maxit = 60
     )
 )
@@ -220,7 +220,7 @@ side_by_side(
 ## block sizes at once) and there is no reason their best λ would coincide. Each sweep is checked
 ## for an interior optimum (neither endpoint is the winner); an edge optimum would mean the range
 ## needs widening, not that the method is simply "worse".
-λs = [2.0f-3, 3.5f-3, 5.0f-3, 1.0f-2, 2.0f-2, 3.5f-2, 5.0f-2, 7.0f-2, 1.0f-1]
+λs = [0.12f0, 0.2f0, 0.3f0, 0.6f0, 1.2f0, 2.0f0, 3.0f0, 4.3f0, 6.0f0]
 
 function sweep(build_reg)
     results = map(λs) do λ
@@ -253,7 +253,7 @@ report("MultiScaleLowRank", x_mslr)
 x_mslr_per_scale = reconstruct(
     data_dyn,
     IterativeReconstruction(
-        MultiScaleLowRank([3.0f-2, 5.0f-2, 8.0f-2]; block_sizes = (4, 8, 16), time_dim = :time); maxit = 60
+        MultiScaleLowRank([1.8f0, 3.0f0, 4.9f0]; block_sizes = (4, 8, 16), time_dim = :time); maxit = 60
     )
 )
 report("MultiScaleLowRank, shared λ", x_mslr)
@@ -268,7 +268,7 @@ report("MultiScaleLowRank, per-scale λ", x_mslr_per_scale)
 x_llr_shift = reconstruct(
     data_dyn,
     IterativeReconstruction(
-        LocallyLowRank(5.0f-2; block_size = 8, time_dim = :time, shift = :random);
+        LocallyLowRank(3.0f0; block_size = 8, time_dim = :time, shift = :random);
         algorithm = FISTA(), maxit = 60
     )
 )
@@ -305,15 +305,15 @@ plot!(svdvals(casorati(x_lr))[1:12]; label = "LowRank", lw = 2, marker = :circle
 # of the energy. An ℓ₁ penalty on the pixels themselves is expensive for a static background, so
 # the background goes where it belongs.
 #
-# The two λ then control the split directly. At `(8e-2, 2e-3)` the low-rank part carries about
+# The two λ then control the split directly. At `(4.9, 0.12)` the low-rank part carries about
 # 98 % of the image energy and the sparse part is non-zero on roughly a seventh of the voxels —
 # most of the energy in `L`, and an `S` that is neither empty nor a second copy of the image.
 
 img_ls = reconstruct(
     data_dyn,
     IterativeReconstruction(
-        Component(:lowrank, LowRank(8.0f-2; time_dim = :time)),
-        Component(:sparse, L1Image(2.0f-3));
+        Component(:lowrank, LowRank(4.9f0; time_dim = :time)),
+        Component(:sparse, L1Image(0.12f0));
         maxit = 80
     )
 )
@@ -352,8 +352,8 @@ end
 img_multi = reconstruct(
     data_dyn,
     IterativeReconstruction(
-        Component(:structured, LowRank(5.0f-2; time_dim = :time), TotalVariation(5.0f-4)),
-        Component(:sparse, L1Image(5.0f-3));
+        Component(:structured, LowRank(3.0f0; time_dim = :time), TotalVariation(0.03f0)),
+        Component(:sparse, L1Image(0.3f0));
         maxit = 40
     )
 )
@@ -366,8 +366,8 @@ report("two-reg component", img_multi)
 img_warm = reconstruct(
     data_dyn,
     IterativeReconstruction(
-        Component(:lowrank, LowRank(8.0f-2; time_dim = :time)),
-        Component(:sparse, L1Image(2.0f-3));
+        Component(:lowrank, LowRank(4.9f0; time_dim = :time)),
+        Component(:sparse, L1Image(0.12f0));
         maxit = 40
     );
     x₀ = (lowrank = x_dyn_direct, sparse = zero(x_dyn_direct))
@@ -377,7 +377,7 @@ report("warm-started L+S", img_warm)
 #-
 ## A single component is rejected — that is just the plain regularization API.
 try
-    reconstruct(data_dyn, IterativeReconstruction(Component(:only, LowRank(5.0f-2))))
+    reconstruct(data_dyn, IterativeReconstruction(Component(:only, LowRank(3.0f0))))
 catch e
     println(sprint(showerror, e))
 end

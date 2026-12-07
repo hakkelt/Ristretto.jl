@@ -67,7 +67,7 @@ Regularizers, methods, scalings and the other option types print as the call tha
 with the keywords left at their defaults omitted:
 
 ```@example recon
-IterativeReconstruction(L1Wavelet(5e-3; dims = (:x, :y)), TotalVariation(1e-3); maxit = 50)
+IterativeReconstruction(L1Wavelet(0.5; dims = (:x, :y)), TotalVariation(0.1); maxit = 50)
 ```
 
 ## Configuration Control
@@ -85,9 +85,9 @@ ignored.
 
 ```@example recon
 acq = acq_cartesian # hide
-method = IterativeReconstruction(L1Wavelet(5e-3); maxit = 50, reltol = 1e-5)   # method parameters
-reconstruct(acq, method; scaling = QuantileScaling(), verbosity = Silent())      # run settings as keywords
-config = ReconstructionConfig(; scaling = QuantileScaling())                      # or reusable
+method = IterativeReconstruction(L1Wavelet(0.5); maxit = 50, reltol = 1e-5)   # method parameters
+reconstruct(acq, method; scaling = KSpaceNoiseScaling(), verbosity = Silent())   # run settings as keywords
+config = ReconstructionConfig(; scaling = KSpaceNoiseScaling())                   # or reusable
 reconstruct(acq, method; config, verbosity = Verbose())                          # keywords override it
 nothing # hide
 ```
@@ -127,21 +127,21 @@ no longer shows, so its scale changes by slightly more or less than `c`.
 
 | scaling | `s` | source | robust to a few hot voxels |
 |---|---|---|---|
-| [`QuantileScaling`](@ref) (default) | 99th percentile of `\|𝒜ᴴy\|` | percentile normalization | yes, to about 1 % of the voxels |
+| [`QuantileScaling`](@ref) | 99th percentile of `\|𝒜ᴴy\|` | percentile normalization | yes, to about 1 % of the voxels |
 | [`BartScaling`](@ref) | 90th percentile of `\|𝒜ᴴy\|`, or its maximum when the spread is large | BART `pics` | no when it selects the maximum |
 | [`MaxScaling`](@ref) | maximum of `\|𝒜ᴴy\|` | fastMRI | no |
 | [`StdScaling`](@ref) | standard deviation of `𝒜ᴴy` | fastMRI baselines | partly |
 | [`NoiseLevelScaling`](@ref) | noise level of `𝒜ᴴy` (MAD of the finest Haar details) | Donoho and Johnstone 1994 | yes |
-| [`KSpaceNoiseScaling`](@ref) | noise level of outer k-space (MAD) times the white-noise gain of `𝒜ᴴ` | Donoho and Johnstone 1994 | yes |
+| [`KSpaceNoiseScaling`](@ref) (default) | noise level of outer k-space (MAD) times the white-noise gain of `𝒜ᴴ` | Donoho and Johnstone 1994 | yes |
 | [`MeasurementBasedScaling`](@ref) | mean `\|y\|` | RegularizedLeastSquares.jl | yes |
 | [`KSpaceNormScaling`](@ref) | `‖y‖₂ / 100` | BART `nlinv` | yes |
 | [`SystemMatrixBasedScaling`](@ref) | `trace(𝒜ᴴ𝒜) / N` | RegularizedLeastSquares.jl | not data-dependent |
 | [`FixedScaling`](@ref) | a given number | | |
 | [`NoScaling`](@ref) | 1 | | |
 
-The default was chosen on the benchmark harness, whose synthetic cases span 1- and 8-coil 2D,
-radial, 3D and multi-slice Cartesian, and Cartesian and radial cine. For each penalty one `λ` was
-used for all cases, and the NRMSE it reached was compared with each case's own best `λ`:
+On the benchmark harness's synthetic cases, which span 1- and 8-coil 2D, radial, 3D and
+multi-slice Cartesian, and Cartesian and radial cine, all simulated with one noise model, one `λ`
+per penalty for all cases reaches this NRMSE above each case's own best `λ`:
 
 | scaling | mean excess NRMSE | worst excess NRMSE | cost on a 128³ × 8 coil volume |
 |---|---|---|---|
@@ -154,16 +154,18 @@ used for all cases, and the NRMSE it reached was compared with each case's own b
 | `MeasurementBasedScaling` | 490 % | 6500 % | 2.7 ms |
 | `KSpaceNormScaling` | 630 % | 7200 % | 2.2 ms |
 
-`QuantileScaling`, `StdScaling`, `MaxScaling` and `BartScaling` are close on these cases, which
-share one noise model. `QuantileScaling` is the default because it keeps that accuracy while a
-single hot voxel moves `MaxScaling`, and `BartScaling` whenever it selects the maximum, by the
-voxel's own factor. The rules that read only the k-space or only the operator do not see the gain
-between k-space and image, which differs between a Cartesian and a radial encoding by six orders of
-magnitude (`‖𝒜‖² ≈ 1` against `≈ 2·10⁶`).
+`QuantileScaling`, `StdScaling`, `MaxScaling` and `BartScaling` are close on these cases. Of
+them, `QuantileScaling` keeps that accuracy while a single hot voxel moves `MaxScaling`, and
+`BartScaling` whenever it selects the maximum, by the voxel's own factor. The rules that read only
+the k-space or only the operator do not see the gain between k-space and image, which differs
+between a Cartesian and a radial encoding by six orders of magnitude (`‖𝒜‖² ≈ 1` against
+`≈ 2·10⁶`).
 
-[`KSpaceNoiseScaling`](@ref) makes `λ` a multiple
-of the noise standard deviation of `𝒜ᴴy`, so it suits measured data, where the signal-to-noise
-ratio varies between acquisitions; on noise-free simulated data it falls back to `QuantileScaling`.
+[`KSpaceNoiseScaling`](@ref), the default, makes `λ` a multiple of the noise standard deviation of
+`𝒜ᴴy`, so one `λ` suits acquisitions whose signal-to-noise ratio differs. It costs one application
+of `𝒜ᴴ` and a median, under 1 % of a regularized solve. It reads the noise from the outer k-space,
+so simulated data without noise give it nothing to measure: it then warns and uses
+`QuantileScaling(0.99)`. On such data, choose `QuantileScaling()` explicitly.
 
 ```@docs
 QuantileScaling
@@ -212,8 +214,8 @@ result of a neighboring λ in a parameter sweep. It must have the size of the va
 iterative reconstruction accepts one: a direct method throws an `ArgumentError`.
 
 ```@example recon
-x_l1 = reconstruct(acq, IterativeReconstruction(L1Wavelet(5e-3)))
-x = reconstruct(acq, IterativeReconstruction(L1Wavelet(3e-3)); x₀ = x_l1)
+x_l1 = reconstruct(acq, IterativeReconstruction(L1Wavelet(0.5)))
+x = reconstruct(acq, IterativeReconstruction(L1Wavelet(0.3)); x₀ = x_l1)
 nothing # hide
 ```
 

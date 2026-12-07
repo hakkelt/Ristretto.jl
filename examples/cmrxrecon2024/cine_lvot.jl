@@ -45,6 +45,6 @@ xs = reconstruct(acq1)
 report("SENSE, one phase", xs)
 save_image("cmrx2024_cine_lvot_sense", xs)
 
-xcs = reconstruct(acq1, IterativeReconstruction(L1Wavelet(1.0f-3); maxit = 30))
+xcs = reconstruct(acq1, IterativeReconstruction(L1Wavelet(0.2f0); maxit = 30))
 report("CS, wavelet sparsity", xcs)
 save_image("cmrx2024_cine_lvot_cs", xcs)

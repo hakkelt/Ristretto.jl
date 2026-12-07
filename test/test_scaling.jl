@@ -22,8 +22,8 @@ end
     using Ristretto: get_scale, get_encoding_operator, _measurement, _quantile_select!
     using LinearAlgebra, Random, Statistics
 
-    @testset "the default is QuantileScaling" begin
-        @test ReconstructionConfig().scaling == QuantileScaling()
+    @testset "the default is KSpaceNoiseScaling" begin
+        @test ReconstructionConfig().scaling == KSpaceNoiseScaling()
         @test QuantileScaling().p == 0.99
         @test_throws ArgumentError QuantileScaling(0.0)
         @test_throws ArgumentError QuantileScaling(1.5)

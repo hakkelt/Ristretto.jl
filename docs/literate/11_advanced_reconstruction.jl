@@ -85,17 +85,21 @@ acq_us = AcquisitionInfo(;
 data_clean = simulate_acquisition(img_pi, acq_us; inverse_crime_check = false, keep_sensitivity_maps = true)
 data_us = add_noise(data_clean; snr_db = 30)
 
-x_l2 = reconstruct(data_clean, IterativeReconstruction(L1Wavelet(2.0f-3); maxit = 40))
+## Exact data carry no noise for the default scaling to measure, so these solves scale by the
+## image intensity instead.
+x_l2 = reconstruct(data_clean, IterativeReconstruction(L1Wavelet(2.0f-3); maxit = 40); scaling = QuantileScaling())
 x_hc = reconstruct(
     data_clean,
     IterativeReconstruction(
         L1Wavelet(2.0f-3); fidelity = HardConsistency(maxit = 20),
         algorithm = DouglasRachford(), maxit = 40
-    )
+    );
+    scaling = QuantileScaling()
 )
 x_nf = reconstruct(
     data_clean,
-    IterativeReconstruction(L1Wavelet(2.0f-3); fidelity = NoFidelity(), algorithm = POGM(), maxit = 20)
+    IterativeReconstruction(L1Wavelet(2.0f-3); fidelity = NoFidelity(), algorithm = POGM(), maxit = 20);
+    scaling = QuantileScaling()
 )
 
 println("zero-filled     ", round(nrmse(reconstruct(data_clean), img_pi), digits = 4))
@@ -122,6 +126,7 @@ side_by_side(
 # doing exactly what was asked, so the failure mode is *silent*: the error grows the harder the
 # solver works.
 
+## Both rows scale by the image intensity, as the exact-data solves above do, so they compare.
 for label in ("noiseless", "SNR 30 dB")
     data = label == "noiseless" ? data_clean : data_us
     errs = map((10, 40, 100)) do maxit
@@ -130,14 +135,15 @@ for label in ("noiseless", "SNR 30 dB")
             IterativeReconstruction(
                 L1Wavelet(2.0f-3); fidelity = HardConsistency(maxit = 20),
                 algorithm = DouglasRachford(), maxit = maxit
-            )
+            );
+            scaling = QuantileScaling()
         )
         round(nrmse(x̂, img_pi), digits = 4)
     end
     println(rpad(label, 12), " HardConsistency NRMSE at maxit = 10 / 40 / 100: ", join(errs, "  "))
 end
 
-x_l2_noisy = reconstruct(data_us, IterativeReconstruction(L1Wavelet(2.0f-3); maxit = 40))
+x_l2_noisy = reconstruct(data_us, IterativeReconstruction(L1Wavelet(2.0f-3); maxit = 40); scaling = QuantileScaling())
 println("SNR 30 dB    L2Loss NRMSE at maxit = 40:                ", round(nrmse(x_l2_noisy, img_pi), digits = 4))
 
 # On exact data more iterations help, as they should. On noisy data the same run gets *worse* with
@@ -547,7 +553,7 @@ slr(reg) = reconstruct(
     )
 )
 
-x_loraks = slr(StructuredLowRank(1.0f-2; window = (5, 5)))     # convex, LORAKS-C
+x_loraks = slr(StructuredLowRank(2.5f0; window = (5, 5)))      # convex, LORAKS-C
 x_sake = slr(StructuredLowRank(; max_rank = 25, window = (5, 5)))    # non-convex, SAKE
 
 println("zero-filled RSS      ", round(nrmse(x_zf, img_pi), digits = 4))

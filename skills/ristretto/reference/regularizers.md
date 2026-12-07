@@ -16,7 +16,7 @@ Not every term takes λ as its first positional argument.
 | ℓ₀ | `L0Image(; threshold \| count)` | Exactly one of the two. |
 | wavelet ℓ₁ | `L1Wavelet(λ; wavelet = WT.db2, levels = 2, dims = nothing, padding = :free)` | λ may be an array of the size of the wavelet coefficients. A side that is not a multiple of `2^levels` is padded: `:free` solves for the margin as an extra variable and keeps FISTA/POGM; `:zero` needs ADMM. |
 | wavelet ℓ₀ | `L0Wavelet(; threshold \| count, wavelet = WT.db2, levels = 2, dims = nothing)` | |
-| multiscale transform ℓ₁ | `L1MSTransform(λ, transform; dims = nothing)` | Any AbstractMultiscaleTransforms transform; load its package (Contourlets: `NSCT`, `CT`, `TICT`, `STICT`; Surfacelets: `NSSurfacelet`, `Surfacelet`; Shearlets: `BandlimitedShearlets`, `CompactShearlets`, `NSSTShearlets`). `dims = nothing` takes the transform's own 2 or 3 (`Ristretto.transform_ndims`), else the acquisition's. Scalar λ. Start λ ≈ `1e-3` for `NSCT`/`CT`, `7e-4` for 2D `BandlimitedShearlets`, `5e-5` for `NSSurfacelet` (about a fifth of the `L1Wavelet` λ in 2D, a thirtieth for the surfacelets). The contourlet transforms and `NSSTShearlets` are not tight frames, so the solver uses their synthesis as the adjoint and does not solve `λ‖𝒯x‖₁` exactly: harmless for `NSCT`, costly for `CT`; prefer `NSCT` or a tight frame. |
+| multiscale transform ℓ₁ | `L1MSTransform(λ, transform; dims = nothing)` | Any AbstractMultiscaleTransforms transform; load its package (Contourlets: `NSCT`, `CT`, `TICT`, `STICT`; Surfacelets: `NSSurfacelet`, `Surfacelet`; Shearlets: `BandlimitedShearlets`, `CompactShearlets`, `NSSTShearlets`). `dims = nothing` takes the transform's own 2 or 3 (`Ristretto.transform_ndims`), else the acquisition's. Scalar λ. Start λ ≈ `0.03` for `NSCT` and 2D `BandlimitedShearlets`, `0.05` for `CT`, `0.003` for `NSSurfacelet` (a seventh to a third of the `L1Wavelet` λ in 2D, a thirtieth for the surfacelets). The contourlet transforms and `NSSTShearlets` are not tight frames, so the solver uses their synthesis as the adjoint and does not solve `λ‖𝒯x‖₁` exactly: harmless for `NSCT`, costly for `CT`; prefer `NSCT` or a tight frame. |
 | named multiscale ℓ₁ | `L1Contourlets(λ; scales = 3, direction_levels = nothing, dims = nothing)`, `L1Shearlets(λ; system = :bandlimited, scales = nothing, direction_levels = nothing, dims = nothing)`, `L1Surfacelets(λ; scales = 3, direction_levels = nothing, dims = nothing)` | `L1MSTransform` with `NSCT`, `BandlimitedShearlets` (`system = :nsst`: `NSSTShearlets`, 2D, not tight; `scales` only for `:bandlimited`, `direction_levels` only for `:nsst`) and `NSSurfacelet`. The constructor throws until `using Contourlets` / `Shearlets` / `Surfacelets`. Same λ as the `L1MSTransform` row. |
 | TV | `TotalVariation(λ; dims = nothing)` | Isotropic; scalar λ. |
 | anisotropic TV | `AnisotropicTotalVariation(λ; dims = nothing)` | |
@@ -78,13 +78,17 @@ throws an `ArgumentError` naming the term.
 ## λ scale
 
 The problem solved is `½‖𝒜x − y‖² + Σ R(x)`, with 𝒜 at its natural norm. The data are first divided by
-the default `QuantileScaling()` factor (the 99th percentile of the zero-filled image), so bright tissue
-is about 1 and λ is roughly independent of the data's units. Start values from the table: `L2Image`
-1e-1, `L1Image` 3e-3, `L1Wavelet` 5e-3, `TotalVariation` and
-`AnisotropicTotalVariation` 7e-3, `SecondOrderTotalVariation`, `TotalGeneralizedVariation` and
-`EdgePreservingRoughness` 5e-3, `L1TemporalFourier` 1e-3, `TemporalTotalVariation` 4e-3, `LowRank` 2e-1,
-`LocallyLowRank` 2e-2 (block 8), `MultiScaleLowRank` 2e-2 (blocks `(4, 8, 16)`), `StructuredLowRank`
-1e-2, `L0Image`/`L0Wavelet` threshold 3e-3 (narrow optimum), `JointSparsity` 1e-2, `ReferencePrior` 5e-3.
+the default `KSpaceNoiseScaling()` factor (the noise standard deviation of the zero-filled image,
+measured in the outer k-space), so λ is a multiple of the noise level and independent of the data's
+units and signal-to-noise ratio. Noise-free simulated data have no noise to measure: the default then
+warns and falls back to `QuantileScaling(0.99)`; pass `scaling = QuantileScaling()` explicitly there,
+and expect λ about a hundredth of the values below. Start values from the table: `L2Image` 0.1
+(quadratic, so independent of the scaling), `L1Image` 0.1, `L1Wavelet` 0.2, `TotalVariation` and
+`AnisotropicTotalVariation` 0.3 in 2D (about 0.02 in 3D), `SecondOrderTotalVariation` 0.15,
+`TotalGeneralizedVariation` and `EdgePreservingRoughness` 0.2, `L1TemporalFourier` 0.03,
+`TemporalTotalVariation` 0.2, `LowRank` 10, `LocallyLowRank` 1 (block 8), `MultiScaleLowRank` 1.2
+(blocks `(4, 8, 16)`), `StructuredLowRank` 2.5, `L0Wavelet` threshold 5 and `L0Image` threshold 70
+(narrow optimum; the threshold is quadratic in the scaling), `JointSparsity` 0.9, `ReferencePrior` 0.5.
 Sweep in factors of 2 to 3. Under task splitting λ is rescaled per slice (`scale_regularization`), so the
 same λ means the same thing whether or not the reconstruction is split.
 

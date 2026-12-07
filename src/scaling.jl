@@ -28,7 +28,7 @@ struct NoScaling <: Scaling end
     QuantileScaling(p = 0.99) <: Scaling
 
 Scale by the `p`-quantile of `|x₀|`, where `x₀` is the adjoint of the encoding operator applied to
-the measured k-space data, with `0 < p ≤ 1`. The default.
+the measured k-space data, with `0 < p ≤ 1`.
 
 A high quantile is the intensity of the object's bright tissue, unaffected by the brightest `1 - p`
 of the voxels: with `p = 0.99` a few hot voxels (a k-space spike, fat, inflowing blood) do not move
@@ -165,7 +165,7 @@ carried through the adjoint:
   each part of unit variance (a fixed seed, so the factor is deterministic).
 
 The factor is `σₖ · g`, so `λ` is in units of that noise standard deviation and the
-same `λ` suits acquisitions of different signal-to-noise ratio. The estimate assumes the outer
+same `λ` suits acquisitions of different signal-to-noise ratio. This is the default rule. The estimate assumes the outer
 k-space of measured data is dominated by noise, which holds for typical images. Simulated data
 without noise, or with signal that reaches the edge of k-space, violate it: when no sample lies
 at `|k| ≥ rmin`, when every such sample is zero or when the estimate is not finite, the rule warns
