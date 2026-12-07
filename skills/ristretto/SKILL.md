@@ -51,10 +51,10 @@ The signature is `reconstruct(acq, method = DirectReconstruction(); x₀ = nothi
   keywords). `IterativeReconstruction` defaults to `maxit = 100` and `reltol = 1e-4`, but an algorithm
   constructed with its own `maxit` (or `tol`/`stop`) wins: `algorithm = FISTA(maxit = 500)` runs 500
   iterations. Setting the same limit on both the method and the algorithm throws an `ArgumentError`.
-- The spatial regularizers (`L1Wavelet`, `L0Wavelet`, `L1MSTransform`, `TotalVariation`, `AnisotropicTotalVariation`,
+- The spatial regularizers (`L1Wavelet`, `L0Wavelet`, `L1MSTransform` and its named forms `L1Contourlets`, `L1Shearlets`, `L1Surfacelets`, `TotalVariation`, `AnisotropicTotalVariation`,
   `SecondOrderTotalVariation`, `EdgePreservingRoughness`, `TotalGeneralizedVariation`, and `PlugAndPlay`) take a `dims`
   keyword. The default `nothing` means the spatial dimensions the acquisition encodes, but only inside
-  `reconstruct` (`L1MSTransform` first takes the transform's own number of dimensions); see
+  `reconstruct` (`L1MSTransform` and its named forms first take the transform's own number of dimensions); see
   `reference/regularizers.md`.
 - Cartesian subsampled k-space is **compacted**: it holds only the acquired samples. `image_size` is
   inferred from Bool masks and `:`, but must be given for ranges and index vectors.

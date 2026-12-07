@@ -32,7 +32,8 @@ name is `L1TemporalFourier` (matching BART's "l1-Fourier") and why the identity-
 
 The rule is satisfied when the *penalty* is legible, by whatever means:
 
-- by an explicit norm prefix — `L1Image`, `L2Image`, `L1Wavelet`, `L1MSTransform`,
+- by an explicit norm prefix — `L1Image`, `L2Image`, `L1Wavelet`, `L1MSTransform`, `L1Contourlets`,
+  `L1Shearlets`, `L1Surfacelets`,
   `L1TemporalFourier`, `L0Image`, `L0Wavelet`;
 - by a penalty name that is itself standard — `TotalVariation`, `TotalGeneralizedVariation`,
   `JointSparsity`, `LowRank`, `LocallyLowRank`, `MultiScaleLowRank`, `StructuredLowRank`,
@@ -99,7 +100,8 @@ them explicitly.
 **Rule 3.2** — A term that takes `dims` supports both the 2D and the 3D case. `PlugAndPlay` takes `dims` for the dimensions its denoiser sees together.
 `L1MSTransform` supports whichever case its transform takes; its `dims = nothing` stands for the
 transform's own number of dimensions when the transform has only one (`transform_ndims`), and for
-the acquisition's otherwise.
+the acquisition's otherwise. `L1Contourlets`, `L1Shearlets` and `L1Surfacelets` follow the same
+rule for their transforms.
 
 **Rule 3.3** — A dimension selected at runtime (a time axis, a coil axis) is a field, never a type
 suffix: `time_dim`, `coil_dim`, `group_dim`. `TemporalTotalVariation` needs no suffix because the temporal axis is
@@ -224,7 +226,10 @@ export WT, wavelet                        # L1Wavelet(λ; wavelet = WT.db4)
 ```
 
 The transforms `L1MSTransform` takes are not reexported: Ristretto depends only on their interface,
-AbstractMultiscaleTransforms, and the user loads the package that defines the transform.
+AbstractMultiscaleTransforms, and the user loads the package that defines the transform. The terms
+named after a transform, `L1Contourlets`, `L1Shearlets` and `L1Surfacelets`, are exported all the
+same; their constructors throw until that package is loaded, since its extension defines the
+transform.
 
 **Rule 6.5 — Avoid names that collide on `using`.** A short generic noun in the exported set is a
 liability for exactly the beginners the set targets: `Config` breaks any script that also defines

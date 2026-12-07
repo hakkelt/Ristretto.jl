@@ -68,7 +68,7 @@ const LBFGS = ProximalAlgorithms.LimitedMemoryBFGS
 # See NAMING.md for the rules governing this split.
 
 # Regularization terms
-export L2Image, L1Image, L1Wavelet, L1MSTransform, TotalVariation, L1TemporalFourier, LowRank
+export L2Image, L1Image, L1Wavelet, L1MSTransform, L1Contourlets, L1Shearlets, L1Surfacelets, TotalVariation, L1TemporalFourier, LowRank
 export AnisotropicTotalVariation
 export TemporalTotalVariation, JointSparsity, LocallyLowRank, ReferencePrior, NonNegative, BoxConstraint
 export SecondOrderTotalVariation, MultiScaleLowRank, StructuredLowRank
@@ -180,6 +180,7 @@ include("regularization/regularization.jl")
 include("regularization/image_domain_reg.jl")
 include("regularization/wavelet_reg.jl")
 include("regularization/ms_transform_reg.jl")
+include("regularization/ms_transform_named_reg.jl")
 include("regularization/total_variation_reg.jl")
 include("regularization/temporal_fourier_reg.jl")
 include("regularization/temporal_total_variation_reg.jl")

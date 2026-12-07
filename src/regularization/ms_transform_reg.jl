@@ -13,17 +13,18 @@ such as the contourlet transforms of [Contourlets.jl](https://github.com/hakkelt
 three-dimensional) or the shearlet systems of [Shearlets.jl](https://github.com/hakkelt/Shearlets.jl)
 (`BandlimitedShearlets`, `CompactShearlets`, two- or three-dimensional; `NSSTShearlets`,
 two-dimensional). Load the package that defines the transform; Ristretto depends only on the
-interface. The operator is `MultiscaleTransformOperators.MSTransformOp`.
+interface. The operator is `MultiscaleTransformOperators.MSTransformOp`. [`L1Contourlets`](@ref),
+[`L1Shearlets`](@ref) and [`L1Surfacelets`](@ref) name the recommended transforms.
 
 Directional transforms represent elongated, oriented structures (edges, vessels) with fewer
 coefficients than a separable wavelet transform.
 
 !!! note
     `𝒯'` is the synthesis, which inverts the analysis but is its adjoint only for a tight frame.
-    The nonsubsampled surfacelet transform and the band-limited shearlets are Parseval frames; the
-    contourlet transforms are not, and Contourlets.jl offers no filters that make them one. With a
-    contourlet transform the solver therefore uses the synthesis where the adjoint belongs, and its
-    fixed point is not exactly the minimizer of `λ‖𝒯x‖₁`. The difference is small for `NSCT` and
+    The nonsubsampled surfacelet transform and the band-limited shearlets are Parseval frames;
+    `NSSTShearlets` and the contourlet transforms are not, and Contourlets.jl offers no filters that
+    make them one. With such a transform the solver therefore uses the synthesis where the adjoint
+    belongs, and its fixed point is not exactly the minimizer of `λ‖𝒯x‖₁`. The difference is small for `NSCT` and
     large for `CT`: prefer `NSCT` or a tight frame. `λ` is a scalar.
 
 # Arguments

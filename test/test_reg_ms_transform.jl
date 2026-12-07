@@ -199,6 +199,74 @@ end
     end
 end
 
+@testitem "L1Contourlets, L1Shearlets, L1Surfacelets" tags = [:regularization, :reconstruction, :extension] setup = [RegTestSetup] begin
+    using Contourlets: NSCT
+    using Shearlets: BandlimitedShearlets, NSSTShearlets
+    using Surfacelets: NSSurfacelet
+    using LinearAlgebra: norm
+    using GeometricMedicalPhantoms
+
+    @testset "constructors and dims" begin
+        @test L1Contourlets(0.1).dims == 2
+        @test L1Contourlets(0.1; dims = (:x, :y)).dims == (:x, :y)
+        @test L1Surfacelets(0.1).dims == 3
+        @test L1Shearlets(0.1).dims === nothing
+        @test L1Shearlets(0.1; system = :nsst).dims == 2
+        @test L1Shearlets(0.1; dims = 3).dims == 3
+        @test Ristretto.default_spatial_dims(L1Shearlets(0.1), 3).dims == 3
+        @test Ristretto.default_spatial_dims(L1Contourlets(0.1), 3).dims == 2
+        @test get_affected_dims(L1Surfacelets(0.1), (:x, :y, :z, :time)) == (:x, :y, :z)
+        @test_throws "the transform acts on 2 dimensions, got `dims = 3`" L1Contourlets(0.1; dims = 3)
+        @test_throws "the transform acts on 3 dimensions" L1Surfacelets(0.1; dims = 2)
+        @test_throws "the transform acts on 2 dimensions" L1Shearlets(0.1; system = :nsst, dims = 3)
+        @test_throws "must be :bandlimited or :nsst" L1Shearlets(0.1; system = :compact)
+        @test_throws "`scales` applies only to system = :bandlimited" L1Shearlets(0.1; system = :nsst, scales = 2)
+        @test_throws "`direction_levels` applies only to system = :nsst" L1Shearlets(0.1; direction_levels = [2, 2])
+        @test_throws "λ must be non-negative" L1Contourlets(-0.1)
+        @test_throws "requires a scalar λ" L1Surfacelets(ones(4, 4, 4))
+    end
+
+    @testset "the transform package must be loaded" begin
+        # The fallback the extensions override.
+        fallback(reg) = invoke(Ristretto._ms_transform, Tuple{Ristretto.NamedMSTransform}, reg)
+        @test_throws "L1Contourlets needs Contourlets.jl, which defines its transform: run `using Contourlets` first" fallback(L1Contourlets(0.1))
+        @test_throws "run `using Shearlets` first" fallback(L1Shearlets(0.1))
+        @test_throws "run `using Surfacelets` first" fallback(L1Surfacelets(0.1))
+    end
+
+    @testset "same operator as L1MSTransform" begin
+        x2 = rand(ComplexF32, 32, 32, 2)
+        for (named, transform) in (
+                (L1Contourlets(0.1; scales = 2), NSCT(scales = 2)),
+                (L1Shearlets(0.1; scales = 2, dims = 2), BandlimitedShearlets(scales = 2)),
+                (L1Shearlets(0.1; system = :nsst, direction_levels = [2, 2]), NSSTShearlets(direction_levels = [2, 2])),
+            )
+            @test get_operator(named, x2) * x2 ≈ get_operator(L1MSTransform(0.1, transform; dims = 2), x2) * x2
+        end
+        x3 = rand(Float32, 32, 32, 32)
+        @test get_operator(L1Surfacelets(0.1; scales = 2), x3) * x3 ≈ get_operator(L1MSTransform(0.1, NSSurfacelet(scales = 2)), x3) * x3
+    end
+
+    @testset "scaling and printing" begin
+        reg = scale_regularization(L1Shearlets(0.1; system = :nsst, direction_levels = [2, 2]), 2)
+        @test reg isa L1Shearlets
+        @test reg.λ ≈ 0.2
+        @test reg.direction_levels == [2, 2]
+        @test repr(L1Contourlets(0.1)) == "L1Contourlets(0.1)"
+        @test repr(L1Contourlets(0.1; scales = 4)) == "L1Contourlets(0.1; scales = 4)"
+        @test repr(L1Shearlets(0.1; system = :nsst)) == "L1Shearlets(0.1; system = :nsst, dims = 2)"
+    end
+
+    @testset "reconstruct" begin
+        nx, ny, nc = 32, 32, 4
+        img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
+        acq = AcquisitionInfo(is3D = false, sensitivity_maps = coil_sensitivities((nx, ny), nc))
+        acq = simulate_acquisition(img_true, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
+        img = reconstruct(acq, IterativeReconstruction(L1Contourlets(1.0e-4; scales = 2); maxit = 20); verbosity = Silent())
+        @test norm(img - img_true) / norm(img_true) < 0.1
+    end
+end
+
 @testitem "L1MSTransform: device runs" tags = [:regularization, :gpu, :extension] setup = [GpuEnvSetup, GpuHelpers] begin
     using Ristretto: get_operator
     using Contourlets: CT, NSCT

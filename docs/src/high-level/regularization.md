@@ -131,13 +131,31 @@ on a 3D acquisition acts slice by slice; a shearlet system follows the acquisiti
 `L1Wavelet` does. A transform from another package declares its number of dimensions with
 [`Ristretto.transform_ndims`](@ref).
 
+The recommended transforms also have terms of their own, which take the transform's options as
+keywords. Each needs its package loaded, as `L1MSTransform` does, and is otherwise the same term;
+its λ starts from the row of its transform in [Starting Values for λ](#Starting-Values-for-λ):
+
+```@docs
+L1Contourlets
+L1Shearlets
+L1Surfacelets
+```
+
+```julia
+using Contourlets
+reg = L1Contourlets(1e-3)                # L1MSTransform(1e-3, NSCT(scales = 3))
+
+using Shearlets
+reg = L1Shearlets(7e-4; scales = 3)      # L1MSTransform(7e-4, BandlimitedShearlets(scales = 3))
+```
+
 **When to use:**
 - Anatomy with long, thin or curved structure that a wavelet basis represents poorly
 - With a nonsubsampled transform (`NSCT`, `NSSurfacelet`, the shearlet systems), for a
   shift-invariant penalty without the blocking a decimated transform can leave
 
-**Which transform:** `NSCT`, the shearlet systems or `NSSurfacelet`. The contourlet transforms
-are not tight frames, so the solver uses their synthesis in place of the adjoint and does not solve
+**Which transform:** `NSCT`, `BandlimitedShearlets` or `NSSurfacelet`. The contourlet transforms
+and `NSSTShearlets` are not tight frames, so the solver uses their synthesis in place of the adjoint and does not solve
 exactly `λ‖𝒯x‖₁`. On a small denoising test this cost `NSCT` almost nothing (NRMSE 0.117 against
 0.115 with the true adjoint) and `CT` most of its benefit (0.140 against 0.117, from 0.153 noisy).
 `TICT` and `STICT` were not part of that test; their synthesis differs from their adjoint about as
@@ -728,7 +746,7 @@ blurry → decrease it; move in factors of 2–3.
 |---|---|---|
 | Static 2D/3D anatomy | [`L1Wavelet`](@ref) | + [`TotalVariation`](@ref) |
 | Piecewise-constant anatomy, strong edges | [`TotalVariation`](@ref) | + [`L1Wavelet`](@ref) |
-| Elongated or curved structure (vessels, boundaries) | [`L1MSTransform`](@ref) | + [`TotalVariation`](@ref) |
+| Elongated or curved structure (vessels, boundaries) | [`L1Contourlets`](@ref), [`L1Shearlets`](@ref) | + [`TotalVariation`](@ref) |
 | Edges *and* smooth intensity variation (staircasing is a problem) | [`TotalGeneralizedVariation`](@ref) | infimal convolution: [`TotalVariation`](@ref) + [`SecondOrderTotalVariation`](@ref) as components |
 | Smooth penalty wanted (gradient-based solver, model-based recon) | [`EdgePreservingRoughness`](@ref) | + [`L1Wavelet`](@ref) |
 | ℓ₁ amplitude bias is a problem | [`L0Image`](@ref) / [`L0Wavelet`](@ref) | warm-started from an ℓ₁ solution |
