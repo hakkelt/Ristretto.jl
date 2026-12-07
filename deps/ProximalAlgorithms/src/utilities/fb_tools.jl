@@ -115,18 +115,22 @@ function backtrack_stepsize!(
     minimum_gamma = R(1e-7),
     reduce_gamma = R(0.5),
 ) where {R}
-    f_Az_upp = f_model(f_Ax, At_grad_f_Ax, res, alpha / gamma)
+    f_Az_upp = R(f_model(f_Ax, At_grad_f_Ax, res, alpha / gamma))
     _mul!(Az, A, z)
-    f_Az, grad_f_Az_tmp = value_and_gradient(f, Az)
+    # `f` and `g` may evaluate in a wider type than the iterate (a Float64 scale on Float32 data);
+    # their values are compared, and returned, in the stepsize's type.
+    value, grad_f_Az_tmp = value_and_gradient(f, Az)
+    f_Az = R(value)
     while !_sufficient_descent(f, f_Ax, f_Az, f_Az_upp, A, At_grad_f_Ax, grad_f_Az_tmp, res, gamma, alpha) &&
             gamma >= minimum_gamma
         gamma *= reduce_gamma
         y .= x .- gamma .* At_grad_f_Ax
-        g_z = prox!(z, g, y, gamma)
+        g_z = R(prox!(z, g, y, gamma))
         res .= x .- z
-        f_Az_upp = f_model(f_Ax, At_grad_f_Ax, res, alpha / gamma)
+        f_Az_upp = R(f_model(f_Ax, At_grad_f_Ax, res, alpha / gamma))
         _mul!(Az, A, z)
-        f_Az, grad_f_Az_tmp = value_and_gradient(f, Az)
+        value, grad_f_Az_tmp = value_and_gradient(f, Az)
+        f_Az = R(value)
     end
     if grad_f_Az !== nothing
         grad_f_Az .= grad_f_Az_tmp
@@ -158,11 +162,11 @@ function backtrack_stepsize!(
         A,
         g,
         x,
-        f_Ax,
+        R(f_Ax),
         At_grad_f_Ax,
         y,
         z,
-        g_z,
+        R(g_z),
         x - z,
         Ax,
         grad_f_Ax;

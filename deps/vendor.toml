@@ -751,6 +751,15 @@ branch = "fix/pogm-gradient-restart"
 parent = "feat/lipschitz-safeguard"
 pr = "hakkelt/ProximalAlgorithms.jl#21"
 
+# ForwardBackward, FastForwardBackward, POGM, PANOC, PANOCplus and ZeroFPR keep f(x), g(z) and the
+# stepsize in the iterate's real type when a term evaluates in a wider one (a Float64 weight on
+# Float32 data). Stacked on `fix/pogm-gradient-restart`, which last touched POGM; `master` owns the
+# code and is frozen.
+[[ProximalAlgorithms.stack]]
+branch = "fix/state-value-eltype"
+parent = "fix/pogm-gradient-restart"
+pr = "hakkelt/ProximalAlgorithms.jl#24"
+
 # Backtracking tests a step that fails on values once more on gradients (convex `f`), so a value
 # that is rounding noise near the solution no longer shrinks γ without bound. `master` owns the
 # code and is frozen.

@@ -227,7 +227,8 @@ function merge_function_with_operator(op, f, disp, λ; needs::Symbol = :any)
         kind = :precompose
     end
     if kind === :eye
-        f = disp == 0 ? f : PrecomposeDiagonal(f, 1.0, disp)
+        # The unit scale takes the displacement's precision, so that a Float32 problem keeps Float32 values.
+        f = disp == 0 ? f : PrecomposeDiagonal(f, one(real(eltype(disp))), disp)
         if size(op, 1) != size(op, 2)
             f = ReshapeInput(f, size(op, 1))
         end
