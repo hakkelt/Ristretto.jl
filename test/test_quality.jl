@@ -60,11 +60,17 @@ end
     using DICOM: DICOM
     using NIfTI: NIfTI
     using FileIO: FileIO
+    using Contourlets: Contourlets
+    using Shearlets: Shearlets
+    using Surfacelets: Surfacelets
 
-    # The file-format extensions. RistrettoMKLExt is not loaded here because it swaps the BLAS
+    # The file-format and transform extensions. RistrettoMKLExt is not loaded here because it swaps the BLAS
     # library of the whole process, and the GPU extensions need GPUArrays, which only the GPU
     # test environment provides.
-    extensions = (:RistrettoMRIBaseExt, :RistrettoMRIFilesExt, :RistrettoDICOMExt, :RistrettoNIfTIExt)
+    extensions = (
+        :RistrettoMRIBaseExt, :RistrettoMRIFilesExt, :RistrettoDICOMExt, :RistrettoNIfTIExt,
+        :RistrettoContourletsExt, :RistrettoShearletsExt, :RistrettoSurfaceletsExt,
+    )
 
     # Non-public names that have no public equivalent.
     internal = (

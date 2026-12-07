@@ -62,6 +62,29 @@ index b01410a..6193e0c 100644
      allocate_in_domain,
      allocate_in_codomain,
      domain_array_type,
+diff --git a/deps/AbstractOperators/MultiscaleTransformOperators/src/MultiscaleTransformOperators.jl b/deps/AbstractOperators/MultiscaleTransformOperators/src/MultiscaleTransformOperators.jl
+index aa4b57a..d6493c6 100644
+--- a/deps/AbstractOperators/MultiscaleTransformOperators/src/MultiscaleTransformOperators.jl
++++ b/deps/AbstractOperators/MultiscaleTransformOperators/src/MultiscaleTransformOperators.jl
+@@ -2,15 +2,15 @@ module MultiscaleTransformOperators
+ 
+ export MSTransformOp
+ 
+-using AbstractOperators
++using ..AbstractOperators
+ using AbstractMultiscaleTransforms: AbstractMultiscaleTransform, SubbandVector, SubbandLayout,
+     analyze!, synthesize!, make_workspace, similar_coefficients
+ import LinearAlgebra: mul!
+ import Base: size
+-import AbstractOperators:
++import ..AbstractOperators:
+     domain_type, codomain_type, domain_array_type, codomain_array_type,
+     fun_name, is_thread_safe, _normalize_array_type
+-import OperatorCore: is_invertible
++import ..OperatorCore: is_invertible
+ 
+ """
+     MSTransformOp(t::AbstractMultiscaleTransform, T::Type, dim_in::Dims; array_type = Array{T}, threaded = nothing)
 diff --git a/deps/AbstractOperators/NFFTOperators/ext/NFFTOperatorsGPUArraysExt.jl b/deps/AbstractOperators/NFFTOperators/ext/NFFTOperatorsGPUArraysExt.jl
 index 6864901..fd53113 100644
 --- a/deps/AbstractOperators/NFFTOperators/ext/NFFTOperatorsGPUArraysExt.jl

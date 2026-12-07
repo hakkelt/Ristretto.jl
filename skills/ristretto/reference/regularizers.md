@@ -1,7 +1,7 @@
 # Regularizers
 
 Documentation: `docs/src/high-level/regularization.md` (one section per term, the λ table under
-"Starting Values for λ" at line 624, and the "Choosing a Regularizer" table after it); tutorials
+"Starting Values for λ" at line 700, and the "Choosing a Regularizer" table after it); tutorials
 `docs/literate/05_regularization.jl`, `07_dynamic_and_decomposition.jl` and
 `11_advanced_reconstruction.jl`. Source: `src/regularization/*_reg.jl`.
 
@@ -16,6 +16,8 @@ Not every term takes λ as its first positional argument.
 | ℓ₀ | `L0Image(; threshold \| count)` | Exactly one of the two. |
 | wavelet ℓ₁ | `L1Wavelet(λ; wavelet = WT.db2, levels = 2, dims = nothing, padding = :free)` | λ may be an array of the size of the wavelet coefficients. A side that is not a multiple of `2^levels` is padded: `:free` solves for the margin as an extra variable and keeps FISTA/POGM; `:zero` needs ADMM. |
 | wavelet ℓ₀ | `L0Wavelet(; threshold \| count, wavelet = WT.db2, levels = 2, dims = nothing)` | |
+| multiscale transform ℓ₁ | `L1MSTransform(λ, transform; dims = nothing)` | Any AbstractMultiscaleTransforms transform; load its package (Contourlets: `NSCT`, `CT`, `TICT`, `STICT`; Surfacelets: `NSSurfacelet`, `Surfacelet`; Shearlets: `BandlimitedShearlets`, `CompactShearlets`, `NSSTShearlets`). `dims = nothing` takes the transform's own 2 or 3 (`Ristretto.transform_ndims`), else the acquisition's. Scalar λ. Start λ ≈ `1e-3` for `NSCT`/`CT`, `7e-4` for 2D `BandlimitedShearlets`, `5e-5` for `NSSurfacelet` (about a fifth of the `L1Wavelet` λ in 2D, a thirtieth for the surfacelets). The contourlet transforms and `NSSTShearlets` are not tight frames, so the solver uses their synthesis as the adjoint and does not solve `λ‖𝒯x‖₁` exactly: harmless for `NSCT`, costly for `CT`; prefer `NSCT` or a tight frame. |
+| named multiscale ℓ₁ | `L1Contourlets(λ; scales = 3, direction_levels = nothing, dims = nothing)`, `L1Shearlets(λ; system = :bandlimited, scales = nothing, direction_levels = nothing, dims = nothing)`, `L1Surfacelets(λ; scales = 3, direction_levels = nothing, dims = nothing)` | `L1MSTransform` with `NSCT`, `BandlimitedShearlets` (`system = :nsst`: `NSSTShearlets`, 2D, not tight; `scales` only for `:bandlimited`, `direction_levels` only for `:nsst`) and `NSSurfacelet`. The constructor throws until `using Contourlets` / `Shearlets` / `Surfacelets`. Same λ as the `L1MSTransform` row. |
 | TV | `TotalVariation(λ; dims = nothing)` | Isotropic; scalar λ. |
 | anisotropic TV | `AnisotropicTotalVariation(λ; dims = nothing)` | |
 | second-order TV | `SecondOrderTotalVariation(λ; dims = nothing)` | |
@@ -33,7 +35,9 @@ Not every term takes λ as its first positional argument.
 
 `time_dim = nothing` finds the dimension named `:time`, which only works for named data; for a plain
 array pass an integer. `WT` and `wavelet` are reexported, so
-`L1Wavelet(λ; wavelet = WT.db4)` works after `using Ristretto` alone. Every option type prints as the
+`L1Wavelet(λ; wavelet = WT.db4)` works after `using Ristretto` alone; the multiscale transforms are
+not, so `L1MSTransform` needs `using Contourlets` (or Surfacelets, Shearlets) too, and so do
+`L1Contourlets`, `L1Shearlets` and `L1Surfacelets`, whose constructors throw until their package is loaded. Every option type prints as the
 constructor call that rebuilds it, e.g. `repr(L1Wavelet(0.01; dims = 3))`.
 
 ## The `dims` keyword of the spatial terms
