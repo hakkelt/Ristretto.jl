@@ -823,6 +823,14 @@ branch = "fix/admm-warm-start-z0"
 parent = "fix/admm-cg-relative-tol"
 pr = "hakkelt/ProximalAlgorithms.jl#19"
 
+# CG's and ADMM's vector updates, dot products and norms on large iterates run in fixed-size
+# chunks, on Julia's threads when the solver is threaded. Merges every branch that owns CG or ADMM
+# code, so its parent is the last of them.
+[[ProximalAlgorithms.stack]]
+branch = "perf/threaded-vector-updates"
+parent = "fix/admm-warm-start-z0"
+pr = ""
+
 # `pogm-algorithm` is deliberately absent: it added POGM as a `pogm::Bool` variant of
 # `FastForwardBackward`, and `master` (#100) supersedes it with a `src/algorithms/pogm.jl` of its
 # own. Merging it would only re-add the old path. The branch is still on the fork, unmerged.
