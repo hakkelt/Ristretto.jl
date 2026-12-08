@@ -50,14 +50,14 @@ function _foreach_chunk(f::F, n::Int, threaded::Bool) where {F}
 	return nothing
 end
 
-# Sum of `g(x[i], y[i])` over all `i`, one partial sum per chunk, added in chunk order.
-function _chunked_sum(g::G, ::Type{T}, x, y, threaded::Bool) where {G,T}
+# Sum of `g(x[i], ...)` over all `i`, one partial sum per chunk, added in chunk order.
+function _chunked_sum(g::G, ::Type{T}, threaded::Bool, x, ys::Vararg{Any,K}) where {G,T,K}
 	partials = Vector{T}(undef, cld(length(x), _VECTOR_CHUNK))
 	_foreach_chunk(length(x), threaded) do c, r
-		xr, yr = view(vec(x), r), view(vec(y), r)
+		xrs = map(v -> view(vec(v), r), (x, ys...))
 		s = zero(T)
-		@simd for i in eachindex(xr, yr)
-			s += g(xr[i], yr[i])
+		@simd for i in eachindex(xrs...)
+			s += g(map(v -> v[i], xrs)...)
 		end
 		partials[c] = s
 	end
@@ -74,7 +74,7 @@ _real_conj_mul(a, b) = real(a) * real(b) + imag(a) * imag(b)
 function _real_dot(x, y; threaded::Bool)
 	_chunked(x, y) || return real(dot(vec(x), vec(y)))
 	T = real(promote_type(eltype(x), eltype(y)))
-	return _chunked_sum(_real_conj_mul, T, x, y, threaded)
+	return _chunked_sum(_real_conj_mul, T, threaded, x, y)
 end
 
 """
@@ -85,7 +85,7 @@ The Euclidean norm of `x`. A sum of squares that overflows or underflows falls b
 """
 function _norm2(x; threaded::Bool)
 	_chunked(x) || return norm(x)
-	s = _chunked_sum((a, _) -> abs2(a), real(eltype(x)), x, x, threaded)
+	s = _chunked_sum(abs2, real(eltype(x)), threaded, x)
 	return isfinite(s) && (s > 0 || iszero(x)) ? sqrt(s) : norm(x)
 end
 

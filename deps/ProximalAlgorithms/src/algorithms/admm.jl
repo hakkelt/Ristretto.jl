@@ -397,13 +397,16 @@ formulas.
 
 The function returns the updated state, allowing the ADMM algorithm to proceed iteratively until convergence.
 """
+# Whether `foreach_block` runs the blocks on Julia's threads.
+threads_blocks(iter) = length(iter.g) > 1 && iter.threaded
+
 # Run `body(i)` for every regularizer block, threaded or not as `iter.threaded` says. Both
 # per-block loops of one ADMM iteration are independent across blocks, so either is safe to
 # thread; a caller that is already threading at a coarser level passes `threaded = false`,
 # since nested threading regions oversubscribe rather than speed anything up. A single block
 # never gets a threading scope, because there is nothing to spread.
 function foreach_block(body, iter)
-	if length(iter.g) > 1 && iter.threaded
+	if threads_blocks(iter)
 		Threads.@threads for i in eachindex(iter.g)
 			body(i)
 		end
@@ -453,7 +456,7 @@ function Base.iterate(iter::ADMMIteration, state=ADMMState(iter))
 	# Vector work inside a block loop threads only when the block loop itself does not
 	# (`foreach_block`): nested parallel regions oversubscribe.
 	threaded = iter.threaded
-	block_threaded = threaded && length(iter.g) == 1
+	block_threaded = threaded && !threads_blocks(iter)
 
 	# 1. GC-step (x-update): xᵢ ← argminₓ (AᴴA + ∑ᵢ ρᵢ BᵢᴴBᵢ) x = Aᴴb + ∑ᵢ ρᵢ Bᵢᴴ(zᵢ - yᵢ)
 	# Compute the right-hand side: b = Aᴴb + ∑ᵢ ρᵢ Bᵢᴴ(zᵢ - yᵢ)
