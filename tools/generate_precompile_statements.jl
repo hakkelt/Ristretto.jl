@@ -26,8 +26,8 @@ function trace(threads, n, nc)
 end
 
 const VENDORED = [
-    Ristretto, Ristretto.OperatorCore, Ristretto.AbstractOperators, Ristretto.DSPOperators,
-    Ristretto.FFTWOperators, Ristretto.NFFT, Ristretto.NFFTOperators, Ristretto.WaveletOperators,
+    Ristretto, Ristretto.OperatorCore, Ristretto.AbstractOperators, Ristretto.FFTWOperators,
+    Ristretto.NFFT, Ristretto.NFFTOperators, Ristretto.WaveletOperators,
     Ristretto.ProximalOperators, Ristretto.ProximalAlgorithms, Ristretto.StructuredOptimization,
 ]
 
