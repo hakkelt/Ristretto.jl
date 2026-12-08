@@ -74,6 +74,8 @@ as `x`. If `λ` is zero, the problem reduces to a least-squares problem:
 - `A`: symmetric positive definite linear operator
 - `b`: measurement vector
 - `λ=0`: L2 regularization parameter (default: 0)
+- `threaded=true`: run the vector updates, dot products and norms of large dense iterates on
+  Julia's threads (see `VECTOR_THREADING_LENGTH`)
 
 # References
 1. Hestenes, M.R. and Stiefel, E., "Methods of conjugate gradients for solving linear systems."
@@ -84,13 +86,14 @@ struct CGIteration{Tx,TA,Tb,R} <: AbstractCGIteration
 	A::TA
 	b::Tb
 	λ::Union{Real,AbstractArray}
+	threaded::Bool
 	state::CGState{Tx,Tb,R}
 end
 
 function CGIteration(;
-	x0::Tx, A::TA, b::Tb, λ::R=0, state::CGState=CGState(x0, isnothing(b) ? A * x0 : b)
+	x0::Tx, A::TA, b::Tb, λ::R=0, threaded::Bool=true, state::CGState=CGState(x0, isnothing(b) ? A * x0 : b)
 ) where {Tx,TA,Tb,R}
-	return CGIteration{Tx,TA,Tb,real(eltype(x0))}(x0, A, b, λ, state)
+	return CGIteration{Tx,TA,Tb,real(eltype(x0))}(x0, A, b, λ, threaded, state)
 end
 
 """
@@ -119,6 +122,8 @@ The CGNR algorithm applies the CG method to the normal equations:
 - `AHb=nothing`: `Aᴴb`, if the caller already holds it. Left `nothing`, it is computed as
   `A' * b`.
 - `λ=0`: L2 regularization parameter (default: 0)
+- `threaded=true`: run the vector updates, dot products and norms of large dense iterates on
+  Julia's threads (see `VECTOR_THREADING_LENGTH`)
 
 # References
 1. Hestenes, M.R. and Stiefel, E., "Methods of conjugate gradients for solving linear systems."
@@ -131,15 +136,16 @@ struct CGNRIteration{Tx,TA,Tb,R} <: AbstractCGIteration
 	A::TA
 	b::Tb
 	λ::Union{Real,AbstractArray}
+	threaded::Bool
 	state::CGState{Tx,Tb,R}
 end
 
 function CGNRIteration(;
-	x0::Tx, A::TA, b::Tb, AHA=nothing, AHb=nothing, λ::R=0, state::CGState=CGState(x0, x0)
+	x0::Tx, A::TA, b::Tb, AHA=nothing, AHb=nothing, λ::R=0, threaded::Bool=true, state::CGState=CGState(x0, x0)
 ) where {Tx,TA,Tb,R}
 	AᴴA = isnothing(AHA) ? A' * A : AHA
 	Aᴴb = isnothing(AHb) ? A' * b : AHb
-	return CGNRIteration{Tx,typeof(AᴴA),Tx,real(eltype(x0))}(x0, AᴴA, Aᴴb, λ, state)
+	return CGNRIteration{Tx,typeof(AᴴA),Tx,real(eltype(x0))}(x0, AᴴA, Aᴴb, λ, threaded, state)
 end
 
 """
@@ -164,6 +170,8 @@ A preconditioner `P` is used to accelerate convergence.
 - `A`: symmetric positive definite linear operator
 - `b`: measurement vector
 - `λ=0`: L2 regularization parameter (default: 0)
+- `threaded=true`: run the vector updates, dot products and norms of large dense iterates on
+  Julia's threads (see `VECTOR_THREADING_LENGTH`)
 - `P`: preconditioner (optional)
 - `P_is_inverse`: whether `P` is the inverse of the preconditioner (default: `false`)
 
@@ -178,13 +186,14 @@ struct PCGIteration{Tx,TA,Tb,TP,R} <: AbstractPCGIteration
 	P::TP
 	P_is_inverse::Bool
 	λ::Union{Real,AbstractArray}
+	threaded::Bool
 	state::PCGState{Tx,Tb,R}
 end
 
 function PCGIteration(;
-	x0::Tx, A::TA, b::Tb, P::TP, P_is_inverse=false, λ::R=0, state::PCGState=PCGState(x0, isnothing(b) ? A * x0 : b)
+	x0::Tx, A::TA, b::Tb, P::TP, P_is_inverse=false, λ::R=0, threaded::Bool=true, state::PCGState=PCGState(x0, isnothing(b) ? A * x0 : b)
 ) where {Tx,TA,Tb,TP,R}
-	return PCGIteration{Tx,TA,Tb,TP,real(eltype(x0))}(x0, A, b, P, P_is_inverse, λ, state)
+	return PCGIteration{Tx,TA,Tb,TP,real(eltype(x0))}(x0, A, b, P, P_is_inverse, λ, threaded, state)
 end
 
 """
@@ -214,6 +223,8 @@ A preconditioner `P` is used to accelerate convergence.
 - `AHb=nothing`: `Aᴴb`, if the caller already holds it. Left `nothing`, it is computed as
   `A' * b`.
 - `λ=0`: L2 regularization parameter (default: 0)
+- `threaded=true`: run the vector updates, dot products and norms of large dense iterates on
+  Julia's threads (see `VECTOR_THREADING_LENGTH`)
 - `P`: preconditioner (optional)
 - `P_is_inverse`: whether `P` is the inverse of the preconditioner (default: `false`)
 
@@ -230,11 +241,12 @@ struct PCGNRIteration{Tx,TA,Tb,TP,R} <: AbstractPCGIteration
 	P::TP
 	P_is_inverse::Bool
 	λ::Union{Real,AbstractArray}
+	threaded::Bool
 	state::PCGState{Tx,Tb,R}
 end
 
 function PCGNRIteration(;
-	x0::Tx, A, b::Tb, AHA=nothing, AHb=nothing, P::TP, P_is_inverse=false, λ::R=0, state::PCGState=PCGState(x0, x0)
+	x0::Tx, A, b::Tb, AHA=nothing, AHb=nothing, P::TP, P_is_inverse=false, λ::R=0, threaded::Bool=true, state::PCGState=PCGState(x0, x0)
 ) where {Tx,Tb,TP,R}
 	# `typeof(AᴴA)` and `Tx`, as in `CGNRIteration` above -- not `TA`/`Tb`, which are the types of
 	# the *un*-composed `A` and of the measurement `b`. The stored fields are `A'A` and `A'b`, so
@@ -242,7 +254,7 @@ function PCGNRIteration(;
 	# different type (any `Compose`, i.e. every MRI encoding operator) fail to `convert`.
 	AᴴA = isnothing(AHA) ? A' * A : AHA
 	Aᴴb = isnothing(AHb) ? A' * b : AHb
-	return PCGNRIteration{Tx,typeof(AᴴA),Tx,TP,real(eltype(x0))}(x0, AᴴA, Aᴴb, P, P_is_inverse, λ, state)
+	return PCGNRIteration{Tx,typeof(AᴴA),Tx,TP,real(eltype(x0))}(x0, AᴴA, Aᴴb, P, P_is_inverse, λ, threaded, state)
 end
 
 # `λ` is a scalar or an array of the size of `x` (a per-element weight); zero means no regularization.
@@ -276,7 +288,7 @@ function Base.iterate(iter::AbstractCGIteration)
 
 	copyto!(state.p, state.r)
 
-	state.r² = real(dot(vec(state.r), vec(state.r)))
+	state.r² = _real_dot(state.r, state.r; iter.threaded)
 
 	return state, state
 end
@@ -313,8 +325,8 @@ function Base.iterate(iter::AbstractPCGIteration)
 
 	copyto!(state.p, state.z)
 
-	state.rz = real(dot(vec(state.r), vec(state.z)))
-	state.r² = real(dot(vec(state.r), vec(state.r)))
+	state.rz = _real_dot(state.r, state.z; iter.threaded)
+	state.r² = _real_dot(state.r, state.r; iter.threaded)
 
 	return state, state
 end
@@ -369,22 +381,23 @@ function Base.iterate(iter::AbstractCGIteration, state::CGState)
 		end
 
 		# α = (r'r)/(p'Ap)
-		pAp = real(dot(vec(state.p), vec(state.Ap))) # compute p'Ap
+		pAp = _real_dot(state.p, state.Ap; iter.threaded) # compute p'Ap
 		state.α = state.r² / pAp # compute step size α
 
 		# x = x + αp
-		axpy!(state.α, state.p, state.x) # update solution x
+		_axpy!(state.α, state.p, state.x; iter.threaded) # update solution x
 
 		# r = r - αAp
-		axpy!(-state.α, state.Ap, state.r) # update residual r
+		_axpy!(-state.α, state.Ap, state.r; iter.threaded) # update residual r
 
 		# β = (r'r)/(r_old'r_old)
-		r²_new = real(dot(vec(state.r), vec(state.r))) # compute new squared norm of residual
+		r²_new = _real_dot(state.r, state.r; iter.threaded) # compute new squared norm of residual
 		state.β = r²_new / state.r² # compute conjugate direction parameter β
 		state.r² = r²_new # update squared norm of residual
 
 		# p = r + βp
-		@. state.p = state.r + state.β * state.p # update search direction p
+		β = state.β
+		_map!((r, p) -> r + β * p, state.p, state.r, state.p; iter.threaded) # update search direction p
 	end
 
 	return state, state
@@ -397,11 +410,11 @@ function Base.iterate(iter::AbstractPCGIteration, state::PCGState)
 	end
 
 	_with_level1_threads(state.x) do
-		pAp = real(dot(vec(state.p), vec(state.Ap)))
+		pAp = _real_dot(state.p, state.Ap; iter.threaded)
 		state.α = state.rz / pAp # α = (r'z)/(p'Ap)
 
-		axpy!(state.α, state.p, state.x) # x = x + αp
-		axpy!(-state.α, state.Ap, state.r) # r = r - αAp
+		_axpy!(state.α, state.p, state.x; iter.threaded) # x = x + αp
+		_axpy!(-state.α, state.Ap, state.r; iter.threaded) # r = r - αAp
 	end
 
 	# z = P\r or z = P*r depending on P_is_inverse
@@ -411,12 +424,13 @@ function Base.iterate(iter::AbstractPCGIteration, state::PCGState)
 		ldiv!(state.z, iter.P, state.r)
 	end
 
-	rz_new = real(dot(vec(state.r), vec(state.z)))
+	rz_new = _real_dot(state.r, state.z; iter.threaded)
 	state.β = rz_new / state.rz # β = (r'z)/(r_old'z_old)
 	state.rz = rz_new
-	state.r² = real(dot(vec(state.r), vec(state.r))) # r² = r'r
+	state.r² = _real_dot(state.r, state.r; iter.threaded) # r² = r'r
 
-	@. state.p = state.z + state.β * state.p # p = z + βp
+	β = state.β
+	_map!((z, p) -> z + β * p, state.p, state.z, state.p; iter.threaded) # p = z + βp
 
 	return state, state
 end

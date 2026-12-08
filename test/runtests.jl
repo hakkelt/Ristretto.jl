@@ -7,6 +7,7 @@ using ProximalAlgorithms
     include("utilities/test_ad.jl")
     include("utilities/test_iteration_tools.jl")
     include("utilities/test_fb_tools.jl")
+    include("utilities/test_vector_updates.jl")
 
     include("accel/test_lbfgs.jl")
     include("accel/test_anderson.jl")
