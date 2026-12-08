@@ -173,12 +173,20 @@ using Random
         blas = BLAS.get_num_threads()
         old = PA.CG_BLAS_THREAD_BYTES[]
         try
-            # Defaults: nothing this small is granted, non-BLAS storage never is, and a large
+            # Defaults: nothing this small is granted, non-BLAS storage never is, an iterate
+            # the chunked helpers take never is (they do not call BLAS), and any other large
             # iterate only on MKL.
             @test !PA._grants_level1(x0)
             @test !PA._grants_level1(zeros(BigFloat, 2^21))
+            @test !PA._grants_level1(zeros(2^21))
             mkl = any(lib -> occursin("mkl", lib.libname), BLAS.get_config().loaded_libs)
-            @test PA._grants_level1(zeros(2^21)) == mkl
+            vtl = PA.VECTOR_THREADING_LENGTH[]
+            PA.VECTOR_THREADING_LENGTH[] = typemax(Int)
+            try
+                @test PA._grants_level1(zeros(2^21)) == mkl
+            finally
+                PA.VECTOR_THREADING_LENGTH[] = vtl
+            end
             PA.CG_BLAS_THREAD_BYTES[] = sizeof(x0)
             @test PA._grants_level1(x0)
             @test !PA._grants_level1(zeros(n - 1))

@@ -357,6 +357,8 @@ const _MIB = 2^20
 # looked up only for an iterate that could pass either default, so small solves never pay.
 function _grants_level1(x)
 	x isa DenseArray{<:LinearAlgebra.BlasFloat} || return false
+	# The chunked helpers do not call BLAS, so an iterate they take needs no grant.
+	_chunked(x) && return false
 	bytes = CG_BLAS_THREAD_BYTES[]
 	bytes > 0 && return sizeof(x) >= bytes
 	sizeof(x) < 8 * _MIB && return false
