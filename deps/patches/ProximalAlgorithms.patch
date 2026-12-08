@@ -1,5 +1,5 @@
 diff --git a/deps/ProximalAlgorithms/src/ProximalAlgorithms.jl b/deps/ProximalAlgorithms/src/ProximalAlgorithms.jl
-index ee5c91b..27114f6 100644
+index 923803f..c347978 100644
 --- a/deps/ProximalAlgorithms/src/ProximalAlgorithms.jl
 +++ b/deps/ProximalAlgorithms/src/ProximalAlgorithms.jl
 @@ -4,7 +4,7 @@ using ADTypes: ADTypes
@@ -11,7 +11,7 @@ index ee5c91b..27114f6 100644
  using LinearAlgebra
  using NestedThreading: NestedThreading
  using Base.Iterators
-@@ -337,6 +337,8 @@ include("penalty_sequences/barzilai_borwein_penalty.jl")
+@@ -338,6 +338,8 @@ include("penalty_sequences/barzilai_borwein_penalty.jl")
  include("penalty_sequences/spectral_radius_approx_penalty.jl")
  include("penalty_sequences/spectral_radius_bound_penalty.jl")
  
