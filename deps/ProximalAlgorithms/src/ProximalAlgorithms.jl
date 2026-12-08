@@ -68,6 +68,7 @@ end
 
 include("utilities/fb_tools.jl")
 include("utilities/iteration_tools.jl")
+include("utilities/vector_updates.jl")
 nan_to_zero(v) = ifelse(isnan(v), zero(v), v)
 
 # acceleration utilities

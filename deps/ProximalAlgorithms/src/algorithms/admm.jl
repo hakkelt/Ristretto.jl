@@ -450,6 +450,11 @@ function Base.iterate(iter::ADMMIteration, state=ADMMState(iter))
 	# Swap z and z_old at start of iteration
 	state.z, state.z_old = state.z_old, state.z
 
+	# Vector work inside a block loop threads only when the block loop itself does not
+	# (`foreach_block`): nested parallel regions oversubscribe.
+	threaded = iter.threaded
+	block_threaded = threaded && length(iter.g) == 1
+
 	# 1. GC-step (x-update): xᵢ ← argminₓ (AᴴA + ∑ᵢ ρᵢ BᵢᴴBᵢ) x = Aᴴb + ∑ᵢ ρᵢ Bᵢᴴ(zᵢ - yᵢ)
 	# Compute the right-hand side: b = Aᴴb + ∑ᵢ ρᵢ Bᵢᴴ(zᵢ - yᵢ)
 	rhs = state.sᵏ[1] # reusing the first element of sᵏ for the right-hand side
@@ -460,11 +465,12 @@ function Base.iterate(iter::ADMMIteration, state=ADMMState(iter))
 	end
 	foreach_block(iter) do i
 		temp = state.rᵏ[i] # reusing array of previous iteration's rᵏ as a temporary variable
-		temp .= state.z_old[i] .- state.u[i]
+		_map!(-, temp, state.z_old[i], state.u[i]; threaded = block_threaded)
 		mul!(state.tempˣ[i], adjoint(iter.B[i]), temp)
 	end
 	for i in eachindex(iter.g)
-		rhs .+= rho[i] .* state.tempˣ[i]
+		ρ = rho[i]
+		_map!((b, t) -> b + ρ * t, rhs, rhs, state.tempˣ[i]; threaded)
 	end
 
 	# The CG operator AᴴA + ∑ᵢ ρᵢ BᵢᴴBᵢ follows ρ live (see `ADMMNormalOp`), so it is built once
@@ -478,39 +484,40 @@ function Base.iterate(iter::ADMMIteration, state=ADMMState(iter))
 		state=state.cg_state,
 		stop=RelativeResidualStop(iter.cg_tol, eps(typeof(iter.cg_tol)) * norm(rhs)),
 		maxit=iter.cg_maxit,
+		threaded,
 	)
 	x_old = state.tempˣ[1] # reusing the first element of tempˣ for the change in x
 	x_old .= state.x # Initialize Δx with the current x value
 	state.cg_iter = cg_solver()[2]::Int # this works in-place, so state.x is updated directly
-	state.tempˣ[1] .= state.x .- x_old # Compute the change in x
-	state.Δx_norm = norm(state.tempˣ[1]) # Store the norm of the change in x
+	_map!(-, state.tempˣ[1], state.x, x_old; threaded) # Compute the change in x
+	state.Δx_norm = _norm2(state.tempˣ[1]; threaded) # Store the norm of the change in x
 
 	foreach_block(iter) do i
 		# 2. Prox-step (z-update): zᵢ ← prox_{gᵢ, 1/ρᵢ}(Bᵢ⋅x + 1/ρᵢ⋅yᵢ)
 		mul!(state.Bx[i], iter.B[i], state.x)
 		temp = state.rᵏ[i] # reusing array of previous iteration's rᵏ as a temporary variable
-		temp .= state.Bx[i] .+ state.u[i] # remember that u[i] = 1/ρᵢ * yᵢ, so we can skip the division
+		_map!(+, temp, state.Bx[i], state.u[i]; threaded = block_threaded) # remember that u[i] = 1/ρᵢ * yᵢ, so we can skip the division
 		prox!(state.z[i], iter.g[i], temp, 1/rho[i])
 
 		# 3. Dual-step (y-update): yᵢ ← yᵢ + ρᵢ⋅(Bᵢ⋅xᵢ - zᵢ)
-		state.rᵏ[i] .= state.Bx[i] .- state.z[i] # Bᵢ * x - zᵢ -> this is the primal residual
-		state.u[i] .+= state.rᵏ[i] # again, we can skip the multiplication by ρᵢ
+		_map!(-, state.rᵏ[i], state.Bx[i], state.z[i]; threaded = block_threaded) # Bᵢ * x - zᵢ -> this is the primal residual
+		_map!(+, state.u[i], state.u[i], state.rᵏ[i]; threaded = block_threaded) # again, we can skip the multiplication by ρᵢ
 
 		# compute normalized residuals
 		# Raw primal residual: rᵏ = Bᵢ * x - zᵢ₊₁
 		# Normalization factor: ϵᵖʳⁱ = max{norm(Bᵢ * x), norm(zᵢ₊₁))
 		# Normalized primal residual: rᵏ_norm[i] = norm(rᵏ) / ϵᵖʳⁱ
-		state.rᵏ_norm[i] = norm(state.rᵏ[i]) # We already computed the primal residual in the previous step
-		state.ϵᵖʳⁱ[i] = max(norm(state.Bx[i]), norm(state.z[i]))
+		state.rᵏ_norm[i] = _norm2(state.rᵏ[i]; threaded = block_threaded) # We already computed the primal residual in the previous step
+		state.ϵᵖʳⁱ[i] = max(_norm2(state.Bx[i]; threaded = block_threaded), _norm2(state.z[i]; threaded = block_threaded))
 
 		# Raw dual residual: sᵏ = ρ * Bᵢᴴ * (zᵢ₊₁ - zᵢ)
 		# Normalization factor: ϵᵈᵘᵃˡ = ρ * norm(yᵢ₊₁)
 		# Normalized dual residual: sᵏ_norm[i] = norm(sᵏ) / ϵᵈᵘᵃ
 		Δz = state.Bx[i]  # we don't need Bx anymore, so we can reuse it to store Δz
-		Δz .= state.z[i] .- state.z_old[i]
+		_map!(-, Δz, state.z[i], state.z_old[i]; threaded = block_threaded)
 		mul!(state.sᵏ[i], iter.B[i]', Δz) # by definition, we should multiply by ρᵢ, but it is cheaper to multiple the norms later
-		state.sᵏ_norm[i] = rho[i] * norm(state.sᵏ[i])
-		state.ϵᵈᵘᵃ[i] = rho[i] * norm(state.u[i])
+		state.sᵏ_norm[i] = rho[i] * _norm2(state.sᵏ[i]; threaded = block_threaded)
+		state.ϵᵈᵘᵃ[i] = rho[i] * _norm2(state.u[i]; threaded = block_threaded)
 	end
 
 	return state, state
