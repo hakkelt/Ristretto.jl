@@ -41,16 +41,9 @@ importedFFTW = [
     :idct     :IDCT;
 ]
 
-importedDSP = [
-    :conv     :Conv;
-    :xcorr    :Xcorr;
-    :filt     :Filt;
-]
-
 exported = [
     :finitediff :FiniteDiff;
     :variation  :Variation;
-    :mimofilt   :MIMOFilt;
     :zeropad    :ZeroPad;
     :sigmoid    :Sigmoid;
     :σ          :Sigmoid; #alias
@@ -70,13 +63,6 @@ for f in importedFFTW[:, 1]
         export $f
     end
 end
-#importing functions from DSP
-for f in importedDSP[:, 1]
-    @eval begin
-        import DSP: $f
-        export $f
-    end
-end
 #exporting functions
 for f in exported[:, 1]
     @eval begin
@@ -84,7 +70,7 @@ for f in exported[:, 1]
     end
 end
 
-fun = [imported; importedFFTW; importedDSP; exported]
+fun = [imported; importedFFTW; exported]
 for i in 1:size(fun, 1)
     f, fAbsOp = fun[i, 1], fun[i, 2]
     @eval begin
@@ -251,76 +237,6 @@ julia> operator(ex)
 idct
 
 """
-    conv(x::AbstractExpression, h::AbstractVector)
-
-Perform discrete convolution with `h`.
-See documentation for `Base.conv` and `AbstractOperator.Conv`.
-
-# Example
-
-```julia
-julia> x = Variable(10)
-Variable(Float64, (10,))
-
-julia> ex = conv(x, randn(5))
-
-julia> operator(ex)
-★  ℝ^10 -> ℝ^14
-
-```
-"""
-conv
-
-"""
-    xcorr(x::AbstractExpression, h::AbstractVector)
-
-Performs the cross correlation of the codomain of `ex` with `h`.
-See documentation for `Base.xcorr` and `AbstractOperator.Xcorr`.
-
-# Example
-
-```julia
-julia> x = Variable(10)
-Variable(Float64, (10,))
-
-julia> ex = xcorr(x, randn(5))
-
-julia> operator(ex)
-◎  ℝ^10 -> ℝ^19
-
-```
-"""
-xcorr
-
-"""
-    filt(x::AbstractExpression, b::AbstractVector, [a::AbstractVector])
-
-Filter with the finite impulse response (FIR) `b`.
-Alternatively infinite impulse responses filters (IIR) can be used as well by specifying the coefficients `a`.
-
-See documentation for `Base.filt` and `AbstractOperator.Filt`.
-
-# Example
-
-```julia
-julia> x = Variable(10)
-Variable(Float64, (10,))
-
-julia> ex = filt(x, [1.;0.;0.],[1.;0.;1.])
-
-julia> operator(ex)
-IIR  ℝ^10 -> ℝ^10
-
-julia> ex = filt(x, [1.;0.;0.])
-
-julia> operator(ex)
-FIR  ℝ^10 -> ℝ^10
-
-```
-"""
-filt
-
-"""
     finitediff(X::AbstractExpression, dir = 1)
 
 Performs the discretized gradient over the specified direction `dir` obtained using forward finite differences.
@@ -368,28 +284,6 @@ julia> operator(ex)
 ```
 """
 variation
-
-"""
-    mimofilt(X::AbstractExpression, B::Vector{AbstractVector}, [A::Vector{AbstractVector}])
-
-Multiple-input multiple-output filter: like `filt` but allows for multipule inputs.
-
-```math
-\\mathbf{y}_i = \\sum_{j = 1}^{M} \\mathbf{h}_{i,j} * \\mathbf{x}_j
-```
-where ``\\mathbf{y}_i`` and ``\\mathbf{x}_j`` are the ``i``-th and ``j``-th columns of the output `Y` and input `X` matrices respectively.
-
-The filters ``\\mathbf{h}_{i,j}`` can be represented either by providing coefficients `B` and `A` (IIR) or `B` alone (FIR). These coefficients must be given in a `Vector` of `Vector`s.
-
-For example for a `3` by `2` MIMO system (i.e. `size(X,2) == 3` inputs and `size(Y,2) == 2` outputs) `B` must be:
-
-`B = [b11, b12, b13, b21, b22, b23]`
-
-where `bij` are vector containing the filter coeffients of `h_{i,j}`.
-
-See documentation of `AbstractOperator.MIMOFilt`.
-"""
-mimofilt
 
 """
     zeropad(x::AbstractExpression, zp::Tuple)

@@ -48,7 +48,7 @@ is unnamed into a `Variable`.
 
 ### Key dependencies (custom forks, dev-pathed under `deps/`)
 
-`AbstractOperators` (+ `FFTWOperators`, `NFFTOperators`, `WaveletOperators`, `DSPOperators`),
+`AbstractOperators` (+ `FFTWOperators`, `NFFTOperators`, `WaveletOperators`, `MultiscaleTransformOperators`),
 `StructuredOptimization`, `ProximalOperators`, `ProximalAlgorithms`, `OperatorCore`, `NFFT`,
 `Wavelets`, `NestedThreading`. These are local checkouts under `deps/` — never `Pkg.add` an upstream version;
 `Pkg.instantiate` the existing Manifest.

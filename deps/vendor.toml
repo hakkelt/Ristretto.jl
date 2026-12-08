@@ -120,7 +120,7 @@ prefix = "deps/AbstractOperators"
 prune = [
     "test", "*/test", "docs", "*/docs", "benchmark", "*/benchmark",
     "ext/LinearMapsExt.jl", "ext/GpuExt/AGENTS.md", "ext/GpuExt/CLAUDE.md",
-    "DSPOperators/ext",
+    "DSPOperators",
     "WaveletOperators/ext",
     ".github", ".claude", ".temp", "logo",
     "AGENTS.md", "CLAUDE.md", "Manifest.toml", "*/Manifest.toml",

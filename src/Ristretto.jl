@@ -14,7 +14,6 @@ using NamedDims: NamedDims, NamedDimsArray, dim
 # dependency (see [deps]/[compat] in Project.toml).
 include("../deps/OperatorCore/src/OperatorCore.jl")
 include("../deps/AbstractOperators/src/AbstractOperators.jl")
-include("../deps/AbstractOperators/DSPOperators/src/DSPOperators.jl")
 include("../deps/AbstractOperators/FFTWOperators/src/FFTWOperators.jl")
 include("../deps/NFFT/lib/AbstractNFFTs/src/AbstractNFFTs.jl")
 include("../deps/NFFT/src/NFFT.jl")

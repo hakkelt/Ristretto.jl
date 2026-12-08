@@ -1,22 +1,3 @@
-diff --git a/deps/AbstractOperators/DSPOperators/src/DSPOperators.jl b/deps/AbstractOperators/DSPOperators/src/DSPOperators.jl
-index ec751ae..97d81d2 100644
---- a/deps/AbstractOperators/DSPOperators/src/DSPOperators.jl
-+++ b/deps/AbstractOperators/DSPOperators/src/DSPOperators.jl
-@@ -1,11 +1,12 @@
- module DSPOperators
- 
--using AbstractOperators, FFTL
-+using ..AbstractOperators
-+using FFTL
- using AbstractFFTs: AbstractFFTs
- import LinearAlgebra: mul!
- import Base: size, ndims
- 
--import AbstractOperators:
-+import ..AbstractOperators:
-     domain_type,
-     codomain_type,
-     check,
 diff --git a/deps/AbstractOperators/FFTWOperators/ext/GpuExt/GpuExt.jl b/deps/AbstractOperators/FFTWOperators/ext/GpuExt/GpuExt.jl
 index 877aa4e..54591ef 100644
 --- a/deps/AbstractOperators/FFTWOperators/ext/GpuExt/GpuExt.jl

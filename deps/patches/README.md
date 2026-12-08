@@ -27,6 +27,9 @@ Only what vendoring itself forces. Today that is:
   whose only implementation needs it, is vendored.
 - **The vendored `[sources]` paths**, pointing at the sibling copies under `deps/` rather than at
   a developer's own checkouts.
+- **DSP, removed.** Ristretto uses none of the signal-processing operators, so DSPOperators is
+  pruned and StructuredOptimization's `conv`, `xcorr`, `filt` and `mimofilt` expressions, which
+  import `DSP` and build those operators, are dropped with it.
 - **A pruned precompile workload, no longer included.** NFFT's workload compiles every window
   width and precision; in a submodule it would all be stored in Ristretto's package image.
 

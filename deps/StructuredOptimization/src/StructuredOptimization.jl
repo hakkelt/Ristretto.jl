@@ -3,7 +3,7 @@ module StructuredOptimization
 using LinearAlgebra
 using RecursiveArrayTools
 using ProximalCore
-using ..AbstractOperators, ..DSPOperators, ..FFTWOperators
+using ..AbstractOperators, ..FFTWOperators
 using ..ProximalOperators
 using ..ProximalAlgorithms
 using Combinatorics: permutations, powerset
