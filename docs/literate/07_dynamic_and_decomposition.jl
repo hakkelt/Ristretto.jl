@@ -35,9 +35,9 @@ Random.seed!(0);
 # [GeometricMedicalPhantoms.jl](https://github.com/hakkelt/GeometricMedicalPhantoms.jl), driven
 # by that package's physiological signal generators:
 #
-# - `generate_cardiac_signals(duration, fs, hr)` returns the four chamber volumes in millilitres
+# - `generate_cardiac_signals(duration, fs, hr)` returns the four chamber volumes in milliliters
 #   (`lv`, `rv`, `la`, `ra`); the phantom rescales its chambers to follow them.
-# - `generate_respiratory_signal(duration, fs, rr)` returns lung volume in litres; the phantom
+# - `generate_respiratory_signal(duration, fs, rr)` returns lung volume in liters; the phantom
 #   moves the diaphragm and the structures above it accordingly.
 #
 # Sixteen frames spanning one cardiac cycle at 60 bpm, with the respiratory signal sampled over
@@ -112,18 +112,18 @@ jim(
 
 # ### Undersampling and the error metrics
 #
-# Phase encodes are undersampled with a fully sampled centre, the same pattern for every frame.
+# Phase encodes are undersampled with a fully sampled center, the same pattern for every frame.
 
 mask_y = falses(n)
 mask_y[1:4:n] .= true
 mask_y[(n ÷ 2 - 4):(n ÷ 2 + 4)] .= true
 println("acceleration: ", round(n / sum(mask_y), digits = 2), "×")
 
-smaps = NamedDimsArray{(:x, :y, :coil)}(coil_sensitivities(n, n, nc))
+smaps = NamedDimsArray{(:x, :y, :coil)}(coil_sensitivities((n, n), nc))
 acq_dyn = AcquisitionInfo(;
     is3D = false, image_size = (n, n), sensitivity_maps = smaps, subsampling = (:, mask_y)
 )
-data_dyn = simulate_acquisition(series + 0.01f0 * randn(ComplexF32, n, n, nt), acq_dyn; keep_sensitivity_maps = true)
+data_dyn = simulate_acquisition(series + 0.01f0 * randn(ComplexF32, n, n, nt), acq_dyn; inverse_crime_check = false, keep_sensitivity_maps = true)
 println("k-space: ", size(data_dyn.kspace_data), " ", dimnames(data_dyn.kspace_data))
 
 #-
@@ -159,15 +159,15 @@ report("direct", x_dyn_direct)
 # falls back to ADMM.
 
 x_tf = reconstruct(
-    data_dyn, IterativeReconstruction(L1TemporalFourier(2.0f-2; time_dim = :time); maxit = 60)
+    data_dyn, IterativeReconstruction(L1TemporalFourier(1.2f0; time_dim = :time); maxit = 60)
 )
 x_ttv = reconstruct(
-    data_dyn, IterativeReconstruction(TemporalTotalVariation(2.0f-2; time_dim = :time); maxit = 60)
+    data_dyn, IterativeReconstruction(TemporalTotalVariation(1.2f0; time_dim = :time); maxit = 60)
 )
 x_spatiotemporal = reconstruct(
     data_dyn,
     IterativeReconstruction(
-        TotalVariation2D(1.0f-3), TemporalTotalVariation(2.0f-2; time_dim = :time);
+        TotalVariation(0.06f0), TemporalTotalVariation(1.2f0; time_dim = :time);
         algorithm = ADMM(), maxit = 60
     )
 )
@@ -209,7 +209,7 @@ side_by_side(
 # frames are correlated — and a cine is, since most of the field of view does not move at all.
 #
 # - `LowRank(λ)` — nuclear norm of the whole matrix.
-# - `RankLimit(k)` — a hard rank constraint instead of a penalty.
+# - `LowRank(; max_rank = k)` — a hard rank constraint instead of a penalty.
 # - `LocallyLowRank(λ; block_size)` — nuclear norm per spatial block, for dynamics that vary
 #   across the field of view. A torso cine is exactly that case: the heart moves, the chest wall
 #   barely does.
@@ -220,7 +220,7 @@ side_by_side(
 ## block sizes at once) and there is no reason their best λ would coincide. Each sweep is checked
 ## for an interior optimum (neither endpoint is the winner); an edge optimum would mean the range
 ## needs widening, not that the method is simply "worse".
-λs = [2.0f-3, 3.5f-3, 5.0f-3, 1.0f-2, 2.0f-2, 3.5f-2, 5.0f-2, 7.0f-2, 1.0f-1]
+λs = [0.12f0, 0.2f0, 0.3f0, 0.6f0, 1.2f0, 2.0f0, 3.0f0, 4.3f0, 6.0f0]
 
 function sweep(build_reg)
     results = map(λs) do λ
@@ -231,9 +231,9 @@ function sweep(build_reg)
     return best
 end
 
-λ_lr, x_lr, nrmse_lr = sweep(λ -> LowRank(λ; time_dim = :time))
-λ_llr, x_llr, nrmse_llr = sweep(λ -> LocallyLowRank(λ; block_size = 8, time_dim = :time))
-λ_mslr, x_mslr, nrmse_mslr = sweep(λ -> MultiScaleLowRank(λ; block_sizes = (4, 8, 16), time_dim = :time))
+λ_lr, x_lr, nrmse_lr = sweep(λ -> LowRank(λ; column_dim = :time))
+λ_llr, x_llr, nrmse_llr = sweep(λ -> LocallyLowRank(λ; block_size = 8, column_dim = :time))
+λ_mslr, x_mslr, nrmse_mslr = sweep(λ -> MultiScaleLowRank(λ; block_sizes = (4, 8, 16), column_dim = :time))
 
 println("best λ (interior optimum unless noted):")
 for (label, λ, best_nrmse) in (("LowRank", λ_lr, nrmse_lr), ("LocallyLowRank(8)", λ_llr, nrmse_llr), ("MultiScaleLowRank", λ_mslr, nrmse_mslr))
@@ -253,7 +253,7 @@ report("MultiScaleLowRank", x_mslr)
 x_mslr_per_scale = reconstruct(
     data_dyn,
     IterativeReconstruction(
-        MultiScaleLowRank([3.0f-2, 5.0f-2, 8.0f-2]; block_sizes = (4, 8, 16), time_dim = :time); maxit = 60
+        MultiScaleLowRank([1.8f0, 3.0f0, 4.9f0]; block_sizes = (4, 8, 16), column_dim = :time); maxit = 60
     )
 )
 report("MultiScaleLowRank, shared λ", x_mslr)
@@ -262,13 +262,14 @@ report("MultiScaleLowRank, per-scale λ", x_mslr_per_scale)
 #-
 ## `shift = :random` redraws the block grid before every proximal step, which averages out the
 ## block boundaries a fixed grid can leave at large λ. It changes the objective from iteration to
-## iteration, so it must not be combined with a line-search algorithm — hence the explicit
-## `POGM()`, whose step size is fixed by `Lf` (tutorial 06 §7).
+## iteration, so it should not be combined with an algorithm that compares objective values across
+## iterations: the line searches, and the default `POGM`, whose adaptive restart does. Hence the
+## explicit `FISTA()`, whose step size is fixed by `Lf` (tutorial 06 §7).
 x_llr_shift = reconstruct(
     data_dyn,
     IterativeReconstruction(
-        LocallyLowRank(5.0f-2; block_size = 8, time_dim = :time, shift = :random);
-        algorithm = POGM(), maxit = 60
+        LocallyLowRank(3.0f0; block_size = 8, column_dim = :time, shift = :random);
+        algorithm = FISTA(), maxit = 60
     )
 )
 report("LocallyLowRank, random", x_llr_shift)
@@ -304,15 +305,15 @@ plot!(svdvals(casorati(x_lr))[1:12]; label = "LowRank", lw = 2, marker = :circle
 # of the energy. An ℓ₁ penalty on the pixels themselves is expensive for a static background, so
 # the background goes where it belongs.
 #
-# The two λ then control the split directly. At `(8e-2, 2e-3)` the low-rank part carries about
+# The two λ then control the split directly. At `(4.9, 0.12)` the low-rank part carries about
 # 98 % of the image energy and the sparse part is non-zero on roughly a seventh of the voxels —
 # most of the energy in `L`, and an `S` that is neither empty nor a second copy of the image.
 
 img_ls = reconstruct(
     data_dyn,
     IterativeReconstruction(
-        Component(:lowrank, LowRank(8.0f-2; time_dim = :time)),
-        Component(:sparse, L1Image(2.0f-3));
+        Component(:lowrank, LowRank(4.9f0; column_dim = :time)),
+        Component(:sparse, L1Image(0.12f0));
         maxit = 80
     )
 )
@@ -331,7 +332,7 @@ S = img_ls.sparse
 
 ## Played rather than tiled: the point of the decomposition is what each part does *over time* —
 ## `L` should barely move while `S` carries the beat — and a single frame cannot show that. Each
-## panel keeps its own fixed colour scale across the animation: `S` holds a small fraction of the
+## panel keeps its own fixed color scale across the animation: `S` holds a small fraction of the
 ## energy by construction, so a scale shared with `L` would render it black, and a scale
 ## recomputed per frame would flicker.
 clim_of(x) = (0.0, maximum(abs, unname(x)))
@@ -351,8 +352,8 @@ end
 img_multi = reconstruct(
     data_dyn,
     IterativeReconstruction(
-        Component(:structured, LowRank(5.0f-2; time_dim = :time), TotalVariation2D(5.0f-4)),
-        Component(:sparse, L1Image(5.0f-3));
+        Component(:structured, LowRank(3.0f0; column_dim = :time), TotalVariation(0.03f0)),
+        Component(:sparse, L1Image(0.3f0));
         maxit = 40
     )
 )
@@ -365,8 +366,8 @@ report("two-reg component", img_multi)
 img_warm = reconstruct(
     data_dyn,
     IterativeReconstruction(
-        Component(:lowrank, LowRank(8.0f-2; time_dim = :time)),
-        Component(:sparse, L1Image(2.0f-3));
+        Component(:lowrank, LowRank(4.9f0; column_dim = :time)),
+        Component(:sparse, L1Image(0.12f0));
         maxit = 40
     );
     x₀ = (lowrank = x_dyn_direct, sparse = zero(x_dyn_direct))
@@ -376,7 +377,7 @@ report("warm-started L+S", img_warm)
 #-
 ## A single component is rejected — that is just the plain regularization API.
 try
-    reconstruct(data_dyn, IterativeReconstruction(Component(:only, LowRank(5.0f-2))))
+    reconstruct(data_dyn, IterativeReconstruction(Component(:only, LowRank(3.0f0))))
 catch e
     println(sprint(showerror, e))
 end
@@ -396,7 +397,3 @@ end
 #
 # - Stanford EE369C lecture notes on [low-rank methods](https://web.stanford.edu/class/ee369c/Lectures/L18_Low_Rank.pdf) — the
 #   Casorati matrix and why dynamic series are low rank.
-
-# ## Environment
-
-print_versions()

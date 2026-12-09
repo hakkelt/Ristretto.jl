@@ -40,10 +40,11 @@ function (f::IndBinary)(x)
 end
 
 function prox!(y, f::IndBinary, x, gamma)
-    T = eltype(y)
+    # the bounds take `xk`'s type inside the kernel: a captured `Type` is not isbits, and a
+    # device kernel's closure must be
     map_prox_idx!(f, y, function (k, xk)
-        low = T(IndBinary_low(f, k))
-        high = T(IndBinary_high(f, k))
+        low = oftype(xk, IndBinary_low(f, k))
+        high = oftype(xk, IndBinary_high(f, k))
         abs(xk - low) < abs(xk - high) ? low : high
     end, x)
     return real(eltype(x))(0)

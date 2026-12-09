@@ -32,19 +32,11 @@ imported = [
     :tanh     :Tanh;
 ]
 
-importedFFTW = [
+importedAbstractFFTs = [
     :fft      :DFT;
     :rfft     :RDFT;
     :irfft    :IRDFT;
     :ifft     :IDFT;
-    :dct      :DCT;
-    :idct     :IDCT;
-]
-
-importedDSP = [
-    :conv     :Conv;
-    :xcorr    :Xcorr;
-    :filt     :Filt;
 ]
 
 exported = [
@@ -63,17 +55,10 @@ for f in imported[:, 1]
         import Base: $f
     end
 end
-#importing functions from FFTW
-for f in importedFFTW[:, 1]
+#importing functions from AbstractFFTs
+for f in importedAbstractFFTs[:, 1]
     @eval begin
-        import FFTW: $f
-        export $f
-    end
-end
-#importing functions from DSP
-for f in importedDSP[:, 1]
-    @eval begin
-        import DSP: $f
+        import AbstractFFTs: $f
         export $f
     end
 end
@@ -84,16 +69,23 @@ for f in exported[:, 1]
     end
 end
 
-fun = [imported; importedFFTW; importedDSP; exported]
+"""
+    bind_operator(Op, a::AbstractExpression, args...)
+
+Apply the operator `Op(codomain_type(L), size(L, 1), args...)` to the codomain of `a`, whose
+operator is `L`. Every function of this file that maps an expression through an
+AbstractOperators constructor is defined by it, as are the ones the DSP and FFTW extensions add.
+"""
+function bind_operator(Op, a::AbstractExpression, args...)
+    A = convert(Expression, a)
+    op = Op(codomain_type(operator(A)), size(operator(A), 1), args...)
+    return op * A
+end
+
+fun = [imported; importedAbstractFFTs; exported]
 for i in 1:size(fun, 1)
     f, fAbsOp = fun[i, 1], fun[i, 2]
-    @eval begin
-        function $f(a::AbstractExpression, args...)
-            A = convert(Expression, a)
-            op = $fAbsOp(codomain_type(operator(A)), size(operator(A), 1), args...)
-            return op * A
-        end
-    end
+    @eval $f(a::AbstractExpression, args...) = bind_operator($fAbsOp, a, args...)
 end
 
 ## docs
@@ -207,118 +199,6 @@ julia> operator(ex)
 ```
 """
 irfft
-
-"""
-    dct(x::AbstractExpression)
-
-Applies the discrete cosine transform.
-See documentation for `Base.dct` and `AbstractOperator.DCT`.
-
-# Example
-
-```julia
-julia> x = Variable(10)
-Variable(Float64, (10,))
-
-julia> ex = dct(x)
-
-julia> operator(ex)
-ℱc  ℝ^10 -> ℝ^10
-
-```
-"""
-dct
-
-"""
-    idct(x::AbstractExpression)
-
-Applies the inverse discrete cosine transform.
-See documentation for `Base.idct` and `AbstractOperator.IDCT`.
-
-# Example
-
-```julia
-julia> x = Variable(10)
-Variable(Float64, (10,))
-
-julia> ex = idct(x)
-
-julia> operator(ex)
-ℱc⁻¹  ℝ^10 -> ℝ^10
-
-```
-"""
-idct
-
-"""
-    conv(x::AbstractExpression, h::AbstractVector)
-
-Perform discrete convolution with `h`.
-See documentation for `Base.conv` and `AbstractOperator.Conv`.
-
-# Example
-
-```julia
-julia> x = Variable(10)
-Variable(Float64, (10,))
-
-julia> ex = conv(x, randn(5))
-
-julia> operator(ex)
-★  ℝ^10 -> ℝ^14
-
-```
-"""
-conv
-
-"""
-    xcorr(x::AbstractExpression, h::AbstractVector)
-
-Performs the cross correlation of the codomain of `ex` with `h`.
-See documentation for `Base.xcorr` and `AbstractOperator.Xcorr`.
-
-# Example
-
-```julia
-julia> x = Variable(10)
-Variable(Float64, (10,))
-
-julia> ex = xcorr(x, randn(5))
-
-julia> operator(ex)
-◎  ℝ^10 -> ℝ^19
-
-```
-"""
-xcorr
-
-"""
-    filt(x::AbstractExpression, b::AbstractVector, [a::AbstractVector])
-
-Filter with the finite impulse response (FIR) `b`.
-Alternatively infinite impulse responses filters (IIR) can be used as well by specifying the coefficients `a`.
-
-See documentation for `Base.filt` and `AbstractOperator.Filt`.
-
-# Example
-
-```julia
-julia> x = Variable(10)
-Variable(Float64, (10,))
-
-julia> ex = filt(x, [1.;0.;0.],[1.;0.;1.])
-
-julia> operator(ex)
-IIR  ℝ^10 -> ℝ^10
-
-julia> ex = filt(x, [1.;0.;0.])
-
-julia> operator(ex)
-FIR  ℝ^10 -> ℝ^10
-
-```
-"""
-filt
 
 """
     finitediff(X::AbstractExpression, dir = 1)

@@ -1,43 +1,37 @@
 """
-    add_noise(data; snr_db=nothing, noise_std=nothing, snr=nothing, signal_box=nothing, rng=Random.default_rng())
-    add_noise(acq_info::AcquisitionInfo; snr_db=nothing, noise_std=nothing, rng=Random.default_rng())
+    add_noise(data; snr_db = nothing, noise_std = nothing, snr = nothing, signal_box = nothing,
+              rng = Random.default_rng())
+    add_noise(acq_info::AcquisitionInfo; snr_db = nothing, noise_std = nothing,
+              rng = Random.default_rng())
 
-Add complex white Gaussian noise to simulated data — k-space samples, or an image.
+Return `data` (k-space or an image) with complex white Gaussian noise added. `data` is an
+`AbstractArray` (a `NamedDimsArray` keeps its names) or a [`PartitionedArray`](@ref). For an
+`AcquisitionInfo`, the noise is added to its `kspace_data` (which must not be `nothing`) and a
+copy of the acquisition is returned.
 
-Exactly one of `snr_db`, `noise_std` or `snr` must be given (passing more than one, or none, is
-an `ArgumentError`):
+Exactly one noise level must be given, otherwise an `ArgumentError` is thrown:
 
-- `snr_db`: target signal-to-noise ratio in dB, defined relative to the RMS of the data,
-  `σ = rms(data) * 10^(-snr_db / 20)`. This is the convention already used by the
-  `add_noise` helper of the comparison suite (RistrettoBenchmarking) and matches how SNR is
-  reported for the pseudo-replica method (Robson et al., MRM 60:895-907, 2008; see
-  [`pseudo_replica`](@ref)).
-- `noise_std`: the absolute standard deviation `σ` of the complex noise, split evenly between
-  the real and imaginary parts (each `~ 𝒩(0, (σ/√2)²)`, so that `std(noise) == σ`). This
-  matches the `noise_std` keyword already used by [`pseudo_replica`](@ref) and BART's
-  `noise -n <stdev>` command (a fixed absolute standard deviation rather than a relative SNR).
-- `snr`: target signal-to-noise ratio in the **clinical**, image-domain sense, as a bare ratio
-  rather than in decibels — the mean signal in a box at the centre of the image, of size
-  `signal_box` in voxels, divided by the noise level (see [`estimate_snr`](@ref), which measures
-  the same quantity back from that box and the corners). It is meant for an *image*:
-  `add_noise(phantom; snr = 20)` gives an image whose `estimate_snr` is ≈ 20. Passing it for
-  k-space data is meaningless, since the "background" of a k-space array is not noise, and it is
-  rejected for an `AcquisitionInfo`.
+- `snr_db`: signal-to-noise ratio in dB relative to the RMS of the data,
+  `σ = rms(data) * 10^(-snr_db / 20)`.
+- `noise_std`: the standard deviation `σ` of the complex noise, split evenly between the real and
+  imaginary parts (each `𝒩(0, σ²/2)`).
+- `snr`: an image-domain SNR as a plain ratio: the mean magnitude in a centered box of size
+  `signal_box` voxels (see [`estimate_snr`](@ref)) over the per-component noise level. For images
+  only; an `AcquisitionInfo` or a `PartitionedArray` does not accept it.
 
-`data` may be a plain `AbstractArray` or a `NamedDimsArray` (dimension names are
-preserved). Passing an `AcquisitionInfo` (`CartesianAcquisitionInfo` or
-`NonCartesianAcquisitionInfo`) adds noise to `acq_info.kspace_data` and returns a *copy* of
-`acq_info` with the noisy k-space (via the existing copy-constructor pattern;
-`acq_info` itself is left untouched). `acq_info.kspace_data` must not be `nothing`.
-
-`rng` fixes the noise realization for reproducibility, following the `rng` keyword already used
-throughout the package (e.g. [`pseudo_replica`](@ref), `LocallyLowRank`).
+`rng` draws the noise (on the host, so a seed gives the same noise on every device).
 
 # Examples
+
 ```julia
-noisy_kspace = add_noise(kspace_data; snr_db = 20)
+using Random: Xoshiro
+phantom = zeros(ComplexF32, 64, 64)
+phantom[20:44, 20:44] .= 1
+noisy_image = add_noise(phantom; snr = 20, rng = Xoshiro(1))     # estimate_snr(noisy_image) ≈ 20
+kspace = rand(ComplexF32, 64, 64, 4)
+noisy_kspace = add_noise(kspace; snr_db = 20)
+acq = AcquisitionInfo(kspace; image_size = (64, 64))
 noisy_acq = add_noise(acq; noise_std = 0.01)
-noisy_image = add_noise(phantom; snr = 20)
 ```
 """
 function add_noise(
@@ -48,11 +42,14 @@ function add_noise(
         signal_box = nothing,
         rng::AbstractRNG = Random.default_rng(),
     )
+    _check_one_based("kspace_data", kspace_data)
     σ = _resolve_noise_std(kspace_data, snr_db, noise_std, snr, signal_box)
     raw = kspace_data isa NamedDimsArray ? NamedDims.unname(kspace_data) : kspace_data
     T = eltype(raw)
+    # Drawn on the host with `rng`, so a seed gives the same noise on every storage, then moved
+    # to the storage of the data.
     noise = (randn(rng, real(T), size(raw)) .+ im .* randn(rng, real(T), size(raw))) .* (real(T)(σ / sqrt(2)))
-    noisy = raw .+ noise
+    noisy = raw .+ _to_storage_of(raw, noise)
     return kspace_data isa NamedDimsArray ? NamedDimsArray{dimnames(kspace_data)}(noisy) : noisy
 end
 
@@ -60,14 +57,14 @@ end
 # whole acquisition, so the SNR means the same thing it does for a dense array, and the noise is
 # then drawn per frame.
 function add_noise(
-        kspace_data::PartitionedKSpace;
+        kspace_data::PartitionedArray;
         snr_db::Union{Real, Nothing} = nothing,
         noise_std::Union{Real, Nothing} = nothing,
         rng::AbstractRNG = Random.default_rng(),
     )
     σ = _resolve_noise_std(kspace_data, snr_db, noise_std)
     noisy = map(part -> add_noise(part; noise_std = σ, rng), parts(kspace_data))
-    return PartitionedKSpace(noisy, kspace_data.ragged_dim, kspace_data.dimnames)
+    return PartitionedArray(noisy, kspace_data.ragged_dim, kspace_data.dimnames)
 end
 
 function add_noise(
@@ -84,7 +81,7 @@ function add_noise(
     return AcquisitionInfo(acq_info; kspace_data = noisy_kspace)
 end
 
-_resolve_noise_std(kspace_data::PartitionedKSpace, snr_db, noise_std, snr = nothing, signal_box = nothing) =
+_resolve_noise_std(kspace_data::PartitionedArray, snr_db, noise_std, snr = nothing, signal_box = nothing) =
     _resolve_noise_std(to_array_partition(kspace_data), snr_db, noise_std, snr, signal_box)
 
 function _resolve_noise_std(kspace_data, snr_db, noise_std, snr = nothing, signal_box = nothing)

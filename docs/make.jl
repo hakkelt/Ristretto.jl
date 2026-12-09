@@ -6,7 +6,7 @@ using SHA: SHA
 using Ristretto
 using Ristretto.ProximalAlgorithms
 using Ristretto.ProximalOperators
-using Ristretto.ContourletOperators
+using Ristretto.MultiscaleTransformOperators
 
 # The extension surface is `public` but not exported (see NAMING.md §6), so bring the names
 # documented here into scope for the `@docs` and `@ref` blocks that reference them unqualified.
@@ -17,13 +17,10 @@ using Ristretto: Regularization, ReconstructionMethod, IterativeMethod,
     get_operator, materialize, materialize_with_auxiliaries, materialize_all, get_affected_dims,
     scale_regularization, bind_dimensions, calculate, check_applicable,
     get_encoding_operator, get_fourier_operator, get_sensitivity_map_operator, get_subsampling_operator,
-    build_encoding_operator, signal_model_operator, NamedDimsOp, DEFAULT_ALGORITHMS
-
-# Internals whose docstrings are rendered on the low-level pages, or that other docstrings link to
-# with `@ref`. Cross-references resolve in the page's module, so these have to be in scope too.
-using Ristretto: with_serial_blas, serial_blas_threshold_bytes,
-    set_serial_blas_threshold_bytes!,
-    model_encoding_operator, StackedNSCTOp, BlockNuclearNorm, DenoiserProx
+    build_encoding_operator, signal_model_operator, NamedDimsOp, DEFAULT_ALGORITHMS,
+    get_scale, get_subsampled_fourier_operator, model_encoding_operator,
+    SignalModel, apply_signal_model, variable_size, output_dims,
+    BlockNuclearNorm, DenoiserProx
 
 # Tutorials: each Literate script in docs/literate/ becomes an executed page under
 # src/tutorials/ and a notebook (not executed) to download next to it. RISTRETTO_DOCS_TUTORIALS
@@ -89,7 +86,7 @@ end
 
 # What every executed page depends on besides its own script: the package and the vendored
 # dependencies, the version of every resolved package, this file (it shapes the page), the helper
-# module, the Julia version and the thread count (the timings print it). One hash per input, so a
+# module, the Julia version and the thread count (the timings depend on it). One hash per input, so a
 # page that is executed again can say which inputs changed. The manifest itself is not hashed: the
 # documentation build rewrites it, and its versions are already listed one package at a time.
 function common_inputs()
@@ -218,7 +215,7 @@ end
 const TUTORIAL_PAGES = build_tutorials()
 
 makedocs(;
-    modules = [Ristretto, ProximalAlgorithms, ProximalOperators, ContourletOperators],
+    modules = [Ristretto, ProximalAlgorithms, ProximalOperators, MultiscaleTransformOperators],
     authors = "Tamás Hakkel <hakkelt@gmail.com>",
     sitename = "Ristretto.jl",
     format = Documenter.HTML(

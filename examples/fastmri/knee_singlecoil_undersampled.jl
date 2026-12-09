@@ -39,7 +39,7 @@ save_image("fastmri_knee_singlecoil_test_direct", x; z = 20)
 acq1 = estimate_sensitivities(AcquisitionInfo(first_slab(raw)))
 
 # One channel, so these differ only in the prior.
-for (name, reg) in (("wavelet", L1Wavelet2D(1.0f-3)), ("total variation", TotalVariation2D(1.0f-3)))
+for (name, reg) in (("wavelet", L1Wavelet(0.2f0)), ("total variation", TotalVariation(0.3f0)))
     xcs = reconstruct(acq1, IterativeReconstruction(reg; maxit = 50))
     report("CS, $(name)", xcs)
     save_image("fastmri_knee_singlecoil_test_cs_$(replace(name, ' ' => '_'))", xcs)

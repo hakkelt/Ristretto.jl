@@ -19,17 +19,15 @@ using MIRTjim: jim, jim!
 import Plots
 using Plots: Plot, @animate, gif
 using LinearAlgebra: norm
-using Pkg: Pkg
-using InteractiveUtils: versioninfo
 
-export nrmse, side_by_side, difference_image, grid_layout, print_versions, kaxes, animate_slices,
+export nrmse, side_by_side, difference_image, grid_layout, kaxes, animate_slices,
     animate_frames
 
 # --------------------------------------------------------------------------------------------
 # 1. jim orientation: MIRTjim's `yflip` default is `minimum(y) >= 0`, which is `true` for the
 #    plain pixel-index axes every notebook uses (`y = 1:size(z, 2)`). That default renders the
 #    Shepp-Logan / torso phantoms upside down relative to how they are conventionally shown
-#    (the standard picture has the off-centre gray "ventricle" ellipse in the UPPER half and the
+#    (the standard picture has the off-center gray "ventricle" ellipse in the UPPER half and the
 #    small high-contrast "tumour" markers in the LOWER half — verified visually against this
 #    package's own `create_shepp_logan_phantom` output, see the A0 handoff report). Overriding
 #    the *global* default here — instead of passing `yflip = false` at every call site — is the
@@ -51,7 +49,7 @@ jim(:ylabel, "y")
 # control as the two defaults above: it fixes every figure in every notebook rather than adding two
 # keywords to each `plot` and `jim` call that happens to be wide enough to clip.
 #
-# The right margin is the same defect seen from the other side: a colour bar's tick labels are
+# The right margin is the same defect seen from the other side: a color bar's tick labels are
 # drawn outside the subplot, so a panel whose values need long labels (`0.0000125`) loses the last
 # characters off the edge of the canvas.
 Plots.default(left_margin = 6Plots.mm, bottom_margin = 8Plots.mm, right_margin = 10Plots.mm)
@@ -152,7 +150,7 @@ end
 An animated GIF stepping along `dim` of `volume` — the right display for a stack of slices or a
 dynamic series, where a montage of static panels forces the reader to compare frames by eye.
 
-Every frame shares one colour scale (the magnitude range over the whole volume unless `clim` says
+Every frame shares one color scale (the magnitude range over the whole volume unless `clim` says
 otherwise), because a per-frame scale makes the animation flicker and hides exactly the intensity
 changes a dynamic series is about. `title` is a function of the frame index. Remaining `kwargs` go
 to `jim`.
@@ -180,7 +178,7 @@ An animated GIF whose `i`-th frame is whatever `render(i)` returns — the gener
 [`animate_slices`](@ref), for an animation whose every frame is a *figure* rather than a single
 panel (several volumes side by side, an image next to the curve it comes from).
 
-`render` is responsible for its own colour scales; pass an explicit `clim` to each panel, since
+`render` is responsible for its own color scales; pass an explicit `clim` to each panel, since
 anything left to autoscale is recomputed per frame and the animation flickers.
 
 ```julia
@@ -209,42 +207,6 @@ function difference_image(x̂, x; title = "Error", scale = 1, kwargs...)
     d = scale .* abs.(x̂ .- x)
     displayed_title = scale == 1 ? title : "$title (×$scale)"
     return jim(d; title = displayed_title, kwargs...)
-end
-
-# --------------------------------------------------------------------------------------------
-# 4. Version cell: the last cell of every notebook, so an exported HTML page records exactly
-#    what produced it. Read from the active manifest via `Pkg.dependencies()` rather than
-#    hardcoded, so it can't go stale the way a copy-pasted version string would.
-
-const DEV_PATHED_DEPS = (
-    "AbstractOperators", "FFTWOperators", "NFFTOperators", "WaveletOperators", "DSPOperators",
-    "ContourletOperators", "StructuredOptimization", "ProximalOperators", "ProximalAlgorithms",
-    "OperatorCore", "NestedThreading",
-)
-
-"""
-    print_versions()
-
-Print `versioninfo()`, `Ristretto`'s own version, and the version of every
-dev-pathed fork under `deps/` (`AbstractOperators`, `NestedThreading`, and friends — see
-`DEV_PATHED_DEPS`), each tagged `(dev)` when it is resolved to a local path rather than a
-registry release. Intended as the final cell of every notebook.
-"""
-function print_versions()
-    versioninfo()
-    println()
-    deps = Pkg.dependencies()
-    by_name = Dict(info.name => info for info in values(deps))
-    for name in ("Ristretto", DEV_PATHED_DEPS...)
-        info = get(by_name, name, nothing)
-        if info === nothing
-            println(rpad(name, 24), "not loaded")
-            continue
-        end
-        tag = info.is_tracking_path ? " (dev)" : ""
-        println(rpad(name, 26), something(info.version, "unversioned"), tag)
-    end
-    return nothing
 end
 
 end # module

@@ -14,11 +14,11 @@ Creates a `LinearOperator` which, when multiplied with an array `x::AbstractVect
 - `x::AbstractVector`: an input array whose `size` and `eltype` are used in place of
   `dim_in`/`domain_type`.
 - `h::AbstractVector`: the filter kernel to convolve with.
-- `num_threads`: the number of FFTW threads to plan with. Defaults to the number of Julia
+- `num_threads`: the number of threads to plan the FFTs with. Defaults to the number of Julia
   threads available. `num_threads` wins if both it and `threaded` are given.
 - `threaded`: the package-wide spelling of the same choice: `true` (default) uses the
-  available Julia threads subject to the size policy, `false` forces one. FFTW is a counted
-  thread pool, so this is fixed when the plan is built and reported back by `is_threaded`.
+  available Julia threads subject to the size policy, `false` forces one. The thread count
+  is fixed when the plans are built and reported back by `is_threaded`.
 
 ```jldoctest
 julia> using DSPOperators
@@ -36,7 +36,7 @@ struct Conv{T, N, H <: AbstractArray{T}, Hc, P1 <: AbstractFFTs.Plan, P2 <: Abst
     buf_c2::Hc
     R::P1
     I::P2
-    # The thread count the FFTW plans were built with -- see `DFT.num_threads` in
+    # The thread count the plans were built with -- see `DFT.num_threads` in
     # FFTWOperators for why this is recorded rather than switchable.
     num_threads::Int
 end
@@ -54,21 +54,15 @@ function Conv(
 
     buf = similar(h, domain_type, dim_in .+ size(h) .- 1)
     nthr = _dsp_fftw_num_threads(num_threads, threaded, length(buf), buf)
-    # Only the `plan_*` calls themselves consult FFTW's global thread count, so only they
-    # need to run inside `_dsp_with_fftw_threads` -- keeping the closure to that (rather
-    # than the surrounding buffer allocation and branching) matches every other FFTW-based
-    # operator in this codebase (see FFTWOperators' RDFT/DCT) and keeps JET's `@test_call`
-    # able to infer the closure's return type precisely.
     if isTypeReal(domain_type)
         buf_size = ntuple(d -> d == 1 ? size(buf, d) >> 1 + 1 : size(buf, d), Val(N))
         buf_c1 = similar(h, Complex{domain_type}, buf_size)
-        R, I = _dsp_with_fftw_threads(nthr) do
-            plan_rfft(buf), plan_irfft(buf_c1, size(buf, 1))
-        end
+        R = plan_rfft(buf; threads = nthr)
+        I = plan_irfft(buf_c1, size(buf, 1); threads = nthr)
     else
         buf_c1 = similar(buf)
-        R = _dsp_with_fftw_threads(() -> plan_fft(buf), nthr)
-        I = inv(R)
+        R = plan_fft(buf; threads = nthr)
+        I = plan_ifft(buf_c1; threads = nthr)
     end
     buf_c2 = similar(buf_c1)
     return Conv{domain_type, N, H, typeof(buf_c1), typeof(R), typeof(I)}(
@@ -126,17 +120,13 @@ function _copy_operator_impl(
         op::Conv{T, N, H, Hc, P1, P2}; storage_type = nothing, threaded = nothing
     ) where {T, N, H, Hc, P1, P2}
     new_threaded = threaded === nothing ? is_threaded(op) : threaded
-    if storage_type === nothing && new_threaded == is_threaded(op)
-        # Plans are read-only during execution and safe to share; only the per-call
-        # scratch buffers (mutated by `mul!`) need a fresh allocation.
-        return Conv{T, N, H, Hc, P1, P2}(
-            op.dim_in, op.h, similar(op.buf), similar(op.buf_c1), similar(op.buf_c2), op.R, op.I, op.num_threads
-        )
-    end
+    # A copy always gets plans of its own: a plan carries its work buffers, and a copy exists to
+    # run beside the original. Keeping the thread count keeps an explicit `num_threads` too.
+    num_threads = new_threaded == is_threaded(op) ? op.num_threads : nothing
     # `h` is the operator's actual filter data, not a scratch buffer, so a storage-type
     # change must carry its values over with `copyto!` rather than allocate uninitialized.
     new_h = storage_type === nothing ? op.h : copyto!(similar(storage_type{T}, size(op.h)), op.h)
-    return Conv(op.dim_in, new_h; threaded = new_threaded)
+    return Conv(T, op.dim_in, new_h; threaded = new_threaded, num_threads)
 end
 
 #TODO find out a way to verify this,

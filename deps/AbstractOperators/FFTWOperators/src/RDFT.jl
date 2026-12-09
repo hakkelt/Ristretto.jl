@@ -28,7 +28,7 @@ struct RDFT{
     b2::T3
     y2::T3
     Zp::ZeroPad{N, Complex{T}}
-    # Plan-time FFTW thread count. FFTW threads r2c transforms (measured 3.08x at n=2^22).
+    # Plan-time thread count of both plans.
     num_threads::Int
 end
 
@@ -41,9 +41,8 @@ function RDFT(
     nthr = _fftw_num_threads(:r2c, num_threads, threaded, x)
     b2 = similar(x, complex(T), size(x))
     y2 = similar(x, complex(T), size(x))
-    A, At = _with_fftw_threads(nthr) do
-        plan_rfft(x, dims), plan_bfft(y2, dims)
-    end
+    A = plan_rfft(x, dims; threads = nthr)
+    At = plan_bfft(y2, dims; threads = nthr)
     dim_in = size(x)
     dim_out = ()
     for i in 1:N
@@ -107,8 +106,8 @@ is_full_row_rank(L::RDFT) = true
 
 # ─── Threading ────────────────────────────────────────────────────────────────
 #
-# FFTW threads r2c transforms; measured 3.08x at n = 2^22 with 8 threads. Plan-time, so
-# `is_threaded` reads the recorded count back rather than switching a loop.
+# The thread count is part of the plans, so `is_threaded` reads the recorded count back
+# rather than switching a loop.
 is_threaded(op::RDFT) = op.num_threads > 1
 supports_threading(::RDFT) = true
 
@@ -116,14 +115,9 @@ function _copy_operator_impl(
         op::RDFT{T, N, D}; storage_type = nothing, threaded = nothing
     ) where {T, N, D}
     new_threaded = threaded === nothing ? is_threaded(op) : threaded
-    # b2/y2 are per-call scratch and must not be shared with the copy.
-    if storage_type === nothing && new_threaded == is_threaded(op)
-        return RDFT{T, N, D, typeof(op.A), typeof(op.At), typeof(op.b2)}(
-            op.dim_in, op.dim_out, op.A, op.At, similar(op.b2), similar(op.y2), op.Zp, op.num_threads
-        )
-    end
-    # No persistent data to carry over (RDFT holds only plans and scratch), so the
-    # prototype can be uninitialized.
+    # The plans carry work buffers and b2/y2 are per-call scratch, so a copy replans and owns
+    # all of them. No persistent data to carry over, so the prototype can be uninitialized.
+    num_threads = new_threaded == is_threaded(op) ? op.num_threads : nothing
     new_storage = storage_type === nothing ? _array_wrapper_type(typeof(op.b2)) : storage_type
-    return RDFT(similar(new_storage{T}, op.dim_in), D; threaded = new_threaded)
+    return RDFT(similar(new_storage{T}, op.dim_in), D; threaded = new_threaded, num_threads)
 end

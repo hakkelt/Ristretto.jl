@@ -70,6 +70,9 @@ const REAL_SOURCES = Dict(
 
 # Bumped whenever the preparation below changes, so stale cached cases are not reused.
 const REAL_CACHE_VERSION = 1
+# Cases whose preparation changed on its own: their version replaces REAL_CACHE_VERSION in the cache
+# key, so the other cases keep their cached arrays.
+const REAL_CASE_VERSION = Dict("real_3d_multichannel_cartesian" => 2)
 
 function _mritestdata()
     return Base.require(Base.PkgId(Base.UUID("b3f1a2c4-5d6e-4a7b-9c8d-0e1f2a3b4c5d"), "MRITestData"))
@@ -139,7 +142,7 @@ function load_real_case(real_id::AbstractString, analogue::AbstractString)
             push!(errors, "$(s.source):$(s.id) is gated and neither cached nor registered")
             continue
         end
-        path = joinpath(work_dir(), string(real_id, "__", replace(s.source * "_" * s.id, r"[^A-Za-z0-9_.-]" => "_"), "__v", REAL_CACHE_VERSION, ".jls"))
+        path = joinpath(work_dir(), string(real_id, "__", replace(s.source * "_" * s.id, r"[^A-Za-z0-9_.-]" => "_"), "__v", get(REAL_CASE_VERSION, real_id, REAL_CACHE_VERSION), ".jls"))
         if isfile(path)
             c = deserialize(path)
             c isa BenchCase && return c
@@ -191,7 +194,11 @@ function _prepare_real(real_id, analogue, s::RealSource)
         mask = line_mask(nx, intersect(lines, findall(sampled)), ny)
         return _real_cartesian(real_id, analogue, :multislice, ref, maps, k4, mask, label, seed)
     elseif real_id == "real_3d_multichannel_cartesian"
-        k = _assemble_cartesian_3d_centre(raw, (128, 128, 128))                  # (kx, ky, kz, coil)
+        # Every partition first: the kz encodes come back only from the whole stack of slices.
+        nslab = maximum(Int(_idx(p).slice) for p in raw.profiles) + 1
+        k = _partitions_to_kz(_assemble_cartesian_3d_centre(raw, (128, 128, nslab)))
+        zc = nslab ÷ 2 + 1
+        k = k[:, :, (zc - 64):(zc + 63), :]                                       # (kx, ky, kz, coil)
         nx, ny, nz, nc = size(k)
         maps = _espirit_3d(k)
         ref = _sense_combine(centred_ifft(k, (1, 2, 3)), maps)
@@ -330,6 +337,20 @@ function _assemble_cartesian_3d_centre(raw, target::NTuple{3, Int})
     return k
 end
 
+"""
+    _partitions_to_kz(k)
+
+`(kx, ky, kz, coil)` k-space from `(kx, ky, z, coil)` partitions stored already inverse-Fourier
+transformed along kz by an uncentered transform, one image slice per `idx.slice` with adjacent slices
+of opposite sign, as in the MRIDATA Stanford 3D FSE knees. Undoes the sign and transforms back along
+z, which puts the k-space center in the middle of the third axis.
+"""
+function _partitions_to_kz(k::AbstractArray{<:Complex, 4})
+    Base.require_one_based_indexing(k)
+    sign = reshape([isodd(z) ? -1 : 1 for z in 0:(size(k, 3) - 1)], 1, 1, :, 1)
+    return centred_fft(k .* sign, (3,))
+end
+
 # (kx, ky, coil, time) of the middle slice, frames in `idx.phase`.
 function _assemble_cartesian_dynamic(raw)
     slices = sort(unique(Int(_idx(p).slice) for p in raw.profiles))
@@ -352,13 +373,11 @@ end
 
 # ---------------------------------------------------------------- maps and coil combination
 
-# ESPIRiT through the acquisition method, so the maps come back in the centred image convention of
-# an acquisition with `shifted_image_dims`. The raw-array method returns the plain-DFT convention,
-# which multiplied into a centred image rolls the maps by half the field of view.
+# ESPIRiT through the acquisition method; the maps come back centered, like the images.
 function _espirit_2d(k::AbstractArray{<:Complex, 3}; calib = 24, kernel = 6)
     nx, ny, _ = size(k)
     acq = CartesianAcquisitionInfo(
-        NamedDimsArray{(:kx, :ky, :coil)}(ComplexF32.(k)); is3D = false, shifted_image_dims = (:x, :y),
+        NamedDimsArray{(:kx, :ky, :coil)}(ComplexF32.(k)); is3D = false,
     )
     method = Ristretto.ESPIRiT(; calib_size = min(calib, nx, ny), kernel_size = kernel)
     return Array(unname(Ristretto.estimate_sensitivities(acq; method).sensitivity_maps))
@@ -366,7 +385,7 @@ end
 
 function _espirit_3d(k::AbstractArray{<:Complex, 4}; calib = 24, kernel = 6)
     acq = CartesianAcquisitionInfo(
-        NamedDimsArray{(:kx, :ky, :kz, :coil)}(ComplexF32.(k)); is3D = true, shifted_image_dims = (:x, :y, :z),
+        NamedDimsArray{(:kx, :ky, :kz, :coil)}(ComplexF32.(k)); is3D = true,
     )
     method = Ristretto.ESPIRiT(; calib_size = min(calib, size(k)[1:3]...), kernel_size = kernel)
     return Array(unname(Ristretto.estimate_sensitivities(acq; method).sensitivity_maps))
@@ -474,6 +493,6 @@ function _cgsense_reference(k, traj, maps, image_size; maxit = 30)
         trajectory = NamedDimsArray{(:coord, :sample, :spoke)}(traj), image_size,
         sensitivity_maps = NamedDimsArray{(:x, :y, :coil)}(ComplexF32.(maps)),
     )
-    m = IterativeReconstruction(; regularization = (), algorithm = Ristretto.CGNR(; maxit, tol = 0.0), maxit, reltol = 0.0)
+    m = IterativeReconstruction(; regularization = (), algorithm = Ristretto.CGNR(; maxit, tol = 0.0))
     return Array(unname(reconstruct(acq, m; verbosity = Silent())))
 end

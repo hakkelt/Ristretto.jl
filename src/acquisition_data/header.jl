@@ -4,7 +4,8 @@
     Header(; kwargs...) <: AbstractDict{Symbol, Any}
     Header(dict_or_pairs)
 
-Metadata of an acquisition or an image, built from any keyword arguments. Every entry is optional.
+Metadata of an acquisition or an image, built from keyword arguments or key-value pairs. Every
+entry is optional.
 
 The keys Ristretto knows are fields of the header, checked and converted when set; any other key
 is kept as given in `extra`. Lengths are in mm, times in ms, angles in degrees, the field in T, and
@@ -14,11 +15,11 @@ superior), as MRD and DICOM store them.
 | key | meaning |
 |---|---|
 | `fov` | per encoded image axis, 2 or 3 entries |
-| `spacing` | centre-to-centre voxel distance along x, y and z, positive; a 2D image's third entry, when given, is the distance between neighbouring slices |
+| `spacing` | center-to-center voxel distance along x, y and z, positive; a 2D image's third entry, when given, is the distance between neighboring slices |
 | `voxel_size` | extent of a voxel along each encoded axis, when it is not `spacing` (a strided selection keeps it); unset means equal to `spacing` |
 | `slice_thickness` | excited slice thickness of a 2D image |
 | `orientation` | 3×3, columns the unit directions of the axes x, y and z (read, phase, slice) |
-| `offset` | centre of the first voxel, index `(1, 1, 1)`; voxel `i` is at `offset + orientation * ((i .- 1) .* spacing)` |
+| `offset` | center of the first voxel, index `(1, 1, 1)`; voxel `i` is at `offset + orientation * ((i .- 1) .* spacing)` |
 | `TE`, `TR`, `TI`, `flip_angle`, `field_strength` | sequence parameters |
 | `tags` | user tags, see [`settag!`](@ref) |
 
@@ -93,6 +94,11 @@ end
 _normalize(::Val{:slice_thickness}, v) = _float(v)
 _normalize(::Val{:TR}, v) = _float(v)
 _normalize(::Val{:field_strength}, v) = _float(v)
+
+# Gyromagnetic ratio of ¹H in Hz/T: converts `field_strength` to and from the resonance frequency
+# that MRD headers store.
+const _GAMMA_HZ_PER_T = 42.577478e6
+
 _normalize(::Val{:TE}, v) = _float_or_vector(v)
 _normalize(::Val{:TI}, v) = _float_or_vector(v)
 _normalize(::Val{:flip_angle}, v) = _float_or_vector(v)
@@ -128,7 +134,7 @@ function Base.haskey(h::Header, k::Symbol)
     return _isset(h, k)
 end
 Base.get(h::Header, k::Symbol, default) = _isset(h, k) ? _getkey(h, k) : default
-Base.get(f::Base.Callable, h::Header, k::Symbol) = _isset(h, k) ? _getkey(h, k) : f()
+Base.get(f::Union{Function, Type}, h::Header, k::Symbol) = _isset(h, k) ? _getkey(h, k) : f()
 Base.getindex(h::Header, k::Symbol) = _isset(h, k) ? _getkey(h, k) : throw(KeyError(k))
 _getkey(h::Header, k::Symbol) = (_is_known(k) || k === :tags) ? getfield(h, k) : h.extra[k]
 
@@ -170,7 +176,7 @@ end
 """
     copy(h::Header)
 
-A header sharing no mutable state with `h`, so tagging the copy leaves `h` alone.
+Return a header sharing no mutable state with `h`, so tagging the copy leaves `h` alone.
 """
 Base.copy(h::Header) = deepcopy(h)
 
@@ -186,10 +192,10 @@ Base.show(io::IO, ::MIME"text/plain", h::Header) = show(io, h)
 # The name of the slice axis of a multi-slice 2D image, the axis right after `:x` and `:y`.
 const _SLICE_AXIS = :z
 
-# The voxel at the centre of an axis of `n` voxels, 0-based: `n ÷ 2`, the FFT-shifted origin, which
+# The voxel at the center of an axis of `n` voxels, 0-based: `n ÷ 2`, the FFT-shifted origin, which
 # is where MRD positions a slice or slab. `M` maps 0-based voxel steps to mm (orientation × spacing).
-_centre_from_offset(offset, M, n) = collect(Float64, offset) .+ M * collect(Float64, n .÷ 2)
-_offset_from_centre(centre, M, n) = collect(Float64, centre) .- M * collect(Float64, n .÷ 2)
+_center_from_offset(offset, M, n) = collect(Float64, offset) .+ M * collect(Float64, n .÷ 2)
+_offset_from_center(center, M, n) = collect(Float64, center) .- M * collect(Float64, n .÷ 2)
 
 # Fill `spacing` from `fov` and the image size `img_size` (one entry per encoded axis) when only
 # `fov` is known, and warn when `fov`, `spacing` and the image size disagree. A scanner's `fov` may

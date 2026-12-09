@@ -1,40 +1,56 @@
 """
-	reconstruct(
-		acq_data::AcquisitionInfo,
-		[method::ReconstructionMethod = DirectReconstruction()];
-		[x₀], kwargs...)
+    reconstruct(acq_data::AcquisitionInfo, method::ReconstructionMethod = DirectReconstruction();
+                x₀ = nothing, config = ReconstructionConfig(), kwargs...) -> ReconImage
 
-Performs MRI reconstruction from k-space data using the specified reconstruction method.
+Reconstruct an image from the k-space of `acq_data` with `method`.
 
 # Arguments
-- `acq_data::AcquisitionInfo`: The acquisition information containing k-space data, sensitivity maps, and other parameters.
-- `method::ReconstructionMethod = DirectReconstruction()`: The reconstruction method (e.g. `DirectReconstruction()`, `IterativeReconstruction(...)`).
+- `acq_data`: the acquisition: k-space data, sensitivity maps, sampling and geometry.
+- `method`: [`DirectReconstruction`](@ref) (default), [`IterativeReconstruction`](@ref),
+  [`GRAPPA`](@ref), [`SPIRiT`](@ref), [`Homodyne`](@ref), [`POCS`](@ref) or
+  [`PhaseConstrained`](@ref).
 
-# Keyword arguments
-- `x₀::Union{Nothing,AbstractArray,Tuple,NamedTuple}=nothing`: Optional initial guess for the image (default is 𝒜' * y).
-- `config::ReconstructionConfig`: an existing [`ReconstructionConfig`](@ref) to extend; the keywords below override its fields.
-- `scaling::Scaling = QuantileScaling()`: scaling applied to operators/data (see [`ReconstructionConfig`](@ref) for the others)
-- `verbosity::Verbosity = Silent()`: output mode — [`Silent`](@ref), [`ProgressBar`](@ref) or [`Verbose`](@ref)
-- `threaded::Bool = (Threads.nthreads() > 1)`: enable threaded execution when available
-- `task_executor::Union{Nothing,ReconstructionExecutor} = nothing`: override executor for task splitting
-- `disable_inverse_scale_output::Bool = false`: skip rescaling the final output
-- `disable_task_splitting::Union{Nothing,Bool} = nothing`: disable automatic task splitting;
-  `nothing` splits on the host and follows `DEVICE_DISABLES_TASK_SPLITTING` on a device
+# Keywords
+- `x₀`: the initial guess of an iterative reconstruction, of the variable's size
+  (`Ristretto.variable_size`), or a `Tuple` or `NamedTuple` of arrays, one per [`Component`](@ref).
+  `nothing` (default) starts from `𝒜'y`, rescaled. A direct method throws an `ArgumentError` when
+  given one.
+- `config`: a [`ReconstructionConfig`](@ref) to start from.
+- `kwargs`: fields of [`ReconstructionConfig`](@ref) (`scaling`, `verbosity`, `threaded`,
+  `task_executor`, `disable_inverse_scale_output`, `disable_task_splitting`), which override those
+  of `config`. `maxit`, `reltol`, `algorithm` and `on_iteration` belong to the method and throw an
+  `ArgumentError` here.
 
-# Where it runs
-The reconstruction runs where `acq_data`'s k-space lives. Move an acquisition to a GPU with
-`Adapt.adapt(CuArray, acq)` (or any other device array type); the result is then a device array
-too. `x₀`, if given, must be in the same memory as the k-space. See the "GPU reconstruction"
-page of the manual for what runs on the device and what is staged through the host.
+The reconstruction runs where the k-space lives: an acquisition moved to a GPU with
+`Adapt.adapt(CuArray, acq)` gives a device image, and `x₀` must be in the same memory. GRAPPA and
+SPIRiT run on a host copy and move the image back. See the "GPU reconstruction" page of the manual.
 
-Iteration control is *not* accepted here: `maxit`, `reltol` and `algorithm` are properties of the
-method and are passed to its constructor, e.g.
-`reconstruct(acq, IterativeReconstruction(reg; maxit = 50, reltol = 1e-6))` or
-`reconstruct(acq, POCS(; maxit = 20))`. Passing them to `reconstruct` throws.
+Returns a [`ReconImage`](@ref): the image (a `NamedDimsArray` when the k-space is named) with a copy
+of the acquisition's [`header`](@ref), and the components of a decomposition.
 
-# Returns
-- A [`ReconImage`](@ref): the reconstructed image (a `NamedDimsArray` inside if the k-space was
-  named) with a copy of the acquisition's [`header`](@ref).
+# Examples
+```julia
+using Ristretto, Random
+
+Random.seed!(0)
+kspace = randn(ComplexF32, 32, 32, 4)     # (kx, ky, coil)
+smaps = randn(ComplexF32, 32, 32, 4)
+acq = AcquisitionInfo(kspace; is3D = false, sensitivity_maps = smaps)
+
+img = reconstruct(acq)                    # 𝒜'y, coils combined with the maps
+
+config = ReconstructionConfig(; verbosity = Silent())
+img = reconstruct(acq, IterativeReconstruction(L1Wavelet(0.2f0), TotalVariation(0.1f0); maxit = 20); config)
+size(img), Array(img)
+
+method = IterativeReconstruction(
+    Component(:smooth, L2Image(0.01)), Component(:sparse, L1Image(5.0)); maxit = 20,
+)
+img = reconstruct(acq, method)
+total_image(img)          # the sum of the components
+img.sparse                # one component
+components(img)           # all of them, as a NamedTuple
+```
 """
 function reconstruct(
         acq_data::AcquisitionInfo,
@@ -50,19 +66,32 @@ function reconstruct(
     end
     config = resolve_config(construct_config(kwargs), acq_data, method)
     t_start = time()
-    method = lower(method, acq_data)
+    method isa _ExecutableMethod || check_applicable(method, acq_data)
+    method = default_spatial_dims(_check_executable(lower(method, acq_data)), acq_data)
     check_applicable(method, acq_data)
-    # What the measured plans learned is saved once per reconstruction, not only at exit, so a
-    # session that is killed does not plan them again next time.
-    x = try
-        _reconstruct_dispatch(acq_data, method, x₀, config)
-    finally
-        _save_fftw_wisdom()
-    end
+    x = _reconstruct_dispatch(acq_data, method, x₀, config)
     t_end = time()
     log_message(config.verbosity, "Total time: ", format_time(t_end - t_start))
     return _with_header(x, acq_data)
 end
+
+# The methods `reconstruct` has an implementation for; every other method must lower to one.
+const _ExecutableMethod = Union{
+    IterativeReconstruction, DirectReconstruction, GRAPPA, SPIRiT, Homodyne, POCS, PhaseConstrained,
+}
+
+_check_executable(method::_ExecutableMethod) = method
+_check_executable(method::ReconstructionMethod) = throw(
+    ArgumentError(
+        "reconstruct runs only Ristretto's own methods, and `lower` returned a $(nameof(typeof(method))). " *
+            "Implement `Ristretto.lower(method::$(nameof(typeof(method))), acq::AcquisitionInfo)` to return " *
+            "one of them, such as an `IterativeReconstruction` or a `DirectReconstruction`."
+    )
+)
+
+# Whether `method` reconstructs through the acquisition's encoding operator `𝒜`. The other direct
+# methods (GRAPPA, SPIRiT, the partial-Fourier methods) build the transforms they need themselves.
+_uses_encoding_operator(method::ReconstructionMethod) = !(method isa DirectMethod) || method isa DirectReconstruction
 
 # The image `reconstruct` returns: the solution with a copy of the acquisition's header.
 function _with_header(x, acq_data)
@@ -100,6 +129,16 @@ function _reconstruct_dispatch(acq_data, method::IterativeReconstruction, x₀, 
 end
 
 function _reconstruct_dispatch_plain(acq_data, method::ReconstructionMethod, x₀, config)
+    if !isnothing(x₀)
+        method isa DirectMethod && throw(
+            ArgumentError(
+                "x₀ is only used by an iterative reconstruction; $(nameof(typeof(method))) computes " *
+                    "its image directly from the k-space. Drop x₀, or use `IterativeReconstruction`."
+            )
+        )
+        expected_size = variable_size(method, acq_data)
+        @argcheck size(x₀) == expected_size "Size of x₀ ($(size(x₀))) must match the variable size ($expected_size)"
+    end
     task_splitting_plan = get_task_splitting_plan(acq_data, method, config)
     x = if isnothing(task_splitting_plan)
         # Unsplit: this is where the one progress bar per `reconstruct` call is opened.
@@ -117,9 +156,6 @@ function _reconstruct_dispatch_plain(acq_data, method::ReconstructionMethod, x�
             first(reconstruction_result)
         end
     else
-        if !isnothing(x₀)
-            @argcheck size(x₀) == task_splitting_plan.variable_size "Size of x₀ ($(size(x₀))) must match the variable size ($(task_splitting_plan.variable_size))"
-        end
         result = if method isa DirectMethod
             # Direct reconstruction needs no scaling; keep slices identical to the
             # unsplit result instead of normalizing each slice separately. A *new*
@@ -132,11 +168,11 @@ function _reconstruct_dispatch_plain(acq_data, method::ReconstructionMethod, x�
             pool = AbstractOperators.OperatorPool()
             execute(task_splitting_plan, acq_data, unscaled_config) do idx, local_acq, local_conf
                 local_x₀ = isnothing(x₀) ? nothing : get_x₀_slice(x₀, task_splitting_plan, idx)
+                _uses_encoding_operator(method) || return _reconstruct(local_acq, method, local_x₀, local_conf)
                 AbstractOperators.with_operator_pool(pool) do
                     𝒜 = build_encoding_operator(
                         local_acq, method;
                         threaded = local_conf.threaded,
-                        fast_planning = _fast_planning(method, local_acq, local_conf),
                     )
                     slice_result = _reconstruct(local_acq, method, local_x₀, local_conf; 𝒜)
                     AbstractOperators.recycle!(pool, 𝒜)
@@ -163,12 +199,11 @@ function _reconstruct(
         acq_data, method::ReconstructionMethod, x₀, config;
         scale_override = nothing, 𝒜 = nothing, prior = nothing, density_weights = _density_weights,
     )
-    fast_planning = _fast_planning(method, acq_data, config)
-    built_here = isnothing(𝒜)
+    built_here = isnothing(𝒜) && _uses_encoding_operator(method)
     if built_here
         @step "Constructing encoding operator" config begin
             𝒜 = build_encoding_operator(
-                acq_data, method; threaded = config.threaded, fast_planning
+                acq_data, method; threaded = config.threaded
             )
         end
     end
@@ -176,17 +211,13 @@ function _reconstruct(
     x̂, scale, direct_prior = _direct_reconstruct(𝒜, acq_data, x₀, method, config; scale_override)
     prior = something(prior, direct_prior)
 
-    if method isa DirectMethod
-        if scale != 1 && config.disable_inverse_scale_output
-            @step "Scaling image" config begin
-                x̂ ./= scale
-            end
-        end
-    elseif method isa IterativeReconstruction
+    if method isa IterativeReconstruction
         bound_regs = bind_dimensions(method.regularization, get_image_dims(acq_data))
+        # The solver works on k-space divided by `scale`.
+        solver_regs = scale == 1 ? bound_regs : _to_solver_units(bound_regs, scale)
         preconditioner = _chambolle_pock_preconditioner(method, acq_data; density_weights)
-        build = (𝒜, y; x₀) -> build_model_with_variables(
-            𝒜, y, bound_regs;
+        build = (𝒜, y; x₀) -> _build_model(
+            𝒜, y, solver_regs;
             threaded = config.threaded, x₀,
             fidelity = method.fidelity, preconditioner,
         )
@@ -259,7 +290,7 @@ function _reconstruct_components(
     if built_here
         @step "Constructing encoding operator" config begin
             𝒜 = build_encoding_operator(
-                acq_data, method; threaded = config.threaded, fast_planning = _fast_planning(method, acq_data, config)
+                acq_data, method; threaded = config.threaded
             )
         end
     end
@@ -275,8 +306,9 @@ function _reconstruct_components(
         @argcheck !isnothing(scale_override) "scale_override is required when x₀s is supplied."
         scale_override
     end
+    solver_components = scale == 1 ? components : _to_solver_units(components, scale)
     build = (𝒜, y; x₀) -> build_model(
-        𝒜, y, components;
+        𝒜, y, solver_components;
         threaded = config.threaded, x₀s = x₀,
         fidelity = method.fidelity,
     )

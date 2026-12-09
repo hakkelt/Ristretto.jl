@@ -17,7 +17,7 @@ using Ristretto
 using Printf
 using Statistics
 
-export setup, load_example, first_slab, describe, save_image, report, noise_covariance
+export setup, load_example, first_slab, describe, save_image, report
 
 """
     setup()
@@ -102,19 +102,6 @@ function first_slab(raw)
 end
 
 """
-    noise_covariance(raw)
-
-The coil noise covariance estimated from the noise-adjustment profiles, or `nothing` when
-the exporter dropped them. Feed it to [`prewhiten`](@ref).
-"""
-function noise_covariance(raw)
-    noise = [p for p in raw.profiles if (p.head.flags & (UInt64(1) << 18)) != 0]
-    isempty(noise) && return nothing
-    samples = cat((p.data for p in noise)...; dims = 1)
-    return estimate_noise_covariance(samples; coil_dim = 2)
-end
-
-"""
     describe(raw)
     describe(acq)
 
@@ -170,9 +157,11 @@ picture out.
 function save_image(name, x; kwargs...)
     names = dimnames(x)
     selection = values(kwargs)
+    extra = [d <= length(names) ? names[d] : Symbol(:dim, d) for d in 3:ndims(x)]
+    unknown = setdiff(keys(selection), extra)
+    isempty(unknown) || throw(ArgumentError("save_image: $(join(unknown, ", ")) is not a dimension of the image beyond the first two, which are $(Tuple(extra))"))
     a = abs.(collect(unname(x)))
-    for d in 3:ndims(x)
-        key = d <= length(names) ? names[d] : Symbol(:dim, d)
+    for key in extra
         a = selectdim(a, 3, get(selection, key, 1))
     end
     a = Array{Float64}(a)
@@ -183,9 +172,9 @@ function save_image(name, x; kwargs...)
     mkpath(dir)
     path = joinpath(dir, string(name, ".pgm"))
     open(path, "w") do io
-        # A PGM row runs along the image's first axis, so write the transpose.
+        # A PGM row runs along the image's first axis: the column-major order of `scaled`.
         write(io, "P5\n$(size(scaled, 1)) $(size(scaled, 2))\n255\n")
-        write(io, round.(UInt8, 255 .* scaled'))
+        write(io, round.(UInt8, 255 .* scaled))
     end
     println("  wrote $(relpath(path, dirname(@__DIR__)))")
     return path

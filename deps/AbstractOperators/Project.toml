@@ -3,7 +3,7 @@ uuid = "d9c5613a-d543-52d8-9afd-8f241a8c3f1c"
 version = "0.4.0"
 
 [workspace]
-projects = ["test", "docs", "benchmark", "ContourletOperators", "DSPOperators", "FFTWOperators", "NFFTOperators", "WaveletOperators"]
+projects = ["test", "docs", "benchmark", "DSPOperators", "FFTWOperators", "MultiscaleTransformOperators", "NFFTOperators", "WaveletOperators"]
 
 [deps]
 FastBroadcast = "7034ab61-46d4-4ed7-9d0f-46aef9175898"
@@ -25,13 +25,13 @@ LinearMapsExt = "LinearMaps"
 
 [compat]
 FastBroadcast = "1"
-GPUArrays = "10, 11"
-KernelAbstractions = "0.9"
+GPUArrays = "10, 11, 12"
+KernelAbstractions = "0.9, 0.10"
 LinearAlgebra = "1"
 LinearMaps = "3.11.4"
-NestedThreading = "0.1.2"
+NestedThreading = "0.2, 0.3"
 OperatorCore = "0.1.2"
 Polyester = "0.7.18"
 Random = "1.10.0"
-RecursiveArrayTools = "2, 3"
+RecursiveArrayTools = "2, 3, 4"
 julia = "1.10"

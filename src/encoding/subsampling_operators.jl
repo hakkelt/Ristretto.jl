@@ -1,120 +1,71 @@
 """
-Subsampling operators for accelerated MRI reconstruction.
+    get_subsampled_fourier_operator(info::CartesianAcquisitionInfo; threaded = true)
+    get_subsampled_fourier_operator(subsampled_ksp, img_size, subsampling; threaded = true)
 
-This module provides functions for creating operators that model undersampled
-k-space acquisition patterns. These operators select subsets of k-space data
-according to various sampling strategies used in compressed sensing MRI.
-"""
+Build `𝒫 * ℱ`: the Cartesian Fourier operator over the full grid of size `img_size` (`(nx, ny)` or
+`(nx, ny, nz)`) followed by the subsampling operator that selects the samples `subsampled_ksp`
+holds. See [`get_subsampling_operator`](@ref) for the accepted patterns and
+[`get_fourier_operator`](@ref) for the transform. `threaded` threads construction and application.
 
-"""
-	get_subsampled_fourier_operator(info::CartesianAcquisitionInfo)
-    get_subsampled_fourier_operator(subsampled_ksp, img_size, subsampling; shifted_kspace_dims=(), shifted_image_dims=(), threaded=true, fast_planning=false)
-
-Create a combined Fourier transform and subsampling operator.
-
-# Arguments when using explicit parameters
-- `subsampled_ksp`: Subsampled k-space data array
-- `img_size`: Size of the full image (2 or 3 element tuple)
-- `subsampling`: Subsampling pattern used to generate `subsampled_ksp`
-- `shifted_kspace_dims::Tuple=()`: Dimensions in k‑space where the DC is at the first index (useful for pre‑shifted data)
-- `shifted_image_dims::Tuple=()`: Image dimensions requiring fft shift (equivalent to an kspace-domain sign-alternation)
-- `threaded::Bool=true`: Whether to use multi-threading
-- `fast_planning::Bool=false`: Whether to use fast FFTW planning
-
-# Returns
-- Composed operator `𝒫 * ℱ` where `ℱ` is Fourier transform and `𝒫` is subsampling
-
-# Method Variants
-- **Explicit parameters**: Requires `subsampled_ksp`, `img_size`, and `subsampling`
-- **CartesianAcquisitionInfo**: Extracts necessary parameters from the acquisition struct
-
-# Details
-This function creates an operator that:
-1. Takes an image as input
-2. Applies the Fourier transform to get full k-space
-3. Applies subsampling to get the observed k-space data
-
-The adjoint operation reconstructs an image from subsampled k-space data.
+Throws an `ArgumentError` when `info` has no k-space data or no subsampling pattern.
 """
 function get_subsampled_fourier_operator(
         subsampled_ksp, img_size, subsampling;
-        shifted_kspace_dims::Tuple = (),
-        shifted_image_dims::Tuple = (),
         threaded::Bool = true,
-        fast_planning::Bool = false
     )
-    ksp, 𝒫 = _build_subsampling_context(subsampled_ksp, img_size, subsampling; threaded)
+    ksp, 𝒫 = _build_subsampling_context(subsampled_ksp, img_size, _normalize_subsampling(subsampling); threaded)
     is3D = length(img_size) == 3
     ℱ = ksp isa NamedDimsArray ?
-        get_fourier_operator(ksp; shifted_kspace_dims, shifted_image_dims, threaded, fast_planning) :
-        get_fourier_operator(ksp, is3D; shifted_kspace_dims, shifted_image_dims, threaded, fast_planning)
+        get_fourier_operator(ksp; threaded) :
+        get_fourier_operator(ksp; is3D, threaded)
     return 𝒫 * ℱ
 end
 
-function get_subsampled_fourier_operator(info::CartesianAcquisitionInfo; threaded::Bool = true, fast_planning::Bool = false)
+function get_subsampled_fourier_operator(info::CartesianAcquisitionInfo; threaded::Bool = true)
     @argcheck !isnothing(info.kspace_data) "The provided CartesianAcquisitionInfo does not contain k-space data, which is required to build the subsampled Fourier operator."
     @argcheck !isnothing(info.subsampling) "CartesianAcquisitionInfo must include a subsampling pattern to build a subsampled Fourier operator."
-    return get_subsampled_fourier_operator(info.kspace_data, info.image_size, info.subsampling; shifted_kspace_dims = info.shifted_kspace_dims, shifted_image_dims = info.shifted_image_dims, threaded, fast_planning)
+    return get_subsampled_fourier_operator(info.kspace_data, info.image_size, info.subsampling; threaded)
 end
 
 
 """
-	get_subsampling_operator(subsampled_ksp, img_size, subsampling; threaded=true)
-	get_subsampling_operator(info::CartesianAcquisitionInfo; threaded=true)
+    get_subsampling_operator(subsampled_ksp, img_size, subsampling; threaded = true)
+    get_subsampling_operator(info::CartesianAcquisitionInfo; threaded = true)
 
-Create the subsampling operator 𝒫 that maps full k-space to a given
-subsampled layout. This is useful when you need 𝒫 separately or want to
-compose it with other operators manually. For a combined `𝒫 * ℱ` operator,
-use `get_subsampled_fourier_operator`.
+Build the subsampling operator `𝒫`, which maps full Cartesian k-space of image size `img_size`
+(`(nx, ny)` or `(nx, ny, nz)`) to the samples `subsampling` selects, laid out like `subsampled_ksp`.
+Its adjoint zero-fills the unsampled locations.
 
-# Arguments
-- `subsampled_ksp`: Subsampled k-space array (Array or NamedDimsArray).
-  Used to determine batch dimensions and, for named arrays, validate
-  dimension names.
-- `img_size`: Full image size as `(nx, ny)` or `(nx, ny, nz)`.
-- `subsampling`: Subsampling pattern that produced `subsampled_ksp`.
-  Supports boolean masks and tuples mixing `Colon`, boolean masks, and ranges.
-- `info::CartesianAcquisitionInfo`: Alternative API that takes configuration from a
-	validated acquisition struct (must contain `image_size` and `subsampling`).
-- `threaded::Bool=true`: Whether the batched form (one `GetIndex` per coil, slice or frame)
-  applies its elements in parallel.
+`subsampling` is a Boolean mask, an index vector, or a tuple mixing `Colon`, ranges, index vectors
+and masks over the Fourier axes; an array of such patterns gives one per element of the matching
+non-Fourier k-space axes (one per frame, say). `subsampled_ksp` supplies the batch axes (coils,
+slices, frames), which `𝒫` is batched over; `threaded` applies the batch elements in parallel. For a
+`NamedDimsArray` the names must match the layout the pattern implies (`(:kxy, ...)` for a 2D mask,
+`(:kx, :ky, ...)` for a pair of 1D patterns), and `𝒫` is a `NamedDimsOp`.
 
-# Returns
-- `𝒫`: A `GetIndex` or `BatchOp{GetIndex}` — or, when `subsampling` is an array of per-frame specs
-  selecting *different numbers of samples*, a `VCAT` of per-frame `GetIndex`es whose codomain is an
-  `ArrayPartition` (see [`PartitionedKSpace`](@ref)). For NamedDims inputs, a
-  `NamedDimsOp` wrapping the un-named 𝒫 is returned to preserve
-  dimension names; a partitioned codomain carries no names, since its blocks are separate arrays
-  rather than axes of one.
+When per-frame patterns select different numbers of samples, the codomain is an `ArrayPartition`
+with one block per frame (see [`PartitionedArray`](@ref)) and carries no dimension names.
 
-# Details
-- For NamedDims input, validates that `dimnames(subsampled_ksp)` matches the
-  names implied by the subsampling pattern and the full k-space layout.
-- Batch dimensions (beyond the spatial dims) are preserved; 𝒫 becomes a batch
-  operator when needed.
+Throws an `ArgumentError` when `info` has no subsampling pattern.
 
 # Examples
 ```julia
-using Ristretto
-
-# 2D mask, array input
+using Random
+Random.seed!(0)
 ksp_full = rand(ComplexF32, 64, 64, 8)
 mask = rand(Bool, 64, 64)
 ksp_sub = ksp_full[mask, :]
-𝒫 = get_subsampling_operator(ksp_sub, (64, 64), mask)
+𝒫 = Ristretto.get_subsampling_operator(ksp_sub, (64, 64), mask)
 
-# 2D NamedDims input
-using NamedDims
-ksp_nd = NamedDimsArray{(:kxy, :coil)}(ksp_sub)
-𝒫_nd = get_subsampling_operator(ksp_nd, (64, 64), mask)
+ksp_named = NamedDimsArray{(:kxy, :coil)}(ksp_sub)
+𝒫_named = Ristretto.get_subsampling_operator(ksp_named, (64, 64), mask)
 
-# Via CartesianAcquisitionInfo
-info = CartesianAcquisitionInfo(ksp_sub; is3D=false, image_size=(64, 64), subsampling=mask)
-𝒫_info = get_subsampling_operator(info)
+info = Ristretto.CartesianAcquisitionInfo(ksp_sub; is3D = false, image_size = (64, 64), subsampling = mask)
+𝒫_info = Ristretto.get_subsampling_operator(info)
 ```
 """
 function get_subsampling_operator(subsampled_ksp, img_size, subsampling; threaded::Bool = true)
-    _, 𝒫 = _build_subsampling_context(subsampled_ksp, img_size, subsampling; threaded)
+    _, 𝒫 = _build_subsampling_context(subsampled_ksp, img_size, _normalize_subsampling(subsampling); threaded)
     return 𝒫
 end
 
@@ -126,22 +77,23 @@ end
 # -------- Type definitions for different subsampling patterns --------
 
 const _1D_subsampling_type = Union{
-    Colon, OrdinalRange{Int}, AbstractArray{Bool, 1}, AbstractVector{Int},
+    Colon, OrdinalRange{<:_SpecIndex}, AbstractArray{Bool, 1}, AbstractVector{<:_SpecIndex},
 }
 
 const _2D_subsampling_type = Union{
     Tuple{<:AbstractArray{Bool, 2}},
-    Tuple{<:AbstractVector{Int}},
+    Tuple{<:AbstractVector{<:_SpecIndex}},
     Tuple{<:AbstractVector{CartesianIndex{2}}},
     Tuple{<:_1D_subsampling_type, <:_1D_subsampling_type},
 }
 
 const _3D_subsampling_type = Union{
     Tuple{<:AbstractArray{Bool, 3}},
-    Tuple{<:AbstractVector{Int}},
+    Tuple{<:AbstractVector{<:_SpecIndex}},
     Tuple{<:AbstractVector{CartesianIndex{3}}},
     Tuple{<:_1D_subsampling_type, <:AbstractArray{Bool, 2}},
-    Tuple{<:_1D_subsampling_type, <:AbstractVector{Int}},
+    Tuple{<:AbstractArray{Bool, 2}, <:_1D_subsampling_type},
+    Tuple{<:_1D_subsampling_type, <:AbstractVector{<:_SpecIndex}},
     Tuple{<:_1D_subsampling_type, <:AbstractVector{CartesianIndex{2}}},
     Tuple{<:_1D_subsampling_type, <:_1D_subsampling_type, <:_1D_subsampling_type},
 }
@@ -151,9 +103,12 @@ const _3D_subsampling_type = Union{
 function _check_ksp_dimnames(ksp_dimnames, subs::Nothing, is3D, img_size)
     @argcheck :kx ∈ ksp_dimnames && :ky ∈ ksp_dimnames "k-space must have :kx and :ky dimensions"
     @argcheck ksp_dimnames[1] == :kx && ksp_dimnames[2] == :ky "first dims must be :kx, :ky"
-    return if is3D
+    if is3D
         @argcheck :kz ∈ ksp_dimnames && ksp_dimnames[3] == :kz "third dim must be :kz for 3D"
+    else
+        @argcheck :kz ∉ ksp_dimnames "2D k-space must not have a :kz dimension; pass is3D = true for 3D data"
     end
+    return nothing
 end
 
 function _check_ksp_dimnames(ksp_dimnames, subs::_2D_subsampling_type, is3D, img_size::Tuple{Int, Int})
@@ -177,6 +132,7 @@ function _check_ksp_dimnames(ksp_dimnames, subs::_2D_subsampling_type, is3D, img
     end
     @argcheck length(img_size) == 2 "image_size must be length 2 for 2D subsampling"
     @argcheck !is3D "is3D must be false for 2D subsampling"
+    @argcheck :kz ∉ ksp_dimnames "2D k-space must not have a :kz dimension; pass is3D = true for 3D data"
     return nothing
 end
 
@@ -252,11 +208,9 @@ end
 
 The subsampling of a device k-space with batch axes (coils, slices, frames) as one `GetIndex` over
 the whole array, the batch axes taken whole, instead of a `BatchOp` of one `GetIndex` per batch
-element. The two select the same samples in the same order; on a device the batch runs its
-elements one after another, each a kernel launch of its own, which on a 128×128 image with 8 coils
-and 30 frames costs more than the gather itself. A linear index into the Fourier grid becomes the
-`CartesianIndex` it stands for, so that the trailing `:`s index the batch axes rather than extend
-the linear index.
+element, which a device would run as one kernel launch per element. The two select the same samples
+in the same order. A linear index into the Fourier grid becomes the `CartesianIndex` it stands for,
+so that the trailing `:`s index the batch axes rather than extend the linear index.
 """
 function _device_batched_getindex(ksp, img_size, subsampling::Tuple)
     nbatch = ndims(ksp) - length(img_size)
@@ -264,13 +218,13 @@ function _device_batched_getindex(ksp, img_size, subsampling::Tuple)
 end
 
 _fourier_index(img_size, subsampling::Tuple) = _plane_index(img_size, subsampling)
-_fourier_index(img_size, subsampling::Tuple{AbstractVector{Int}}) = (CartesianIndices(img_size)[only(subsampling)],)
+_fourier_index(img_size, subsampling::Tuple{AbstractVector{<:_SpecIndex}}) = (CartesianIndices(img_size)[only(subsampling)],)
 
 # A 3D spec `(kx, v)` with `v` a linear index into the ky–kz plane, as the `CartesianIndex`es it
 # stands for. `GetIndex` checks its indices axis by axis, so an integer index running over two
 # axes is out of bounds for ky, and any trailing batch `:` would extend it besides.
 _plane_index(img_size, subsampling::Tuple) = subsampling
-function _plane_index(img_size::NTuple{3, Int}, subsampling::Tuple{_1D_subsampling_type, AbstractVector{Int}})
+function _plane_index(img_size::NTuple{3, Int}, subsampling::Tuple{_1D_subsampling_type, AbstractVector{<:_SpecIndex}})
     return (subsampling[1], CartesianIndices(img_size[2:3])[subsampling[2]])
 end
 
@@ -331,15 +285,8 @@ function _get_subsampling_operator(ksp, img_size, subsampling::AbstractArray; th
     nonspatial_dims = size(ksp)[(fourier_dims + 1):end]
     @argcheck length(nonspatial_dims) >= spreading_dims "k-space must have enough dimensions to match the subsampling array"
 
-    spreading_start = nothing
-    for start in 1:(length(nonspatial_dims) - spreading_dims + 1)
-        stop = start + spreading_dims - 1
-        if nonspatial_dims[start:stop] == size(subsampling)
-            spreading_start = start
-            break
-        end
-    end
-    @argcheck !isnothing(spreading_start) "could not align subsampling array dimensions with the nonspatial k-space dimensions"
+    spreading_start = _spec_array_alignment(nonspatial_dims, size(subsampling))
+    @argcheck !isnothing(spreading_start) "could not align the subsampling array (size $(size(subsampling))) with the non-Fourier k-space dimensions $(nonspatial_dims)"
 
     prefix_batch_dims = spreading_start - 1
     suffix_batch_dims = length(nonspatial_dims) - (spreading_start + spreading_dims - 1)
@@ -390,18 +337,29 @@ function _get_subsampling_operator(ksp, img_size, subsampling::AbstractArray; th
         )
     end
 
-    spreading_dim_count = ndims(subsampling)
-    n_in = ndims(first_op, 2)::Int + spreading_dim_count
-    n_out = ndims(first_op, 1)::Int + spreading_dim_count
-    domain_mask = ntuple(
-        i -> i <= ndims(first_op, 2)::Int ? :_ : :s,
-        n_in,
+    # The spec axes sit between the prefix and suffix batch axes, which `first_op` covers.
+    batch_mask(n_inner) = (
+        ntuple(_ -> :_, n_inner - suffix_batch_dims)...,
+        ntuple(_ -> :s, spreading_dims)...,
+        ntuple(_ -> :_, suffix_batch_dims)...,
     )
-    codomain_mask = ntuple(
-        i -> i <= ndims(first_op, 1)::Int ? :_ : :s,
-        n_out,
-    )
+    domain_mask = batch_mask(ndims(first_op, 2)::Int)
+    codomain_mask = batch_mask(ndims(first_op, 1)::Int)
     return BatchOp(operators, domain_mask => codomain_mask; threaded)
+end
+
+"""
+    _spec_array_alignment(nonfourier_size, spec_size)
+
+The first of the non-Fourier k-space axes (sizes `nonfourier_size`) that an array of per-element
+subsampling specs of size `spec_size` spans, or `nothing` when no run of axes has that size. When
+several runs match, the rightmost wins: the specs belong to batch elements (slices, frames), which
+follow the coil axis, so with as many coils as frames the specs bind to the frames. Every place that
+pairs specs with k-space axes uses this rule, so the operator, task splitting and simulation agree.
+"""
+function _spec_array_alignment(nonfourier_size, spec_size)
+    n = length(spec_size)
+    return findlast(s -> Tuple(nonfourier_size[s:(s + n - 1)]) == Tuple(spec_size), 1:(length(nonfourier_size) - n + 1))
 end
 
 # How many samples one spec selects out of the full Fourier grid. Only the Fourier dimensions
@@ -441,7 +399,7 @@ end
 # The unequal-count operator: one `GetIndex` per frame, reaching into the *full* dense k-space and
 # picking both that frame's slab and its own mask, stacked by a `VCAT`. Its codomain is an
 # `ArrayPartition` — one array per frame, each with its own sample count — which is exactly the
-# storage `PartitionedKSpace` holds. No new operator type is needed, and `BatchOp`'s equal-size
+# storage `PartitionedArray` holds. No new operator type is needed, and `BatchOp`'s equal-size
 # assertions stay in place, because this case never reaches `BatchOp`.
 function _get_partitioned_subsampling_operator(ksp, img_size, subsampling)
     @argcheck subsampling isa AbstractVector "unequal per-frame sample counts are supported only for a Vector of subsampling specs, one per frame (got a $(ndims(subsampling))-dimensional spec array)"
@@ -461,7 +419,7 @@ function _get_partitioned_subsampling_operator(ksp, img_size, subsampling)
 end
 
 _get_subsampled_dims_count(::AbstractArray{Bool}) = 1
-_get_subsampled_dims_count(::AbstractVector{Int}) = 1
+_get_subsampled_dims_count(::AbstractVector{<:_SpecIndex}) = 1
 _get_subsampled_dims_count(::AbstractVector{<:CartesianIndex}) = 1
 _get_subsampled_dims_count(::Colon) = 1
 _get_subsampled_dims_count(::OrdinalRange) = 1
@@ -471,12 +429,12 @@ function _get_subsampled_dims_count(subsampling::AbstractArray)
     if all(==(dim_counts[1]), dim_counts)
         return dim_counts[1]
     else
-        return error("Inconsistent subsampling dimensions inferred: $(dim_counts)")
+        throw(ArgumentError("the subsampling patterns cover different numbers of dimensions: $(dim_counts)"))
     end
 end
 
 _get_img_size_from_subsampling(subsampling::AbstractArray{Bool}, ksp) = size(subsampling)
-_get_img_size_from_subsampling(::AbstractVector{<:Integer}, ksp) = nothing
+_get_img_size_from_subsampling(::AbstractVector{<:_SpecIndex}, ksp) = nothing
 _get_img_size_from_subsampling(::AbstractVector{CartesianIndex{N}}, ksp) where {N} = nothing
 
 function _get_img_size_from_subsampling(subsampling::Tuple, ksp)
@@ -503,7 +461,7 @@ function _get_img_size_from_subsampling(subsampling::AbstractArray, ksp)
     elseif all(==(guessed_sizes[1]), guessed_sizes)
         return guessed_sizes[1]
     else
-        return error("Inconsistent image sizes inferred from subsampling masks: $(guessed_sizes)")
+        throw(ArgumentError("the subsampling masks imply different image sizes: $(guessed_sizes)"))
     end
 end
 
@@ -529,7 +487,7 @@ end
 # The *full* k-space is dense even when the measured one is not — every frame has the same full
 # grid; only the selected samples differ. So the template stays an ordinary array, and the ragged
 # dimension is never asked for.
-function _full_kspace_template(subsampled_ksp::PartitionedKSpace, img_size, subsampling)
+function _full_kspace_template(subsampled_ksp::PartitionedArray, img_size, subsampling)
     @argcheck 2 ≤ length(img_size) ≤ 3 "img_size must be either length 2 or 3"
     batch_dims_start = _get_subsampled_dims_count(subsampling) + 1
     batch_sizes = _ksp_trailing_size(subsampled_ksp, batch_dims_start)

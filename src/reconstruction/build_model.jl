@@ -1,41 +1,55 @@
 """
-    build_model(𝒜::AbstractOperator, y::AbstractArray, reg::Regularization; threaded::Bool)
-    build_model(𝒜::AbstractOperator, y::AbstractArray, regs::Tuple; threaded::Bool)
+    build_model(𝒜::AbstractOperator, y::AbstractArray, reg::Regularization; threaded = true, x₀ = nothing, fidelity = L2Loss())
+    build_model(𝒜::AbstractOperator, y::AbstractArray, regs::Tuple; threaded = true, x₀ = nothing, fidelity = L2Loss())
 
-Builds a StructuredOptimization.jl model from the encoding operator, the measured data and one or more regularizations.
+Build a StructuredOptimization.jl model from the encoding operator `𝒜`, the measured data `y` and
+one or more regularizations: the data term (½‖𝒜x − y‖² for `L2Loss`) followed by the
+regularization terms.
 
 # Arguments
-- `𝒜::AbstractOperator`: The encoding operator.
-- `y::AbstractArray`: The measured data.
-- `reg::Regularization`: The regularization term.
-- `threaded::Bool`: Whether to use threading.
-- `x₀::Union{Nothing,AbstractArray}`: An optional initial guess for the variable (default is 𝒜' * y).
+- `reg` or `regs`: the regularization terms; `()` for none.
+- `threaded`: whether the regularization operators may thread.
+- `x₀`: the initial value of the image variable, copied; `nothing` (default) uses `𝒜' * y`.
+- `fidelity`: the data term, [`L2Loss`](@ref), [`HardConsistency`](@ref) or [`NoFidelity`](@ref).
+  `NoFidelity()` with no regularization throws an `ArgumentError`.
 
 # Returns
-- `terms::Tuple`: The terms defining the optimization problem.
+`(terms, x, auxiliaries)`:
+- `terms`: the terms of the problem, the data term first;
+- `x`: the image `Variable`; read the solution from `~x` after the solve;
+- `auxiliaries`: the extra variables the regularizations introduced (see
+  [`materialize_with_auxiliaries`](@ref)), usually empty.
 
-# Example
+# Examples
 ```julia
-julia> using Ristretto, StructuredOptimization
-julia> x = rand(8, 8)
-julia> 𝒜 = Eye(x)
-julia> y = 𝒜 * x .+ 0.01 .* rand
-julia> reg = L1Image(0.2)
-julia> terms = build_model(𝒜, y, reg; threaded=false)
+using Ristretto
+using Ristretto.AbstractOperators: Eye
+using Ristretto.StructuredOptimization: solve
+
+x = rand(8, 8)
+𝒜 = Eye(x)
+y = 𝒜 * x .+ 0.01 .* rand(8, 8)
+terms, x̂, _ = build_model(𝒜, y, L1Image(0.2); threaded = false)
+solve(terms, FISTA(maxit = 50))
+~x̂   # the solution
 ```
 """
-function build_model(𝒜::AbstractOperator, y::AbstractArray, reg::Regularization; threaded::Bool = true, x₀::Union{Nothing, AbstractArray} = nothing)
-    return build_model(𝒜, y, (reg,); threaded, x₀)
+function build_model(
+        𝒜::AbstractOperator, y::AbstractArray, reg::Regularization;
+        threaded::Bool = true, x₀::Union{Nothing, AbstractArray} = nothing,
+        fidelity::DataFidelity = L2Loss(),
+    )
+    return build_model(𝒜, y, (reg,); threaded, x₀, fidelity)
 end
 
 """
-	patch_algorithm_with_default_values(algorithm, Lf::Union{Nothing,Real}=nothing)
+    patch_algorithm_with_default_values(algorithm, Lf = nothing; eltype_real = Float64)
 
-Fill in algorithm defaults that depend on the model just built. `Lf`, when not `nothing`, is the
-Lipschitz-constant hint appropriate for the (possibly multi-variable) data term against the actual
-operator used to build the model -- `nothing` when the operator was left at its natural, non-unit norm
-(`disable_operator_normalization = true`), in which case the algorithm's own estimate against that
-operator is correct and no override is applied.
+Fill in the algorithm parameters that depend on the model just built: `Lf` for the
+forward-backward family, `gamma = 1/Lf` for Douglas–Rachford, `beta_f = Lf` for `AFBA`
+(`VuCondat`), and `cg_maxit = 10` for ADMM. `Lf` is the Lipschitz constant of the data term's
+gradient, or `nothing` when the algorithm reads none ([`consumes_lf`](@ref)). A parameter the
+algorithm already carries is never overridden. A tuple is patched member by member.
 """
 function patch_algorithm_with_default_values(
         algorithm::ProximalAlgorithms.IterativeAlgorithm{T}, Lf::Union{Nothing, Real} = nothing;
@@ -71,7 +85,7 @@ function patch_algorithm_with_default_values(
     # faster than any fixed penalty on the problems this package builds: on a 2x-undersampled
     # L1Wavelet + TV reconstruction the adaptive penalty reaches 0.035 relative error within 100
     # iterations, while a fixed `rho = 1` needs ~2000 iterations to match it. Terms whose ADMM
-    # behaviour is sensitive to the penalty should document a tuned `rho` of their own rather than
+    # behavior is sensitive to the penalty should document a tuned `rho` of their own rather than
     # have one imposed on every caller here. A `rho` the caller does give is relative to `‖𝒜‖²`
     # (`_scale_admm_penalty`).
     :cg_maxit ∈ keys(algorithm.kwargs) && return algorithm
@@ -117,87 +131,60 @@ function patch_algorithm_with_default_values(algorithm::Tuple, Lf::Union{Nothing
 end
 
 """
-	consumes_lf(algorithm) -> Bool
+    consumes_lf(algorithm) -> Bool
 
-Whether this algorithm actually reads the `Lf` hint that
-[`patch_algorithm_with_default_values`](@ref) is handed — i.e. whether estimating `‖𝒜‖` buys the
-solve anything.
-
-It is deliberately a mirror of the dispatch above, and lives beside it so the two cannot drift.
-Three of those methods use `Lf`: the forward-backward family takes it as a step size, and
-Douglas-Rachford derives `gamma = 1/Lf` from it. The `ADMMIteration` method does not, and neither
-does the generic fallback — ADMM with a fixed or adaptive penalty and an inner CG `x`-update has
-no Lipschitz step at all (`ProximalAlgorithms`' `admm.jl` has no `Lf` field), so the power
-iteration that produced the number was pure cost.
-
-Measured, AMD EPYC 7352, 1 thread, `OPENBLAS_NUM_THREADS=1`, 2026-09-21: `estimate_opnorm` is
-48.4 ms of a 444 ms ADMM low-rank solve (10.9%) and 50.2 ms of a 165 ms solve on the
-128²×8-coil sparsity case. A FISTA row still pays it, and should: there the number is the step
-size, and an `Lf` that is too small costs convergence.
+Return whether `algorithm` reads the `Lf` that [`patch_algorithm_with_default_values`](@ref)
+passes it, that is, whether estimating `‖𝒜‖` serves the solve: the forward-backward family takes
+it as its step constant, Douglas–Rachford derives `gamma` from it and `AFBA` (`VuCondat`) takes it
+as `beta_f`, each only when it does not already carry that parameter. ADMM and every other
+algorithm do not; a tuple does when any member does. Keep it in step with the methods of
+`patch_algorithm_with_default_values`.
 """
 consumes_lf(
-    ::ProximalAlgorithms.IterativeAlgorithm{
+    algorithm::ProximalAlgorithms.IterativeAlgorithm{
         <:Union{
             ProximalAlgorithms.ForwardBackwardIteration,
             ProximalAlgorithms.FastForwardBackwardIteration,
             ProximalAlgorithms.POGMIteration,
-            ProximalAlgorithms.DouglasRachfordIteration,
-            ProximalAlgorithms.AFBAIteration,
         },
     }
-) = true
+) = :Lf ∉ keys(algorithm.kwargs)
+consumes_lf(algorithm::ProximalAlgorithms.IterativeAlgorithm{ProximalAlgorithms.DouglasRachfordIteration}) =
+    :gamma ∉ keys(algorithm.kwargs)
+consumes_lf(algorithm::ProximalAlgorithms.IterativeAlgorithm{ProximalAlgorithms.AFBAIteration}) =
+    :beta_f ∉ keys(algorithm.kwargs)
 consumes_lf(algorithms::Tuple) = any(consumes_lf, algorithms)
 consumes_lf(::Any) = false
 
 """
-	OPNORM_REL_MARGIN
+    OPNORM_REL_MARGIN
 
-The relative margin every `AbstractOperators.estimate_opnorm` call of a reconstruction asks for:
-for `Lf` (`_operator_norm_for_stepsize`, `_term_gradient_lipschitz`) and for the norms of the
-`ChambollePock` preconditioning.
+The relative margin of every `AbstractOperators.estimate_opnorm` call of a reconstruction: for
+`Lf` (`_operator_norm_for_stepsize`, `_term_gradient_lipschitz`) and for the norms of the
+`ChambollePock` preconditioning. The estimate is asked for from above (`side = :upper`), and the
+margin bounds how far above `‖𝒜‖` it may lie:
 
-The estimate is asked for from above (`side = :upper`), since no algorithm here backtracks while
-`Lf` is supplied and a value below `‖𝒜‖` costs convergence itself. The margin is how far above it
-may sit, and its effect depends on what the estimate returns:
+- a finite closed-form `AbstractOperators.opnorm_bound` (every Cartesian SENSE operator) is
+  returned whatever the margin, which only sets how many Lanczos steps certify it;
+- a non-Cartesian encoding operator gets the Lanczos residual estimate `sqrt(θₖ + ‖rₖ‖)`, at most
+  `1 + margin` times the norm; the `Lf` of FISTA and POGM uses [`LF_REL_MARGIN`](@ref) instead;
+- any other operator gets `sqrt(θₖ)` from enough Lanczos steps that it falls below the norm with
+  probability 10⁻³, times `1 + margin`.
 
-- a finite closed-form [`AbstractOperators.opnorm_bound`](@ref) — every Cartesian SENSE operator,
-  within 0.06% of `‖𝒜‖` on the 2D, cine and 3D cases — is returned whatever the margin, and the
-  margin only sets how many Lanczos steps certify it;
-- a non-Cartesian encoding operator gets the Lanczos residual estimate `sqrt(θₖ + ‖rₖ‖)`, stopped
-  once `‖rₖ‖/(2θₖ)` is within the margin (see `_encoding_opnorm` for why its spectrum allows it),
-  so at most `1 + margin` times the norm. The `Lf` of FISTA and POGM asks it for
-  [`LF_REL_MARGIN`](@ref) instead;
-- otherwise — the regularization operators — the value is `sqrt(θₖ)` from the number of Lanczos
-  steps that makes it fall below the norm with probability 10⁻³, times `1 + margin`. A looser
-  margin means fewer steps and a larger `Lf`, which is a smaller step.
-
-Measured as the time to reach 1.05× the NRMSE of a long run, on every benchmark case for the
-FISTA, POGM, ADMM and Chambolle-Pock rows (8 threads, 2026-10-05, with the probabilistic bound on
-the non-Cartesian encoding operators too), against the per-algorithm
-margins this replaced (1% for FISTA, ADMM and the preconditioning, 0.1% for POGM, 10% for the
-Cartesian data block):
-
-| margin | effect |
-|---|---|
-| 0.03 | never slower beyond noise; radial POGM 1265 → 707 ms, multislice POGM 485 → 357 ms, radial FISTA −10-12%, radial cine PDHG −8% |
-| 0.1 | FISTA a few percent faster still; radial PDHG needs more iterations, radial POGM never reaches the target |
-| 0.3 | slower |
-
-POGM, which once diverged on an `Lf` 1.2% low, restarts adaptively, and both it and FISTA shorten
-their step whenever two successive gradients show `Lf` was too small (`lipschitz_safeguard`). The
-safeguard runs only where `‖𝒜‖` is the residual estimate: a closed-form bound or the exact norm
-cannot come out low, and the safeguard's per-iteration reduction is not free on a GPU.
+A larger margin takes fewer Lanczos steps but gives a larger `Lf`, so a shorter step; it must stay
+well below 0.1, where the radial POGM and PDHG solves stop reaching their target accuracy. Where
+`‖𝒜‖` is the residual estimate, FISTA and POGM shorten their step when two successive gradients
+show `Lf` was too small (`lipschitz_safeguard`).
 """
 const OPNORM_REL_MARGIN = 0.03
 
 """
-	LF_REL_MARGIN
+    LF_REL_MARGIN
 
 The residual-test margin of the non-Cartesian encoding operator's norm when it sets `Lf`
-(`_operator_norm_for_stepsize`), in place of [`OPNORM_REL_MARGIN`](@ref). It costs two or three
-more Lanczos steps and keeps the FISTA and POGM step within 0.2% of `1/‖𝒜‖²` instead of up to 6%
-short of it (the margin bounds `‖𝒜‖`, so `‖𝒜‖²` carries twice it). A Cartesian operator's
-closed-form bound is unaffected.
+(`_operator_norm_for_stepsize`), in place of [`OPNORM_REL_MARGIN`](@ref). The margin bounds
+`‖𝒜‖`, so `‖𝒜‖²` carries twice it: this keeps the FISTA and POGM step within 0.2% of `1/‖𝒜‖²`, at
+the cost of a few more Lanczos steps. A Cartesian operator's closed-form bound is unaffected.
 """
 const LF_REL_MARGIN = 1.0e-3
 
@@ -206,22 +193,12 @@ function build_model(
         threaded::Bool = true, x₀::Union{Nothing, AbstractArray} = nothing,
         fidelity::DataFidelity = L2Loss(),
     )
-    terms, _, _ = build_model_with_variables(𝒜, y, regs; threaded, x₀, fidelity)
-    return terms
+    return _build_model(𝒜, y, regs; threaded, x₀, fidelity)
 end
 
-"""
-	build_model_with_variables(𝒜, y, regs; threaded, x₀, fidelity)
-
-Same as [`build_model`](@ref), but also returns the variables the model was built from:
-`(terms, x, auxiliary_variables)`, where `x` is the image variable and `auxiliary_variables` is a tuple of
-the extra variables the regularizations introduced (see [`materialize_with_auxiliaries`](@ref)).
-
-Callers that need the solution must read it from `x` rather than from the solver's returned variable tuple:
-once a regularization contributes auxiliary variables, the position of the image variable in that tuple is
-an implementation detail of `extract_variables`, not something to rely on.
-"""
-function build_model_with_variables(
+# `build_model` plus the block-diagonal preconditioning a `ChambollePock` solve with default step
+# sizes writes its data term for (`_ChambollePockPreconditioner`).
+function _build_model(
         𝒜::AbstractOperator, y::AbstractArray, regs::Tuple;
         threaded::Bool = true, x₀::Union{Nothing, AbstractArray} = nothing,
         fidelity::DataFidelity = L2Loss(), preconditioner = nothing,
@@ -270,25 +247,19 @@ function build_model_with_variables(
 end
 
 """
-    build_model(𝒜::AbstractOperator, y::AbstractArray, components::Tuple{Vararg{Component}}; threaded, x₀s, fidelity)
+    build_model(𝒜::AbstractOperator, y::AbstractArray, components::Tuple{Vararg{Component}}; threaded = true, x₀s, fidelity = L2Loss())
 
-Builds a multi-variable StructuredOptimization.jl model for image decomposition: one
-`Variable` per component, with data fidelity term (default `‖𝒜*(x₁ + x₂ + …) - y‖²`).
+Build a multi-variable StructuredOptimization.jl model for an image decomposition: one `Variable`
+per [`Component`](@ref), initialized with a copy of the matching array of `x₀s`, the data term
+½‖𝒜(x₁ + x₂ + …) − y‖² (for `L2Loss`), and each component's regularization terms.
 
-The data term applies `𝒜` to the *sum* of the component variables
-(`𝒜 * (x₁ + x₂ + …)`, i.e. `Compose(𝒜, HCAT(Eye, …))`) rather than summing
-`𝒜*x₁ + 𝒜*x₂ + …`, so `𝒜` is applied once per iteration instead of once per
-component (requires `Compose`'s `getindex`/`permute` to distribute over a
-multi-domain inner factor, upstream AbstractOperators fix).
-
-The data term is the same plain least-squares term the single-variable path builds; whether its
-gradient goes through the fused normal operator is decided when the problem is parsed, against
-the joint domain of every component variable.
+Throws an `ArgumentError` for fewer than two components, repeated names, or `NoFidelity()` with no
+regularization.
 
 # Returns
-- `(terms, vars, auxiliaries)`: `terms::StructuredOptimization.TermSet`, `vars::NTuple{n,Variable}` in
-  component order, and the tuple of auxiliary variables the regularizations introduced (see
-  [`materialize_with_auxiliaries`](@ref)) — usually empty.
+`(terms, vars, auxiliaries)`: the terms, the component variables in component order, and the extra
+variables the regularizations introduced (see [`materialize_with_auxiliaries`](@ref)), usually
+empty.
 """
 function build_model(
         𝒜::AbstractOperator, y::AbstractArray, components::Tuple{Component, Vararg{Component}};

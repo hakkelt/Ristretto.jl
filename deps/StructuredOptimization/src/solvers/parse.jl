@@ -105,13 +105,13 @@ on the strength of a prox it does not have would fail at the first iteration.
 """
 keeps_exact_prox(op, f) = is_AAc_diagonal(op) || (f isa IndPoint && _matrix_of(op) !== nothing)
 
-# The cost of the `:normal_op` candidate in `best_formulation` below. `n / m` prices it as a
-# dense-matrix Gram construction, which is the honest estimate for everything except a
-# multi-variable `HCAT` whose blocks share one encoding operator: there the shared operator's
-# own fast normal operator is reused rather than reconstructed, so forming it is cheap
-# regardless of shape. See [`reuses_optimized_normalop`](@ref) for why the bypass is not taken
-# on the strength of `has_optimized_normalop` alone.
-normal_op_cost(op, n, m) = n / m
+# The cost of the `:normal_op` candidate in `best_formulation` below. An operator whose
+# optimized normal operator is reused (see [`reuses_optimized_normalop`](@ref)) costs one
+# fused pass, `1`, whatever its shape: a subsampled Fourier encoding, or a multi-variable
+# `HCAT` whose blocks share one, maps into a codomain smaller than its domain and its normal
+# operator is still the cheaper gradient. Everything else is priced as a dense Gram matrix,
+# `n / m`; an `HCAT` padded with `Zeros` blocks is priced by its one remaining block.
+normal_op_cost(op, n, m) = reuses_optimized_normalop(op) ? 1.0 : n / m
 function normal_op_cost(op::AbstractOperators.HCAT, n, m)
     reuses_optimized_normalop(op) && return 1.0
     inner = _drop_zero_blocks(op)
@@ -122,8 +122,15 @@ end
     best_formulation(op, f, disp, λ, needs = :any) -> (kind::Symbol, cost::Float64)
 
 Score every way this package can express `λ · f(op·x + disp)` as a single function and
-return the winner. `needs === :prox` restricts the search to formulations whose `prox!` is
-the exact proximal operator of the composition; `:any` accepts a gradient-only one as well.
+return the winner. `needs` states what the caller will ask of the result:
+
+- `:prox` restricts the search to formulations whose `prox!` is the exact proximal operator
+  of the composition;
+- `:gradient` accepts every formulation and ranks them by cost alone, since an exact prox the
+  caller never calls is worth nothing;
+- `:any`, for a caller that may ask for either, accepts every formulation but prefers one
+  that keeps an exact prox over a cheaper one that does not.
+
 `(:none, Inf)` means no formulation qualifies, which only happens under `needs === :prox`.
 
 # The cost model
@@ -139,16 +146,15 @@ method does for this term in one iteration — normalised so that the generic fo
 | `:diagonal` | `is_diagonal(op)` | yes | `1` | one elementwise pass, no adjoint |
 | `:aac_diagonal` | `is_AAc_diagonal(op)` | yes | `2` | the "prox trick": `op` and `opᴴ` once each |
 | `:ind_affine` | `f::IndPoint`, `op` a `MatrixOp` | yes | `2.5` | a QR factorisation amortised over a triangular solve per prox |
-| `:normal_op` | `f::SqrNormL2`, `opᴴop` fuses and is worthwhile | no | `n/m` (`1` for a shared-operator `HCAT`) | one fused `opᴴop` pass on the domain instead of two passes through `op` |
+| `:normal_op` | `f::SqrNormL2`, `opᴴop` fuses and is worthwhile | no | `1` for an operator with a reused optimized normal operator, `n/m` otherwise | one fused `opᴴop` pass on the domain instead of two passes through `op` |
 | `:precompose` | `is_linear(op)` | no | `2` | `op` then `opᴴ`, the generic linear case |
 | `:nonlinear` | always | no | `2` | `op` then its Jacobian adjoint |
 
-A formulation that keeps an exact prox is preferred over a cheaper one that does not, which
-is why the key is `(keeps_prox ? 0 : 1, cost)` rather than the cost alone. That is a real
-preference, not an artefact: the exact prox is what makes the term usable by the proximal
-algorithms at all, and the algorithm layer scores the two choices together (see
-[`match_assumption`](@ref)). Within each class the cost decides, and the table's order
-breaks exact ties — so the ranking reproduces the fixed `if`-chain this replaced.
+The key is `(class, cost)`, where the class is `1` for a formulation without an exact prox
+under `needs === :any` and `0` otherwise, and the table's order breaks exact ties. So a
+subsampled Fourier encoding, which is AAᴴ-diagonal, takes the prox trick under `:prox` and
+`:any` and its normal operator under `:gradient`. The algorithm layer asks each assumption
+which of the three it needs (see [`formulation_needs`](@ref) and [`match_assumption`](@ref)).
 
 # Cost of scoring
 
@@ -161,24 +167,25 @@ a `MatrixOp` that is the Gram matrix — `O(n²m)`, more than several solver ite
 called only for the candidate that actually wins.
 """
 function best_formulation(op, f, disp, λ, needs::Symbol = :any)
-    want_prox = needs === :prox
+    needs in (:any, :gradient, :prox) ||
+        throw(ArgumentError("needs must be :any, :gradient or :prox, got :$needs"))
     n = _total_length(size(op, 2))
     m = _total_length(size(op, 1))
     diagonal = is_diagonal(op)
     linear = is_linear(op)
 
     best = (:none, 2, Inf)
-    best = _consider(best, want_prox, :eye, is_eye(op), true, 0.0)
-    best = _consider(best, want_prox, :diagonal_weight, diagonal && f isa SqrNormL2 && iszero(disp), true, 0.0)
-    best = _consider(best, want_prox, :diagonal, diagonal, true, 1.0)
+    best = _consider(best, needs, :eye, is_eye(op), true, 0.0)
+    best = _consider(best, needs, :diagonal_weight, diagonal && f isa SqrNormL2 && iszero(disp), true, 0.0)
+    best = _consider(best, needs, :diagonal, diagonal, true, 1.0)
     # `is_AAc_diagonal` is the only predicate here that is not a type-level trait for every
     # operator, so it is asked last and only when its answer can still change the winner:
     # any prox-keeping candidate already found with cost ≤ 2 beats it outright.
-    best = _consider(best, want_prox, :aac_diagonal, (best[2], best[3]) > (0, 2.0) && is_AAc_diagonal(op), true, 2.0)
-    best = _consider(best, want_prox, :ind_affine, f isa IndPoint && _matrix_of(op) !== nothing, true, 2.5)
-    best = _consider(best, want_prox, :normal_op, linear && normal_op_applicable(f, op, disp, λ), false, normal_op_cost(op, n, m))
-    best = _consider(best, want_prox, :precompose, linear, false, 2.0)
-    best = _consider(best, want_prox, :nonlinear, !linear, false, 2.0)
+    best = _consider(best, needs, :aac_diagonal, (best[2], best[3]) > (0, 2.0) && is_AAc_diagonal(op), true, 2.0)
+    best = _consider(best, needs, :ind_affine, f isa IndPoint && _matrix_of(op) !== nothing, true, 2.5)
+    best = _consider(best, needs, :normal_op, linear && normal_op_applicable(f, op, disp, λ), false, normal_op_cost(op, n, m))
+    best = _consider(best, needs, :precompose, linear, false, 2.0)
+    best = _consider(best, needs, :nonlinear, !linear, false, 2.0)
 
     return best[1], best[3]
 end
@@ -187,11 +194,11 @@ end
 # variable is captured and mutated (a closure over a mutated binding would box it and
 # allocate, which is exactly what the scoring budget forbids).
 #
-# `best` is `(kind, prox class, cost)`; the comparison is strict, so a candidate that ties
+# `best` is `(kind, class, cost)`; the comparison is strict, so a candidate that ties
 # with the incumbent loses and the table order in `best_formulation` is the tiebreak.
-@inline function _consider(best, want_prox::Bool, kind::Symbol, applicable::Bool, keeps_prox::Bool, cost::Float64)
-    (applicable && (keeps_prox || !want_prox)) || return best
-    class = keeps_prox ? 0 : 1
+@inline function _consider(best, needs::Symbol, kind::Symbol, applicable::Bool, keeps_prox::Bool, cost::Float64)
+    (applicable && (keeps_prox || needs !== :prox)) || return best
+    class = (keeps_prox || needs === :gradient) ? 0 : 1
     return (class, cost) < (best[2], best[3]) ? (kind, class, cost) : best
 end
 
@@ -199,11 +206,11 @@ end
     merge_function_with_operator(op, f, disp, λ; needs = :any)
 
 Build the formulation of `λ · f(op·x + disp)` that [`best_formulation`](@ref) selects.
-`needs === :prox` demands one whose `prox!` is exact; passing it is how a caller states
-what the selected algorithm will ask of the term.
+`needs` (`:any`, `:gradient` or `:prox`, see [`best_formulation`](@ref)) is how a caller
+states what the selected algorithm will ask of the term.
 
 This is the one place in the package where a function and its operator are combined — the
-syntax layer builds `λ · f(A·x + d)` triples and nothing else (PLAN.md 2.6).
+syntax layer builds `λ · f(A·x + d)` triples and nothing else.
 """
 function merge_function_with_operator(op, f, disp, λ; needs::Symbol = :any)
     kind, _ = best_formulation(op, f, disp, λ, needs)
@@ -220,7 +227,8 @@ function merge_function_with_operator(op, f, disp, λ; needs::Symbol = :any)
         kind = :precompose
     end
     if kind === :eye
-        f = disp == 0 ? f : PrecomposeDiagonal(f, 1.0, disp)
+        # The unit scale takes the displacement's precision, so that a Float32 problem keeps Float32 values.
+        f = disp == 0 ? f : PrecomposeDiagonal(f, one(real(eltype(disp))), disp)
         if size(op, 1) != size(op, 2)
             f = ReshapeInput(f, size(op, 1))
         end
@@ -235,8 +243,7 @@ function merge_function_with_operator(op, f, disp, λ; needs::Symbol = :any)
         f = Precompose(f, op, diag_AAc(op), disp)
     elseif kind === :ind_affine
         # `IndPoint(p)(A·x + d)` is the indicator of `{x : A·x = p - d}`, which `IndAffine`
-        # solves exactly (it factorises `A` once and projects). This is the formulation
-        # `==(ex, b)` used to build in the syntax layer.
+        # solves exactly (it factorises `A` once and projects).
         f = IndAffine(_matrix_of(op), f.p .- disp)
     elseif kind === :precompose
         # Only the gradient is ever asked of this formulation; its `prox!` is not the prox
@@ -259,17 +266,29 @@ end
 unsatisfied_properties(term, assumptions::ProximalAlgorithms.AssumptionItem) = [property_func for property_func in assumptions.second if !property_func(term)]
 does_satisfy(term, assumptions::ProximalAlgorithms.AssumptionItem) = all(property_func(term) for property_func in assumptions.second)
 
-# Whether an assumption asks the term for a proximal operator. This is what decides the
-# `needs` a formulation has to satisfy (see `best_formulation`): it is the same question the
+# Whether an assumption asks the term for a proximal operator. It is the same question the
 # `keeps_exact_prox` gate asks, so the gate and the candidate filter cannot disagree.
 # Assumptions without a function side (`LeastSquaresTerm`, `SquaredL2Term`) and the
 # infimal-convolution ones (which recurse through `SimpleTerm`) answer `false`.
 needs_prox(assumption) = hasproperty(assumption, :func) && _item_needs_prox(assumption.func)
 _item_needs_prox(item::ProximalAlgorithms.AssumptionItem) = ProximalCore.is_proximable in item.second
 
+"""
+    formulation_needs(assumption) -> Symbol
+
+The `needs` of [`best_formulation`](@ref) for a term `assumption` consumes: `:prox` when it
+asks for a proximal operator, `:gradient` when it asks only for smoothness (the algorithm then
+takes the term's gradient and never its prox), `:any` otherwise.
+"""
+formulation_needs(assumption) =
+    needs_prox(assumption) ? :prox : _needs_gradient(assumption) ? :gradient : :any
+_needs_gradient(assumption) = hasproperty(assumption, :func) && _item_needs_gradient(assumption.func)
+_item_needs_gradient(item::ProximalAlgorithms.AssumptionItem) =
+    ProximalCore.is_smooth in item.second || ProximalCore.is_locally_smooth in item.second
+
 function prepare(term::Term, assumption::ProximalAlgorithms.SimpleTerm, variables::NTuple{N, Variable}) where {N}
-    needs = needs_prox(assumption) ? :prox : :any
-    if does_satisfy(term, assumption.func) && (needs === :any || keeps_exact_prox(affine(term), term.f))
+    needs = formulation_needs(assumption)
+    if does_satisfy(term, assumption.func) && (needs !== :prox || keeps_exact_prox(affine(term), term.f))
         op = extract_operators(variables, term)
         disp = displacement(term)
         return (assumption.func.first => merge_function_with_operator(op, term.f, disp, term.lambda; needs),)
@@ -408,8 +427,18 @@ function split_affine(variables, term::Term)
     return translated_function(term), extract_operators(variables, term)
 end
 function split_affine(variables, terms::TermSet)
-    return SeparableSum(translated_function.(terms)...), extract_operators(variables, terms)
+    return separable_sum(translated_function.(terms), operator.(terms)), extract_operators(variables, terms)
 end
+
+# The separable sum of `fs`, one function per term, over the stacked codomain of `ops`. Stacking
+# flattens a term whose operator has several codomain parts (a block per frame, say) into that
+# many parts, so its function is handed all of them, grouped.
+function separable_sum(fs, ops)
+    g = SeparableSum(fs...)
+    sizes = Tuple(map(_codomain_parts, ops))
+    return all(==(1), sizes) ? g : GroupedSeparableSum(g, sizes)
+end
+_codomain_parts(op) = (s = size(op, 1); s isa Tuple{Vararg{Tuple}} ? length(s) : 1)
 function translated_function(t::Term)
     d = displacement(t)
     f = weighted_function(t)
@@ -640,7 +669,7 @@ function prepare(term::Term, assumption::ProximalAlgorithms.LeastSquaresTerm, va
         # (`assumption.AHA`) gets this one instead of forming an identical second copy.
         aha = remove_displacement(f.AᴴA)
     elseif f isa ProximalOperators.SqrNormL2
-        # Fold the function's own weight f.lambda in as well (it was ignored before).
+        # Fold the function's own weight f.lambda in as well.
         lambda = term.lambda * f.lambda
         op = extract_operators(variables, term)
         b = -displacement(term)
@@ -649,6 +678,7 @@ function prepare(term::Term, assumption::ProximalAlgorithms.LeastSquaresTerm, va
         # that this path does not read; reject rather than silently mis-scale it.
         return nothing
     end
+    b = _least_squares_target(op, b)
     # Only scalar weights can be folded into the operator; array weights would need a
     # diagonal reweighting the CG-family objective does not model here.
     if lambda isa AbstractArray
@@ -688,6 +718,12 @@ function prepare(term::Term, assumption::ProximalAlgorithms.LeastSquaresTerm, va
         result
     end
 end
+
+# The least-squares target `b` as an array of the codomain of `A`: the algorithms form `Aᴴb` and
+# compare its size with `x`, so a scalar target (zero for a term without displacement) stands for
+# that value in every entry.
+_least_squares_target(A, b::Number) = fill!(AbstractOperators.allocate_in_codomain(A), b)
+_least_squares_target(A, b) = b
 
 function print_diagnostics(term::Term, assumption::ProximalAlgorithms.LeastSquaresTerm, variables::NTuple{N, Variable}) where {N}
     op = extract_operators(variables, term)
@@ -809,10 +845,11 @@ end
 function prepare_through_normal_op(term::Term, assumption, variables::NTuple{N, Variable}) where {N}
     needs_prox(assumption) && return nothing
     does_satisfy(term, assumption.func) || return nothing
-    kind, _ = best_formulation(operator(term), term.f, displacement(term), term.lambda, :any)
+    needs = formulation_needs(assumption)
+    kind, _ = best_formulation(operator(term), term.f, displacement(term), term.lambda, needs)
     kind === :normal_op || return nothing
     op = extract_operators(variables, term)
-    f = merge_function_with_operator(op, term.f, displacement(term), term.lambda)
+    f = merge_function_with_operator(op, term.f, displacement(term), term.lambda; needs)
     example_input = length(variables) > 1 ? ArrayPartition(Tuple(~var for var in variables)) : ~variables[1]
     return (
         assumption.func.first => f,
@@ -836,12 +873,21 @@ function prepare(terms::TermSet, assumption::ProximalAlgorithms.RepeatedOperator
             return nothing
         end
         function_results = (function_results..., result[1].second)
-        operator_results = (operator_results..., result[2].second)
+        operator_results = (operator_results..., _operator_or_eye(result, variables))
     end
     return (
         assumption.func.first => function_results,
         assumption.operator.first => operator_results,
     )
+end
+
+# The operator a term was prepared with. A term that fell back to a simple term over a single
+# variable comes without one (an algorithm's own operator slot defaults to the identity), but the
+# operators of repeated terms are collected one per term, so the identity is spelled out.
+function _operator_or_eye(result, variables::NTuple{N, Variable}) where {N}
+    length(result) > 1 && return result[2].second
+    example_input = N > 1 ? ArrayPartition(Tuple(~var for var in variables)) : ~variables[1]
+    return AbstractOperators.Eye(example_input)
 end
 
 function print_diagnostics(terms::TermSet, assumption::ProximalAlgorithms.RepeatedOperatorTerm, variables::NTuple{N, Variable}) where {N}

@@ -1,5 +1,28 @@
+"""
+    ReconstructionExecutor
+
+Supertype of the executors that run the tasks of a split reconstruction, `SequentialExecutor()`
+and `MultiThreadingExecutor()`. Pass one as `task_executor` to [`ReconstructionConfig`](@ref) or
+[`reconstruct`](@ref); with `task_executor = nothing` the executor is chosen per reconstruction
+(`suggest_executor`).
+"""
 abstract type ReconstructionExecutor end
+
+"""
+    SequentialExecutor()
+
+Run the tasks of a split reconstruction one after another. The work inside each task may use
+every thread when `threaded` is on.
+"""
 struct SequentialExecutor <: ReconstructionExecutor end
+
+"""
+    MultiThreadingExecutor()
+
+Run the tasks of a split reconstruction concurrently on Julia's threads; the work inside each task
+runs on one thread. Throws an `ArgumentError` for a reconstruction whose k-space is in device
+memory.
+"""
 struct MultiThreadingExecutor <: ReconstructionExecutor end
 
 function execute(f::Function, plan, acq_data, config)
@@ -49,12 +72,10 @@ end
 function execute_regularized(plan, acq_data, config, method::IterativeReconstruction, x₀)
     prepare = function (idx, local_acq, local_conf)
         local_x₀ = isnothing(x₀) ? nothing : get_x₀_slice(x₀, plan, idx)
-        # Planned for the iterative solve (`_fast_planning(method, …)`), not for the one adjoint
-        # here, because this same operator is reused in phase 2 below -- otherwise phase 2 would
-        # plan an equivalent operator again from scratch.
+        # Built for the iterative solve, not only for the one adjoint here: phase 2 below reuses
+        # this operator instead of building an equivalent one.
         𝒜 = build_encoding_operator(
             local_acq, method; threaded = local_conf.threaded,
-            fast_planning = _fast_planning(method, local_acq, local_conf),
         )
         warm_start, scale, prior = _direct_reconstruct(𝒜, local_acq, local_x₀, method, local_conf)
         return warm_start, scale, 𝒜, prior
@@ -82,7 +103,6 @@ function execute_regularized_components(plan, acq_data, config, method::Iterativ
         local_x₀ = isnothing(x₀) ? nothing : slice_x₀_components(x₀, plan, idx)
         𝒜 = build_encoding_operator(
             local_acq, method; threaded = local_conf.threaded,
-            fast_planning = _fast_planning(method, local_acq, local_conf),
         )
         x̂, scale, prior = _direct_reconstruct_components(𝒜, local_acq, method, local_conf)
         return get_component_x0s(method.regularization, x̂, local_x₀), scale, 𝒜, prior
@@ -182,16 +202,13 @@ end
 """
     map_items(f, items, ids, config, executor; threaded) -> Vector
 
-`f(item)` for every item, in a vector of the results' common concrete type; `ids` names each item
-for the error a result of another type raises (see [`store_item!`](@ref)).
+Return `f(item)` for every item, in a vector of the results' common concrete type; `ids` names each
+item for the error a result of another type raises (see [`store_item!`](@ref)).
 
-A slice's result type is not known until it runs (it depends on the acquisition and warm-start
-array types). Under a [`SequentialExecutor`](@ref) the first item runs ahead of the rest to size the
-vector, which costs nothing, since the slices run one at a time anyway. Under a
-[`MultiThreadingExecutor`](@ref) a slice run ahead would run alone, with its operator built
-unthreaded, while every other thread waited: with 8 slices on 2 threads that is 4.5 slice-times
-for 4 slices' work. There every item runs in the loop instead, into a `Vector{Any}` that is
-narrowed afterwards.
+A slice's result type is known only once it has run. Under a [`SequentialExecutor`](@ref) the first
+item runs ahead of the rest to size the vector, at no cost since the slices run one at a time.
+Under a [`MultiThreadingExecutor`](@ref) a slice run ahead would run alone while the other threads
+wait, so every item runs in the loop, into a `Vector{Any}` that is narrowed afterwards.
 """
 function map_items(f::F, items, ids, config, executor::SequentialExecutor; threaded = config.threaded) where {F}
     first = run_first_item(@view(items[2:end]), config, executor; threaded) do
@@ -219,7 +236,7 @@ end
 
 # The first item of a sequential `map_items` runs outside the loop, so it must see the same
 # restricted/full scope `for_each_item!` opens around the rest, or it runs unrestricted where the
-# loop restricts every pool (or without NFFT's guarded pool where the loop enables it).
+# loop restricts every pool.
 function run_first_item(f::Function, loop_items, config, ::SequentialExecutor; threaded = config.threaded)
     return @conditionally_enable_threading threaded f()
 end
@@ -227,10 +244,9 @@ end
 """
     store_item!(dest, idx, value, id)
 
-Write one item's result into the concretely-typed array [`map_items`](@ref) sized from its first
-item. The array's element type is `typeof(first_result)`, so a later item producing a different
-concrete type would otherwise surface as a bare `convert`/`MethodError`. Check it here so the error
-names the slice and both types instead.
+Write one item's result into the concretely typed array [`map_items`](@ref) sized from its first
+item, throwing an `ArgumentError` that names the slice and both types when the result has another
+type.
 """
 function store_item!(dest::AbstractArray{T}, idx, value, id) where {T}
     value isa T || throw(
@@ -262,19 +278,10 @@ end
 """
     slice_threading(config, executor) -> Bool
 
-Whether the work *inside* one slice of a task-split reconstruction may thread.
-
-There is one reason to say no, and it is about the threads, not about the size: a
-[`MultiThreadingExecutor`](@ref) already occupies every thread with whole slices, so the work
-inside a slice would be competing with its own siblings and must run sequentially.
-
-A [`SequentialExecutor`](@ref) runs slices one at a time, leaving the threads free, so it passes
-`config.threaded` through unchanged. It deliberately does **not** also apply a size gate: how
-small is too small to thread is a per-kernel question that the operator answers with its own
-input, through `AbstractOperators.threading_threshold` and `ProximalOperators.should_thread`. A
-blanket gate here would override all of them at once, which is what it used to do — and what
-kept the coil-fused encoding operator from ever being built on a 2-D slice. See `solve_core.jl`
-for the measurements.
+Return whether the work inside one slice of a split reconstruction may thread: `config.threaded`,
+except under a [`MultiThreadingExecutor`](@ref), whose slices already occupy every thread. No size
+gate applies here: whether a kernel is worth threading at its input size is decided by the operator
+(`AbstractOperators.threading_threshold`, `ProximalOperators.should_thread`).
 """
 slice_threading(config, executor::ReconstructionExecutor) =
     config.threaded && !(executor isa MultiThreadingExecutor)
@@ -298,39 +305,15 @@ end
 """
     suggest_executor(plan, acq_data, config) -> ReconstructionExecutor
 
-Pick the executor for a task-split reconstruction, unless `config.task_executor` names one.
+Return `config.task_executor` when it is set. Otherwise return `MultiThreadingExecutor()` when
+`config.threaded` is on, `plan` has more than one slice, and either a slice is too small to thread
+internally (below [`serial_blas_threshold_bytes`](@ref)) or there are at least as many slices as
+threads; else `SequentialExecutor()`.
 
-Slices are independent solves, so spreading them over threads is Ristretto's primary parallelism and
-the only one that pays on the problem sizes this package sees: a slice has to reach
-[`serial_blas_threshold_bytes`](@ref) before threading *inside* it returns anything, and a 2-D
-slice of a clinical volume is two orders of magnitude below that (320² `ComplexF32` = 800 KiB
-against a 16 MiB threshold). Two conditions, therefore:
-
-  - **more than one slice**, since a single slice has nothing to spread; and
-  - **slices too small to thread internally**, or at least as many slices as threads. Only a
-    large slice can use the threads by itself, and then it is not obvious that `length(plan)`-way
-    outer parallelism beats full inner parallelism, so the tie goes to the executor that keeps
-    every thread busy.
-
-Measured on the 3-D FSE knee (320×320 per slice, `ComplexF32`, 8 threads, exclusive test node),
-1 thread → 8 threads, with the condition below (`after`) and with the `length(plan) > nthreads()`
-it replaced (`before`):
-
-| slices | CG-SENSE before | CG-SENSE after   | TV (20 it) before | TV (20 it) after   |
-|--------|-----------------|------------------|-------------------|--------------------|
-|  1     | 77.9 → 75.2 ms  | 83.1 → 78.7 ms   |   584 →  590 ms   |   650 →  585 ms    |
-|  4     | 304 → 328 ms    | 331 → 231 ms     |  2535 → 2481 ms   |  2583 → 1627 ms    |
-|  8     | 770 → 727 ms    | 832 → 404 ms     |  4926 → 4955 ms   |  5074 → 3073 ms    |
-| 16     | 1564 → 682 ms   | 1338 → 752 ms    | 10128 → 4880 ms   |  9722 → 5666 ms    |
-| 24     | 2164 → 917 ms   | 2147 → 1089 ms   | 14392 → 7149 ms   | 14406 → 8287 ms    |
-
-The rows at 4 and 8 are the ones the old condition got wrong: 8 slices on 8 threads — a perfect
-one-slice-per-thread split — fell through to the sequential executor and scaled 1.06x, and
-everything at or below the thread count did the same. They now scale 2.06x and 1.65x. Rows 16 and
-24 already took the threaded path and are unchanged within run-to-run noise.
-
-The ceiling is ~2x rather than ~8x because a slice's solve is memory-bandwidth bound (the FFT and
-the `SignAlternation` passes around it), so eight cores do not buy eight times the throughput.
+Slices are independent solves, and a slice's solve is memory-bandwidth bound, so spreading slices
+over threads pays where threading inside one slice of typical size does not. With fewer slices
+than threads and slices large enough to thread internally, the sequential executor keeps every
+thread busy.
 """
 function suggest_executor(plan, acq_data, config)
     isnothing(config.task_executor) || return config.task_executor

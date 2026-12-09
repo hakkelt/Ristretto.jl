@@ -54,10 +54,11 @@ See also: [`ADMM`](@ref).
 - `P_is_inverse=false`: whether `P` is the inverse of the preconditioner
 - `eps_abs=0`: absolute tolerance for convergence
 - `eps_rel=1`: relative tolerance for convergence
-- `cg_tol=1e-6`: CG tolerance
+- `cg_tol=1e-6`: relative tolerance of the inner CG solve of the x-update: CG stops once the residual of the
+  linear system has fallen to `cg_tol` times its value at the warm start (the previous `x`)
 - `cg_maxit=100`: maximum CG iterations
 - `y0=nothing`: initial dual variables
-- `z0=nothing`: initial auxiliary variables
+- `z0=nothing`: initial auxiliary variables; by default `Bᵢ * x0`, so a warm start `x0` is kept
 - `penalty_sequence=nothing`: penalty sequence for adaptive rho updating. The following options are available:
   - `FixedPenalty(rho)`: fixed penalty sequence with specified rho values
   - `ResidualBalancingPenalty(rho; mu=10.0, tau=2.0)`: adaptive penalty sequence based on residual balancing [2]
@@ -69,7 +70,8 @@ See also: [`ADMM`](@ref).
   `‖A‖²` of the data term, and would otherwise have to rebuild the penalty sequence. The
   default sequence's starting `rho` of 1 is not scaled.
 - `threaded=true`: run the per-regularizer loops (the adjoint accumulation of the x-update and
-  the whole z/y-update) over `Threads.@threads`. Set it to `false` from a caller that is
+  the whole z/y-update) over Julia's threads, each block with its share of them
+  (`NestedThreading.@budgeted_threads`). Set it to `false` from a caller that is
   already threading at a coarser level — nested threading regions oversubscribe rather than
   speed anything up. With a single regularizer block there is nothing to spread and the loops
   stay serial either way.
@@ -211,9 +213,14 @@ function prepare_initial_duals(::Val{N}, B, x0, y0, z0) where {N}
 		throw(ArgumentError("z0 must have the same length as g"))
 	end
 	if isnothing(z0)
-		z0 = ntuple(i -> allocate_output(B[i], x0), N)
-		for z_ in z0
-			fill!(z_, 0)
+		# zᵢ = Bᵢ x0: the first x-update starts from a consistent split and keeps a warm start
+		# (zᵢ = 0 would make it solve (AᴴA + ∑ᵢ ρᵢ BᵢᴴBᵢ) x = Aᴴb and leave x0). For x0 = 0, z0 = 0.
+		# The buffer is kept rather than `mul!`'s return value, which an operator need not return,
+		# so z0 has the type of y0.
+		z0 = ntuple(N) do i
+			z = allocate_output(B[i], x0)
+			mul!(z, B[i], x0)
+			return z
 		end
 	end
 	return y0, z0
@@ -334,6 +341,52 @@ function ADMMState(iter::ADMMIteration{R,Tx}) where {R,Tx}
 	return ADMMState(x, u, z, z_old, rᵏ, sᵏ, tempˣ, Bx, Δx_norm, rᵏ_norm, sᵏ_norm, ϵᵖʳⁱ, ϵᵈᵘᵃ, cg_state, cg_operator, 0)
 end
 
+# Run `body(i)` for every regularizer block, threaded or not as `iter.threaded` says. Both
+# per-block loops of one ADMM iteration are independent across blocks, so either is safe to
+# thread; a caller that is already threading at a coarser level passes `threaded = false`,
+# since nested threading regions oversubscribe rather than speed anything up. The threaded loop
+# gives each block its share of the threads, so the threaded libraries a block's operator and
+# proximal mapping call run within it. A single block never gets a threading scope, because
+# there is nothing to spread; its libraries keep the caller's threads.
+function foreach_block(body, iter)
+	if length(iter.g) > 1 && iter.threaded
+		NestedThreading.@budgeted_threads for i in eachindex(iter.g)
+			body(i)
+		end
+	else
+		for i in eachindex(iter.g)
+			body(i)
+		end
+	end
+	return nothing
+end
+
+"""
+	RelativeResidualStop(tol, floor)
+
+Stopping rule of ADMM's inner CG solve: stop once the residual norm has fallen to `tol` times the
+residual norm at the starting point, or to `floor` (round-off level of the right-hand side).
+
+The x-update is warm-started at the previous `x`, whose residual shrinks as ADMM converges. A fixed
+absolute threshold would accept that starting point unchanged as soon as its residual is below the
+threshold, and `x` would stop moving before ADMM has converged. A threshold relative to the starting
+residual makes every x-update reduce the residual by the same factor instead.
+"""
+mutable struct RelativeResidualStop{R<:Real}
+	const tol::R
+	const floor::R
+	threshold::R # set from the starting residual on the first call; negative until then
+end
+RelativeResidualStop(tol::R, floor) where {R<:Real} = RelativeResidualStop{R}(tol, R(floor), -one(R))
+
+function (stop::RelativeResidualStop)(::AbstractCGIteration, state::AbstractCGState)
+	residual = sqrt(state.r²)
+	if stop.threshold < 0
+		stop.threshold = max(stop.tol * residual, stop.floor)
+	end
+	return residual <= stop.threshold
+end
+
 """
 	Base.iterate(iter::ADMMIteration, state::ADMMState=ADMMState(iter))
 
@@ -391,24 +444,6 @@ formulas.
 
 The function returns the updated state, allowing the ADMM algorithm to proceed iteratively until convergence.
 """
-# Run `body(i)` for every regularizer block, threaded or not as `iter.threaded` says. Both
-# per-block loops of one ADMM iteration are independent across blocks, so either is safe to
-# thread; a caller that is already threading at a coarser level passes `threaded = false`,
-# since nested threading regions oversubscribe rather than speed anything up. A single block
-# never gets a threading scope, because there is nothing to spread.
-function foreach_block(body, iter)
-	if length(iter.g) > 1 && iter.threaded
-		Threads.@threads for i in eachindex(iter.g)
-			body(i)
-		end
-	else
-		for i in eachindex(iter.g)
-			body(i)
-		end
-	end
-	return nothing
-end
-
 function Base.iterate(iter::ADMMIteration, state=ADMMState(iter))
 	# Get current rho values. `rho` aliases `iter.penalty_sequence.rho` and is mutated in place,
 	# so `state.cg_operator` (an `ADMMNormalOp` holding that same vector) always sees the current
@@ -444,7 +479,7 @@ function Base.iterate(iter::ADMMIteration, state=ADMMState(iter))
 		P=iter.P,
 		P_is_inverse=iter.P_is_inverse,
 		state=state.cg_state,
-		tol=iter.cg_tol,
+		stop=RelativeResidualStop(iter.cg_tol, eps(typeof(iter.cg_tol)) * norm(rhs)),
 		maxit=iter.cg_maxit,
 	)
 	x_old = state.tempˣ[1] # reusing the first element of tempˣ for the change in x
@@ -556,19 +591,19 @@ for their specific update rules and references.
 4. Mccann, M. T., & Wohlberg, B. (2024). Robust and Simple ADMM Penalty Parameter Selection. IEEE Open Journal of Signal Processing, 5, 402–420. https://doi.org/10.1109/OJSP.2023.3349115
 """
 function ADMM(;
-	maxit=10_000,
-	tol=1e-8,
-	stop=(iter, state) -> default_stopping_criterion(tol, iter, state),
+	maxit=nothing,
+	tol=nothing,
+	stop=nothing,
 	solution=default_solution,
 	verbose=false,
 	freq=100,
 	summary=default_iteration_summary,
 	display=default_display,
-	cg_tol=min(1e-2, tol*100),
+	cg_tol=min(1e-2, something(tol, 1e-8)*100),
 	kwargs...,
 )
 	IterativeAlgorithm(
-		ADMMIteration; maxit, stop, solution, verbose, freq, summary, display, cg_tol, kwargs...
+		ADMMIteration; termination_parameters(maxit, tol, stop; default_maxit = 10_000, default_tol = 1e-8)..., solution, verbose, freq, summary, display, cg_tol, kwargs...
 	)
 end
 

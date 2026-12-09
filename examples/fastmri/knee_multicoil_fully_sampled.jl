@@ -35,7 +35,7 @@ report("RSS reference", xrss)
 save_image("fastmri_knee_multicoil_train_rss", xrss)
 
 for ncoils in (15, 8)
-    a = ncoils == size(acq.kspace_data, :coil) ? acq : first(compress_coils(acq, ncoils; method = SVDCompression()))
+    a = ncoils == size(acq.kspace_data, :coil) ? acq : compress_coils(acq, ncoils; method = SVDCompression())
     xs = reconstruct(estimate_sensitivities(a))
     report("SENSE, $(ncoils) virtual coils", xs)
     save_image("fastmri_knee_multicoil_train_sense_$(ncoils)coils", xs)

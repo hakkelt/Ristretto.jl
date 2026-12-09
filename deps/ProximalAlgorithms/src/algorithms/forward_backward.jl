@@ -59,19 +59,23 @@ end
 function Base.iterate(iter::ForwardBackwardIteration)
     x = copy(iter.x0)
     f_x, grad_f_x = value_and_gradient(iter.f, x)
-    gamma =
+    # `f` and `g` may evaluate in a wider type than the iterate (a Float64 weight on Float32 data); the state holds
+    # their values, like the stepsize, in the iterate's real type.
+    R = real(eltype(x))
+    gamma = R(
         iter.gamma === nothing ?
         1 / lower_bound_smoothness_constant(iter.f, I, x, grad_f_x) : iter.gamma
+    )
     y = x - gamma .* grad_f_x
     z, g_z = prox(iter.g, y, gamma)
     state = ForwardBackwardState(
         x = x,
-        f_x = f_x,
+        f_x = R(f_x),
         grad_f_x = grad_f_x,
         gamma = gamma,
         y = y,
         z = z,
-        g_z = g_z,
+        g_z = R(g_z),
         res = x - z,
     )
     return state, state
@@ -154,9 +158,9 @@ See also: [`ForwardBackwardIteration`](@ref), [`IterativeAlgorithm`](@ref).
 2. De Marchi, Themelis, "An interior proximal gradient method for nonconvex optimization," arXiv:2208.00799v2 (2024).
 """
 ForwardBackward(;
-    maxit = 10_000,
-    tol = 1e-8,
-    stop = (iter, state) -> default_stopping_criterion(tol, iter, state),
+    maxit = nothing,
+    tol = nothing,
+    stop = nothing,
     solution = default_solution,
     verbose = false,
     freq = 100,
@@ -165,8 +169,7 @@ ForwardBackward(;
     kwargs...,
 ) = IterativeAlgorithm(
     ForwardBackwardIteration;
-    maxit,
-    stop,
+    termination_parameters(maxit, tol, stop; default_maxit = 10_000, default_tol = 1e-8)...,
     solution,
     verbose,
     freq,

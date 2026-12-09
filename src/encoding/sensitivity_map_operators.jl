@@ -1,51 +1,28 @@
 """
-Sensitivity map operators for parallel MRI reconstruction.
+    get_sensitivity_map_operator(sensitivity_maps::NamedDimsArray; batch_dims = nothing, threaded = true)
+    get_sensitivity_map_operator(sensitivity_maps::AbstractArray; is3D, batch_dims = nothing, threaded = true)
+    get_sensitivity_map_operator(info::AcquisitionInfo; threaded = true)
 
-This module provides functions for creating operators that model the sensitivity
-patterns of multiple receiver coils in parallel MRI. These operators transform
-single-coil images into multi-coil images and vice versa.
-"""
+Build the sensitivity map operator `𝒮`, which multiplies an image by each coil's map: `𝒮 * x` has a
+coil axis, and `𝒮' * y` is the coil combination `Σ_c conj(S_c) .* y_c`.
 
-"""
-	get_sensitivity_map_operator(sensitivity_maps, [is3D]; batch_dims=nothing, threaded=true)
+Map layouts are `(nx, ny, ncoils)` in 2D, `(nx, ny, nz, ncoils)` in 3D, and `(nx, ny, ncoils, nz)`
+for a 2D multislice stack (one 2D map per slice, `z` a batch axis of the map rather than a
+transformed one). A `NamedDimsArray` must use the names `(:x, :y, :coil)`, `(:x, :y, :z, :coil)` or
+`(:x, :y, :coil, :z)`, from which 2D versus 3D is inferred; a plain array needs `is3D`.
 
-Create a sensitivity map operator for parallel MRI reconstruction.
+`batch_dims` lists image axes that the maps do not cover and that share them (the frames of a cine,
+say), appended after the map axes: a `NamedTuple` of sizes keyed by name for named maps, a `Tuple`
+of sizes for plain ones.
 
-# Arguments
-- `sensitivity_maps`: Sensitivity maps for each coil (NamedDimsArray or AbstractArray)
-- `is3D::Bool`: Whether the sensitivity maps are 3D (required for AbstractArray; auto-detected for NamedDimsArray)
-- `batch_dims`: Batch dimensions specification (NamedTuple for NamedDimsArray, Tuple for AbstractArray, optional)
-- `threaded::Bool=true`: Whether to use multi-threading for operations
+The `AcquisitionInfo` method builds the operator [`get_encoding_operator`](@ref) uses: the
+acquisition's maps shared by every image axis they do not cover, so its domain is the acquisition's
+image size. With named k-space, plain maps take the standard names above; with unnamed k-space the
+operator is unnamed even when the maps are named. It throws an `ArgumentError` when the acquisition
+has no maps.
 
-# Returns
-- Sensitivity map operator (NamedDimsOp for NamedDimsArray inputs, Compose for AbstractArray inputs)
-
-# Method Variants
-- **NamedDimsArray**: Automatically detects 2D vs 3D from dimension names, uses NamedTuple for batch_dims
-- **AbstractArray**: Requires explicit `is3D` parameter, uses Tuple for batch_dims
-
-# Required dimension names (NamedDimsArray method)
-- `:x`: First spatial dimension (required, must be first dimension)
-- `:y`: Second spatial dimension (required, must be second dimension)
-- `:z`: Third spatial dimension (optional, must be third dimension if present)
-- `:coil`: Coil dimension (required, must be last dimension)
-
-# Array shapes (AbstractArray method)
-- **2D**: `(nx, ny, ncoils)` or `(nx, ny, ncoils, batch_dims...)`
-- **3D**: `(nx, ny, nz, ncoils)` or `(nx, ny, nz, ncoils, batch_dims...)`
-
-# Details
-The operator multiplies single-coil images by the sensitivity maps to produce
-multi-coil images. The adjoint operation combines multi-coil images using the
-conjugate of the sensitivity maps.
-
-Forward operation: `multi_coil_images = S * single_coil_image`
-Adjoint operation: `combined_image = S' * multi_coil_images`
-
-The operator is constructed as:
-1. `DiagOp(sensitivity_maps)`: Element-wise multiplication with sensitivity maps
-2. `BroadCast(Eye(dummy_img), size(sensitivity_maps))`: Broadcasting identity for image dimensions
-3. `BatchOp(...)`: If batch dimensions are present, wrap in batch operator
+Returns a `NamedDimsOp` for named maps (or named k-space in the `AcquisitionInfo` method), an
+unnamed operator otherwise.
 """
 function get_sensitivity_map_operator(
         sensitivity_maps::NamedDimsArray;
@@ -74,7 +51,7 @@ function get_sensitivity_map_operator(
     end
     tuple_batch_dims = isnothing(batch_dims) ? nothing : Tuple(batch_dims)
     𝒮 = get_sensitivity_map_operator(
-        parent(sensitivity_maps), is3D; batch_dims = tuple_batch_dims, threaded
+        parent(sensitivity_maps); is3D, batch_dims = tuple_batch_dims, threaded
     )
     if isnothing(batch_dims) || isempty(batch_dims)
         domain_dims = filter(!=(:coil), dn)
@@ -86,20 +63,14 @@ function get_sensitivity_map_operator(
     end
 end
 
-function get_sensitivity_map_operator(info::CartesianAcquisitionInfo; threaded::Bool = true)
-    smaps = info.sensitivity_maps
-    @argcheck !isnothing(smaps) "sensitivity_maps must be provided in AcquisitionInfo"
-    if smaps isa NamedDimsArray
-        # Derive batch dims from k-space/fourier layout if possible
-        return get_sensitivity_map_operator(smaps; threaded)
-    else
-        return get_sensitivity_map_operator(smaps, info.is3D; threaded)
-    end
+function get_sensitivity_map_operator(info::AcquisitionInfo; threaded::Bool = true)
+    @argcheck !isnothing(info.sensitivity_maps) "sensitivity_maps must be provided in AcquisitionInfo"
+    return _sensitivity_map_operator(info; threaded)
 end
 
 function get_sensitivity_map_operator(
-        sensitivity_maps::AbstractArray,
-        is3D::Bool;
+        sensitivity_maps::AbstractArray;
+        is3D::Bool,
         batch_dims::Union{Tuple, Nothing} = nothing,
         threaded::Bool = true,
     )
@@ -131,16 +102,13 @@ function get_sensitivity_map_operator(
 end
 
 """
-	_device_batched_sensitivity_operator(sensitivity_maps, is3D, batch_dims)
+    _device_batched_sensitivity_operator(sensitivity_maps, is3D, batch_dims)
 
 The sensitivity operator of device maps shared by every element of `batch_dims` (the frames of a
 cine, say), as one `DiagOp ∘ BroadCast` over the whole batch instead of a `BatchOp` of one per
-element. The maps are repeated along the batch axes, so the operator holds one more array of its
-codomain's size; in exchange an apply is one kernel per stage rather than one per batch element.
-On a device the batch runs its elements one after another, and its coil sum is a reduction
-kernel per element that is little faster on one frame than on all of them. With this and
-[`_device_spreading_getindex`](@ref), `𝒜ᴴ𝒜` of a 128×128 cine with 8 coils and 30 frames went
-from 251 kernel launches and 5.0 ms to 19 launches and 2.5 ms (Quadro RTX 6000).
+element. The maps are repeated along the batch axes, so the operator holds an array of its
+codomain's size; in exchange an apply is one kernel per stage rather than one per batch element,
+which a device would run one after another.
 """
 function _device_batched_sensitivity_operator(sensitivity_maps, is3D::Bool, batch_dims::Tuple)
     nmap = ndims(sensitivity_maps)
@@ -154,29 +122,4 @@ function _device_batched_sensitivity_operator(sensitivity_maps, is3D::Bool, batc
     one_coil = (codomain[1:(coil_axis - 1)]..., 1, codomain[(coil_axis + 1):end]...)
     I = reshape(Eye(similar(sensitivity_maps, image)), one_coil...)
     return DiagOp(maps; threaded = false) * BroadCast(I, codomain; threaded = false)
-end
-
-"""
-	_check_smaps(ksp, smaps)
-
-Internal function to validate compatibility between k-space data and sensitivity maps.
-
-# Arguments
-- `ksp`: K-space data array
-- `smaps`: Sensitivity maps array
-
-# Validation checks
-1. Element types must match between ksp and smaps
-2. Sensitivity maps must be 3D or 4D array
-3. If ksp has named dimensions, it must include a `:coil` dimension when smaps are provided
-
-# Throws
-- `ArgumentError`: If any validation check fails
-"""
-function _check_smaps(ksp, smaps)
-    @argcheck eltype(ksp) == eltype(smaps) "k-space array and sensitivity maps array must have the same element type"
-    @argcheck 3 ≤ ndims(smaps) ≤ 4 "sensitivity maps array must be a 3D or 4D array"
-    return if _has_dimnames(ksp) && :coil ∉ dimnames(ksp)
-        @argcheck false "k-space array must have a dimension named :coil when sensitivity maps are provided"
-    end
 end

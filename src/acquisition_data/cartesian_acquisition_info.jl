@@ -1,67 +1,77 @@
 """
     CartesianAcquisitionInfo(
-            kspace_data;
-            is3D::Union{Bool,Nothing}=nothing,
-            sensitivity_maps=nothing,
-            image_size=nothing,
-            subsampling=nothing,
-            shifted_kspace_dims::Tuple=(),
-            shifted_image_dims::Tuple=(),
-            header=nothing,
+        kspace_data;
+        is3D::Union{Bool, Nothing} = nothing,
+        image_size = nothing,
+        sensitivity_maps = nothing,
+        subsampling = nothing,
+        header = nothing,
+        extra_profiles = nothing,
     )
+    CartesianAcquisitionInfo(; kspace_data = nothing, kwargs...)
+    CartesianAcquisitionInfo(acq::CartesianAcquisitionInfo; kwargs...)
 
-Configuration container for Cartesian MRI acquisition and encoding settings.
+A Cartesian acquisition: k-space samples on the grid of an image of size `image_size`, the
+acquired ones selected by `subsampling`. Usually built through [`AcquisitionInfo`](@ref), which
+also describes `header`, `extra_profiles` and the centering convention.
 
-`header` is the metadata: a [`Header`](@ref), stored as given, or keywords for one as a
-`NamedTuple` or another dictionary. An empty header is created when none is given.
+`kspace_data` holds the sample axes first, then the coil axis (when there are sensitivity maps),
+then any batch axes (slices, frames, ...). `image_size` is `(nx, ny)` or `(nx, ny, nz)`; when
+not given it is read from `subsampling`, the k-space or the sensitivity maps. `is3D` is read
+from `image_size` or from a `:kz` axis of named k-space; give it when neither is available.
+Inconsistent sizes or names throw an `ArgumentError`.
 
-`subsampling` may be a single pattern shared by the whole acquisition, or an *array of patterns*,
-one per batch element (a different ky mask per frame). In the latter case `kspace_data` is a dense
-array as long as every frame selects the same number of samples; when the counts differ it is a
-[`PartitionedKSpace`](@ref) instead, holding one array per frame.
+# Subsampling
+
+`nothing` means fully sampled. Otherwise `subsampling` selects samples of the full k-space, and
+`kspace_data` holds only those. The accepted forms, with the leading dimension names named
+k-space must have for each:
+
+| form | sample axes of named k-space |
+|---|---|
+| `nothing` | `(:kx, :ky)` / `(:kx, :ky, :kz)` |
+| 2D: a `Bool` matrix, a vector of `CartesianIndex{2}`, or a vector of linear indices | `(:kxy,)` |
+| 2D: `(sx, sy)`, each `:`, a `Bool` vector, an index vector or a range | `(:kx, :ky)` |
+| 3D: a `Bool` 3-array, a vector of `CartesianIndex{3}`, or a vector of linear indices | `(:kxyz,)` |
+| 3D: `(sx, s_yz)`, `s_yz` a `Bool` matrix, an index vector or a vector of `CartesianIndex{2}` | `(:kx, :kyz)` |
+| 3D: `(s_xy, sz)`, `s_xy` a `Bool` matrix | `(:kxy, :kz)` |
+| 3D: `(sx, sy, sz)` | `(:kx, :ky, :kz)` |
+
+[`create_sampling_pattern`](@ref) returns the `(:, mask)` form by default. `subsampling` may
+also be an array of such patterns, one per batch element (a different ky mask per frame). The
+k-space is then a dense array when every pattern selects the same number of samples, and a
+[`PartitionedArray`](@ref), one array per frame, when the counts differ.
+
+# Dimension names
+
+With named k-space, the sample axes above are followed by `:coil` (required when there are
+sensitivity maps), then `:z` for a 2D multislice acquisition, then any other batch axes. 2D
+k-space has no `:kz` axis and 3D k-space no `:z` axis. Named k-space needs named sensitivity
+maps: `(:x, :y, :coil)` in 2D, `(:x, :y, :coil, :z)` for 2D multislice (one map per slice), and
+`(:x, :y, :z, :coil)` in 3D. The maps' element type must equal the k-space's.
 """
-struct CartesianAcquisitionInfo{K, I, S, Sub, SD, ID} <: AcquisitionInfo
+struct CartesianAcquisitionInfo{K, I, S, Sub} <: AcquisitionInfo
     kspace_data::K
     is3D::Bool
     image_size::I
     sensitivity_maps::S
     subsampling::Sub
-    shifted_kspace_dims::SD
-    shifted_image_dims::ID
     header::Header
+    extra_profiles::Vector{ProfileGroup}
 
-    function CartesianAcquisitionInfo(ksp, is3D, img_size, smaps, subs, sK, sI, hdr = nothing)
+    function CartesianAcquisitionInfo(ksp, is3D, img_size, smaps, subs, hdr = nothing, extra = nothing)
+        _check_one_based("kspace_data", ksp)
+        _check_one_based("sensitivity_maps", smaps)
+        _check_one_based("subsampling", subs)
+        # `:` selects every sample, which is what no subsampling means.
+        subs isa Colon && (subs = nothing)
+        img_size = _to_image_size(img_size)
         if !isnothing(subs)
-            if !isnothing(ksp)
-                guessed = Ristretto._get_img_size_from_subsampling(subs, ksp)
-                if isnothing(img_size)
-                    @argcheck !isnothing(guessed) "image_size must be provided or be inferable from subsampling"
-                    img_size = guessed
-                elseif !isnothing(guessed)
-                    @argcheck img_size == guessed "image_size must match subsampling implied size"
-                end
-            end
+            img_size = _image_size_from_subsampling(img_size, subs, ksp)
             subs = _normalize_subsampling(subs)
         end
-
-        if isnothing(is3D)
-            if !isnothing(img_size)
-                @argcheck length(img_size) == 2 || length(img_size) == 3 "image_size must be length 2 or 3"
-                is3D = length(img_size) == 3
-            else
-                is3D = _infer_is3D_from_ksp(ksp)
-                @argcheck !isnothing(is3D) "is3D must be provided when non-NamedDimsArray k-space is used and image_size is not given"
-            end
-        end
-
-        if isnothing(img_size)
-            if !isnothing(ksp)
-                img_size = size(ksp)[1:(is3D ? 3 : 2)]
-            elseif !isnothing(smaps)
-                img_size = size(smaps)[1:(is3D ? 3 : 2)]
-            end
-        end
-        @argcheck !isnothing(img_size) "image_size must be provided or inferable from subsampling or sensitivity maps"
+        is3D = _resolve_is3D(is3D, img_size, ksp)
+        img_size = _check_cartesian_image_size(img_size, ksp, smaps, subs, is3D)
 
         if _has_dimnames(ksp)
             _check_ksp_dimnames(dimnames(ksp), subs, is3D, img_size)
@@ -72,49 +82,81 @@ struct CartesianAcquisitionInfo{K, I, S, Sub, SD, ID} <: AcquisitionInfo
             _check_same_storage(ksp, smaps, "sensitivity maps")
         end
 
-        if sK != ()
-            if sK isa Integer || sK isa Symbol
-                sK = (sK,)
-            end
-            for d in sK
-                @argcheck d isa Integer || d isa Symbol "shifted_kspace_dims must be Integer, Symbol, or Tuple of those"
-                if d isa Integer
-                    @argcheck d ∈ 1:(isnothing(ksp) ? length(img_size) : ndims(ksp)) "shifted_kspace_dims out of range"
-                else
-                    @argcheck _has_dimnames(ksp) "shifted_kspace_dims as Symbol requires NamedDimsArray k-space"
-                    @argcheck d ∈ dimnames(ksp) "shifted_kspace_dims Symbol not found in k-space dimnames"
-                end
-            end
-        end
-        if sI != ()
-            if sI isa Integer || sI isa Symbol
-                sI = (sI,)
-            end
-            for d in sI
-                @argcheck d isa Integer || d isa Symbol "shifted_image_dims must be Integer, Symbol, or Tuple of those"
-                if d isa Integer
-                    @argcheck d ∈ 1:length(img_size) "shifted_image_dims out of range"
-                else
-                    @argcheck _has_dimnames(ksp) "shifted_image_dims as Symbol requires NamedDimsArray k-space"
-                    img_dimnames = (:x, :y, (is3D ? :z : ()), dimnames(ksp)[(is3D ? 4 : 3):end]...) |> filter(!=(()))
-                    @argcheck d ∈ img_dimnames "shifted_image_dims Symbol not found in image dimnames"
-                end
-            end
+        extra = _to_extra_profiles(extra)
+        if !isempty(extra)
+            position = (isnothing(subs) ? length(img_size) : _get_subsampled_dims_count(subs)) + 1
+            # Behind a dynamic call: the groups' array types are not known to inference, and the
+            # constructor itself stays statically dispatched.
+            Base.invokelatest(_check_extra_profiles, extra, ksp, _kspace_coil_count(ksp, position, !isnothing(ksp) && ndims(ksp) >= position))
         end
 
         hdr = _to_header(hdr)
         _complete_geometry!(hdr, img_size)
-        return new{typeof(ksp), typeof(img_size), typeof(smaps), typeof(subs), typeof(sK), typeof(sI)}(
-            ksp, is3D, img_size, smaps, subs, sK, sI, hdr
+        return new{typeof(ksp), typeof(img_size), typeof(smaps), typeof(subs)}(
+            ksp, is3D, img_size, smaps, subs, hdr, extra
         )
     end
 end
 
+# The image size given, or the one the subsampling implies for `ksp`, checked against each other.
+function _image_size_from_subsampling(img_size, subs, ksp)
+    isnothing(ksp) && return img_size
+    guessed = _get_img_size_from_subsampling(subs, ksp)
+    if isnothing(img_size)
+        @argcheck !isnothing(guessed) "image_size must be provided or be inferable from subsampling"
+        return guessed
+    elseif !isnothing(guessed)
+        @argcheck img_size == guessed "image_size must match subsampling implied size"
+    end
+    return img_size
+end
+
+# `is3D` as given, or read from the image size or the k-space dimension names.
+function _resolve_is3D(is3D, img_size, ksp)
+    isnothing(is3D) || return is3D
+    if !isnothing(img_size)
+        @argcheck length(img_size) == 2 || length(img_size) == 3 "image_size must be length 2 or 3"
+        return length(img_size) == 3
+    end
+    is3D = _infer_is3D_from_ksp(ksp)
+    @argcheck !isnothing(is3D) "is3D must be provided when non-NamedDimsArray k-space is used and image_size is not given"
+    return is3D
+end
+
+# The image size, taken from the k-space or sensitivity maps when not known yet, checked against
+# `is3D` and, without subsampling, against the k-space size.
+function _check_cartesian_image_size(img_size, ksp, smaps, subs, is3D)
+    if isnothing(img_size)
+        if !isnothing(ksp)
+            img_size = size(ksp)[1:(is3D ? 3 : 2)]
+        elseif !isnothing(smaps)
+            img_size = size(smaps)[1:(is3D ? 3 : 2)]
+        end
+    end
+    @argcheck !isnothing(img_size) "image_size must be provided or inferable from subsampling or sensitivity maps"
+    @argcheck length(img_size) == (is3D ? 3 : 2) "image_size $img_size has $(length(img_size)) entries but is3D = $is3D needs $(is3D ? 3 : 2)"
+    if !isnothing(ksp) && isnothing(subs)
+        nd = length(img_size)
+        @argcheck ndims(ksp) >= nd && size(ksp)[1:nd] == img_size "image_size $img_size does not match the k-space size $(size(ksp)); k-space holding only some of the samples needs `subsampling`"
+    end
+    return img_size
+end
+
+# `image_size` as given to a constructor, as an `NTuple` of `Int`.
+_to_image_size(::Nothing) = nothing
+_to_image_size(s::Tuple{Vararg{Integer}}) = map(Int, s)
+_to_image_size(s::AbstractVector{<:Integer}) = Tuple(map(Int, s))
+_to_image_size(s) = throw(ArgumentError("image_size must be a tuple of integers, got $(repr(s))"))
+
+# Integer types an index vector or range of a subsampling spec may hold. `Bool` is excluded: a
+# `Bool` vector is a mask, not a list of indices.
+const _SpecIndex = Union{Signed, Unsigned}
+
 _normalize_subsampling(subs::Tuple) = subs
 _normalize_subsampling(subs::Colon) = (subs,)
-_normalize_subsampling(subs::OrdinalRange{Int}) = (subs,)
+_normalize_subsampling(subs::OrdinalRange{<:_SpecIndex}) = (subs,)
 _normalize_subsampling(subs::AbstractArray{Bool}) = (subs,)
-_normalize_subsampling(subs::AbstractVector{<:Integer}) = (subs,)
+_normalize_subsampling(subs::AbstractVector{<:_SpecIndex}) = (subs,)
 _normalize_subsampling(subs::AbstractVector{<:CartesianIndex}) = (subs,)
 _normalize_subsampling(subs) = subs
 
@@ -124,10 +166,9 @@ CartesianAcquisitionInfo(
     image_size = nothing,
     sensitivity_maps = nothing,
     subsampling = nothing,
-    shifted_kspace_dims::Union{Tuple, Integer, Symbol} = (),
-    shifted_image_dims::Union{Tuple, Integer, Symbol} = (),
     header = nothing,
-) = CartesianAcquisitionInfo(kspace_data, is3D, image_size, sensitivity_maps, subsampling, shifted_kspace_dims, shifted_image_dims, header)
+    extra_profiles = nothing,
+) = CartesianAcquisitionInfo(kspace_data, is3D, image_size, sensitivity_maps, subsampling, header, extra_profiles)
 
 CartesianAcquisitionInfo(;
     kspace_data = nothing,
@@ -135,10 +176,9 @@ CartesianAcquisitionInfo(;
     image_size = nothing,
     sensitivity_maps = nothing,
     subsampling = nothing,
-    shifted_kspace_dims::Union{Tuple, Integer, Symbol} = (),
-    shifted_image_dims::Union{Tuple, Integer, Symbol} = (),
     header = nothing,
-) = CartesianAcquisitionInfo(kspace_data, is3D, image_size, sensitivity_maps, subsampling, shifted_kspace_dims, shifted_image_dims, header)
+    extra_profiles = nothing,
+) = CartesianAcquisitionInfo(kspace_data, is3D, image_size, sensitivity_maps, subsampling, header, extra_profiles)
 
 
 function _check_smaps(smaps, ksp, subs, is3D, img_size)
@@ -214,7 +254,7 @@ _subsampling_to_str(subs::AbstractArray) =
 
 function _get_acq_info_meta(info::CartesianAcquisitionInfo)
     meta = String[]
-    if info.kspace_data isa PartitionedKSpace
+    if info.kspace_data isa PartitionedArray
         # Its own `show` is the honest summary: the ragged axis printed as its per-frame counts
         # rather than as a single number it does not have.
         push!(meta, "kspace_data=$(info.kspace_data)")
@@ -235,22 +275,7 @@ function _get_acq_info_meta(info::CartesianAcquisitionInfo)
     if !isnothing(info.subsampling)
         push!(meta, "subsampling=$(_subsampling_to_str(info.subsampling))")
     end
-    if !isempty(info.shifted_kspace_dims)
-        if length(info.shifted_kspace_dims) == 1
-            shifted_kspace_dims = string(info.shifted_kspace_dims[1])
-        else
-            shifted_kspace_dims = "($(join(info.shifted_kspace_dims, ",")))"
-        end
-        push!(meta, "shifted_kspace_dims=$shifted_kspace_dims")
-    end
-    if !isempty(info.shifted_image_dims)
-        if length(info.shifted_image_dims) == 1
-            shifted_image_dims = string(info.shifted_image_dims[1])
-        else
-            shifted_image_dims = "($(join(info.shifted_image_dims, ",")))"
-        end
-        push!(meta, "shifted_image_dims=$shifted_image_dims")
-    end
+    append!(meta, _extra_profiles_meta(info.extra_profiles))
     return meta
 end
 

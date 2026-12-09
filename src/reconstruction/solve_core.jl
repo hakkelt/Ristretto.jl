@@ -1,20 +1,14 @@
 """
-	_iterative_reconstruct_core(𝒜, acq_data, x₀_or_x₀s, scale, method, config; build)
+    _iterative_reconstruct_core(𝒜, acq_data, x₀_or_x₀s, scale, method, config; build, present = identity, prior = _NO_PRIOR, preconditioner = nothing)
 
-Shared driver behind the single-variable and `Component` iterative reconstructions: k-space/warm-start
-scaling, the operator-norm step-size estimate, model building (via `build`), solver setup and
-solve, solution extraction, and inverse scaling. `build(𝒜, y; x₀)` must return `(model, vars,
-auxiliaries)` as `build_model_with_variables`/`build_model` do; `vars` is either a single `Variable`
-(single-variable path) or a `Tuple` of them (component path), and every step below that differs by
-shape dispatches on that (`_scale_x0`, `_inv_scale`, `_max_abs`, `_n_vars`, `_extract_solution`).
+Shared driver of the single-variable and `Component` iterative reconstructions: scale the k-space
+and warm start, estimate the step constant, build the model with `build(𝒜, y; x₀)` (which returns
+`(model, vars, auxiliaries)` as `build_model` does, `vars` a `Variable` or a tuple of them),
+solve, and return the inverse-scaled solution.
 
-`present(x)` turns a raw solver iterate — already inverse-scaled here — into the value the caller
-would have got back from `reconstruct`: it applies the signal model and the `NamedDimsArray` /
-`ReconImage` wrapping that the two paths do differently. It is used only to build the
-`on_iteration` callback's `x`, so it is never called at all when no callback was supplied.
-
-`prior` is what forming the default warm start computed ([`_warm_start_prior`](@ref)), reused
-here instead of being computed again.
+`present(x)` turns an inverse-scaled iterate into the value `reconstruct` would return; it is
+called only to build the `on_iteration` callback's `x`. `prior` is what forming the default warm
+start computed ([`_warm_start_prior`](@ref)), reused instead of recomputed.
 """
 function _iterative_reconstruct_core(
         𝒜, acq_data, x₀_or_x₀s, scale, method::IterativeReconstruction, config;
@@ -44,45 +38,14 @@ function _iterative_reconstruct_core(
     # `prior.L` lets a caller that already estimated `‖𝒜‖` for the warm start
     # (`_direct_reconstruct`/`_direct_reconstruct_components`) hand it in instead of paying for
     # `estimate_opnorm` a second time here.
-    L = should_estimate_L ?
-        (isnothing(prior.L) ? _operator_norm_for_stepsize(𝒜, method, config) : prior.L) :
-        nothing
+    L = should_estimate_L ? _stepsize_opnorm(𝒜, method, config, prior) : nothing
     @printing_step "Reconstructing image" config begin
-        verbose, freq, display = solver_output(config.verbosity, something(method.maxit, 100))
-        # `method.maxit` / `method.reltol` are `nothing` when the caller wants the algorithm's own
-        # values: the corresponding keyword is then left out of the `solve` call entirely, because
-        # `ProximalAlgorithms.override_parameters` merges what is passed here *last* and would
-        # otherwise silently overwrite e.g. `algorithm = FISTA(maxit = 500)`.
-        ϵ = eps(real(eltype(_first_x0(x₀_or_x₀s))))
-        solver_kwargs = (; freq, verbose, display)
-        if !isnothing(method.maxit)
-            solver_kwargs = (; solver_kwargs..., maxit = method.maxit)
-        end
-        if !isnothing(method.reltol)
-            # Ristretto's `reltol` is relative to the initial estimate; ProximalAlgorithms' `tol` is
-            # absolute, and this is where the one is turned into the other.
-            tol = method.reltol == 0 ? 0 : max(ϵ * 10, method.reltol * _max_abs(x₀_or_x₀s))
-            stop =
-                (iter, state) -> ProximalAlgorithms.default_stopping_criterion(tol, iter, state)
-            solver_kwargs = (; solver_kwargs..., stop)
-        end
-        # For n variables sharing the same operator 𝒜, the data term is ‖𝒜*(x₁+…+xₙ) - y‖², whose
-        # gradient has Lipschitz constant ‖[𝒜 … 𝒜]‖² = n‖𝒜‖², since ‖[𝒜 … 𝒜]‖ = √n‖𝒜‖. A smooth
-        # regularization term lands in the same smooth part, so its own constant is added on top.
-        # When the norm was not estimated (`disable_operator_normalization`), let the algorithm
-        # derive its own step size instead of overriding it.
+        verbose, freq, display = solver_output(config.verbosity, _iteration_limit(method, selected_algorithm))
         R_type = real(eltype(_first_x0(x₀_or_x₀s)))
-        Lf = should_estimate_L ?
-            R_type(_n_vars(vars) * L^2 + _smooth_regularization_lipschitz(model, method.fidelity)) :
-            nothing
-        algorithm = patch_algorithm_with_default_values(selected_algorithm, Lf; eltype_real = R_type)
-        if should_estimate_L && _certified_opnorm(𝒜, method)
-            algorithm = _without_lipschitz_safeguard(algorithm)
-        end
-        # The step sizes that go with a preconditioned data term (`_ChambollePockPreconditioner`).
-        if !isnothing(preconditioner) && !isnothing(preconditioner.steps)
-            algorithm = ProximalAlgorithms.override_parameters(algorithm; preconditioner.steps...)
-        end
+        solver_kwargs = _solver_kwargs(method, selected_algorithm, x₀_or_x₀s, (; freq, verbose, display))
+        algorithm = _algorithm_with_step_size(
+            selected_algorithm, 𝒜, method, model, vars, L, preconditioner; eltype_real = R_type,
+        )
         algorithm = _scale_admm_penalty(
             algorithm, 𝒜, acq_data, isnothing(L) ? prior.L : L, method, config;
             eltype_real = R_type, curvature = prior.curvature,
@@ -101,39 +64,7 @@ function _iterative_reconstruct_core(
             )
             solver_kwargs = (; solver_kwargs..., hook)
         end
-        try
-            # BLAS is narrowed for the duration; nothing else is.
-            #
-            # Whether a *kernel* should thread is the operator's own call, made per input by
-            # `AbstractOperators.threading_threshold` and `ProximalOperators.should_thread`, so
-            # this scope leaves FFTW, NFFT and Polyester alone and lets them decide. BLAS is the
-            # one pool with no such policy: an iterative solve drives it almost entirely through
-            # level-1 calls on one work item, which are memory-bandwidth-bound and gain nothing
-            # from a thread team, while each call still pays to start one. Narrowing any other
-            # pool would serialise the kernels that do gain from threads.
-            #
-            # The narrowing is a soft default, not a hard limit, so the calls that are worth
-            # threading take BLAS back for themselves: a large factorization
-            # (`ProximalOperators.with_factorization_threads`, and the per-block SVDs of the
-            # low-rank family through it), a large `gemm` (`AbstractOperators.BLAS3_THREAD_WORK`)
-            # and a large CG step (`ProximalAlgorithms.CG_BLAS_THREAD_BYTES`).
-            with_serial_blas() do
-                solve(model, algorithm; solver_kwargs...)
-            end
-        catch e
-            if e isa ErrorException && occursin("cannot parse this problem for solver", e.msg)
-                reg_types = map(typeof, ensure_tuple(method.regularization))
-                throw(
-                    ArgumentError(
-                        "Cannot parse problem for algorithm $(typeof(algorithm)). " *
-                            "Data fidelity: $(typeof(method.fidelity)), Regularization: $(reg_types). " *
-                            "Check that the objective satisfies the solver assumptions."
-                    )
-                )
-            else
-                rethrow(e)
-            end
-        end
+        _solve_explaining_parse_errors(model, algorithm, solver_kwargs, method)
         # Read the solution from the image variable(s) themselves: once a regularization contributes
         # auxiliary variables (e.g. total generalized variation), the solver returns them alongside the
         # image and its ordering is not something to depend on.
@@ -145,6 +76,108 @@ function _iterative_reconstruct_core(
         end
     end
     return x
+end
+
+# `prior.L` when the caller already estimated `‖𝒜‖`, else a fresh estimate.
+_stepsize_opnorm(𝒜, method, config, prior) =
+    isnothing(prior.L) ? _operator_norm_for_stepsize(𝒜, method, config) : prior.L
+
+"""
+    _solver_kwargs(method, algorithm, x₀_or_x₀s, output_kwargs) -> NamedTuple
+
+The keywords passed to `solve`: `output_kwargs` (`freq`, `verbose`, `display`), then `maxit` and
+`stop` from the method. The algorithm's own `maxit`/`tol` apply when it sets them or the method
+defers to them (`nothing`): the corresponding keyword is then left out of the `solve` call
+entirely, because `ProximalAlgorithms.override_parameters` merges what is passed here *last* and
+would otherwise overwrite e.g. `algorithm = FISTA(maxit = 500)`.
+"""
+function _solver_kwargs(method, algorithm, x₀_or_x₀s, output_kwargs)
+    solver_kwargs = output_kwargs
+    if !isnothing(method.maxit) && !_algorithm_sets(algorithm, :maxit)
+        solver_kwargs = (; solver_kwargs..., maxit = method.maxit)
+    end
+    if _uses_method_reltol(method, algorithm)
+        stop = _reltol_stopping_criterion(method, algorithm, x₀_or_x₀s)
+        solver_kwargs = (; solver_kwargs..., stop)
+    end
+    return solver_kwargs
+end
+
+# Ristretto's `reltol` is relative to the initial estimate; ProximalAlgorithms' `tol` is
+# absolute, and this is where the one is turned into the other. `reltol = 0` runs
+# `maxit` iterations even past an exact fixed point, which one step reaches when
+# `𝒜ᴴ𝒜` is a multiple of the identity. A Krylov solver is the exception: its
+# recurrence divides by the residual norm, so it still stops at an exact solution.
+function _reltol_stopping_criterion(method, algorithm, x₀_or_x₀s)
+    method.reltol == 0 && !_is_krylov_solver(algorithm) && return (_, _) -> false
+    ϵ = eps(real(eltype(_first_x0(x₀_or_x₀s))))
+    tol = method.reltol == 0 ? 0 : max(ϵ * 10, method.reltol * _max_abs(x₀_or_x₀s))
+    return (iter, state) -> _stop(tol, method.reltol, iter, state)
+end
+
+_stop(tol, reltol, iter, state) = ProximalAlgorithms.default_stopping_criterion(tol, iter, state)
+
+# ADMM's own rule compares the residuals with `tol` times their normalization, which mixes the
+# absolute `tol` with a magnitude and makes the test depend on the scale of the data. The residual
+# ratios are dimensionless, so they are compared with `reltol` itself.
+function _stop(tol, reltol, ::ProximalAlgorithms.ADMMIteration, state)
+    isfinite(state.Δx_norm) || return true
+    return state.Δx_norm <= tol &&
+        all(state.rᵏ_norm .<= reltol .* state.ϵᵖʳⁱ) &&
+        all(state.sᵏ_norm .<= reltol .* state.ϵᵈᵘᵃ)
+end
+
+"""
+    _algorithm_with_step_size(algorithm, 𝒜, method, model, vars, L, preconditioner; eltype_real) -> algorithm
+
+Return `algorithm` with its default parameters filled in from the step constant `Lf`, the Lipschitz
+safeguard dropped when `‖𝒜‖` is certified, and a preconditioner's step sizes applied. `L` is
+`‖𝒜‖`, or `nothing` when it was not estimated.
+
+For `n` variables sharing `𝒜` the data term is ½‖𝒜(x₁ + … + xₙ) − y‖², whose gradient has
+Lipschitz constant `‖[𝒜 … 𝒜]‖² = n‖𝒜‖²`; a smooth regularization term adds its own constant.
+"""
+function _algorithm_with_step_size(algorithm, 𝒜, method, model, vars, L, preconditioner; eltype_real)
+    Lf = isnothing(L) ? nothing :
+        eltype_real(_n_vars(vars) * L^2 + _smooth_regularization_lipschitz(model, method.fidelity))
+    algorithm = patch_algorithm_with_default_values(algorithm, Lf; eltype_real)
+    if !isnothing(L) && _certified_opnorm(𝒜, method)
+        algorithm = _without_lipschitz_safeguard(algorithm)
+    end
+    # The step sizes that go with a preconditioned data term (`_ChambollePockPreconditioner`).
+    if !isnothing(preconditioner) && !isnothing(preconditioner.steps)
+        algorithm = ProximalAlgorithms.override_parameters(algorithm; preconditioner.steps...)
+    end
+    return algorithm
+end
+
+"""
+    _solve_explaining_parse_errors(model, algorithm, solver_kwargs, method)
+
+Run `solve(model, algorithm; solver_kwargs...)` inside [`with_serial_blas`](@ref), turning the
+parser's "cannot parse this problem for solver" error into an `ArgumentError` that names the data
+fidelity and regularization types.
+"""
+function _solve_explaining_parse_errors(model, algorithm, solver_kwargs, method)
+    try
+        with_serial_blas() do
+            solve(model, algorithm; solver_kwargs...)
+        end
+    catch e
+        if e isa ErrorException && occursin("cannot parse this problem for solver", e.msg)
+            reg_types = map(typeof, ensure_tuple(method.regularization))
+            throw(
+                ArgumentError(
+                    "Cannot parse problem for algorithm $(typeof(algorithm)). " *
+                        "Data fidelity: $(typeof(method.fidelity)), Regularization: $(reg_types). " *
+                        "Check that the objective satisfies the solver assumptions."
+                )
+            )
+        else
+            rethrow(e)
+        end
+    end
+    return nothing
 end
 
 _scale_x0(x₀::AbstractArray, scale) = x₀ ./ scale
@@ -170,13 +203,11 @@ _extract_solution(vars::Tuple) = map(v -> copy(~v), vars)
 """
     _image_selector(model, vars, auxiliaries) -> Function
 
-Maps the iterate the solver holds to the part of it that `vars` stand for.
-
-The solver iterates over every variable of `model`, in the order `solve` extracts them, so once a
-regularization adds auxiliary variables (total generalized variation's vector field) the iterate
-is an `ArrayPartition` that also carries those. The positions of `vars` in that order are looked
-up here, once, and the selector returns the image array for a single `Variable` or the tuple of
-component arrays for a tuple of them. Without auxiliaries the iterate already is exactly that.
+Return a function mapping the solver's iterate to the part `vars` stand for. Once a regularization
+adds auxiliary variables (total generalized variation's vector field), the iterate is an
+`ArrayPartition` over every variable of `model` in the order `solve` extracts them; the positions
+of `vars` are looked up once, and the selector returns the image array for a single `Variable` or
+the tuple of component arrays for a tuple. Without auxiliaries it is `identity`.
 """
 function _image_selector(model, vars, auxiliaries)
     isempty(auxiliaries) && return identity
@@ -194,19 +225,11 @@ end
 """
     _iteration_hook(on_iteration, select, present, scale, slice_id) -> Function
 
-The `hook(k, alg, iter, state)` handed to `ProximalAlgorithms`, wrapping the user's
-`on_iteration` callback.
-
-The iterate the solver holds is in the solver's own (scaled) units and is a bare array that the
-solver keeps writing into, so it is narrowed to the image variables by `select` (see
-[`_image_selector`](@ref)), copied, inverse-scaled and put through `present` before the callback
-sees it — a callback that received the internal buffer could neither compare against a reference
-image nor keep it. `scale === nothing` means the caller asked for no inverse scaling (the
-`disable_inverse_scale_output` path), and then the copy comes from `present` alone.
-
-The wall clock is `time_ns`, which is monotonic; `t₀` is read when the hook is built, immediately
-before `solve`, so `elapsed_ns` measures solver time and excludes the operator build and the
-operator-norm estimate.
+Return the `hook(k, alg, iter, state)` handed to `ProximalAlgorithms`, which calls the user's
+`on_iteration`. The solver's iterate is in its scaled units and is overwritten in place, so it is
+narrowed by `select` ([`_image_selector`](@ref)), copied, inverse-scaled (unless `scale === nothing`,
+the `disable_inverse_scale_output` case) and passed through `present` first. `elapsed_ns` counts
+from when the hook is built, immediately before `solve`, on the monotonic `time_ns` clock.
 """
 function _iteration_hook(on_iteration, select, present::Function, scale, slice_id)
     t₀ = time_ns()
@@ -231,29 +254,34 @@ _copy_iterate(xs::Tuple) = map(copy, xs)
 """
     _iteration_metrics(iter, state) -> NamedTuple
 
-The algorithm-specific part of an `on_iteration` callback's payload, read off the solver state.
-A field is present only where the algorithm computes the quantity: the generic fallback is the
-empty `NamedTuple`, so an algorithm without convergence metrics simply contributes none rather
-than a payload full of `nothing`s. The names mirror the columns `Verbose` prints, translated to
-the vocabulary of `docs/src/high-level/algorithms.md`.
+Return the algorithm-specific part of an `on_iteration` payload, read off the solver state: only the
+quantities the algorithm computes, and the empty `NamedTuple` for an algorithm without convergence
+metrics. The names follow `docs/src/high-level/algorithms.md`.
 """
 _iteration_metrics(iter, state) = (;)
 
 function _iteration_metrics(
-        ::Union{
+        iter::Union{
             ProximalAlgorithms.ForwardBackwardIteration,
             ProximalAlgorithms.FastForwardBackwardIteration,
             ProximalAlgorithms.POGMIteration,
         }, state,
     )
+    # The solver's own `state.f_x` comes from `gradient!`, which for a least-squares term folded
+    # into its normal operator expands the quadratic: near the solution that value is rounding
+    # noise in Float32 (and can be negative). The reported value is evaluated again from the
+    # residual, which costs one application of the operator per reported iteration.
+    f_x = _smooth_value(iter.f, state.x)
     return (;
-        objective = state.f_x + state.g_z,
-        smooth_value = state.f_x,
+        objective = f_x + state.g_z,
+        smooth_value = f_x,
         nonsmooth_value = state.g_z,
         stepsize = state.gamma,
         fixed_point_residual = norm(state.res, Inf) / state.gamma,
     )
 end
+
+_smooth_value(f, x) = real(f(x))
 
 function _iteration_metrics(iter::ProximalAlgorithms.DouglasRachfordIteration, state)
     return (;
@@ -303,30 +331,15 @@ _is_krylov_solver(algs::Tuple) = all(_is_krylov_solver, algs)
 _is_krylov_solver(::Any) = false
 
 """
-    _should_estimate_operator_norm(method) -> Bool
+    _should_estimate_operator_norm(method, algorithm = method.algorithm) -> Bool
 
-Whether `‖𝒜‖` is worth computing for this method, i.e. whether the algorithm takes an `Lf`
-step-size hint at all. A pure unregularized CG/CGNR solve does not: Krylov subspaces are scale
-invariant, so it derives everything it needs itself.
-
-Neither does ADMM, and that is [`consumes_lf`](@ref)'s job to say. This used to ask only whether
-the solve was a *pure* Krylov one, so every regularized solve paid `estimate_opnorm` — including
-every ADMM solve, whose `patch_algorithm_with_default_values` method has always thrown the `Lf` it
-was handed away. The estimate's only remaining consumer there was the warm-start scale, which
-[`_warm_start_scale_proxy`](@ref) supplies for one operator application instead of twenty.
-
-Reads `method.disable_operator_normalization`, whose name predates the change that stopped this
-rescaling the operator — it now suppresses the `Lf` estimate and nothing else.
-
-`algorithm` is the algorithm that will actually run. For a tuple of candidates that is the one
-[`_select_algorithm`](@ref) resolves once the model exists; asked about the tuple itself, the
-answer is `true` whenever *any* candidate takes `Lf`, which is what the default tuple always
-says (it contains `POGM`) even when `CGNR` or `ADMM` is the one selected.
+Return whether `‖𝒜‖` is worth computing: whether `algorithm` takes an `Lf` ([`consumes_lf`](@ref)),
+and the solve is not an unregularized CG/CGNR solve, which is scale invariant. For a tuple of
+candidates it is `true` when any candidate takes `Lf`, as the default tuple's `POGM` does, even if
+another candidate is the one that runs. A solve that needs no `‖𝒜‖` scales its warm start with
+[`_warm_start_scale_proxy`](@ref) instead.
 """
 function _should_estimate_operator_norm(method::IterativeReconstruction, algorithm = method.algorithm)
-    if !isnothing(method.disable_operator_normalization)
-        return !method.disable_operator_normalization
-    end
     is_pure_cg = isempty(method.regularization) && _is_krylov_solver(algorithm)
     return !is_pure_cg && consumes_lf(algorithm)
 end
@@ -334,49 +347,26 @@ end
 """
     _select_algorithm(model, algorithm)
 
-The algorithm `solve(model, algorithm)` runs: `algorithm` itself, or for a tuple of candidates
-the first that the model parses into (`StructuredOptimization.select_solver`, which builds
-nothing to decide). A tuple none of whose members fits is returned unchanged, so `solve` still
-reports why.
+Return the algorithm `solve(model, algorithm)` runs: `algorithm` itself, or for a tuple the first
+candidate the model parses into (`StructuredOptimization.select_solver`). A tuple none of whose
+members fits is returned unchanged, so that `solve` reports why.
 """
 _select_algorithm(model, algorithm) = algorithm
 _select_algorithm(model, algorithms::Tuple) = something(select_solver(model, algorithms), algorithms)
 
 """
-    _warm_start_needs_operator_norm(method) -> Bool
+    _scale_default_warm_start(𝒜, x̂, y, method, config) -> (x̂, L_or_nothing, curvature_or_nothing)
 
-Whether the default warm start `𝒜'y` needs the `‖𝒜‖²` correction (`_direct_reconstruct` /
-`_direct_reconstruct_components`) to be on the image's scale. Unlike
-[`_should_estimate_operator_norm`](@ref), this does **not** auto-skip pure Krylov solvers: a
-Krylov method derives its own step size regardless of warm-start scale, but a badly-scaled warm
-start still costs it iterations before `maxit`/`reltol` are reached (the CG-SENSE case this fixes).
-Only an explicit `disable_operator_normalization = true` skips it, preserving today's behavior for
-callers who deliberately opted out of the operator-norm estimate altogether.
-"""
-_warm_start_needs_operator_norm(method::IterativeReconstruction) = method.disable_operator_normalization !== true
+Put the default warm start `x̂ = 𝒜'y` on the image's scale by dividing it by an estimate of
+`ρ(𝒜'𝒜)` (one Landweber step), and return the operator norm `L` when it was computed, or else the
+curvature estimate ([`_warm_start_scale_proxy`](@ref)) it was divided by. Used by both the
+single-variable and the component path.
 
-"""
-	_scale_default_warm_start(𝒜, x̂, y, method, config) -> (x̂, L_or_nothing, curvature_or_nothing)
-
-Put the default warm start `x̂ = 𝒜'y` on the image's scale, and return the operator norm if one
-was computed, or else the curvature estimate [`_warm_start_scale_proxy`](@ref) the warm start was
-divided by. `𝒜'y` is only on the image's scale when `𝒜'𝒜 ≈ I`, which a raw FFT/NFFT is not, so
-the warm start is divided by `ρ(𝒜'𝒜)` — one Landweber step.
-
-This is the one place that decision is made, for both the single-variable and the component path
-(`_direct_reconstruct`, `_direct_reconstruct_components`). The returned `L` is non-`nothing`
-exactly when the algorithm needs it as its own step-size hint, in which case the caller threads it
-on in its `prior` so `_iterative_reconstruct_core` does not estimate it twice; when only the
-warm start needed a scale, [`_warm_start_scale_proxy`](@ref) supplies it for one operator
-application and there is no `L` to carry.
-
-A tuple of algorithms is decided here as a whole, because which of them runs is only known once
-the model exists (see [`_select_algorithm`](@ref)): if any of them takes `Lf`, `L` is estimated
-and scales the warm start. The proxy would be cheaper, but it lands below `ρ(𝒜'𝒜)` where the
-estimate lands above, and CG-SENSE with the default tuple converges measurably slower from it.
+`L` is computed when the algorithm needs it as its step constant (for a tuple, when any candidate
+does), and then scales the warm start too: the proxy is cheaper but lands below `ρ(𝒜'𝒜)`, and
+CG-SENSE with the default tuple converges more slowly from it.
 """
 function _scale_default_warm_start(𝒜, x̂, y, method::IterativeReconstruction, config)
-    _warm_start_needs_operator_norm(method) || return x̂, nothing, nothing
     if _should_estimate_operator_norm(method)
         L = _operator_norm_for_stepsize(𝒜, method, config)
         return _scale_x0(x̂, L^2), L, nothing
@@ -388,51 +378,32 @@ end
 """
     _warm_start_prior(L, curvature)
 
-What forming the default warm start `x̂ = 𝒜'y` learned about the solve, for
-[`_iterative_reconstruct_core`](@ref) to reuse rather than recompute: the operator norm `L` (or
-`nothing`), the curvature `‖𝒜‖²` estimate that scaled the warm start (or `nothing`), and the
-divisor `x̂` was put on the image's scale with (`L²`, the curvature, or 1). The warm start times
-that divisor is `𝒜'y` again, so `𝒜'y` itself is not kept alive through the solve.
-
-`curvature` is the Rayleigh quotient of `𝒜'𝒜` at `x̂`, which is unchanged by the scaling of the
-warm start and of the data, so it is the quotient ADMM's penalty scaling would compute again at the
-scaled warm start. `_NO_PRIOR` is the value when the warm start was not the default one.
+Return what forming the default warm start `x̂ = 𝒜'y` learned, for
+[`_iterative_reconstruct_core`](@ref) to reuse: the operator norm `L` (or `nothing`), the curvature
+estimate that scaled the warm start (or `nothing`), and the divisor `x̂` was scaled by (`L²`, the
+curvature, or 1), so that `𝒜'y` is the warm start times the divisor and need not be kept. The
+curvature is the Rayleigh quotient of `𝒜'𝒜` at `x̂`, which the scaling of the warm start and of
+the data leaves unchanged. `_NO_PRIOR` stands for a warm start that was not the default one.
 """
 _warm_start_prior(L, curvature) =
     (; L, curvature, warm_start_divisor = isnothing(L) ? something(curvature, 1) : L^2)
 const _NO_PRIOR = (; L = nothing, curvature = nothing, warm_start_divisor = nothing)
 
 """
-	_warm_start_scale_proxy(𝒜, x̂, config, y = nothing) -> Real
+    _warm_start_scale_proxy(𝒜, x̂, config, y = nothing) -> Real
 
-A one-application stand-in for `‖𝒜‖²`, used to put the default warm start `x̂ = 𝒜'y` on the
-image's scale when **nothing else in the solve needs the operator norm** — a pure Krylov solve,
-where [`_should_estimate_operator_norm`](@ref) is `false` but
-[`_warm_start_needs_operator_norm`](@ref) is `true`.
+Return an estimate of `‖𝒜‖²` from one application of `𝒜` and `𝒜'`, to put the default warm start
+`x̂ = 𝒜'y` on the image's scale when nothing else in the solve needs the operator norm
+([`_should_estimate_operator_norm`](@ref) is `false`).
 
-It is the Rayleigh quotient of the normal operator at the warm start,
-`⟨x̂, 𝒜'𝒜 x̂⟩ / ⟨x̂, x̂⟩`, which estimates the same `ρ(𝒜'𝒜)` that `estimate_opnorm`'s power method
-converges to — from below, as that does. One application of `𝒜` and one of `𝒜'` replace twenty;
-they are applied in turn rather than through `𝒜' * 𝒜`, whose normal operator would be built
-for this one product and then thrown away. It
-works *because* the vector is `𝒜'y`: that already lies in the operator's dominant subspace, so a
-single quotient is close. Measured on a 192²×8 acquisition:
+It is the Rayleigh quotient `⟨x̂, 𝒜'𝒜x̂⟩ / ⟨x̂, x̂⟩`, which approaches `ρ(𝒜'𝒜)` from below and is
+close because `𝒜'y` already lies in the operator's dominant subspace. It is accurate enough to
+remove an order-of-magnitude scale mismatch, not to set a step size.
 
-| | power method | this proxy | proxy vs. power |
-|---|---|---|---|
-| Cartesian, R = 3 | 118 ms | 11 ms | 0.4 % under |
-| radial, 80 spokes | 812 ms | 62 ms | 3.2 % under |
-
-A few per cent is immaterial here: the correction exists to remove an order-of-magnitude scale
-mismatch from the warm start, not to set a step size. Where `L` *is* the step size, the power
-method still runs — an `Lf` hint that is too small costs convergence.
-
-Given the measurement `y` with `x̂ = 𝒜'y` exactly, the same quotient takes one application of `𝒜`
-and none of `𝒜'`. `𝒜'` is the adjoint of `𝒜` up to a positive scalar `c` (`c = 1` for an NFFT,
-`1/N` for a `BACKWARD`-normalized DFT): `⟨u, 𝒜'v⟩ = c⟨𝒜u, v⟩`. So `⟨x̂, 𝒜'𝒜x̂⟩ = c‖𝒜x̂‖²`, and
-`‖x̂‖² = ⟨x̂, 𝒜'y⟩ = c⟨𝒜x̂, y⟩`, and the quotient is `‖𝒜x̂‖² / Re⟨𝒜x̂, y⟩`, whatever `c` is. A
-density-compensated NFFT's `𝒜'` is `𝒜ᴴW`, not a multiple of the adjoint, so there `y` is
-`nothing` (see [`_adjoint_measurement`](@ref)) and both operators are applied.
+Given `y` with `x̂ = 𝒜'y` exactly, it takes one application of `𝒜` only: `𝒜'` is the adjoint of `𝒜`
+up to a positive scalar `c` (`⟨u, 𝒜'v⟩ = c⟨𝒜u, v⟩`), so the quotient is `‖𝒜x̂‖² / Re⟨𝒜x̂, y⟩`
+whatever `c` is. A density-compensated NFFT's `𝒜'` is `𝒜ᴴW`, so there `y` is `nothing` (see
+[`_adjoint_measurement`](@ref)) and both operators are applied.
 """
 function _warm_start_scale_proxy(𝒜, x̂::AbstractArray, config, y = nothing)
     local ρ
@@ -472,33 +443,18 @@ _adjoint_measurement(acq_data::NonCartesianAcquisitionInfo) =
     isnothing(acq_data.dcf) ? _measurement(acq_data.kspace_data) : nothing
 
 """
-	_scale_admm_penalty(algorithm, 𝒜, acq_data, L, method, config; eltype_real, curvature = nothing) -> algorithm
+    _scale_admm_penalty(algorithm, 𝒜, acq_data, L, method, config; eltype_real, curvature = nothing) -> algorithm
 
-Make a penalty `ρ` given to ADMM relative to the curvature `‖𝒜‖²` of the data term.
+Multiply a penalty `ρ` given to ADMM by the curvature `‖𝒜‖²` of the data term, so that a given
+`rho` means the same for every encoding. ADMM's `x`-update solves `(𝒜'𝒜 + ρ B'B) x = …`, and
+`‖𝒜‖²` is about 1 for a Cartesian encoding and about 2·10⁶ for a radial NFFT one; an absolute
+`ρ` small next to `‖𝒜‖²` falls below `Float32` rounding and makes the result independent of `λ`.
 
-ADMM's `x`-update solves `(𝒜'𝒜 + ρ B'B) x = …`, so `ρ` only means something next to `‖𝒜‖²`.
-That is about 1 for a Cartesian encoding and about 2·10⁶ for a radial NFFT one, and a penalty
-that is fine for the first is then seven orders of magnitude too small for the second: `ρ/‖𝒜‖²`
-falls below `Float32` rounding and the proximal steps never reach `x`, so the result stops
-depending on `λ` at all. Multiplying the penalty by `‖𝒜‖²` makes a given `rho` mean the same
-thing for every encoding.
-
-Solving the normalized problem `𝒜/‖𝒜‖`, `y/‖𝒜‖` instead is the same thing in other coordinates:
-with the data scaling recomputed on the normalized data it has the same effective `λ`, and its
-fixed-`ρ` iterates are these. Measured on radial cine (low rank, locally low rank; 17, 34 and 68
-spokes) and on 2D radial and Cartesian TV, 20 iterations, the two agree to four digits of NRMSE
-at every `λ`, so the cheaper of the two is the one kept.
-
-Both a fixed `rho` and the initial `rho` of a `penalty_sequence` are scaled. ADMM's default
-adaptive sequence is left to start from 1: it reaches the scale of the problem on its own, and
-starting it from `‖𝒜‖²` measured no better on the same cases.
-
-`‖𝒜‖²` is `L²` when the operator norm was estimated, else the Rayleigh quotient of `𝒜'𝒜` at
-`𝒜'y` ([`_warm_start_scale_proxy`](@ref)). A `curvature` the default warm start already computed
-is that quotient and is used as it is. A warm start the caller supplied is not used for it: the
-quotient is only close to `‖𝒜‖²` at a vector in the operator's dominant subspace, and the penalty
-would otherwise depend on the initial guess. An explicit `disable_operator_normalization = true`
-leaves the penalty as given.
+A fixed `rho` and the initial `rho` of a `penalty_sequence` are scaled; ADMM's default adaptive
+sequence starts from 1 and adapts by itself. `‖𝒜‖²` is `L²` when the norm was estimated, else the
+Rayleigh quotient of `𝒜'𝒜` at `𝒜'y` ([`_warm_start_scale_proxy`](@ref)): the `curvature` the
+default warm start computed, or one computed here. A warm start supplied by the caller is not
+used for it, since the penalty would then depend on the initial guess.
 """
 _scale_admm_penalty(algorithm, 𝒜, acq_data, L, method, config; eltype_real, curvature = nothing) = algorithm
 
@@ -506,7 +462,6 @@ function _scale_admm_penalty(
         algorithm::ProximalAlgorithms.IterativeAlgorithm{ProximalAlgorithms.ADMMIteration},
         𝒜, acq_data, L, method::IterativeReconstruction, config; eltype_real, curvature = nothing,
     )
-    method.disable_operator_normalization === true && return algorithm
     kwargs = algorithm.kwargs
     given = haskey(kwargs, :rho) ||
         (haskey(kwargs, :penalty_sequence) && !isnothing(kwargs[:penalty_sequence].rho))
@@ -554,7 +509,7 @@ _admm_curvature(𝒜, acq_data, config) =
 # by construction. A non-Cartesian `𝒜` has none, and there the residual estimate `sqrt(θ + ‖r‖)` of
 # Lanczos is taken (`failure_probability = nothing`) instead of the probabilistic bound. The
 # probabilistic bound's step count is set by the worst spectrum of the size, and encoding operators
-# are far from it: every non-Cartesian trajectory oversamples the k-space centre, so without
+# are far from it: every non-Cartesian trajectory oversamples the k-space center, so without
 # density compensation the top eigenvalue of `𝒜ᴴ𝒜` stands clear of the rest, and with it the top
 # few are within 1% of each other with nothing above them; Lanczos stops in a few steps either way.
 # It is not a certificate: a top eigenvalue the start vector barely sees would go unnoticed.
@@ -572,10 +527,12 @@ function _encoding_opnorm(𝒜; residual_margin = OPNORM_REL_MARGIN)
 end
 
 # Whether the `‖𝒜‖` of `_operator_norm_for_stepsize` is at or above the norm by construction: the
-# converged `opnorm`, or a finite closed-form `opnorm_bound` (every Cartesian encoding operator).
-# Only the residual estimate of a non-Cartesian `𝒜` can come out low.
+# estimate of an `𝒜` with a finite closed-form `opnorm_bound` (every Cartesian encoding operator).
+# The residual estimate of a non-Cartesian `𝒜` can come out low, and so can the converged `opnorm`
+# of `exact_opnorm`, a Krylov iteration that approaches the norm from below, unless the operator
+# has its norm in closed form.
 _certified_opnorm(𝒜, method::IterativeReconstruction) =
-    method.exact_opnorm || isfinite(AbstractOperators.opnorm_bound(𝒜))
+    method.exact_opnorm ? AbstractOperators.has_fast_opnorm(𝒜) : isfinite(AbstractOperators.opnorm_bound(𝒜))
 
 # FISTA's and POGM's secant safeguard guards a fixed step against an `Lf` that came out low, at the
 # cost of a reduction over four arrays per iteration, and on a GPU each reduction waits for the
@@ -625,7 +582,7 @@ end
 # oscillates. Summing over terms of different variables overstates the constant of the joint
 # gradient (whose Hessian is block diagonal), which only costs step length.
 #
-# `build_model`/`build_model_with_variables` put the least-squares data term first.
+# `build_model` puts the least-squares data term first.
 _smooth_regularization_lipschitz(model, fidelity) =
     sum(_term_gradient_lipschitz, _regularization_terms(model, fidelity); init = 0.0)
 

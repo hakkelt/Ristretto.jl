@@ -35,8 +35,18 @@ import .AbstractOperators:
     has_fast_opnorm,
     opnorm_bound
 
-import NamedDims: dimnames, parent, unname
+import NamedDims: dimnames, unname
 
+"""
+    NamedDimsOp{D, C}(L::AbstractOperator)
+
+Wrap the operator `L` with dimension names: `D` names the axes of its domain and `C` those of its
+codomain (`nothing` for a codomain that is not one array, such as the `ArrayPartition` of
+partitioned k-space). Applying it to a `NamedDimsArray` checks that the names match and throws an
+`ArgumentError` otherwise; plain arrays pass through to `L`. Composing two named operators checks
+that the inner names agree and throws a `DimensionMismatch` otherwise. Traits, size and operator
+norm are those of `L`; `parent` and `unname` return `L`, and `dimnames(op)` returns `(C, D)`.
+"""
 struct NamedDimsOp{D, C, O <: AbstractOperators.AbstractOperator} <: AbstractOperators.AbstractOperator
     L::O
 end
@@ -71,11 +81,17 @@ function mul!(
     return mul!(unname(y), L.A.L', unname(b))
 end
 
-function domain_array_type(L::NamedDimsOp{D, C}) where {D, C}
-    return NamedDimsArray{D, domain_type(L.L), domain_array_type(L.L)}
+# The inner operator's array type may leave its dimension count open (`Array{T}`); it is narrowed to
+# the names' dimension count, and the parent stays a bound so that a parent of any subtype fits.
+function domain_array_type(L::NamedDimsOp{D}) where {D}
+    return _named_array_type(D, domain_type(L.L), domain_array_type(L.L))
 end
 function codomain_array_type(L::NamedDimsOp{D, C}) where {D, C}
-    return NamedDimsArray{C, codomain_type(L.L), codomain_array_type(L.L)}
+    return _named_array_type(C, codomain_type(L.L), codomain_array_type(L.L))
+end
+function _named_array_type(names, T, A)
+    N = length(names)
+    return NamedDimsArray{names, T, N, <:typeintersect(A, AbstractArray{T, N})}
 end
 # `C === nothing` means the codomain carries no dimension names — the partitioned k-space of an
 # unequal-per-frame acquisition, whose blocks are separate arrays rather than axes of one array.
@@ -98,7 +114,7 @@ get_normal_op(L::NamedDimsOp{D, C}) where {D, C} = NamedDimsOp{D, D}(get_normal_
 
 can_be_combined(::NamedDimsOp, ::NamedDimsOp) = true
 function combine(L::NamedDimsOp{D1, C1}, R::NamedDimsOp{D2, C2}) where {D1, D2, C1, C2}
-    @assert D1 == C2 "Domain of $L must match codomain of $R"
+    @argcheck D1 == C2 DimensionMismatch("the domain dimensions $D1 of the left operator must match the codomain dimensions $C2 of the right one")
     if can_be_combined(L.L, R.L)
         return NamedDimsOp{D2, C1}(combine(L.L, R.L))
     else
@@ -151,20 +167,24 @@ dimnames(::NamedDimsOp{D, C}, i::Int) where {D, C} = i == 1 ? C : D
 dimnames(::AdjointOperator{<:NamedDimsOp{D, C}}) where {D, C} = (D, C)
 dimnames(::AdjointOperator{<:NamedDimsOp{D, C}}, i::Int) where {D, C} = i == 1 ? D : C
 
-parent(L::NamedDimsOp) = L.L
-parent(L::AdjointOperator{<:NamedDimsOp}) = L.A.L'
+Base.parent(L::NamedDimsOp) = L.L
+Base.parent(L::AdjointOperator{<:NamedDimsOp}) = L.A.L'
 unname(L::NamedDimsOp) = L.L
 unname(L::AdjointOperator{<:NamedDimsOp}) = L.A.L'
 
 
-Base.:*(L::NamedDimsOp, R::NamedDimsOp) =
-    NamedDimsOp{dimnames(R, 2), dimnames(L, 1)}(unname(L) * unname(R))
-Base.:*(L::AdjointOperator{<:NamedDimsOp}, R::AdjointOperator{<:NamedDimsOp}) =
-    NamedDimsOp{dimnames(R, 2), dimnames(L, 1)}(unname(L) * unname(R))
-Base.:*(L::NamedDimsOp, R::AdjointOperator{<:NamedDimsOp}) =
-    NamedDimsOp{dimnames(R, 2), dimnames(L, 1)}(unname(L) * unname(R))
-Base.:*(L::AdjointOperator{<:NamedDimsOp}, R::NamedDimsOp) =
-    NamedDimsOp{dimnames(R, 2), dimnames(L, 1)}(unname(L) * unname(R))
+function _compose_named(L, R)
+    dimnames(L, 2) == dimnames(R, 1) || throw(
+        DimensionMismatch(
+            "the domain dimensions $(dimnames(L, 2)) of the left operator must match the codomain dimensions $(dimnames(R, 1)) of the right one"
+        )
+    )
+    return NamedDimsOp{dimnames(R, 2), dimnames(L, 1)}(unname(L) * unname(R))
+end
+Base.:*(L::NamedDimsOp, R::NamedDimsOp) = _compose_named(L, R)
+Base.:*(L::AdjointOperator{<:NamedDimsOp}, R::AdjointOperator{<:NamedDimsOp}) = _compose_named(L, R)
+Base.:*(L::NamedDimsOp, R::AdjointOperator{<:NamedDimsOp}) = _compose_named(L, R)
+Base.:*(L::AdjointOperator{<:NamedDimsOp}, R::NamedDimsOp) = _compose_named(L, R)
 AbstractOperators.Scale(α::Number, L::NamedDimsOp) = NamedDimsOp{dimnames(L, 2), dimnames(L, 1)}(α * unname(L))
 AbstractOperators.Scale(α::Number, L::AdjointOperator{<:NamedDimsOp}) =
     NamedDimsOp{dimnames(L, 2), dimnames(L, 1)}(α * unname(L))

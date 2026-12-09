@@ -1,33 +1,42 @@
 """
-    POCS <: DirectMethod
+    POCS(; maxit = 20, reltol = 1e-4, coil_combination = nothing)
 
-Projection Onto Convex Sets (Haacke et al. 1991) for partial Fourier image reconstruction.
-Alternates between data consistency in acquired k-space and phase consistency in image space.
+Projection onto convex sets for partial Fourier reconstruction (Haacke et al. 1991): alternate
+between consistency with the acquired k-space samples and the phase estimated from the symmetric
+band around the k-space center.
 
-# Fields
-- `maxit`: Maximum number of projection iterations (default `20`).
-- `reltol`: Relative change in k-space at which the iteration stops early; `0` runs the full
-  `maxit` iterations (default `1e-4`).
-- `coil_combination`: Coil combination method (`AdjointSensitivity()` or `RootSumSquares()`).
+# Keywords
+- `maxit`: the maximum number of projection iterations.
+- `reltol`: the relative change in k-space at which the iteration stops early; `0` runs all `maxit`
+  iterations.
+- `coil_combination`: `AdjointSensitivity()` (needs sensitivity maps), `RootSumSquares()` or
+  `NoCoilCombination()`. `nothing` (default) resolves to `AdjointSensitivity()` with sensitivity
+  maps and `NoCoilCombination()` without.
 """
-struct POCS{C <: CoilCombination} <: DirectMethod
+struct POCS{C <: Union{Nothing, CoilCombination}} <: DirectMethod
     maxit::Int
     reltol::Float64
     coil_combination::C
     function POCS(;
-            maxit::Int = 20,
+            maxit::Integer = 20,
             reltol::Real = 1.0e-4,
-            coil_combination::CoilCombination = AdjointSensitivity(),
+            coil_combination::Union{Nothing, CoilCombination} = nothing,
         )
         return new{typeof(coil_combination)}(maxit, Float64(reltol), coil_combination)
     end
 end
 
+lower(method::POCS{Nothing}, acq::AcquisitionInfo) =
+    POCS(; method.maxit, method.reltol, coil_combination = _default_coil_combination(acq))
+
 progress_total(method::POCS, acq_data) = method.maxit
 
-function _direct_reconstruct(acq::CartesianAcquisitionInfo, method::POCS; progress = nothing)
+function _direct_reconstruct(
+        acq::CartesianAcquisitionInfo, method::POCS;
+        progress = nothing, threaded::Bool = true,
+    )
     ksp = _get_full_kspace(acq)
-    ℱ = _cartesian_fourier_op(acq, ksp)
+    ℱ = _cartesian_fourier_op(acq, ksp; threaded)
     img_sz = get_image_size(acq)
     spatial_sz = (img_sz[1], img_sz[2])
 
@@ -65,15 +74,9 @@ function _direct_reconstruct(acq::CartesianAcquisitionInfo, method::POCS; progre
         method.reltol > 0 && Δ <= method.reltol * max(ref_norm, eps(real(eltype(ksp)))) && break
     end
 
-    c_dim = _pf_coil_dim(acq)
-    coil_reduced = !isnothing(acq.sensitivity_maps)
+    c = _direct_image_coil_dim(acq)
     final_coil_imgs = _direct_ifft(ℱ, ksp_pocs)
-    img_out = if coil_reduced
-        sens = unname(acq.sensitivity_maps)
-        sum(final_coil_imgs .* conj.(sens); dims = c_dim)
-    else
-        final_coil_imgs
-    end
-
-    return _pf_finalize(acq, img_out, coil_reduced, c_dim)
+    _release_device_plans!(ℱ, ksp)
+    img = _pf_combine_adjoint(final_coil_imgs, method.coil_combination, acq, c)
+    return _pf_finish(acq, img, method.coil_combination, c)
 end

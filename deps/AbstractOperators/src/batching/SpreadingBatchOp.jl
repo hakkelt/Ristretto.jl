@@ -395,17 +395,21 @@ function create_threaded_SpreadingBatchOp(
                 operators, sizes..., CartesianIndices(batch_size), locks
             )
         elseif threading_strategy == ThreadingStrategy.FIXED_OPERATOR
-            # TODO recurse into each operator and check if all non-threadsafe sub-operators are unique
-            non_threadsafe_ops = []
-            for op in operators
-                get_nested_ops(op, non_threadsafe_ops)
-            end
-            if length(unique(non_threadsafe_ops)) < length(non_threadsafe_ops)
-                throw(
-                    ArgumentError(
-                        "A reused (potentially nested) non-thread-safe operator was detected. ThreadingStrategy.FIXED_OPERATOR requires all non-thread-safe operators to be unique.",
+            # Each operator runs on one task at a time, so a non-thread-safe operator may appear
+            # several times inside one of them (the coils of a frame sharing one transform, say);
+            # what must not happen is two operators, which run concurrently, holding the same one.
+            owner = IdDict{Any, Int}()
+            for (i, op) in enumerate(operators)
+                nested = Any[]
+                is_thread_safe(op) || push!(nested, op)
+                get_nested_ops(op, nested)
+                for sub_op in nested
+                    get!(owner, sub_op, i) == i || throw(
+                        ArgumentError(
+                            "A reused (potentially nested) non-thread-safe operator was detected. ThreadingStrategy.FIXED_OPERATOR requires the operators of different batch elements not to share a non-thread-safe operator.",
+                        )
                     )
-                )
+                end
             end
             D = length(batch_size)
             batch_indices = CartesianIndices(
@@ -531,7 +535,7 @@ function mul!(out::AbstractArray, op::SpreadingBatchOpLocking, inp::AbstractArra
     check(out, op, inp)
     # Not a plain `for` loop shape, so this uses the function form rather than
     # `@budgeted_threads`; the budget scope covers the whole `@sync` block.
-    with_restricted_threads() do
+    with_threads_disabled() do
         @sync for idx in op.batch_indices
             op_lock = get_lock(op, idx)
             @spawn begin
@@ -556,7 +560,7 @@ function mul!(
     )
     check(out, op, inp)
     op = op.A
-    with_restricted_threads() do
+    with_threads_disabled() do
         @sync for idx in op.batch_indices
             op_lock = get_lock(op, idx)
             @spawn begin
@@ -826,10 +830,10 @@ function get_normal_op(
     new_ops = get_normal_op.(L.operators)
     # A normal operator maps the domain to itself, so BOTH sizes are `L.domain_size` — as every
     # other `get_normal_op(::SpreadingBatchOp*)` method here does — and the codomain element type
-    # is the domain's, as the single-threaded method above already has it. Passing
-    # `L.codomain_size` here made the normal operator claim the *subsampled* codomain shape, so
-    # `Compose` sized the buffer between LᴴL's halves wrongly whenever the operators differ per
-    # batch element (e.g. one ky mask per frame) and the thread-safe variant was selected.
+    # is the domain's, as the single-threaded method above already has it. With the codomain size
+    # the normal operator would claim the *subsampled* codomain shape, and `Compose` would size
+    # the buffer between LᴴL's halves wrongly whenever the operators differ per batch element
+    # (e.g. one ky mask per frame).
     return SpreadingBatchOpThreadSafe{dT, dT, dM, dM, sD, N, N, typeof(new_ops[1])}(
         new_ops, L.domain_size, L.domain_size, L.batch_indices
     )

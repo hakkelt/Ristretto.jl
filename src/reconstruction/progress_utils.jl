@@ -11,12 +11,18 @@ macro step(step_name, config, expr)
                     log_message(verbosity, "Starting ", lowercasefirst(step_name), "...")
                 end
             end
-            stats = fetch(task)
+            stats = try
+                fetch(task)
+            catch err
+                # The step's own error, not the task wrapper around it.
+                err isa TaskFailedException ? throw(err.task.exception) : rethrow()
+            finally
+                close(timer)
+            end
             if is_stepname_printed[]
                 log_message(verbosity, "Finished ", lowercasefirst(step_name), " in ", format_stats(stats))
             else
                 is_stepname_printed[] = true
-                close(timer)
                 log_message(verbosity, uppercasefirst(step_name), ": ", format_stats(stats))
             end
         else
@@ -47,16 +53,6 @@ function format_stats(stats)
     return String(take!(io))
 end
 
-function pretty_bytes(bytes::Int)
-    number, unit = prettyprint_getunits(bytes, length(_mem_units), Int64(1024))
-    if unit == 1
-        return "$(Int(number)) $(_mem_units[unit])"
-    else
-        return "$(round(number, digits = 2)) $(_mem_units[unit])"
-    end
-end
-
-const _mem_units = ["byte", "KiB", "MiB", "GiB", "TiB", "PiB"]
 const _cnt_units = ["", " k", " M", " G", " T", " P"]
 function prettyprint_getunits(value, numunits, factor)
     if value == 0 || value == 1
@@ -74,34 +70,40 @@ function time_print(io::IO, stats)
         stats = (lock_conflicts = 0, compile_time = 0, recompile_time = 0, stats...)
     end
     allocs_count = Base.gc_alloc_count(stats.gcstats)
-    parens = stats.bytes != 0 || allocs_count != 0 || stats.gctime > 0 || stats.lock_conflicts > 0 || stats.compile_time > 0
+    has_allocs = stats.bytes != 0 || allocs_count != 0
+    parens = has_allocs || stats.gctime > 0 || stats.lock_conflicts > 0 || stats.compile_time > 0
     parens && print(io, " (")
-    if stats.bytes != 0 || allocs_count != 0
-        allocs, ma = prettyprint_getunits(allocs_count, length(_cnt_units), Int64(1000))
-        if ma == 1
-            print(io, Int(allocs), _cnt_units[ma], allocs == 1 ? " allocation: " : " allocations: ")
-        else
-            print(io, round(allocs, digits = 2), _cnt_units[ma], " allocations: ")
-        end
-        print(io, Base.format_bytes(stats.bytes))
+    has_allocs && _print_allocations(io, allocs_count, stats.bytes)
+    _print_time_shares(io, stats, has_allocs)
+    return parens && print(io, ")")
+end
+
+function _print_allocations(io::IO, allocs_count, bytes)
+    allocs, ma = prettyprint_getunits(allocs_count, length(_cnt_units), Int64(1000))
+    if ma == 1
+        print(io, Int(allocs), _cnt_units[ma], allocs == 1 ? " allocation: " : " allocations: ")
+    else
+        print(io, round(allocs, digits = 2), _cnt_units[ma], " allocations: ")
     end
+    return print(io, Base.format_bytes(bytes))
+end
+
+# The gc, lock-conflict and compilation parts of `time_print`, comma-separated, after the
+# allocations when `separate` is true.
+function _print_time_shares(io::IO, stats, separate::Bool)
     if stats.gctime > 0
-        if stats.bytes != 0 || allocs_count != 0
-            print(io, ", ")
-        end
+        separate && print(io, ", ")
         print(io, round(100 * stats.gctime / stats.time, digits = 2), "% gc time")
+        separate = true
     end
     if stats.lock_conflicts > 0
-        if stats.bytes != 0 || allocs_count != 0 || stats.gctime > 0
-            print(io, ", ")
-        end
+        separate && print(io, ", ")
         plural = stats.lock_conflicts == 1 ? "" : "s"
         print(io, stats.lock_conflicts, " lock conflict$plural")
+        separate = true
     end
     if stats.compile_time > 0
-        if stats.bytes != 0 || allocs_count != 0 || stats.gctime > 0 || stats.lock_conflicts > 0
-            print(io, ", ")
-        end
+        separate && print(io, ", ")
         print(io, round(100 * stats.compile_time / stats.time, digits = 2), "% compilation time")
     end
     if stats.recompile_time > 0
@@ -109,7 +111,7 @@ function time_print(io::IO, stats)
         # use "<1" to avoid the confusing UX of reporting 0% when it's >0%
         print(io, ": ", perc < 1 ? "<1" : round(perc, digits = 0), "% of which was recompilation")
     end
-    return parens && print(io, ")")
+    return nothing
 end
 
 function format_time(t::Float64)

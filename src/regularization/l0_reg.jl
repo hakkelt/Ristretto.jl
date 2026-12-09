@@ -1,25 +1,3 @@
-"""
-	_sparsifying_operator(::Val{domain}, wavelet, levels, x; threaded)
-
-Return the operator that maps the image to the domain in which sparsity is enforced by the
-`L0*` family ([`L0Image`](@ref), [`L0Wavelet2D`](@ref), [`L0Wavelet3D`](@ref)). `domain` is
-`:image`, `:wavelet2d` or `:wavelet3d`.
-"""
-_sparsifying_operator(::Val{:image}, wavelet_type, levels::Int, x::AbstractArray; threaded::Bool) =
-    identity_operator(x)
-_sparsifying_operator(::Val{:wavelet2d}, wavelet_type, levels::Int, x::AbstractArray; threaded::Bool) =
-    get_operator(L1Wavelet2D(1; wavelet = wavelet_type, levels), x; threaded)
-_sparsifying_operator(::Val{:wavelet3d}, wavelet_type, levels::Int, x::AbstractArray; threaded::Bool) =
-    get_operator(L1Wavelet3D(1; wavelet = wavelet_type, levels), x; threaded)
-
-_sparsifying_affected_dims(::Val{:image}, image_dims) = ()
-_sparsifying_affected_dims(::Val{:wavelet2d}, image_dims) = Tuple(image_dims[1:2])
-_sparsifying_affected_dims(::Val{:wavelet3d}, image_dims) = Tuple(image_dims[1:3])
-
-_sparsifying_repr(::Val{:image}) = ""
-_sparsifying_repr(::Val{:wavelet2d}) = "𝒲"
-_sparsifying_repr(::Val{:wavelet3d}) = "𝒲"
-
 # Shared validation for the `L0*` family: `threshold` (penalty form) and `count` (constraint form)
 # are mutually exclusive ways to specify the same ℓ₀ term, and exactly one must be given.
 function _check_l0_args(threshold, count, name::String)
@@ -30,33 +8,26 @@ function _check_l0_args(threshold, count, name::String)
 end
 
 """
-	L0Image(; threshold=nothing, count=nothing)
+    L0Image(; threshold = nothing, count = nothing)
 
-Create an `ℓ₀` regularization term on the image domain directly (no transform). Exactly one of
-`threshold` or `count` must be given.
+Create an ℓ₀ regularization on the image itself. Exactly one of `threshold` and `count` is given;
+both or neither is an `ArgumentError`.
 
 # Arguments
-- `threshold`: penalty form. The term is `λ‖x‖₀`, the number of non-zero voxels weighted by `λ = threshold`.
-  Its proximal operator is hard thresholding: coefficients with magnitude below `sqrt(2γλ)` are set to
-  zero and the surviving ones are left untouched.
-- `count`: constraint form. The image is required to have at most `count` non-zero voxels. Its proximal
-  operator keeps the `count` largest-magnitude voxels and zeroes the rest.
+- `threshold`: penalty form `λ‖x‖₀` with `λ = threshold ≥ 0`. Its proximal operator is hard
+  thresholding at `sqrt(2γλ)`, so a `λ` taken from an ℓ₁ term does not give comparable sparsity.
+  This is BART's `-R N`.
+- `count`: constraint form: at most `count > 0` non-zero voxels. Its proximal operator keeps the
+  `count` largest magnitudes. The count is over the whole array, batch dimensions included, so this
+  form disables task splitting.
 
 # Notes
-- `threshold` and `count` are mutually exclusive; passing both, or neither, is an `ArgumentError`.
-- Penalty form: hard thresholding does not shrink the coefficients it keeps, so unlike the `ℓ₁` terms
-  ([`L1Image`](@ref), [`L1Wavelet2D`](@ref)) it introduces no amplitude bias in the retained features — at
-  the price of a non-convex objective, for which the solvers only guarantee a stationary point. It is
-  BART's `-R N` (NIHT in the image domain). The threshold is `sqrt(2γλ)`, not `γλ` as for the `ℓ₁`
-  terms, so a `λ` transplanted from an `ℓ₁` term will not give a comparable amount of sparsity.
-- Constraint form: the sparsity analogue of [`RankLimit`](@ref) — instead of tuning a penalty weight whose
-  relation to the resulting sparsity is indirect, the sparsity itself is prescribed. It is the thresholding
-  step of iterative hard thresholding (Blumensath & Davies, *Iterative hard thresholding for compressed
-  sensing*, ACHA 2009). The count is over the entire coefficient array, including all batch dimensions;
-  because a per-sub-problem budget would not be the same constraint, this term blocks task splitting —
-  reconstruct slice by slice explicitly if a per-slice budget is what is wanted.
-- Because the term is non-convex (either form), use it with a good starting point (e.g. the zero-filled
-  reconstruction or an `ℓ₁` solution) and prefer `ISTA`/`FISTA`; results depend on the initialization.
+- Hard thresholding does not shrink the values it keeps, so unlike [`L1Image`](@ref) it adds no
+  amplitude bias.
+- The term is non-convex in both forms: use `ISTA` or `ADMM` (`FISTA` and `POGM` reject a non-convex
+  term), start from a good estimate such as an ℓ₁ solution, and expect a stationary point that
+  depends on it.
+- Blumensath & Davies, *Iterative hard thresholding for compressed sensing*, ACHA 2009.
 """
 struct L0Image{T} <: Regularization
     threshold::Union{T, Nothing}
@@ -69,13 +40,13 @@ struct L0Image{T} <: Regularization
 end
 
 function get_operator(reg::L0Image, x::AbstractArray; threaded::Bool = true)
-    return _sparsifying_operator(Val(:image), nothing, 0, x; threaded)
+    return identity_operator(x)
 end
 
-function get_affected_dims(reg::L0Image, ::Nothing, image_dims)
+function get_affected_dims(reg::L0Image, image_dims)
     # A count budget couples every voxel of the coefficient array (see the docstring), so it blocks task
     # splitting regardless of domain; a threshold penalty is separable and only affects the domain's dims.
-    return reg.count !== nothing ? Tuple(image_dims) : _sparsifying_affected_dims(Val(:image), image_dims)
+    return reg.count !== nothing ? Tuple(image_dims) : ()
 end
 
 # ‖·‖₀ is homogeneous of degree 0, so with `k=1, p=0` the docstring's rule gives λ_eff = λ ⋅ factor² for the
@@ -98,119 +69,69 @@ function materialize(reg::L0Image, x::Variable{T}; threaded::Bool) where {T}
 end
 
 """
-	L0Wavelet2D(; threshold=nothing, count=nothing, wavelet=WT.db2, levels=2)
+    L0Wavelet(; threshold = nothing, count = nothing, wavelet = WT.db2, levels = 2, dims = nothing)
 
-Create an `ℓ₀` regularization term in a 2D wavelet domain. Exactly one of `threshold` or `count` must be
-given.
+Create an ℓ₀ regularization in a 2D or 3D wavelet domain: the penalty `threshold ⋅ ‖𝒲x‖₀`, or the
+constraint of at most `count` non-zero wavelet coefficients. Exactly one of the two is given.
 
 # Arguments
-- `threshold`: penalty form. The term is `λ‖𝒲x‖₀`, the number of non-zero wavelet coefficients weighted by
-  `λ = threshold`. Its proximal operator is hard thresholding (see [`L0Image`](@ref) for details).
-- `count`: constraint form. The image is required to have at most `count` non-zero coefficients in the
-  wavelet domain. Its proximal operator keeps the `count` largest-magnitude coefficients and zeroes the rest.
-- `wavelet`, `levels`: (optional) Wavelet family and number of decomposition levels. Defaults match
-  [`L1Wavelet2D`](@ref).
+- `threshold`, `count`: as for [`L0Image`](@ref), on the wavelet coefficients.
+- `wavelet`, `levels`, `dims`: the wavelet, the number of decomposition levels and the dimensions
+  the transform acts on, as for [`L1Wavelet`](@ref).
 
 # Notes
-See [`L0Image`](@ref) for the shared penalty/constraint semantics, references and the task-splitting
-caveat of the `count` form (which applies regardless of domain, since the budget couples the whole
-coefficient array).
+- See [`L0Image`](@ref): the term is non-convex (use `ISTA` or `ADMM`), and the `count` form
+  disables task splitting.
 """
-struct L0Wavelet2D{T, W} <: Regularization
+struct L0Wavelet{T, W, D} <: Regularization
     threshold::Union{T, Nothing}
     count::Union{Int, Nothing}
     wavelet::W
     levels::Int
-    function L0Wavelet2D(;
+    dims::D
+    function L0Wavelet(;
             threshold::Union{Real, Nothing} = nothing, count::Union{Integer, Nothing} = nothing,
-            wavelet::W = WT.db2, levels::Int = 2,
-        ) where {W}
-        _check_l0_args(threshold, count, "L0Wavelet2D")
+            wavelet::W = WT.db2, levels::Integer = 2, dims::D = nothing,
+        ) where {W, D}
+        _check_l0_args(threshold, count, "L0Wavelet")
+        check_spatial_dims(dims, "L0Wavelet")
         T = threshold === nothing ? Float64 : typeof(threshold)
-        return new{T, W}(threshold, count === nothing ? nothing : Int(count), wavelet, levels)
+        return new{T, W, D}(threshold, count === nothing ? nothing : Int(count), wavelet, levels, dims)
     end
 end
 
-function get_operator(reg::L0Wavelet2D, x::AbstractArray; threaded::Bool = true)
-    return _sparsifying_operator(Val(:wavelet2d), reg.wavelet, reg.levels, x; threaded)
+_with_dims(reg::L0Wavelet, dims) = L0Wavelet(;
+    threshold = reg.threshold, count = reg.count, wavelet = reg.wavelet, levels = reg.levels, dims
+)
+
+function get_operator(reg::L0Wavelet, x::AbstractArray; threaded::Bool = true)
+    N = _spatial_ndims(reg, dims_of(x))
+    return _wavelet_operator(reg.wavelet, reg.levels, Val(N), x; threaded)
 end
 
-function get_affected_dims(reg::L0Wavelet2D, ::Nothing, image_dims)
-    return reg.count !== nothing ? Tuple(image_dims) : _sparsifying_affected_dims(Val(:wavelet2d), image_dims)
+function get_affected_dims(reg::L0Wavelet, image_dims)
+    reg.count !== nothing && return Tuple(image_dims)
+    return Tuple(image_dims[1:_spatial_ndims(reg, image_dims)])
 end
 
-function scale_regularization(reg::L0Wavelet2D, factor::Real)
+function scale_regularization(reg::L0Wavelet, factor::Real)
     reg.threshold === nothing && return reg
-    return L0Wavelet2D(threshold = reg.threshold * factor^2, wavelet = reg.wavelet, levels = reg.levels)
+    return L0Wavelet(;
+        threshold = reg.threshold * factor^2, wavelet = reg.wavelet, levels = reg.levels, dims = reg.dims
+    )
 end
 
-function materialize(reg::L0Wavelet2D, x::Variable{T}; threaded::Bool) where {T}
+bind_dimensions(reg::L0Wavelet, image_dims) = _with_dims(reg, _spatial_ndims(reg, image_dims))
+default_spatial_dims(reg::L0Wavelet, n::Int) = reg.dims === nothing ? _with_dims(reg, n) : reg
+
+function materialize(reg::L0Wavelet, x::Variable{T}; threaded::Bool) where {T}
     op = get_operator(reg, ~x; threaded)
     if reg.threshold !== nothing
         λ = real(T)(reg.threshold)
-        repr = @sprintf "%g ⋅ ‖%s%s‖₀" λ _sparsifying_repr(Val(:wavelet2d)) get_name(x)
+        repr = @sprintf "%g ⋅ ‖𝒲%s‖₀" λ get_name(x)
         return StructuredOptimization.Term(1, NormL0(λ; threaded), op * x, repr)
     else
-        repr = @sprintf "nnz(%s%s) ≤ %d" _sparsifying_repr(Val(:wavelet2d)) get_name(x) reg.count
-        return StructuredOptimization.Term(1, IndBallL0(reg.count), op * x, repr)
-    end
-end
-
-"""
-	L0Wavelet3D(; threshold=nothing, count=nothing, wavelet=WT.db2, levels=2)
-
-Create an `ℓ₀` regularization term in a 3D wavelet domain. Exactly one of `threshold` or `count` must be
-given.
-
-# Arguments
-- `threshold`: penalty form. The term is `λ‖𝒲x‖₀`, the number of non-zero wavelet coefficients weighted by
-  `λ = threshold`. Its proximal operator is hard thresholding (see [`L0Image`](@ref) for details).
-- `count`: constraint form. The image is required to have at most `count` non-zero coefficients in the
-  wavelet domain. Its proximal operator keeps the `count` largest-magnitude coefficients and zeroes the rest.
-- `wavelet`, `levels`: (optional) Wavelet family and number of decomposition levels. Defaults match
-  [`L1Wavelet3D`](@ref).
-
-# Notes
-See [`L0Image`](@ref) for the shared penalty/constraint semantics, references and the task-splitting
-caveat of the `count` form (which applies regardless of domain, since the budget couples the whole
-coefficient array).
-"""
-struct L0Wavelet3D{T, W} <: Regularization
-    threshold::Union{T, Nothing}
-    count::Union{Int, Nothing}
-    wavelet::W
-    levels::Int
-    function L0Wavelet3D(;
-            threshold::Union{Real, Nothing} = nothing, count::Union{Integer, Nothing} = nothing,
-            wavelet::W = WT.db2, levels::Int = 2,
-        ) where {W}
-        _check_l0_args(threshold, count, "L0Wavelet3D")
-        T = threshold === nothing ? Float64 : typeof(threshold)
-        return new{T, W}(threshold, count === nothing ? nothing : Int(count), wavelet, levels)
-    end
-end
-
-function get_operator(reg::L0Wavelet3D, x::AbstractArray; threaded::Bool = true)
-    return _sparsifying_operator(Val(:wavelet3d), reg.wavelet, reg.levels, x; threaded)
-end
-
-function get_affected_dims(reg::L0Wavelet3D, ::Nothing, image_dims)
-    return reg.count !== nothing ? Tuple(image_dims) : _sparsifying_affected_dims(Val(:wavelet3d), image_dims)
-end
-
-function scale_regularization(reg::L0Wavelet3D, factor::Real)
-    reg.threshold === nothing && return reg
-    return L0Wavelet3D(threshold = reg.threshold * factor^2, wavelet = reg.wavelet, levels = reg.levels)
-end
-
-function materialize(reg::L0Wavelet3D, x::Variable{T}; threaded::Bool) where {T}
-    op = get_operator(reg, ~x; threaded)
-    if reg.threshold !== nothing
-        λ = real(T)(reg.threshold)
-        repr = @sprintf "%g ⋅ ‖%s%s‖₀" λ _sparsifying_repr(Val(:wavelet3d)) get_name(x)
-        return StructuredOptimization.Term(1, NormL0(λ; threaded), op * x, repr)
-    else
-        repr = @sprintf "nnz(%s%s) ≤ %d" _sparsifying_repr(Val(:wavelet3d)) get_name(x) reg.count
+        repr = @sprintf "nnz(𝒲%s) ≤ %d" get_name(x) reg.count
         return StructuredOptimization.Term(1, IndBallL0(reg.count), op * x, repr)
     end
 end

@@ -40,6 +40,6 @@ xs = reconstruct(acq)
 report("SENSE", xs)
 save_image("fastmri_prostate_t2_sense", xs)
 
-xcs = reconstruct(acq, IterativeReconstruction(L1Wavelet2D(1.0f-3); maxit = 40))
+xcs = reconstruct(acq, IterativeReconstruction(L1Wavelet(0.2f0); maxit = 40))
 report("CS, wavelet sparsity", xcs)
 save_image("fastmri_prostate_t2_cs", xcs)

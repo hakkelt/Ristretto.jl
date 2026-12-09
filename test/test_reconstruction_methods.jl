@@ -1,35 +1,44 @@
-@testitem "Partial Fourier reconstruction: Homodyne, StepRamp, POCS" tags = [:reconstruction, :acquisition, :gpu] setup = [GpuEnvSetup, GpuHelpers] begin
-    using Ristretto: CartesianAcquisitionInfo
-    using Test
+@testmodule PartialFourierCase begin
     using Ristretto
-    using Ristretto: Verbosity
-    using LinearAlgebra
+    using Ristretto: CartesianAcquisitionInfo
     using NamedDims
     using FFTW
 
-    Nx, Ny = 32, 32
-    mag = zeros(Float32, Nx, Ny)
-    mag[8:24, 8:24] .= 1.0f0
-    X = [(x - Nx / 2) / Nx for x in 1:Nx, y in 1:Ny]
-    Y = [(y - Ny / 2) / Ny for x in 1:Nx, y in 1:Ny]
-    phase_true = 0.5f0 .* (X .+ Y)
-    img_true = NamedDimsArray{(:x, :y)}(ComplexF32.(mag .* cis.(phase_true)))
+    export partial_fourier_case
 
-    # Full k-space
-    ksp_full = fftshift(fft(unname(img_true)))
+    # A phased square phantom whose k-space is acquired on lines 10 to 32 (23 lines out of 32).
+    function partial_fourier_case()
+        Nx, Ny = 32, 32
+        mag = zeros(Float32, Nx, Ny)
+        mag[8:24, 8:24] .= 1.0f0
+        X = [(x - Nx / 2) / Nx for x in 1:Nx, y in 1:Ny]
+        Y = [(y - Ny / 2) / Ny for x in 1:Nx, y in 1:Ny]
+        phase_true = 0.5f0 .* (X .+ Y)
+        img_true = NamedDimsArray{(:x, :y)}(ComplexF32.(mag .* cis.(phase_true)))
 
-    # Partial Fourier subsampling: lines 10 to 32 acquired (23 lines out of 32)
-    mask_y = falses(Ny)
-    mask_y[10:32] .= true
-    subs = (:, mask_y)
+        ksp_full = fftshift(fft(ifftshift(unname(img_true))))
 
-    ksp_partial = NamedDimsArray{(:kx, :ky)}(ksp_full[:, mask_y])
-    acq_pf = CartesianAcquisitionInfo(
-        ksp_partial;
-        is3D = false,
-        image_size = (Nx, Ny),
-        subsampling = subs,
-    )
+        mask_y = falses(Ny)
+        mask_y[10:32] .= true
+        subs = (:, mask_y)
+
+        ksp_partial = NamedDimsArray{(:kx, :ky)}(ksp_full[:, mask_y])
+        acq_pf = CartesianAcquisitionInfo(
+            ksp_partial;
+            is3D = false,
+            image_size = (Nx, Ny),
+            subsampling = subs,
+        )
+        return (; mag, acq_pf)
+    end
+end
+
+@testitem "Partial Fourier reconstruction: Homodyne, StepRamp, POCS" tags = [:reconstruction, :acquisition, :partial_fourier, :direct_methods] setup = [PartialFourierCase] begin
+    using Test
+    using Ristretto
+    using NamedDims
+
+    (; mag, acq_pf) = partial_fourier_case()
 
     # 1. Test partial_fourier_band
     band = partial_fourier_band(acq_pf)
@@ -51,13 +60,21 @@
     # 4. Test POCS
     rec_pocs = reconstruct(acq_pf, POCS(maxit = 15); verbosity = Silent())
     @test isapprox(abs.(unname(rec_pocs))[mask_obj], mag[mask_obj]; rtol = 0.08)
+end
 
-    for method in (Homodyne(filter = LinearRamp()), Homodyne(filter = StepRamp()), POCS(maxit = 15))
+@testitem "Partial Fourier reconstruction: Homodyne, StepRamp, POCS: device runs" tags = [:reconstruction, :acquisition, :gpu, :partial_fourier, :direct_methods] setup = [PartialFourierCase, GpuEnvSetup, GpuHelpers] begin
+    using Test
+    using Ristretto
+
+    (; acq_pf) = partial_fourier_case()
+    # The Homodyne filters differ only in the host-built weight array, so one of them covers the
+    # device path.
+    for method in (Homodyne(filter = StepRamp()), POCS(maxit = 5))
         test_on_devices(a -> reconstruct(a, method; verbosity = Silent()), acq_pf)
     end
 end
 
-@testitem "Parallel imaging: GRAPPA and SPIRiT" tags = [:reconstruction, :acquisition, :encoding, :gpu] setup = [SyntheticCoils, GpuEnvSetup, GpuHelpers] begin
+@testitem "Parallel imaging: GRAPPA and SPIRiT" tags = [:reconstruction, :acquisition, :encoding, :gpu, :parallel_imaging, :direct_methods] setup = [SyntheticCoils, GpuEnvSetup, GpuHelpers] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -75,7 +92,7 @@ end
     # Full k-space
     ksp_full = zeros(ComplexF32, Nx, Ny, Nc)
     for c in 1:Nc
-        ksp_full[:, :, c] = fftshift(fft(img .* sens_true[:, :, c]))
+        ksp_full[:, :, c] = fftshift(fft(ifftshift(img .* sens_true[:, :, c])))
     end
 
     # R = 2 undersampling with central 12-line ACS region
@@ -119,10 +136,19 @@ end
     for method in (GRAPPA(kernel_size = (3, 2), calib_size = (32, 12)), SPIRiT(kernel_size = (5, 5), calib_size = (32, 12), maxit = 20))
         test_on_devices(a -> reconstruct(a, method; verbosity = Silent()), acq)
         test_on_devices(a -> reconstruct(a, method; verbosity = Silent(), task_executor = MultiThreadingExecutor()), acq)
+        # The image computed on the host comes back as a `ReconImage` on the device, with the
+        # header a host reconstruction gets.
+        host = reconstruct(acq, method; verbosity = Silent())
+        for backend in fft_backends()
+            out = reconstruct(to_device(backend, acq), method; verbosity = Silent())
+            @test out isa ReconImage
+            @test dimnames(out) == dimnames(host)
+            @test Ristretto.header(out) == Ristretto.header(host)
+        end
     end
 end
 
-@testitem "Partial Fourier: PhaseConstrained recovers a phased phantom" tags = [:reconstruction, :acquisition, :gpu] setup = [SyntheticCoils, GpuEnvSetup, GpuHelpers] begin
+@testitem "Partial Fourier: PhaseConstrained recovers a phased phantom" tags = [:reconstruction, :acquisition, :gpu, :partial_fourier, :direct_methods] setup = [SyntheticCoils, GpuEnvSetup, GpuHelpers] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -141,7 +167,7 @@ end
 
     full = zeros(ComplexF64, Nx, Ny, Nc)
     for c in 1:Nc
-        full[:, :, c] = fftshift(fft(img .* sens[:, :, c]))
+        full[:, :, c] = fftshift(fft(ifftshift(img .* sens[:, :, c])))
     end
 
     pf = 26
@@ -162,7 +188,7 @@ end
     test_on_devices(a -> reconstruct(a, PhaseConstrained(); verbosity = Silent()), acq; rtol = 1.0e-3)
 end
 
-@testitem "GRAPPA: arbitrary undersampling factor and default even kernel" tags = [:reconstruction, :acquisition, :encoding] setup = [SyntheticCoils] begin
+@testitem "GRAPPA: arbitrary undersampling factor and default even kernel" tags = [:reconstruction, :acquisition, :encoding, :parallel_imaging, :direct_methods] setup = [SyntheticCoils] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -180,7 +206,7 @@ end
 
     full = zeros(ComplexF64, Nx, Ny, Nc)
     for c in 1:Nc
-        full[:, :, c] = fftshift(fft(img .* sens[:, :, c]))
+        full[:, :, c] = fftshift(fft(ifftshift(img .* sens[:, :, c])))
     end
 
     for R in (2, 3)
@@ -197,62 +223,14 @@ end
         rec = reconstruct(acq, GRAPPA(calib_size = (40, 12)); verbosity = Silent())
         @test dimnames(rec) == (:x, :y)
         rel = norm(abs.(unname(rec)) .- abs.(img)) / norm(abs.(img))
-        @test rel < (R == 2 ? 0.05 : 0.2)
+        @test rel < (R == 2 ? 0.03 : 0.08)
+        # Noiseless data: the calibration penalty only adds bias here.
+        plain = reconstruct(acq, GRAPPA(calib_size = (40, 12), calib_λ = 0); verbosity = Silent())
+        @test norm(abs.(unname(plain)) .- abs.(img)) / norm(abs.(img)) < (R == 2 ? 0.02 : 0.04)
     end
 end
 
-@testitem "Direct methods: trailing time batch dimension is preserved" tags = [:reconstruction, :acquisition, :encoding] begin
-    using Ristretto: CartesianAcquisitionInfo
-    using Test
-    using Ristretto
-    using Ristretto: Verbosity
-    using Ristretto: Homodyne, POCS, PhaseConstrained
-    using NamedDims
-    using FFTW
-
-    Nx, Ny, Nc, Nt = 32, 32, 4, 3
-    sens = zeros(ComplexF64, Nx, Ny, Nc)
-    for c in 1:Nc
-        sens[:, :, c] .= cis(2π * c / Nc) / sqrt(Nc)
-    end
-    imgs = zeros(ComplexF64, Nx, Ny, Nt)
-    for t in 1:Nt
-        imgs[8:24, 8:24, t] .= 1.0 + 0.1t
-    end
-    full = zeros(ComplexF64, Nx, Ny, Nc, Nt)
-    for c in 1:Nc, t in 1:Nt
-        full[:, :, c, t] = fftshift(fft(imgs[:, :, t] .* sens[:, :, c]))
-    end
-    mask_y = falses(Ny)
-    mask_y[1:22] .= true                       # partial Fourier band
-    acq_pf = CartesianAcquisitionInfo(
-        NamedDimsArray{(:kx, :ky, :coil, :time)}(full[:, 1:22, :, :]);
-        is3D = false, image_size = (Nx, Ny), subsampling = (:, mask_y),
-        sensitivity_maps = NamedDimsArray{(:x, :y, :coil)}(sens),
-    )
-    for M in (Homodyne(), POCS(maxit = 4), PhaseConstrained())
-        rec = reconstruct(acq_pf, M; verbosity = Silent())
-        @test size(rec) == (Nx, Ny, Nt)
-        @test dimnames(rec) == (:x, :y, :time)
-    end
-
-    mask_r = falses(Ny)
-    mask_r[1:2:Ny] .= true
-    c0 = Ny ÷ 2 + 1
-    mask_r[(c0 - 6):(c0 + 5)] .= true
-    acq_r = CartesianAcquisitionInfo(
-        NamedDimsArray{(:kx, :ky, :coil, :time)}(full[:, mask_r, :, :]);
-        is3D = false, image_size = (Nx, Ny), subsampling = (:, mask_r),
-        sensitivity_maps = NamedDimsArray{(:x, :y, :coil)}(sens),
-    )
-    for M in (GRAPPA(calib_size = (32, 12)), SPIRiT(calib_size = (32, 12), maxit = 6))
-        rec = reconstruct(acq_r, M; verbosity = Silent())
-        @test size(rec) == (Nx, Ny, Nt)
-        @test dimnames(rec) == (:x, :y, :time)
-    end
-end
-
-@testitem "SPIRiTConsistency: operator adjoint test and KSpaceToImage reconstruction" tags = [:reconstruction, :regularization] begin
+@testitem "SPIRiTConsistency: operator adjoint test and KSpaceToImage reconstruction" tags = [:reconstruction, :regularization, :parallel_imaging] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -270,7 +248,7 @@ end
         kernel[cx, cy, c, c] = 0.0
     end
 
-    reg = SPIRiTConsistency(kernel; λ = 1.0)
+    reg = SPIRiTConsistency(kernel, 1.0)
     @test Ristretto.scale_regularization(reg, 2.0).λ == 2.0
     @test Ristretto.bind_dimensions(reg, (:x, :y)) === reg
 
@@ -291,7 +269,7 @@ end
     end
     ksp_full = zeros(ComplexF64, Nx, Ny, Nc)
     for c in 1:Nc
-        ksp_full[:, :, c] = fftshift(fft(img .* sens[:, :, c]))
+        ksp_full[:, :, c] = fftshift(fft(ifftshift(img .* sens[:, :, c])))
     end
     acq_full = CartesianAcquisitionInfo(
         NamedDimsArray{(:kx, :ky, :coil)}(ksp_full);
@@ -302,49 +280,7 @@ end
     @test isapprox(abs.(unname(rec_kspace)), abs.(img); atol = 1.0e-5)
 end
 
-@testitem "Iterative SPIRiT reconstruction (lowering)" tags = [:reconstruction, :acquisition] setup = [SyntheticCoils] begin
-    using Ristretto: CartesianAcquisitionInfo
-    using Test
-    using Ristretto
-    using Ristretto: Verbosity
-    using NamedDims
-    using LinearAlgebra
-    using FFTW
-
-    Nx, Ny, Nc = 32, 32, 4
-    img = zeros(Float32, Nx, Ny)
-    img[8:24, 8:24] .= 1.0f0
-
-    sens_true = synthetic_sensitivities(ComplexF32, Nx, Ny, Nc)
-
-    ksp_full = zeros(ComplexF32, Nx, Ny, Nc)
-    for c in 1:Nc
-        ksp_full[:, :, c] = fftshift(fft(img .* sens_true[:, :, c]))
-    end
-
-    R_acc = 2
-    cal_range = 11:22
-    mask_y = falses(Ny)
-    mask_y[1:R_acc:Ny] .= true
-    mask_y[cal_range] .= true
-    subs = (:, mask_y)
-
-    acq = CartesianAcquisitionInfo(
-        NamedDimsArray{(:kx, :ky, :coil)}(ksp_full[:, mask_y, :]);
-        is3D = false,
-        image_size = (Nx, Ny),
-        subsampling = subs,
-        sensitivity_maps = NamedDimsArray{(:x, :y, :coil)}(sens_true),
-    )
-
-    rec_iter = reconstruct(acq, SPIRiT(kernel_size = (5, 5), calib_size = (32, 12), maxit = 20, iterative = true); verbosity = Silent())
-    @test parent(rec_iter) isa NamedDimsArray
-    @test dimnames(rec_iter) == (:x, :y)
-    mask_obj = img .> 0.5
-    @test norm(abs.(unname(rec_iter))[mask_obj] .- img[mask_obj]) / norm(img[mask_obj]) < 0.2
-end
-
-@testitem "Direct FFT methods respect shifted_kspace_dims" tags = [:reconstruction, :acquisition] begin
+@testitem "Direct FFT methods on k-space stored in FFT order" tags = [:reconstruction, :acquisition, :direct_methods] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -359,27 +295,30 @@ end
     img_true = NamedDimsArray{(:x, :y)}(ComplexF32.(mag))
 
     # Standard DC-centered k-space
-    ksp_centered = fftshift(fft(unname(img_true))) ./ sqrt(Nx * Ny)
-    # Pre-shifted (corner-centered) k-space
-    ksp_unshifted = fft(unname(img_true)) ./ sqrt(Nx * Ny)
+    ksp_centered = fftshift(fft(ifftshift(unname(img_true)))) ./ sqrt(Nx * Ny)
+    # k-space in FFT order (DC at index 1), which the caller centers with `fftshift`
+    ksp_unshifted = fft(ifftshift(unname(img_true))) ./ sqrt(Nx * Ny)
+    @test fftshift(ksp_unshifted) ≈ ksp_centered
 
     acq_default = CartesianAcquisitionInfo(
         NamedDimsArray{(:kx, :ky)}(ksp_centered);
         is3D = false, image_size = (Nx, Ny),
     )
     acq_shifted = CartesianAcquisitionInfo(
-        NamedDimsArray{(:kx, :ky)}(ksp_unshifted);
+        NamedDimsArray{(:kx, :ky)}(fftshift(ksp_unshifted));
         is3D = false, image_size = (Nx, Ny),
-        shifted_kspace_dims = (1, 2),
     )
 
     rec_default = reconstruct(acq_default, DirectReconstruction(); verbosity = Silent())
     rec_shifted = reconstruct(acq_shifted, DirectReconstruction(); verbosity = Silent())
 
     @test isapprox(abs.(unname(rec_default)), abs.(unname(rec_shifted)); atol = 1.0e-5)
+    # The image is centered: the direct reconstruction is the object, scaled by the transform's
+    # normalization.
+    @test unname(rec_default) .* sqrt(Nx * Ny) ≈ unname(img_true) atol = 1.0e-4
 end
 
-@testitem "DirectReconstruction: coil combination without sensitivity maps" tags = [:reconstruction, :acquisition] setup = [SyntheticCoils] begin
+@testitem "DirectReconstruction: coil combination without sensitivity maps" tags = [:reconstruction, :acquisition, :direct_methods] setup = [SyntheticCoils] begin
     using Test
     using Ristretto
     using NamedDims
@@ -434,7 +373,7 @@ end
     @test size(reconstruct(single, DirectReconstruction(); verbosity = Silent())) == (Nx, Ny)
 end
 
-@testitem "DirectReconstruction: coil combination on non-Cartesian data" tags = [:reconstruction, :acquisition, :nfft] setup = [SyntheticCoils] begin
+@testitem "DirectReconstruction: coil combination on non-Cartesian data" tags = [:reconstruction, :acquisition, :nfft, :direct_methods] setup = [SyntheticCoils] begin
     using Test
     using Ristretto
     using NamedDims
@@ -468,7 +407,7 @@ end
     @test dimnames(reconstruct(data_named, DirectReconstruction(NoCoilCombination()); verbosity = Silent())) == (:x, :y, :coil)
 end
 
-@testitem "DirectReconstruction: coil_combination actually changes the result" tags = [:reconstruction, :acquisition] setup = [SyntheticCoils] begin
+@testitem "DirectReconstruction: coil_combination actually changes the result" tags = [:reconstruction, :acquisition, :direct_methods] setup = [SyntheticCoils] begin
     using Test
     using Ristretto
     using NamedDims
@@ -494,7 +433,7 @@ end
     @test size(rec_adj) == (Nx, Ny)
     @test size(rec_rss) == (Nx, Ny)
     @test size(rec_none) == (Nx, Ny, Nc)
-    # Genuinely different results, not the old bug where all three collapsed to 𝒜' * kspace_data.
+    # The combinations differ: the adjoint keeps the phase of the image, root-sum-of-squares drops it.
     @test !isapprox(unname(rec_adj), unname(rec_rss))
     @test isapprox(unname(rec_adj), img_true; rtol = 0.05)
     @test isapprox(unname(rec_rss), abs.(img_true); rtol = 0.05)
@@ -520,8 +459,7 @@ end
 
     # Same three combinations with *named* dimensions. `get_image_dims` describes the combined
     # image, so with sensitivity maps present it has no `:coil` axis; `NoCoilCombination` returns
-    # an array that does, and used to be labelled with the two-name tuple (a `NamedDimsArray`
-    # constructor error).
+    # an array that does, which must carry the `:coil` name too.
     sens_named = NamedDimsArray{(:x, :y, :coil)}(unname(sens))
     acq_named = AcquisitionInfo(is3D = false, image_size = (Nx, Ny), sensitivity_maps = sens_named)
     data_named = simulate_acquisition(NamedDimsArray{(:x, :y)}(img_true), acq_named; inverse_crime_check = false, keep_sensitivity_maps = true)
@@ -551,7 +489,7 @@ end
     Nx, Ny, Nc = 32, 32, 2
     img = zeros(ComplexF32, Nx, Ny)
     img[9:24, 9:24] .= 1
-    smaps = coil_sensitivities(Nx, Ny, Nc)
+    smaps = coil_sensitivities((Nx, Ny), Nc)
 
     acq = simulate_acquisition(
         img, AcquisitionInfo(nothing; is3D = false, image_size = (Nx, Ny), sensitivity_maps = smaps); inverse_crime_check = false, keep_sensitivity_maps = true
@@ -559,7 +497,7 @@ end
     # Partial-Fourier acquisition (single coil), for the methods that need one.
     mask_y = falses(Ny)
     mask_y[10:Ny] .= true
-    ksp_full = fftshift(fft(img))
+    ksp_full = fftshift(fft(ifftshift(img)))
     acq_pf = CartesianAcquisitionInfo(
         ksp_full[:, mask_y];
         is3D = false, image_size = (Nx, Ny), subsampling = (:, mask_y),
@@ -573,8 +511,9 @@ end
         @test_throws ArgumentError reconstruct(acq, DirectReconstruction(); verbose = false)
         @test_throws ArgumentError reconstruct(acq, DirectReconstruction(); printfunc = println)
         @test_throws ArgumentError reconstruct(acq, DirectReconstruction(); freq = 1)
-        # `ReconstructionConfig` itself has no such field at all.
-        @test_throws MethodError ReconstructionConfig(; maxit = 5)
+        # The keyword constructor says where a method parameter belongs, as the copy form does.
+        @test_throws "`maxit` belongs to the reconstruction method" ReconstructionConfig(; maxit = 5)
+        @test_throws "Unknown keyword argument: foo" ReconstructionConfig(; foo = 1)
     end
 
     @testset "as_verbosity shorthands" begin
@@ -603,11 +542,15 @@ end
         lines = String[]
         reconstruct(acq, method; verbosity = Verbose(; printfunc = (s...) -> push!(lines, string(s...))))
         @test !isempty(lines)
+
+        # A direct method prints its steps too, with the verbosity given through the config.
+        lines = String[]
+        config = ReconstructionConfig(; verbosity = Verbose(; printfunc = (s...) -> push!(lines, string(s...))))
+        @test size(reconstruct(acq, DirectReconstruction(); config)) == (Nx, Ny)
+        @test !isempty(lines)
     end
 
-    # `IterativeReconstruction`'s own `maxit`/`reltol` win over the algorithm object's, and `nothing`
-    # hands them back to it -- this pair is the regression test for the silent clobber that made
-    # `algorithm = FISTA(maxit = ...)` unreachable.
+    # The iteration count a solve runs, read from the verbose display.
     function iteration_numbers(method)
         seen = Int[]
         sink = (s...) -> begin
@@ -618,26 +561,35 @@ end
         return seen
     end
 
-    @testset "maxit/reltol are method-owned" begin
-        reg = L1Wavelet2D(1.0f-3)
+    @testset "maxit/reltol of the method and of the algorithm" begin
+        reg = L1Wavelet(1.0f-3; dims = 2)
         @test iteration_numbers(
             IterativeReconstruction(reg; algorithm = FISTA(maxit = 7), maxit = nothing, reltol = nothing)
         ) == collect(1:7)
-        @test iteration_numbers(
-            IterativeReconstruction(reg; algorithm = FISTA(maxit = 7), maxit = 4, reltol = 0)
-        ) == collect(1:4)
+        # An algorithm's own maxit and tol win over the method's defaults; set on both, they conflict.
+        @test iteration_numbers(IterativeReconstruction(reg; algorithm = FISTA(maxit = 7), reltol = 0)) == collect(1:7)
+        @test iteration_numbers(IterativeReconstruction(reg; algorithm = FISTA(), maxit = 4, reltol = 0)) == collect(1:4)
+        @test iteration_numbers(IterativeReconstruction(reg; algorithm = FISTA(tol = 0), maxit = 5)) == collect(1:5)
+        @test_throws "both the method and its algorithm set the iteration limit" IterativeReconstruction(
+            reg; algorithm = FISTA(maxit = 7), maxit = 4
+        )
+        @test_throws "both the method and its algorithm set the stopping tolerance" IterativeReconstruction(
+            reg; algorithm = FISTA(tol = 1.0e-6), reltol = 1.0e-3
+        )
+        # A tuple of algorithms: one that sets maxit is enough for the conflict.
+        @test_throws ArgumentError IterativeReconstruction(reg; algorithm = (CG(), FISTA(maxit = 7)), maxit = 4)
         # keyword-only: there is no positional form
         @test_throws MethodError IterativeReconstruction(reg, 5)
     end
 
-    @testset "direct methods honour maxit/reltol" begin
-        # `POCS.reltol` used to be a dead field: a loose tolerance must now stop the loop early.
+    @testset "direct methods honor maxit/reltol" begin
+        # A loose `POCS.reltol` stops the loop early.
         loose = reconstruct(acq_pf, POCS(; maxit = 200, reltol = 1.0e-1); verbosity = Silent())
         tight = reconstruct(acq_pf, POCS(; maxit = 200, reltol = 0.0); verbosity = Silent())
         @test size(loose) == size(tight)
         @test norm(loose - tight) > 0
 
-        # `PhaseConstrained`'s CG length was hardcoded at 25; it is now a field.
+        # `PhaseConstrained`'s CG length is its `maxit` field.
         pc_short = reconstruct(acq_pf, PhaseConstrained(; maxit = 1); verbosity = Silent())
         pc_long = reconstruct(acq_pf, PhaseConstrained(; maxit = 25); verbosity = Silent())
         @test norm(pc_short - pc_long) > 0
@@ -695,21 +647,21 @@ end
     end
 end
 
-@testitem "SPIRiT: the frequency-domain kernel matches the calibration convention" tags = [:reconstruction, :regularization] begin
+@testitem "SPIRiT: the frequency-domain kernel matches the calibration convention" tags = [:reconstruction, :regularization, :parallel_imaging] begin
     using Test
     using Ristretto: _spirit_gfft, SPIRiTConsistencyOp
     using LinearAlgebra
     using Random
 
-    # `_calibrate_spirit_kernel` fits a *correlation*: the target sample at `n` in coil `tgt` is
+    # `spirit_kernel` fits a *correlation*: the target sample at `n` in coil `tgt` is
     #     Σ_{m, src} kernel[m, src, tgt] · k[n + m, src]
-    # over the patch offsets `m` (`m = 0` at the kernel centre). `_spirit_gfft` has to reproduce
+    # over the patch offsets `m` (`m = 0` at the kernel center). `_spirit_gfft` has to reproduce
     # exactly that when its `Ĝ` is applied in the frequency domain, which needs (a) the kernel taps
     # reversed along both axes, because a frequency-domain product is a convolution `Σ h[m] k[n−m]`,
     # and (b) the `(src, tgt)` coil pair laid out so `Ĝ[:, :, src, tgt]` is the transform of
     # `kernel[:, :, src, tgt]`. Getting either wrong still yields a plausible-looking operator (it
     # stays a valid linear map, and the adjoint test below still passes) but applies the fitted
-    # neighbourhood in the wrong orientation or mixes the coils the wrong way round, which is why
+    # neighborhood in the wrong orientation or mixes the coils the wrong way round, which is why
     # this is checked against an explicit reference sum rather than through a quality metric.
     Random.seed!(11)
     Kx, Ky, Nc, Nx, Ny = 5, 3, 3, 16, 12
@@ -740,7 +692,7 @@ end
     @test dot(op * k, y) ≈ dot(k, op' * y)
 end
 
-@testitem "SPIRiT: calibration regularization stabilizes a noisy kernel fit" tags = [:reconstruction, :acquisition] setup = [SyntheticCoils] begin
+@testitem "SPIRiT: calibration regularization stabilizes a noisy kernel fit" tags = [:reconstruction, :acquisition, :parallel_imaging] setup = [SyntheticCoils] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -757,7 +709,7 @@ end
     sens = synthetic_sensitivities(ComplexF64, Nx, Ny, Nc; phase_scale = 0.6)
     full = zeros(ComplexF64, Nx, Ny, Nc)
     for c in 1:Nc
-        full[:, :, c] = fftshift(fft(img .* sens[:, :, c]))
+        full[:, :, c] = fftshift(fft(ifftshift(img .* sens[:, :, c])))
     end
     # A noisy ACS is what makes the unregularized least-squares fit misbehave.
     full .+= (0.02 * norm(full) / sqrt(length(full))) .* randn(ComplexF64, size(full))
@@ -784,7 +736,7 @@ end
     @test_throws ArgumentError SPIRiT(calib_λ = -1.0)
 end
 
-@testitem "GRAPPA: check_applicable rejects unsupported sampling patterns" tags = [:reconstruction, :acquisition] setup = [SyntheticCoils] begin
+@testitem "GRAPPA: check_applicable rejects unsupported sampling patterns" tags = [:reconstruction, :acquisition, :parallel_imaging, :direct_methods] setup = [SyntheticCoils] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -799,7 +751,7 @@ end
     sens = synthetic_sensitivities(ComplexF64, Nx, Ny, Nc)
     full = zeros(ComplexF64, Nx, Ny, Nc)
     for c in 1:Nc
-        full[:, :, c] = fftshift(fft(img .* sens[:, :, c]))
+        full[:, :, c] = fftshift(fft(ifftshift(img .* sens[:, :, c])))
     end
     sens_named = NamedDimsArray{(:x, :y, :coil)}(sens)
 
@@ -847,7 +799,7 @@ end
     @test_throws ArgumentError check_applicable(GRAPPA(), acq_full)
 end
 
-@testitem "device reconstructions hand their FFT plans back" tags = [:reconstruction, :gpu] setup = [GpuEnvSetup, GpuHelpers] begin
+@testitem "device reconstructions hand their FFT plans back" tags = [:reconstruction, :gpu, :direct_methods, :slow] setup = [GpuEnvSetup, GpuHelpers] begin
     using Test
     using Ristretto
     using Ristretto: CartesianAcquisitionInfo, NonCartesianAcquisitionInfo
@@ -872,7 +824,7 @@ end
     )
     methods = (
         DirectReconstruction(),
-        IterativeReconstruction(; regularization = TotalVariation2D(1.0f-3), maxit = 3),
+        IterativeReconstruction(; regularization = TotalVariation(1.0f-3; dims = 2), maxit = 3),
         IterativeReconstruction(; maxit = 3),
     )
     for backend in fft_backends()
@@ -886,4 +838,28 @@ end
             @test length(handles.active_handles) == active
         end
     end
+end
+
+@testitem "a new method type runs through lower" tags = [:reconstruction] begin
+    using Ristretto
+    using NamedDims
+
+    struct HalfTV <: Ristretto.IterativeMethod
+        λ::Float64
+    end
+    Ristretto.lower(m::HalfTV, ::AcquisitionInfo) = IterativeReconstruction(TotalVariation(m.λ / 2); maxit = 5)
+
+    struct RejectsEverything <: Ristretto.IterativeMethod end
+    Ristretto.lower(::RejectsEverything) = IterativeReconstruction(; maxit = 5)
+    Ristretto.check_applicable(::RejectsEverything, ::AcquisitionInfo) = throw(ArgumentError("RejectsEverything rejects every acquisition"))
+
+    struct NotLowered <: Ristretto.DirectMethod end
+
+    img = zeros(ComplexF32, 16, 16)
+    img[5:12, 5:12] .= 1
+    acq = simulate_acquisition(img, AcquisitionInfo(; is3D = false, image_size = (16, 16)); inverse_crime_check = false)
+    expected = reconstruct(acq, IterativeReconstruction(TotalVariation(0.01); maxit = 5))
+    @test parent(reconstruct(acq, HalfTV(0.02))) ≈ parent(expected)
+    @test_throws "RejectsEverything rejects every acquisition" reconstruct(acq, RejectsEverything())
+    @test_throws "Implement `Ristretto.lower(method::NotLowered, acq::AcquisitionInfo)`" reconstruct(acq, NotLowered())
 end

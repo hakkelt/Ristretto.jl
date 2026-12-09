@@ -29,7 +29,7 @@ Pkg.add(url = "https://github.com/hakkelt/Ristretto.jl")
 using Ristretto
 using GeometricMedicalPhantoms: create_shepp_logan_phantom, MRISheppLoganIntensities
 x = create_shepp_logan_phantom(64, 64, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-sensitivity_maps = coil_sensitivities(64, 64, 8)
+sensitivity_maps = coil_sensitivities((64, 64), 8)
 kspace = simulate_acquisition(x, AcquisitionInfo(; image_size = (64, 64), sensitivity_maps); inverse_crime_check = false).kspace_data
 ```
 
@@ -40,7 +40,7 @@ using Ristretto
 
 acq = AcquisitionInfo(kspace; is3D = false, sensitivity_maps)  # k-space: (kx, ky, coil)
 x_direct = reconstruct(acq)                                # adjoint (zero-filled SENSE)
-x_cs = reconstruct(acq, IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 60))
+x_cs = reconstruct(acq, IterativeReconstruction(L1Wavelet(0.2f0); maxit = 60))
 nothing # hide
 ```
 
@@ -58,6 +58,23 @@ pictures.
 - **Theoretical background** states the models and the conventions.
 - **Related packages** compares Ristretto with other reconstruction toolboxes and places it in
   the Julia MRI ecosystem.
+
+## Using Ristretto with a coding agent
+
+The repository ships an agent skill in `skills/ristretto/`: a map of the API, the data and
+dimension conventions, where each topic is documented, and the known pitfalls. It follows the
+`SKILL.md` format of Claude Code and other agents that read skills. Copy it into the agent's skill
+directory, for example `~/.claude/skills/` for every project or `.claude/skills/` for one:
+
+```julia-repl
+julia> using Ristretto
+
+julia> mkpath(expanduser("~/.claude/skills"));
+
+julia> cp(joinpath(pkgdir(Ristretto), "skills", "ristretto"), expanduser("~/.claude/skills/ristretto"); force = true);
+```
+
+The skill describes the version it ships with; copy it again after updating Ristretto.
 
 ## The API surface
 

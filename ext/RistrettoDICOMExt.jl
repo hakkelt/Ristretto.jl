@@ -1,6 +1,6 @@
 module RistrettoDICOMExt
 
-using Ristretto
+using Ristretto: Ristretto
 using Ristretto: ReconImage, header, _export_geometry, _json
 using DICOM: DICOM, dcm_write
 using FileIO: FileIO, File, @format_str
@@ -10,7 +10,7 @@ using Random: RandomDevice
 
 const _MR_IMAGE_STORAGE = "1.2.840.10008.5.1.4.1.1.4"
 const _EXPLICIT_VR_LITTLE_ENDIAN = "1.2.840.10008.1.2.1"
-# A UID under the 2.25 root (ISO/IEC 9834-8) needs no registered organisation root.
+# A UID under the 2.25 root (ISO/IEC 9834-8) needs no registered organization root.
 const _IMPLEMENTATION_UID = "2.25.163720398574052957283426938571605934417"
 
 _uid() = "2.25." * string(rand(RandomDevice(), UInt128))
@@ -24,6 +24,14 @@ _is(x::Integer) = [string(x)]
 # Text values have even length, padded with a space.
 _even(s::AbstractString) = isodd(ncodeunits(s)) ? s * " " : s
 
+"""
+    save(file, img::ReconImage; series_description::AbstractString = "Ristretto", series_number::Integer = 1)
+
+Write `img` as a DICOM MR image series, called through FileIO after `using FileIO, DICOM`:
+`save("recon.dcm", img)`. Each slice and each index of the non-image axes is one file,
+`recon_00001.dcm`, `recon_00002.dcm`, ...; a single image keeps the name given. The pixel data is the magnitude as 16-bit integers with a rescale slope. Returns the
+file names. An image holding `NaN` or `Inf` throws an `ArgumentError`.
+"""
 function fileio_save(f::File{format"DCM"}, img::ReconImage; series_description::AbstractString = "Ristretto", series_number::Integer = 1)
     (; vol, extra_names, orientation, spacing, thickness, affine) = _export_geometry(img)
     A = affine
@@ -35,6 +43,8 @@ function fileio_save(f::File{format"DCM"}, img::ReconImage; series_description::
     normal = cross(row_dir, col_dir)
 
     vol = reshape(vol, nx, ny, nz, nextra)
+    # DICOM stores integers; a NaN or Inf has no integer value and no scale makes room for it.
+    all(isfinite, vol) || throw(ArgumentError("the image holds $(count(!isfinite, vol)) non-finite (NaN or Inf) values, which a DICOM file cannot store"))
     peak = maximum(abs, vol; init = 0.0)
     slope = peak > 0 ? Float64(peak) / typemax(UInt16) : 1.0
 

@@ -37,6 +37,6 @@ xs = reconstruct(acq1)
 report("SENSE, one slice", xs)
 save_image("m4raw_gre_sense", xs)
 
-xcs = reconstruct(acq1, IterativeReconstruction(L1Wavelet2D(1.0f-3); maxit = 30))
+xcs = reconstruct(acq1, IterativeReconstruction(L1Wavelet(0.2f0); maxit = 30))
 report("CS, wavelet sparsity", xcs)
 save_image("m4raw_gre_cs", xcs)

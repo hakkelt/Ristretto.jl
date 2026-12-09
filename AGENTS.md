@@ -31,10 +31,10 @@ exports — read it rather than trusting a tree here.
 
 `examples/` is a workspace member holding one script per data type of every `MRITestData` source
 (35 of them), each reconstructing a real dataset. When changing the raw-data path
-(`ext/RistrettoMRIFilesExt/`) or preprocessing, run the affected ones —
+(`ext/RistrettoMRIBaseExt/`) or preprocessing, run the affected ones —
 `julia --project=examples examples/run_all.jl <source>` — since the header defects they cover
 (missing dwell time, unrecorded echo position, calibration block with a different readout length,
-calibration profiles overwriting the imaging k-space centre, single-partition 3D slab) have no
+calibration profiles overwriting the imaging k-space center, single-partition 3D slab) have no
 synthetic equivalent in the test suite.
 
 ### Task splitting over batch dimensions
@@ -50,17 +50,18 @@ is unnamed into a `Variable`.
 
 `AbstractOperators` (+ `FFTWOperators`, `NFFTOperators`, `WaveletOperators`, `DSPOperators`),
 `StructuredOptimization`, `ProximalOperators`, `ProximalAlgorithms`, `OperatorCore`, `NFFT`,
-`NestedThreading`. These are local checkouts under `deps/` — never `Pkg.add` an upstream version;
+`Wavelets`, `NestedThreading`. These are local checkouts under `deps/` — never `Pkg.add` an upstream version;
 `Pkg.instantiate` the existing Manifest.
 
 They are inlined as **submodules** of `Ristretto` (see the `include`s at the top of
 `src/Ristretto.jl`), which has two consequences worth knowing before editing them:
 
 - Every cross-package `using`/`import` inside `deps/` must be relative (`using ..AbstractOperators`).
-- NFFT.jl may be loaded next to the vendored `NFFT` (MRIReco does), and both register an
-  AbstractNFFTs backend. The vendored copy activates itself only when no backend is active, so
-  Ristretto code names its backend explicitly: `NFFT.plan_nfft(NFFT.backend(), ...)`. Its thread switch
-  is registered with NestedThreading as the pool `:ristretto_nfft` (`src/threading_utils.jl`).
+- NFFT.jl may be loaded next to the vendored `NFFT` (MRIReco does). AbstractNFFTs and NFFTTools are
+  vendored with it (from NFFT.jl's `lib/`), so the vendored copy registers its backend in its own
+  AbstractNFFTs and never sees NFFT.jl's; Ristretto code still names its backend explicitly:
+  `NFFT.plan_nfft(NFFT.backend(), ...)`. A plan takes its thread count when it is built
+  (`nthreads`), so NFFT has no NestedThreading pool.
 - A method that extends another package's function must have that function on an `import` list, or
   it silently defines a *new* function of the same name in the submodule and the extension is never
   seen. `FFTWOperators.has_optimized_normalop`, `NFFTOperators.is_symmetric` and
@@ -72,13 +73,15 @@ They are inlined as **submodules** of `Ristretto` (see the `include`s at the top
   when Ristretto does not need it — OSQP, and with it `IndPolyhedral`, is not vendored for that reason.
   The GPU extensions (AbstractOperators', FFTWOperators' and ProximalOperators' `ext/GpuExt`,
   ProximalOperators' `GpuRecursiveArrayToolsExt`, NFFTOperators' `NFFTOperatorsGPUArraysExt`, NFFT's
-  `NFFTGPUArraysExt`) are the third case: they stay under `deps/` and
+  `NFFTGPUExt`, Wavelets' `WaveletsGPUExt`) are the third case: they stay under `deps/` and
   `ext/RistrettoGPUExt.jl` `include`s each one, into a module of its own where it
   imports relatively. ProximalOperators' `ProximalOperatorsCUDAExt` is included the same way by
-  `ext/RistrettoCUDAExt.jl`.
+  `ext/RistrettoCUDAExt.jl`, and StructuredOptimization's `StructuredOptimizationDSPExt` and
+  `StructuredOptimizationFFTWExt` by `ext/RistrettoDSPExt.jl` and `ext/RistrettoFFTWExt.jl`, so DSP
+  and FFTW load only when the user loads them.
 
 Only what Ristretto compiles is vendored. Each package's own `test/`, `docs/`, `benchmark/`, CI config
-and every `ext/` except the GPU ones are pruned on every sync (`prune` in `deps/vendor.toml`);
+and every `ext/` except the GPU ones and StructuredOptimization's are pruned on every sync (`prune` in `deps/vendor.toml`);
 they belong to the fork and run there. `git subtree pull` only carries changes, so a file that
 stops being pruned has to be restored from the fork's `integration` branch once by hand. `deps/` is therefore absent from Ristretto's own test run as well (`JuliaTestItems.toml`).
 
@@ -129,8 +132,6 @@ Ristretto's own `src/`. A hunk that is neither is a sign the fix was made in the
 - `Variable(T, dims...)` — splat, do not pass a tuple.
 - `Base.reshape` on an `AbstractOperator` returns `Reshape(...)`.
 - `create_sampling_pattern` returns `(:, mask)` when `subsample_freq_encoding=false` (default).
-- `AbstractOperators` and `ProximalOperators` both export `Sum`; resolved via an explicit
-  `using AbstractOperators: Sum`.
 - The package no longer reexports its dependencies. Test items and doc examples that need
   `Variable`, `Eye`, `WaveletOp` and friends must `using StructuredOptimization` /
   `using AbstractOperators` / `using WaveletOperators: WaveletOp` themselves.
@@ -159,12 +160,16 @@ exported there. A regularizer is `struct Foo{T} <: Regularization` plus:
   when `x isa NamedDimsArray`, mapping input to output dimension names.
 - `materialize(reg::Foo, x::Variable; threaded)` — build the `StructuredOptimization.Term`
   (operator ∘ norm function). Default throws.
-- `get_affected_dims(::Foo, dimspec, image_dims)` — which image dims the term acts on.
+- `get_affected_dims(::Foo, image_dims)` — which image dims the term acts on.
 - `scale_regularization(reg::Foo, factor::Real)` — only if the term is homogeneous (scale `λ`).
 - `bind_dimensions(reg::Foo, image_dims)` — only if parameterized by a dim (`time_dim`, `dim`,
   possibly `nothing`/`Symbol`): resolve it to a concrete index here. Generic fallback is identity.
 - `materialize_with_auxiliaries` — only if the term introduces extra optimization variables
-  (see `TotalGeneralizedVariation2D`).
+  (see `TotalGeneralizedVariation`).
+- A spatial term (one acting on the leading image dimensions, like `L1Wavelet` or
+  `TotalVariation`) takes a `dims = nothing` keyword: validate it with `check_spatial_dims` in the
+  constructor, resolve it with `resolve_spatial_dims` wherever the dimension count is needed, and
+  implement `default_spatial_dims(reg::Foo, n)` so `reconstruct` fills in the acquisition's 2 or 3.
 - A new proximal function with no MRI-specific content belongs in the `deps/ProximalOperators` fork,
   not here (`NAMING.md` §7); `ProximalAverage` and `IndAffineCG` went that way.
 
@@ -176,22 +181,38 @@ Add a `test/test_reg_<name>.jl` (`@testitem`, `tags = [:regularization]`) and a 
 - **TestItems.jl** / **TestItemRunner.jl**. Each `@testitem` does `using Ristretto`
   and any extra packages. Multiple `@testitem` blocks per file are fine (regularizer files often
   have several); keep begin/end nesting shallow.
-- Tags in use: `:encoding`, `:regularization`, `:reconstruction`, `:acquisition`, `:simulation`,
-  `:minimizer`, `:components`, `:integration`, `:nfft`, `:quality` (+ `:aqua`, `:jet`),
-  `:operators`, `:gpu`, `:export`, `:extension` (an item that exercises a package extension in
-  `ext/`). Combine as needed.
-- Device coverage lives in the existing items, not in separate ones: an item that builds a case
-  adds `setup = [GpuEnvSetup, GpuHelpers]`, the `:gpu` tag, and a `test_on_devices(f, args...)`
-  call after its host assertions (`test/test_snippets.jl`). `GpuEnvSetup` loads every backend
+- Tags in use. Broad areas: `:encoding`, `:operators`, `:fourier`, `:regularization`, `:reconstruction`,
+  `:acquisition`, `:acquisition_info`, `:preprocessing`, `:simulation`, `:minimizer`, `:components`,
+  `:integration`, `:nfft`, `:analysis`, `:export`, `:quality` (+ `:aqua`, `:jet`, `:explicit_imports`,
+  `:complexity`), `:gpu` (runs on a device), `:extension` (exercises a package extension in `ext/`).
+  Features that cut across files: `:task_splitting`, `:threading`, `:direct_methods`,
+  `:parallel_imaging`, `:partial_fourier`, `:sensitivity_maps`, `:coil_compression`,
+  `:density_compensation`, `:per_frame`, `:recon_image`, `:signal_model`, `:total_variation`,
+  `:wavelet`, `:low_rank`, `:admm`, `:chambolle_pock`, `:opnorm`. `:slow` marks the items that take a
+  minute or more. Give a new item every tag whose feature it exercises, so a focused run finds it.
+- Device coverage runs the cases the host items build: an item adds
+  `setup = [GpuEnvSetup, GpuHelpers]`, the `:gpu` tag, and a `test_on_devices(f, args...)` call after
+  its host assertions (`test/test_snippets.jl`), or a `"<name>: device runs"` item shares the case
+  through a `@testmodule`/`@testsnippet`. `GpuEnvSetup` loads every backend
   GPUEnv finds; cases with an FFT run on `fft_backends()` (a real device), FFT-free ones on
   `all_backends()`, which includes JLArrays and is what CI without a GPU exercises.
-- Full suite: `julia --project=test test/runtests.jl`
+- Full suite: `julia -O1 --project=test test/runtests.jl`. Compiling the many method instances
+  the items create is most of the suite's time; `-O1` compiles faster and the test problems are too
+  small for the code's speed to matter (pass `julia_args = ["-O1"]` to `julia_run_testitems`).
+- `RISTRETTO_TEST_TAGS` filters `runtests.jl`: `regularization,admm` keeps items with either tag,
+  `-slow,-jet` drops items with either; `RISTRETTO_TEST_DEVICES=none` skips the device runs inside
+  items (most of a `:gpu` item's time) while keeping their host assertions. `runtests.jl` runs the
+  items one after another; `julia_run_testitems` runs them in parallel workers but selects by tag
+  with no exclusion and passes no environment variables, so give it `items` or `tags`, and set
+  `RISTRETTO_TEST_DEVICES` through a `julia_cmd` wrapper script that exports it before `exec julia`.
+- Keep device runs to one case per device code path, and split an item's device runs into an item of
+  their own (`"<name>: device runs"`, tagged `:gpu`) when the host part is worth running alone.
 - Filtered:
   ```sh
-  julia --project=test -e 'using TestItemRunner; run_tests("."; filter = ti -> :regularization in ti.tags)'
+  julia -O1 --project=test -e 'using TestItemRunner; run_tests("."; filter = ti -> :regularization in ti.tags)'
   ```
-- Quality: Aqua (`piracies=false`, `persistent_tasks=false`, `stale_deps=false`) and JET, in
-  `test/test_quality.jl`.
+- Quality: Aqua, ExplicitImports, JET and CodeComplexity (cyclomatic ≤ 15, cognitive ≤ 25, at most
+  10 arguments for `src/` and `ext/`), in `test/test_quality.jl`.
 - CI counts coverage with `--code-coverage=@src`, then reruns the `:extension` items
   (`RISTRETTO_TEST_TAGS=extension`) with `--code-coverage=@ext`. `--code-coverage=user` would
   instrument the vendored `deps/` too and makes the suite several times slower.
@@ -210,6 +231,8 @@ hashed by its parsed form, so comment, docstring and formatting edits keep the p
 executed again logs which inputs changed. Code lines
 prefixed `#nb` run in the notebook only and appear on the page as a plain code block: the
 timing measurements use this, with a `#md` table measured once in their place.
+`skills/ristretto/` is an agent skill for Ristretto's users (a map of the API, conventions and
+pitfalls); it is not loaded automatically here. Keep it in step when public API or a convention changes.
 The cross-toolkit benchmarks and the feature comparison live in
 [RistrettoBenchmarking](https://github.com/hakkelt/RistrettoBenchmarking); the related-packages
 page only describes each toolbox and links there.
@@ -228,7 +251,9 @@ julia --project=@runic -e 'using Runic; exit(Runic.main(ARGS))' -- --inplace src
   (`type` = `feat`/`fix`/`refactor`/`test`/`docs`/`chore`; `scope` optional).
 - Blank line, then a body wrapped at ~72 chars explaining *what* changed and *why* — bullets for
   multiple distinct changes, naming the files touched.
-- Trailers: attribute the model that wrote the change as co-author.
+- Trailers: attribute the model that wrote the change with an `Assisted-by:` trailer, never
+  `Co-Authored-By:`. Do not add a session link (`Claude-Session:` or a `claude.ai/code/session_…`
+  URL) to a commit message or PR description.
 
 Claude:
 
@@ -237,10 +262,10 @@ Claude:
 
 <body>
 
-Co-Authored-By: Claude <Model> <noreply@anthropic.com>
+Assisted-by: Claude <Model> <noreply@anthropic.com>
 ```
 
-`<Model>` is the exact model, e.g. `Opus 5`, `Sonnet 5`, `Fable 5`.
+`<Model>` is the exact model and version, e.g. `Opus 5.5`, `Sonnet 5.5`, `Fable 5.2`.
 
 Gemini:
 
@@ -249,22 +274,12 @@ Gemini:
 
 <body>
 
-Co-Authored-By: Gemini <model> <gemini@localhost>
+Assisted-by: Gemini <model> <gemini@localhost>
 ```
 
 Replace `<model>` with the exact model name, e.g.:
 
 ```
-Co-Authored-By: Gemini 3.7 Flash <gemini@localhost>
-Co-Authored-By: Gemini 2.5 Pro <gemini@localhost>
+Assisted-by: Gemini 3.7 Flash <gemini@localhost>
+Assisted-by: Gemini 2.5 Pro <gemini@localhost>
 ```
-
-## Known issues
-
-| Issue | Status | Notes |
-|---|---|---|
-| Aqua `stale_deps` check | Disabled | Subprocess fails with EAGAIN under HPC load |
-| Aqua `persistent_tasks` check | Disabled | False positive on Julia 1.12 HPC |
-
-Verify any other suspected issue against current source before acting — this table is pruned when
-items are fixed.

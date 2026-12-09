@@ -24,7 +24,7 @@ struct IRDFT{T <: Number, N, D, T1 <: AbstractFFTs.Plan, T2 <: AbstractFFTs.Plan
     A::T1
     At::T2
     idx::T3
-    # Plan-time FFTW thread count; c2r is the inverse of the r2c measured above.
+    # Plan-time thread count of both plans.
     num_threads::Int
 end
 
@@ -36,7 +36,7 @@ function IRDFT(
         num_threads = nothing, threaded::Bool = true
     ) where {T <: Number, N}
     nthr = _fftw_num_threads(:r2c, num_threads, threaded, x)
-    A = _with_fftw_threads(() -> plan_irfft(x, d, dims), nthr)
+    A = plan_irfft(x, d, dims; threads = nthr)
     dim_in = size(x)
     dim_out = ()
     idx = ()
@@ -44,7 +44,7 @@ function IRDFT(
         dim_out = i == dims ? (dim_out..., d) : (dim_out..., dim_in[i])
         idx = i == dims ? (idx..., 2:ceil(Int, d / 2)) : (idx..., Colon())
     end
-    At = _with_fftw_threads(() -> plan_rfft(similar(x, T, dim_out), dims), nthr)
+    At = plan_rfft(similar(x, T, dim_out), dims; threads = nthr)
     S = _array_wrapper_type(typeof(x isa SubArray ? parent(x) : x))
     return IRDFT{T, N, dims, typeof(A), typeof(At), typeof(idx), S}(
         dim_in, dim_out, A, At, idx, nthr
@@ -87,7 +87,8 @@ fun_name(A::IRDFT) = "ℱ⁻¹"
 
 domain_type(::IRDFT{T}) where {T} = Complex{T}
 codomain_type(::IRDFT{T}) where {T} = T
-is_thread_safe(::IRDFT) = true
+# An FFTL plan keeps its work buffers, so two tasks must not run one plan at once.
+is_thread_safe(::IRDFT) = false
 
 function domain_array_type(::IRDFT{T, N, D, T1, T2, T3, S}) where {T, N, D, T1, T2, T3, S}
     return S{Complex{T}}
@@ -112,13 +113,11 @@ function _copy_operator_impl(
         op::IRDFT{T, N, D, T1, T2, T3, S}; storage_type = nothing, threaded = nothing
     ) where {T, N, D, T1, T2, T3, S}
     new_threaded = threaded === nothing ? is_threaded(op) : threaded
-    # The struct is immutable and has no per-call scratch fields, so with an unchanged storage
-    # type and thread count a copy would be `===` to `op` anyway.
-    if storage_type === nothing && new_threaded == is_threaded(op)
-        return op
-    end
-    # No persistent data to carry over (IRDFT holds only plans), so the prototype can be
-    # uninitialized.
+    # A copy always gets plans of its own, since a plan carries its work buffers. No persistent
+    # data to carry over (IRDFT holds only plans), so the prototype can be uninitialized.
+    num_threads = new_threaded == is_threaded(op) ? op.num_threads : nothing
     new_storage = storage_type === nothing ? S : storage_type
-    return IRDFT(similar(new_storage{Complex{T}}, op.dim_in), op.dim_out[D], D; threaded = new_threaded)
+    return IRDFT(
+        similar(new_storage{Complex{T}}, op.dim_in), op.dim_out[D], D; threaded = new_threaded, num_threads
+    )
 end

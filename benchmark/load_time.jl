@@ -21,24 +21,24 @@ if length(ARGS) >= 1 && ARGS[1] == "child"
     function problem(name)
         n, nc = 64, 4
         img = ComplexF32.([hypot(i - n / 2, j - n / 3) < n / 4 for i in 1:n, j in 1:n])
-        smaps = coil_sensitivities(n, n, nc)
+        smaps = coil_sensitivities((n, n), nc)
         if name == "cartesian_wavelet"
-            pattern = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(3), 3.0, 0.1), (n, n))
+            pattern = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(3), 3.0; center_fraction = 0.1), (n, n))
             acq = AcquisitionInfo(is3D = false, image_size = (n, n), subsampling = pattern, sensitivity_maps = smaps)
-            return simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true), IterativeReconstruction(L1Wavelet2D(0.005f0); algorithm = FISTA(), maxit = 20)
+            return simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true), IterativeReconstruction(L1Wavelet(0.005f0); algorithm = FISTA(), maxit = 20)
         elseif name == "radial_tv"
             traj = Float32.(radial_trajectory(2n, 32))
             acq = AcquisitionInfo(; trajectory = traj, image_size = (n, n), sensitivity_maps = smaps)
-            return simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true), IterativeReconstruction(TotalVariation2D(0.001f0); maxit = 20)
+            return simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true), IterativeReconstruction(TotalVariation(0.001f0); maxit = 20)
         elseif name == "cine_lowrank"
             nt = 8
             cine = NamedDimsArray{(:x, :y, :time)}(stack(circshift(img, (0, t)) for t in 1:nt))
-            pattern = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(3), 3.0, 0.1), (n, n))
+            pattern = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(3), 3.0; center_fraction = 0.1), (n, n))
             acq = AcquisitionInfo(
                 is3D = false, image_size = (n, n), subsampling = pattern,
                 sensitivity_maps = NamedDimsArray{(:x, :y, :coil)}(smaps),
             )
-            return simulate_acquisition(cine, acq; inverse_crime_check = false, keep_sensitivity_maps = true), IterativeReconstruction(LowRank(0.01f0; time_dim = :time); maxit = 20)
+            return simulate_acquisition(cine, acq; inverse_crime_check = false, keep_sensitivity_maps = true), IterativeReconstruction(LowRank(0.01f0; column_dim = :time); maxit = 20)
         end
         error("unknown workload $name")
     end

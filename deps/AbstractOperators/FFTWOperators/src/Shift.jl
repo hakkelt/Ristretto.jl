@@ -7,7 +7,7 @@ abstract type ShiftOp <: LinearOperator end
     FFTShift([T::Type=Float64,] dim_in::Tuple, [dirs])
     FFTShift(dim_in...)
 
-Creates a `LinearOperator` that permutes the array like `FFTW.fftshift` over the given `dirs`.
+Creates a `LinearOperator` that permutes the array like `fftshift` over the given `dirs`.
 `dirs` must contain at least one dimension; each must be within `1:length(dim_in)`.
 
 ```jldoctest
@@ -40,7 +40,7 @@ end
     IFFTShift([T::Type=Float64,] dim_in::Tuple, [dirs])
     IFFTShift(dim_in...)
 
-Creates a `LinearOperator` that permutes the array like `FFTW.ifftshift` over `dirs`.
+Creates a `LinearOperator` that permutes the array like `ifftshift` over `dirs`.
 `dirs` must contain at least one dimension; each must be within `1:length(dim_in)`.
 
 ```jldoctest
@@ -242,22 +242,22 @@ end
 
 function mul!(y::AbstractArray, L::FFTShift, b::AbstractArray)
     check(y, L, b)
-    return FFTW.fftshift!(y, b, L.dirs)
+    return fftshift!(y, b, L.dirs)
 end
 
 function mul!(y::AbstractArray, L::IFFTShift, b::AbstractArray)
     check(y, L, b)
-    return FFTW.ifftshift!(y, b, L.dirs)
+    return ifftshift!(y, b, L.dirs)
 end
 
 function mul!(y::AbstractArray, L::AdjointOperator{<:FFTShift}, b::AbstractArray)
     check(y, L, b)
-    return FFTW.ifftshift!(y, b, L.A.dirs)
+    return ifftshift!(y, b, L.A.dirs)
 end
 
 function mul!(y::AbstractArray, L::AdjointOperator{<:IFFTShift}, b::AbstractArray)
     check(y, L, b)
-    return FFTW.fftshift!(y, b, L.A.dirs)
+    return fftshift!(y, b, L.A.dirs)
 end
 
 """
@@ -553,7 +553,7 @@ end
 
 # Out of place every element of `y` must be written whatever its sign, so — unlike the in-place
 # kernel — there is no half pass to be had and the loop stays contiguous, the sign coming from a
-# branchless select. Against the previous splatted-`CartesianIndex` loop this is 6.4x on the
+# branchless select. This is 6.4x as fast as a loop over splatted `CartesianIndex`es on the
 # dynamic case, serial (measured, AMD EPYC 7352, ComplexF32, 2026-09-20).
 @inline function _alt_column_linear!(
         y::AbstractArray, x::AbstractArray, ::Val{IN1}, neg::Bool,
@@ -771,9 +771,10 @@ _ramp_vector(n, s, σ, offset) = [cispi(2 * σ * mod(s * (k - offset), n) / n) f
 
 # The phase ramp along `dirs` as a `DiagOp` on an array like `like` (allocated with its type and
 # size). `amount(n)` is the shift along a dimension of length `n`, `offsets[i]` an index offset
-# along `dirs[i]`. A ramp standing in for a shift threads exactly when the operator it sits
-# next to does (`threaded`), so a transform built with `threaded = false` stays serial.
-function _phase_ramp_op(like::AbstractArray, dirs, amount, σ, offsets = map(_ -> 0, dirs); threaded::Bool)
+# along `dirs[i]`. The ramp is always serial: it sits next to an FFT, which costs far more than
+# one elementwise pass, and a Polyester-threaded diagonal right before or after a threaded FFTW
+# plan delays that plan by about 5 ms (511², 8 threads), while the serial ramp costs 0.09 ms.
+function _phase_ramp_op(like::AbstractArray, dirs, amount, σ, offsets = map(_ -> 0, dirs))
     host = ones(eltype(like), size(like))
     for (dir, offset) in zip(dirs, offsets)
         n = size(like, dir)
@@ -781,7 +782,7 @@ function _phase_ramp_op(like::AbstractArray, dirs, amount, σ, offsets = map(_ -
         host .*= reshape(v, ntuple(i -> i == dir ? n : 1, ndims(like)))
     end
     d = copyto!(like, host)
-    return DiagOp(eltype(like), size(like), d; threaded)
+    return DiagOp(eltype(like), size(like), d; threaded = false)
 end
 
 # Whether a shift by `dirs` on `side` of the DFT-like `F` can become a ramp on its other side.
@@ -800,10 +801,39 @@ function _shift_both_sides(shift_op_type, F, domain_shifts, codomain_shifts)
     σ = _dft_sign(F)
     amount = n -> _shift_amount(shift_op_type, n)
     offsets = map(d -> d in codomain_shifts ? amount(size(F, 1)[d]) : 0, domain_shifts)
-    threaded = is_threaded(F)
-    D = _phase_ramp_op(allocate_in_codomain(F), domain_shifts, amount, σ, offsets; threaded)
-    M = _phase_ramp_op(allocate_in_domain(F), codomain_shifts, amount, -σ; threaded)
+    D = _phase_ramp_op(allocate_in_codomain(F), domain_shifts, amount, σ, offsets)
+    M = _phase_ramp_op(allocate_in_domain(F), codomain_shifts, amount, -σ)
     return D * F * M
+end
+
+function _is_diag_wrapped_dft_op(op, side)
+    op isa Compose || return false
+    subops = AbstractOperators.get_operators(op)
+    dft, diags = side == :domain ? (last(subops), subops[1:(end - 1)]) : (first(subops), subops[2:end])
+    (dft isa DFT || dft isa AdjointOperator{<:DFT}) || return false
+    return all(D -> D isa DiagOp && diag(D) isa AbstractArray, diags)
+end
+
+# A shift S moves past a diagonal: S ∘ diag(d) = diag(S d) ∘ S and diag(d) ∘ S = S ∘ diag(Sᴴ d).
+# The shift on `side` of `D ∘ F` (or `F ∘ D` on the domain side) thus reaches the DFT `F` and
+# becomes a ramp on F's far side, while each `D` keeps its threading with its diagonal moved:
+# odd lengths need no circular shift even when the other side already holds a ramp.
+function _shift_past_diagonals(shift_op_type, op, shifts, side)
+    subops = AbstractOperators.get_operators(op)
+    amount = n -> _shift_amount(shift_op_type, n)
+    if side == :codomain
+        F, diags = first(subops), subops[2:end]
+        S = shift_op_type(codomain_type(F), size(F, 1), shifts; array_type = codomain_array_type(F))
+        moved = map(D -> DiagOp(domain_type(D), size(D, 2), S * diag(D); threaded = is_threaded(D)), diags)
+        ramp = _phase_ramp_op(allocate_in_domain(F), shifts, amount, -_dft_sign(F))
+        return foldl((acc, D) -> D * acc, moved; init = F * ramp)
+    else
+        F, diags = last(subops), subops[1:(end - 1)]
+        S = shift_op_type(domain_type(F), size(F, 2), shifts; array_type = domain_array_type(F))
+        moved = map(D -> DiagOp(domain_type(D), size(D, 2), S' * diag(D); threaded = is_threaded(D)), diags)
+        ramp = _phase_ramp_op(allocate_in_codomain(F), shifts, amount, _dft_sign(F))
+        return foldr((D, acc) -> acc * D, moved; init = ramp * F)
+    end
 end
 
 # A sign alternation or phase ramp standing in for a shift threads exactly when the operator it
@@ -830,7 +860,9 @@ function _shift_op(
             op = domain_op * op
         elseif _is_dft_op(op, :domain) && _ramp_absorbs(_dft_part(op, :domain), domain_shifts, :domain)
             σ = _dft_sign(_dft_part(op, :domain))
-            op = _phase_ramp_op(allocate_in_codomain(op), domain_shifts, n -> _shift_amount(shift_op_type, n), σ; threaded) * op
+            op = _phase_ramp_op(allocate_in_codomain(op), domain_shifts, n -> _shift_amount(shift_op_type, n), σ) * op
+        elseif _is_diag_wrapped_dft_op(op, :domain) && _ramp_absorbs(last(AbstractOperators.get_operators(op)), domain_shifts, :domain)
+            op = _shift_past_diagonals(shift_op_type, op, domain_shifts, :domain)
         else
             domain_op = shift_op_type(domain_type(op), size(op, 2), domain_shifts; array_type = domain_array_type(op))
             op = op * domain_op
@@ -845,7 +877,9 @@ function _shift_op(
             op = op * codomain_op
         elseif _is_dft_op(op, :codomain) && _ramp_absorbs(_dft_part(op, :codomain), codomain_shifts, :codomain)
             σ = _dft_sign(_dft_part(op, :codomain))
-            op = op * _phase_ramp_op(allocate_in_domain(op), codomain_shifts, n -> _shift_amount(shift_op_type, n), -σ; threaded)
+            op = op * _phase_ramp_op(allocate_in_domain(op), codomain_shifts, n -> _shift_amount(shift_op_type, n), -σ)
+        elseif _is_diag_wrapped_dft_op(op, :codomain) && _ramp_absorbs(first(AbstractOperators.get_operators(op)), codomain_shifts, :codomain)
+            op = _shift_past_diagonals(shift_op_type, op, codomain_shifts, :codomain)
         else
             codomain_op = shift_op_type(codomain_type(op), size(op, 1), codomain_shifts; array_type = codomain_array_type(op))
             op = codomain_op * op
@@ -865,26 +899,26 @@ the shift is kept.
 
 # Examples
 ```jldoctest
-julia> using FFTWOperators, FFTW
+julia> using FFTWOperators, FFTL
 
 julia> x = rand(15);
 
 julia> F = fftshift_op(DFT(15); domain_shifts=(1,)) # 15 is odd, so the shift becomes a phase ramp (╲)
 ╲*ℱ  ℝ^15 -> ℂ^15
 
-julia> F * x ≈ FFTW.fft(FFTW.fftshift(x))
+julia> F * x ≈ FFTL.fft(FFTL.fftshift(x))
 true
 
 julia> F = fftshift_op(DFT(15); codomain_shifts=(1,))
 ⇉*ℱ  ℝ^15 -> ℂ^15
 
-julia> F * x ≈ FFTW.fftshift(FFTW.fft(x))
+julia> F * x ≈ FFTL.fftshift(FFTL.fft(x))
 true
 
 julia> F = fftshift_op(DFT(15); domain_shifts=(1,), codomain_shifts=(1,))
 Π  ℝ^15 -> ℂ^15
 
-julia> F * x ≈ FFTW.fftshift(FFTW.fft(FFTW.fftshift(x)))
+julia> F * x ≈ FFTL.fftshift(FFTL.fft(FFTL.fftshift(x)))
 true
 
 julia> F = fftshift_op(DFT(16); codomain_shifts=(1,)) # note that 16 is even, so we get a SignAlternation (±)
@@ -910,26 +944,26 @@ the shift is kept.
 
 # Examples
 ```jldoctest
-julia> using FFTWOperators, FFTW
+julia> using FFTWOperators, FFTL
 
 julia> x = rand(ComplexF64, 15);
 
 julia> F = ifftshift_op(IDFT(15); domain_shifts=(1,))
 ╲*ℱ⁻¹  ℂ^15 -> ℂ^15
 
-julia> F * x ≈ FFTW.ifft(FFTW.ifftshift(x))
+julia> F * x ≈ FFTL.ifft(FFTL.ifftshift(x))
 true
 
 julia> F = ifftshift_op(IDFT(15); codomain_shifts=(1,))
 ℱ⁻¹*╲  ℂ^15 -> ℂ^15
 
-julia> F * x ≈ FFTW.ifftshift(FFTW.ifft(x))
+julia> F * x ≈ FFTL.ifftshift(FFTL.ifft(x))
 true
 
 julia> F = ifftshift_op(IDFT(15); domain_shifts=(1,), codomain_shifts=(1,))
 Π  ℂ^15 -> ℂ^15
 
-julia> F * x ≈ FFTW.ifftshift(FFTW.ifft(FFTW.ifftshift(x)))
+julia> F * x ≈ FFTL.ifftshift(FFTL.ifft(FFTL.ifftshift(x)))
 true
 
 julia> F = ifftshift_op(IDFT(16); codomain_shifts=(1,)) # note that 16 is even, so we get a SignAlternation (±)
@@ -964,15 +998,13 @@ are serial/threaded, so above 1 threading pays:
 uses. `dirs = (2,)` sets it: alternating a dimension other than the first makes whole columns
 uniform, so the kernel's per-column work is a plain scale and there is less of it to spread.
 
-The earlier revision of this table was measured on one-dimensional inputs only, and put the
-threshold at 2^14 on 4.15x at that size. A vector is the one shape that never enters the
-multi-column loop -- it takes the single-column `@batch` kernels instead -- so the sweep never
-exercised the path that carries every real array, and did not see that that path was slower
-threaded than serial at *any* size. The columns above marked `N x N x 8` are that path.
+A vector is the one shape that never enters the multi-column loop -- it takes the
+single-column `@batch` kernels instead -- so the vector column alone would put the threshold at
+2^14, where the multi-column loop that carries every real array is still slower threaded. The
+other columns are that loop.
 
-The shared `THRESHOLD_MEMORY_BOUND` this used to return is 2^18 -- four times too high -- which
-switched threading off for whole classes of real problem: MRT's dynamic encoding operator is
-2^17 elements and was running the alternation on one thread.
+The shared `THRESHOLD_MEMORY_BOUND` (2^18) is four times too high for this operator: it would
+keep a 2^17-element alternation, the size of a dynamic MRI encoding operator, on one thread.
 """
 threading_threshold(::Type{<:SignAlternation}) = 2^16
 is_threaded(::SignAlternation{T, N, M, Th}) where {T, N, M, Th} = Th

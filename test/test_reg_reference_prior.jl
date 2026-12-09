@@ -34,16 +34,17 @@ using TestItems
     @testset "get_operator and get_affected_dims" begin
         x = randn(4, 4)
         @test get_operator(ReferencePrior(0.1, x), x; threaded = false) isa Eye
-        ksp = randn(ComplexF32, 4, 4)
-        info = AcquisitionInfo(ksp; image_size = (4, 4))
         # the reference has the size of the full image, so task splitting must be blocked
-        @test Ristretto.get_affected_dims(ReferencePrior(0.1, x), info, 1:2) == (1, 2)
+        @test Ristretto.get_affected_dims(ReferencePrior(0.1, x), 1:2) == (1, 2)
     end
 
-    @testset "scale_regularization scales λ and the reference" begin
+    @testset "λ follows the task-splitting factor, the reference the data scale" begin
         x_ref = randn(4, 4)
         scaled = Ristretto.scale_regularization(ReferencePrior(0.2, x_ref), 2.5)
         @test scaled.λ ≈ 0.5
-        @test scaled.reference ≈ x_ref .* 2.5
+        @test scaled.reference == x_ref
+        converted = Ristretto._to_solver_units(ReferencePrior(0.2, x_ref), 2.5)
+        @test converted.λ ≈ 0.2
+        @test converted.reference ≈ x_ref ./ 2.5
     end
 end

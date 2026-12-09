@@ -1,51 +1,30 @@
 """
-	LoraksLift(gridsize, ksize, nchannels, structure; center = nothing)
+    LoraksLift(gridsize, ksize, nchannels, structure; center = nothing)
 
-Row and column geometry of the two phase-constrained LORAKS lifts — Haldar's S-matrix and
-G-matrix (IEEE TMI 33(3):668-681, 2014, Eqs. 17-22) — used by [`StructuredLowRank`](@ref) with
-`structure = :s` or `:g`.
+Geometry of the phase-constrained LORAKS lifts, Haldar's S matrix (`structure = :s`) and G matrix
+(`:g`) (IEEE TMI 33(3):668-681, 2014, Eqs. 17-22), used by `StructuredLowRank`. `center` is the
+index of the DC sample, by default `gridsize .÷ 2 .+ 1`.
 
-Both lifts read the k-space slab `(grid…, channels)` twice: once at the sliding-window
-neighbourhoods `k(ν - p)` that already make up the plain block-Hankel (C) matrix, and once on
-the *reflected* side of k-space. The reflection is about the DC sample, because that is where
-conjugate symmetry of a real-valued image lives: a real image has `k(-ν) = conj(k(ν))`, and a
-smoothly varying image phase leaves an approximate version of that relation in place. The S
-matrix is
+Both lifts read the k-space slab `(grid..., channels)` at the sliding-window neighborhoods
+`k(ν - p)` of the C matrix and on the side of k-space reflected about DC. The S matrix is
 
     S = [ Sr₊ - Sr₋   -Si₊ + Si₋
           Si₊ + Si₋    Sr₊ + Sr₋ ] ∈ ℝ^(2K × 2NᵣL)
 
-where `Sr±`/`Si±` hold the real and imaginary parts of `k(±ν⁽ᵏ⁾ - pₘ)` (Eqs. 22, 3-6). The G
-matrix is
+where `Sr±`/`Si±` hold the real and imaginary parts of `k(±ν⁽ᵏ⁾ - pₘ)`. The G matrix is
 
     G = [ -gr   Gr   -Gi
            gi   Gi    Gr ] ∈ ℝ^(2K × (2NᵣL + L))
 
-with `Gr`/`Gi` the real and imaginary parts of the same neighbourhoods and `g` the single
-reflected sample `k(-ν⁽ᵏ⁾)` per row (Eqs. 17-21). `G` is the weaker of the two: the paper's own
-analysis is that it is rank-deficient but not necessarily *low* rank unless the image support is
-limited as well, which is why P-LORAKS carries the S matrix forward and not this one. The
-`g` column is one per channel here — the papers write `G` down for a single channel only, so the
-multi-channel form follows P-LORAKS' channel stacking.
+with `Gr`/`Gi` the real and imaginary parts of the same neighborhoods and `g` the reflected sample
+`k(-ν⁽ᵏ⁾)`, one column per channel.
 
-The reflection is taken **modulo the grid**, `ν ↦ -ν (mod N)`, which is the exact conjugate
-symmetry of the DFT the encoding operator actually applies. Haldar restricts the rows instead to
-the neighbourhoods whose reflection stays inside an odd, zero-symmetric grid; that choice was
-measured here and rejected — it yields the same numerical rank (34 of 50 on a limited-support
-real phantom, with an exact null space either way) but leaves 295 of 1024 k-space samples out of
-the lift entirely, where the modular form constrains all of them. It also makes `center` a real
-parameter rather than an assumption: the lift is identical for a centred k-space and for the same
-data with DC at index 1.
+The reflection is taken modulo the grid, `ν ↦ -ν (mod N)`, the exact conjugate symmetry of the DFT,
+so every k-space sample enters the lift.
 
-Both lifts are only **real**-linear: they split k-space into real and imaginary parts and
-recombine them with fixed signs, so `L(i ⋅ k) ≠ i ⋅ L(k)`. That is why they stay here rather than
-going upstream next to `AbstractOperators.Hankel` (`NAMING.md` rule 7.3) — they are not
-`LinearOperator`s in that package's sense, and a DC-centred reflection is MRI content, not a
-generic sliding-window embedding. What they do share with `Hankel` is the property the Cadzow
-prox needs: `LᴴL` is the real diagonal `_loraks_multiplicity`, because the sign pattern above
-makes every cross term between the two sides of k-space cancel
-(`‖S(k)‖_F² = 2 Σ (|k(ν - p)|² + |k(-ν - p)|²)`). The multiplicity-weighted adjoint is therefore
-an exact left inverse, exactly as for the unweighted C matrix.
+The lifts are real-linear only (`L(i ⋅ k) ≠ i ⋅ L(k)`). `LᴴL` is the real diagonal
+`_loraks_multiplicity`, because the cross terms between the two sides of k-space cancel, so the
+multiplicity-weighted adjoint is an exact left inverse.
 """
 struct LoraksLift{N}
     gridsize::NTuple{N, Int}
@@ -63,14 +42,14 @@ function LoraksLift(
     @argcheck all(1 .<= ksize .<= gridsize) "LoraksLift: the window $ksize does not fit the grid $gridsize"
     @argcheck nchannels >= 1 "LoraksLift: nchannels must be positive"
     c = center === nothing ? gridsize .÷ 2 .+ 1 : center
-    @argcheck all(1 .<= c .<= gridsize) "the k-space centre $c is outside the grid $gridsize"
+    @argcheck all(1 .<= c .<= gridsize) "the k-space center $c is outside the grid $gridsize"
     return LoraksLift{N}(gridsize, ksize, gridsize .- ksize .+ 1, nchannels, c)
 end
 
 _loraks_rows(lift::LoraksLift) = CartesianIndices(lift.nwin)
 _loraks_nrows(lift::LoraksLift) = prod(lift.nwin)
 
-# The neighbourhood blocks carry `prod(ksize)` columns per channel in both lifts; `:g` prepends
+# The neighborhood blocks carry `prod(ksize)` columns per channel in both lifts; `:g` prepends
 # one reflected-DC column per channel.
 _loraks_nblock(lift::LoraksLift) = prod(lift.ksize) * lift.nchannels
 _loraks_ncols(lift::LoraksLift, ::Val{:s}) = 2 * _loraks_nblock(lift)
@@ -128,7 +107,7 @@ function _loraks_lift!(M::AbstractMatrix, lift::LoraksLift{N}, x::AbstractArray,
     nblock = _loraks_nblock(lift)
     @inbounds for c in 1:nch
         xc = selectdim(x, N + 1, c)
-        # the reflected-DC column: one sample per row, not one neighbourhood
+        # the reflected-DC column: one sample per row, not one neighborhood
         jw = 0
         for wi in rows
             jw += 1
@@ -234,8 +213,8 @@ end
 # Multiplicity -----------------------------------------------------------------------------
 #
 # `diag(LᴴL)`: the number of squared copies of each sample the lift holds. The S matrix carries
-# every neighbourhood sample twice on each side of k-space; the G matrix carries the
-# neighbourhood twice and the reflected-DC sample once. Every sample is reached by at least one
+# every neighborhood sample twice on each side of k-space; the G matrix carries the
+# neighborhood twice and the reflected-DC sample once. Every sample is reached by at least one
 # window, so the counts are strictly positive and the weighted adjoint never has to guard against
 # a zero. `test_reg_structured_low_rank.jl` pins `unlift(lift(x)) == mult .* x` against them.
 
@@ -271,16 +250,12 @@ function _loraks_multiplicity(::Type{R}, lift::LoraksLift{N}, ::Val{:g}) where {
 end
 
 """
-	LoraksLowRankProx(λ, max_rank, lift, invmult, nbatch, threaded)
+    LoraksLowRankProx{RANK, STRUCT, R, L, A}(λ, max_rank, lift, invmult, nbatch, threaded)
 
-Proximal function behind `StructuredLowRank(; structure = :s)` and `:g`, the phase-constrained
-LORAKS matrices. It is the same Cadzow step as [`HankelLowRankProx`](@ref) — lift the slab,
-low-rank the lifted matrix, de-lift by the multiplicity-weighted adjoint — with
-[`LoraksLift`](@ref) in place of the block-Hankel lift and a **real** SVD, because both LORAKS
-phase matrices are real by construction.
-
-`STRUCT` is `:s` or `:g`; `RANK` selects the form, `true` the hard rank constraint (a non-convex
-indicator), `false` the nuclear-norm penalty.
+Proximable function behind `StructuredLowRank(; structure = :s)` and `:g` (`STRUCT`). It is the Cadzow
+step of `HankelLowRankProx` with `LoraksLift` in place of the block-Hankel lift and a real SVD.
+`RANK = true` is the hard rank constraint (a non-convex indicator), `RANK = false` the nuclear-norm
+penalty.
 """
 struct LoraksLowRankProx{RANK, STRUCT, R <: Real, L <: LoraksLift, A <: AbstractArray}
     λ::R
@@ -317,7 +292,7 @@ function (f::LoraksLowRankProx{RANK})(x) where {RANK}
             # `HankelLowRankProx`: the lifted matrix is normally infeasible after a Cadzow
             # step, which is what makes the constraint form a heuristic.
             length(σ) <= f.max_rank && continue
-            σ[f.max_rank + 1] / σ[1] <= R(_HANKEL_RANK_RTOL) || return R(Inf)
+            (iszero(σ[1]) || σ[f.max_rank + 1] / σ[1] <= R(_HANKEL_RANK_RTOL)) || return R(Inf)
         else
             value += sum(σ)
         end

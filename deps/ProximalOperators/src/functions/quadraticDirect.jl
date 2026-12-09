@@ -35,6 +35,7 @@ function (f::QuadraticDirect)(x)
 end
 
 function prox!(y, f::QuadraticDirect{R, M, V, <:Cholesky}, x, gamma) where {R, M, V}
+    is_cpu_storage(typeof(x)) || return host_prox!(y, f, x, gamma)
     if gamma != f.gamma
         factor_step!(f, gamma)
     end
@@ -49,6 +50,7 @@ function prox!(y, f::QuadraticDirect{R, M, V, <:Cholesky}, x, gamma) where {R, M
 end
 
 function prox!(y, f::QuadraticDirect{R, M, V, <:SparseArrays.CHOLMOD.Factor}, x, gamma) where {R, M, V}
+    is_cpu_storage(typeof(x)) || return host_prox!(y, f, x, gamma)
     if gamma != f.gamma
         factor_step!(f, gamma)
     end
@@ -81,3 +83,7 @@ function prox_naive(f::QuadraticDirect, x, gamma)
     fy = 0.5*dot(y, f.Q*y) + dot(y, f.q)
     return y, fy
 end
+
+# The Cholesky factor lives on the host and the triangular solves are host LAPACK calls, so a
+# device input is proxed on the host. See `device_tier` in src/utilities/hostfallback.jl.
+device_tier(::Type{<:QuadraticDirect}) = :host

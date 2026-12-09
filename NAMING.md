@@ -13,7 +13,7 @@ deprecation shim. The only surviving second names are the aliases §2 explicitly
 
 **Rule 1.1 — If the field has a standard name, use it.** Prefer the name the reader will already
 know from BART, SigPy, RegularizedLeastSquares.jl or the originating paper over a name that
-describes the code. `EdgePreservingRoughness2D` stays because "edge-preserving roughness penalty"
+describes the code. `EdgePreservingRoughness` stays because "edge-preserving roughness penalty"
 is Fessler's own term, even though the implementation is a Huber loss on a gradient.
 
 Reference vocabulary, for checking a candidate name against prior art:
@@ -32,11 +32,12 @@ name is `L1TemporalFourier` (matching BART's "l1-Fourier") and why the identity-
 
 The rule is satisfied when the *penalty* is legible, by whatever means:
 
-- by an explicit norm prefix — `L1Image`, `L2Image`, `L1Wavelet2D`, `L1Contourlet`,
-  `L1TemporalFourier`, `L0Image`, `L0Wavelet2D`, `L0Wavelet3D`;
-- by a penalty name that is itself standard — `TotalVariation2D`, `TotalGeneralizedVariation2D`,
+- by an explicit norm prefix — `L1Image`, `L2Image`, `L1Wavelet`, `L1MSTransform`, `L1Contourlets`,
+  `L1Shearlets`, `L1Surfacelets`,
+  `L1TemporalFourier`, `L0Image`, `L0Wavelet`;
+- by a penalty name that is itself standard — `TotalVariation`, `TotalGeneralizedVariation`,
   `JointSparsity`, `LowRank`, `LocallyLowRank`, `MultiScaleLowRank`, `StructuredLowRank`,
-  `EdgePreservingRoughness2D`, `ReferencePrior`, `PlugAndPlay`.
+  `EdgePreservingRoughness`, `ReferencePrior`, `PlugAndPlay`.
 
 A name that states only a transform (`Wavelet2D`, `TemporalFourier`) fails the rule. A qualifier in
 front of a standard penalty name is fine as long as the penalty survives: `LocallyLowRank`,
@@ -56,18 +57,15 @@ because they differ only in the lift. The papers are cited in the docstring and 
 `docs/src/high-level/regularization.md`; the keywords tell the reader which one they are running.
 
 **Rule 1.3 — Constraints read as constraints.** A hard constraint (an indicator function) is named
-for the set, not for a norm: `RankLimit`, `NonNegative`, `BoxConstraint`, `HardConsistency`. Where a
-penalty and a constraint express the same idea via two otherwise-identical types, pair them as
-separate names: `LowRank` / `RankLimit`. Where the penalty and the constraint are two proximal
-operators on the *same* sparsifying transform (nothing else differs — same operator, same
-`get_affected_dims`/`scale_regularization` shape aside from the constraint's scale-invariance), fold
-them into one type taking `threshold` (penalty) XOR `count` (constraint) as mutually-exclusive
-keywords instead of minting a second type name: `L0Image(; threshold, count)`,
-`L0Wavelet2D(; threshold, count)`, `L0Wavelet3D(; threshold, count)` (there is no separate
-`SparsityLimit`). `StructuredLowRank(; λ, max_rank)` follows the same pattern: the lift, the
-`get_affected_dims` shape and the prox pipeline are identical, and only the singular-value step
-differs (soft-threshold vs truncate), so it is one type with two mutually-exclusive keywords rather
-than a `StructuredLowRank` / `StructuredRankLimit` pair.
+for the set, not for a norm: `NonNegative`, `BoxConstraint`, `HardConsistency`.
+
+**Rule 1.3a — Penalty or constraint is a keyword choice on one type.** Where a penalty and a
+constraint are two proximal operators on the *same* transform (nothing else differs — same operator,
+same `get_affected_dims`/`scale_regularization` shape aside from the constraint's
+scale-invariance), they are one type with two mutually exclusive arguments, not two type names:
+`L0Image(; threshold, count)`, `L0Wavelet(; threshold, count)` (there is no `SparsityLimit`), `StructuredLowRank(λ)` /
+`StructuredLowRank(; max_rank)` (no `StructuredRankLimit`) and `LowRank(λ)` / `LowRank(; max_rank)` (no `RankLimit`). Exactly one
+of the two must be given; the constructor rejects both and neither.
 
 **Rule 1.4 — Acronyms are kept when they are the field's own.** `GRAPPA`, `SPIRiT`, `ESPIRiT`,
 `POCS`, `RING`, `SVDCompression`, `GeometricCompression`, `PipeMenonDCF`, `VoronoiDCF`,
@@ -88,28 +86,35 @@ const PDHG     = ChambollePock  # primal-dual hybrid gradient: SigPy, MRpro, the
 ```
 
 **Rule 2.2** — Do not add an alias merely to shorten a name, and never add one that cannot name a
-single type (`TV` cannot stand for both `TotalVariation2D` and `TotalVariation3D`).
+single type (`TV` cannot stand for both `TotalVariation` and `TemporalTotalVariation`).
 
 ## 3. Dimensionality
 
-**Rule 3.1** — Spatial dimensionality is expressed by a `2D` / `3D` type suffix
-(`TotalVariation2D/3D`, `SecondOrderTotalVariation2D/3D`, `EdgePreservingRoughness2D/3D`,
-`L1Wavelet2D/3D`, `L0Wavelet2D/3D`, `TotalGeneralizedVariation2D/3D`) **or** by a constructor field
-(`PlugAndPlay(spatial_dims)`). Within one family, pick one and do not mix.
+**Rule 3.1** — Spatial dimensionality is the `dims` keyword of one type per family, never a `2D` /
+`3D` type suffix: `L1Wavelet`, `L0Wavelet`, `TotalVariation`, `AnisotropicTotalVariation`,
+`SecondOrderTotalVariation`, `EdgePreservingRoughness`, `TotalGeneralizedVariation`.
+`dims = nothing`, the default, stands for the spatial dimensions the acquisition encodes (2 for a
+2D acquisition, 3 for a 3D one); `2`, `3` or a tuple of the image's leading dimension names selects
+them explicitly.
 
-**Rule 3.2** — A family that offers a 2D member should offer the 3D member too. A missing twin is a
-gap, not a design decision; if it is deliberate, say why in the docstring.
+**Rule 3.2** — A term that takes `dims` supports both the 2D and the 3D case. `PlugAndPlay` takes `dims` for the dimensions its denoiser sees together.
+`L1MSTransform` supports whichever case its transform takes; its `dims = nothing` stands for the
+transform's own number of dimensions when the transform has only one (`transform_ndims`), and for
+the acquisition's otherwise. `L1Contourlets`, `L1Shearlets` and `L1Surfacelets` follow the same
+rule for their transforms.
 
 **Rule 3.3** — A dimension selected at runtime (a time axis, a coil axis) is a field, never a type
-suffix: `time_dim`, `dim`. `TemporalTotalVariation` needs no suffix because the temporal axis is
-one-dimensional by construction.
+suffix: `time_dim`, `coil_dim`, `group_dim`. `TemporalTotalVariation` needs no suffix because the temporal axis is
+one-dimensional by construction. The low-rank terms (`LowRank`, `LocallyLowRank`, `MultiScaleLowRank`)
+name the two sides of their Casorati matrix, `row_dims` and `column_dim`, since the column dimension
+need not be time (echoes, contrasts).
 
 ## 4. Abstract types
 
 **Rule 4.1 — Bare noun, no `Abstract` prefix and no `Method` suffix.** The prefix is Julia
 convention only when a concrete type would otherwise claim the name, which is not the case here.
 Target: `ReconstructionMethod`, `IterativeMethod`, `DirectMethod`, `Regularization`, `Scaling`,
-`CoilCombination`, `DataFidelity`, `Verbosity`, `Subsampling`, `PartialFourierFilter`,
+`CoilCombination`, `DataFidelity`, `SignalModel`, `Verbosity`, `Subsampling`, `PartialFourierFilter`,
 `DensityCompensation`, `CoilCompression`, `SensitivityEstimation`, `GradientDelay`.
 
 **Rule 4.2 — The supertype's stem must match its subtypes'.** `Scaling` over `NoScaling` /
@@ -131,6 +136,17 @@ supertype.
 **Rule 5.2 — `get_*` is reserved for operator construction**: `get_operator`,
 `get_encoding_operator`, `get_fourier_operator`, `get_sensitivity_map_operator`,
 `get_subsampling_operator`. Do not use `get_` for a plain field access.
+
+**Rule 5.3 — A Symbol names a member of a closed option set; a type names a strategy users can
+extend.** `structure = :s`, `shift = :random`, `complex_handling = :magnitude`
+are Symbols because the package fixes the list. `Scaling`, `Verbosity`, `Subsampling`,
+`GradientDelay` are types because a user can add a member. Every Symbol option is validated
+where it enters — in the constructor of the type that stores it, or at the top of the function
+that takes it — with an `ArgumentError` that lists the allowed values.
+
+**Rule 5.4 — Invalid input throws `ArgumentError`** (through `@argcheck`), or `DimensionMismatch`
+when shapes or dimension names disagree. `error(...)` and `@assert` are not used on anything a
+caller can reach; `nothing` means "absent", never "failed".
 
 ## 6. What is exported, what is `public`, what is neither
 
@@ -163,25 +179,43 @@ surface, which Rule 6.2 governs.
 subtype, or implement.
 
 - every abstract supertype without a constructor (Rule 4.1's list);
+- `RadialOrdering` and `SpiralVariant`, the option supertypes of the trajectory generators;
 - `CartesianAcquisitionInfo` and `NonCartesianAcquisitionInfo`, the two concrete acquisition types
   `AcquisitionInfo(...)` dispatches to;
 - the regularizer interface: `get_operator`, `materialize`, `materialize_with_auxiliaries`,
-  `materialize_all`, `get_affected_dims`, `scale_regularization`, `bind_dimensions`, `calculate`;
-- the method interface hook a new method may override: `check_applicable`;
+  `materialize_all`, `get_affected_dims`, `scale_regularization`, `bind_dimensions`, `calculate`, and
+  the `dims` protocol of a spatial regularizer: `default_spatial_dims`, `resolve_spatial_dims`,
+  `check_spatial_dims`, and `transform_ndims` for the transform of `L1MSTransform`;
+- the method interface a new method implements: `lower`, which turns it into one of the package's
+  own methods, and `check_applicable`, which it may override;
+- `spirit_kernel`, the calibration step of `SPIRiT` that a hand-built `SPIRiTConsistency` model needs;
+- the scaling interface: `get_scale`, the one function a custom `Scaling` implements;
+- the preprocessing interface, one method-first form of an exported function per supertype:
+  `density_compensation(method, trajectory, image_size)`,
+  `coil_compression_matrix(method, data, n_virtual, coil_dim)`,
+  `estimate_sensitivities(method, kspace, coil_dim, is3D)` and
+  `estimate_gradient_delays(method, traj, ksp, image_width)`;
+- the signal-model interface a custom `SignalModel` implements: `model_encoding_operator`,
+  `apply_signal_model`, `variable_size`, `output_dims` (and `get_affected_dims`);
 - low-level operator construction, documented under `docs/src/low-level/`:
   `get_encoding_operator`, `get_fourier_operator`, `get_sensitivity_map_operator`,
-  `get_subsampling_operator`, `build_encoding_operator`, `signal_model_operator`, `NamedDimsOp`,
-  `DFT`, `DEFAULT_ALGORITHMS`.
+  `get_subsampling_operator`, `get_subsampled_fourier_operator`, `build_encoding_operator`,
+  `signal_model_operator`, `model_encoding_operator`, `NamedDimsOp`, `DFT`, `DEFAULT_ALGORITHMS`;
+- the operator and proximal functions this package defines and documents there for use in a
+  hand-built model: `BlockNuclearNorm`, `DenoiserProx`;
+- the accessors of the acquisition data: `header`, and for frames of different sizes
+  `is_partitioned`, `parts`, `nparts`, `ragged_dim`, `to_array_partition`;
+- `DEVICE_DISABLES_TASK_SPLITTING`, the task-splitting default on a device.
 
 Every `public` name carries a docstring and appears in the API reference. `public` is a promise of
 stability, so do not mark something public merely because it happens to be useful internally.
 
 **Rule 6.3 — Neither exported nor public** when nothing outside the package can meaningfully
 override or call it. Test that by asking: *is there a caller this package does not own?* Internal
-by this test: `lower`, `variable_dims`, `variable_size`, `output_dims` (overridden only on the
-closed signal-model axis, which is not an open extension point), and every proximal-operator
-implementation detail (`hard_consistency_prox`, `DenoiserProx`, `BlockNuclearNorm`,
-`HankelLowRankProx`, `SPIRiTConsistencyOp`, `StackedNSCTOp`).
+by this test: `lower` (a method rewrites itself only into methods this package owns), and every proximal-operator
+implementation detail without a documented use of its own (`hard_consistency_prox`,
+`HankelLowRankProx`, `SPIRiTConsistencyOp`), and the thread-budget helpers (`with_serial_blas` and
+the threshold behind it).
 
 **Rule 6.4 — Do not blanket-reexport a dependency.** `@reexport using SomePackage` drops that
 package's whole namespace on the user and causes real collisions (an `@reexport using
@@ -190,9 +224,14 @@ only the individual names a non-expert must type:
 
 ```julia
 export NamedDimsArray, dimnames, unname   # build the input array
-export WT, wavelet                        # L1Wavelet2D(λ; wavelet = WT.db4)
-export ContourletParams, parabolic_levels # L1Contourlet
+export WT, wavelet                        # L1Wavelet(λ; wavelet = WT.db4)
 ```
+
+The transforms `L1MSTransform` takes are not reexported: Ristretto depends only on their interface,
+AbstractMultiscaleTransforms, and the user loads the package that defines the transform. The terms
+named after a transform, `L1Contourlets`, `L1Shearlets` and `L1Surfacelets`, are exported all the
+same; their constructors throw until that package is loaded, since its extension defines the
+transform.
 
 **Rule 6.5 — Avoid names that collide on `using`.** A short generic noun in the exported set is a
 liability for exactly the beginners the set targets: `Config` breaks any script that also defines

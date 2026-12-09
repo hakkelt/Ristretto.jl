@@ -52,8 +52,19 @@ maps3d = estimate_sensitivities(acq3d).sensitivity_maps
 println("  maps from the degenerate 3D slab: all zero = $(iszero(maps3d))")
 
 # The fix — the slab is 2D, so say so.
+# The copy keeps everything else the raw-data constructor derived: the header's geometry and
+# the image-domain convention. A 2D header's field of view has two entries; the partition's
+# extent becomes the slice thickness.
 kspace = NamedDimsArray{(:kx, :ky, :coil)}(dropdims(unname(acq3d.kspace_data); dims = 3))
-acq2d = CartesianAcquisitionInfo(kspace; image_size = acq3d.image_size[1:2])
+h = copy(acq3d.header)
+if !isnothing(h.fov)
+    h.slice_thickness = h.fov[3]
+    h.fov = h.fov[1:2]
+end
+acq2d = CartesianAcquisitionInfo(
+    acq3d; kspace_data = kspace, is3D = false, image_size = acq3d.image_size[1:2], header = h,
+    subsampling = isnothing(acq3d.subsampling) ? nothing : acq3d.subsampling[1:2],
+)
 describe(acq2d)
 
 acq2d = estimate_sensitivities(acq2d)

@@ -48,7 +48,7 @@ using TestItems
     end
 
     @testset "invalid complex_handling is rejected" begin
-        @test_throws ArgumentError NonNegative(; complex_handling = :bogus)
+        @test_throws "complex_handling must be :error or :real, got :bogus" NonNegative(; complex_handling = :bogus)
         @test_throws ArgumentError BoxConstraint(0.0, 1.0; complex_handling = :bogus)
     end
 
@@ -56,25 +56,28 @@ using TestItems
         x = randn(4, 4)
         @test get_operator(NonNegative(), x; threaded = false) isa Eye
         @test get_operator(BoxConstraint(0.0, 1.0), x; threaded = false) isa Eye
-        ksp = randn(ComplexF32, 4, 4)
-        info = AcquisitionInfo(ksp; image_size = (4, 4))
-        @test Ristretto.get_affected_dims(NonNegative(), info, 1:2) == ()
-        @test Ristretto.get_affected_dims(BoxConstraint(0.0, 1.0), info, 1:2) == ()
+        @test Ristretto.get_affected_dims(NonNegative(), 1:2) == ()
+        @test Ristretto.get_affected_dims(BoxConstraint(0.0, 1.0), 1:2) == ()
         # array-valued bounds have the size of the full image, so task splitting must be blocked
         @test Ristretto.get_affected_dims(
-            BoxConstraint(zeros(4, 4), ones(4, 4)), info, 1:2
+            BoxConstraint(zeros(4, 4), ones(4, 4)), 1:2
         ) == (1, 2)
     end
 
     @testset "scale_regularization" begin
         @test Ristretto.scale_regularization(NonNegative(), 2.5) isa NonNegative
+        # Bounds are in image units: the task-splitting factor leaves them alone, and the
+        # data scale divides them.
         scaled = Ristretto.scale_regularization(BoxConstraint(0.5, 1.0), 2.0)
-        @test scaled.lower ≈ 1.0
-        @test scaled.upper ≈ 2.0
+        @test scaled.lower ≈ 0.5
+        @test scaled.upper ≈ 1.0
+        converted = Ristretto._to_solver_units(BoxConstraint(0.5, 1.0), 2.0)
+        @test converted.lower ≈ 0.25
+        @test converted.upper ≈ 0.5
     end
 end
 
-@testitem "TotalVariation2D + NonNegative(:real) selects ADMM and beats TV alone" tags = [:regularization, :reconstruction, :minimizer] begin
+@testitem "TotalVariation + NonNegative(:real) selects ADMM and beats TV alone" tags = [:regularization, :reconstruction, :minimizer, :total_variation, :admm] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -88,7 +91,7 @@ end
     # undersampled + noisy: TV alone leaves negative Gibbs-ringing overshoot for NonNegative to
     # visibly correct (a clean, fully-sampled block phantom converges to non-negative on its own,
     # which would make the constraint's effect untestable)
-    pdf = VariableDensitySampling(PolynomialDistribution(3), 4.0, 0.1)
+    pdf = VariableDensitySampling(PolynomialDistribution(3), 4.0; center_fraction = 0.1)
     pattern = create_sampling_pattern(pdf, (nx, ny))
     acq = CartesianAcquisitionInfo(is3D = false, image_size = (nx, ny), subsampling = pattern)
     data = add_noise(simulate_acquisition(x_true, acq; inverse_crime_check = false, keep_sensitivity_maps = true); noise_std = 0.08f0)
@@ -98,7 +101,7 @@ end
     λ = 2.34f-2
 
     tv_only = reconstruct(
-        data, IterativeReconstruction(TotalVariation2D(λ); algorithm = ADMM(maxit = 50));
+        data, IterativeReconstruction(TotalVariation(λ; dims = 2); algorithm = ADMM(maxit = 200));
         verbosity = Silent(),
     )
     @test minimum(real.(tv_only)) < 0  # TV alone overshoots negative -- the premise this test checks
@@ -108,8 +111,8 @@ end
     tv_plus_nn = reconstruct(
         data,
         IterativeReconstruction(
-            TotalVariation2D(λ), NonNegative(; complex_handling = :real);
-            algorithm = ADMM(maxit = 50), on_iteration = cb,
+            TotalVariation(λ; dims = 2), NonNegative(; complex_handling = :real);
+            algorithm = ADMM(maxit = 200), on_iteration = cb,
         );
         verbosity = Silent(),
     )
@@ -126,4 +129,27 @@ end
     @test minimum(real.(tv_plus_nn)) > minimum(real.(tv_only))
     @test maximum(abs.(imag.(tv_plus_nn))) < maximum(abs.(imag.(tv_only)))
     @test nrmse(tv_plus_nn) < nrmse(tv_only)
+end
+
+@testitem "BoxConstraint array bounds" tags = [:regularization, :gpu] setup = [GpuEnvSetup, GpuHelpers] begin
+    using Ristretto.StructuredOptimization
+    using Ristretto.ProximalCore: prox!
+    lower = fill(-0.5, 4, 4)
+    upper = fill(0.5, 4, 4)
+    reg = BoxConstraint(lower, upper)
+    @test_throws "BoxConstraint: an array lower bound must have the size of the image, (3, 4), got (4, 4)" Ristretto.materialize(
+        reg, Variable(randn(3, 4)); threaded = false
+    )
+    @test_throws "BoxConstraint: an array upper bound must have the size of the image, (3, 4), got (4, 4)" Ristretto.materialize(
+        BoxConstraint(-0.5, upper), Variable(randn(3, 4)); threaded = false
+    )
+    function project(x)
+        f = Ristretto.materialize(reg, Variable(x); threaded = false).f
+        y = similar(x)
+        prox!(y, f, x, 1.0)
+        return y
+    end
+    x = randn(4, 4)
+    @test project(x) ≈ clamp.(x, -0.5, 0.5)
+    test_on_devices(project, x; backends = all_backends())
 end

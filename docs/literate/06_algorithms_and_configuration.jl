@@ -33,17 +33,24 @@ using Random
 Random.seed!(0);
 
 nx, ny, nc = 128, 128, 8
-x_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
+## The data come from the area-sampled phantom on a 202² grid, not from the operator that
+## reconstructs them (the inverse crime, see [Simulation](03_simulation.md)); the maps act on that
+## grid and come back resampled to 128² with `keep_sensitivity_maps = true`.
+nfine = 202
+phantom(n) = create_shepp_logan_phantom(
+    n, n, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32, supersample = 4
+)
+x_true = phantom(nx)
 x_noisy = x_true + 0.02f0 * randn(ComplexF32, nx, ny)
 acq = AcquisitionInfo(;
     is3D = false,
     image_size = (nx, ny),
-    sensitivity_maps = coil_sensitivities(nx, ny, nc),
+    sensitivity_maps = coil_sensitivities((nfine, nfine), nc),
     subsampling = create_sampling_pattern(
-        VariableDensitySampling(PolynomialDistribution(3), 4.0, 0.05), (nx, ny)
+        VariableDensitySampling(PolynomialDistribution(3), 4.0; center_fraction = 0.05), (nx, ny)
     ),
 )
-data = simulate_acquisition(x_noisy, acq; keep_sensitivity_maps = true)
+data = simulate_acquisition(phantom(nfine) + 0.02f0 * randn(ComplexF32, nfine, nfine), acq; keep_sensitivity_maps = true)
 nrmse1(x̂) = nrmse(x̂, x_true);          # one-argument closure over the ground truth
 
 # ## 1. Which solver, and why
@@ -118,7 +125,7 @@ using Ristretto.AbstractOperators: DiagOp
 
 ## The tutorial's own maps, multiplied by a smooth 20x falloff along x: a real image, a real
 ## sampling pattern, and a coil array with the geometry the preconditioner assumes.
-maps_flat = coil_sensitivities(nx, ny, nc)
+maps_flat = coil_sensitivities((nx, ny), nc)
 falloff = Float32[0.05f0 + 0.95f0 * exp(-3.0f0 * ((i - 1) / (nx - 1))^2) for i in 1:nx, _ in 1:ny]
 maps_shaded = copy(maps_flat)
 for c in axes(maps_shaded, 3)
@@ -138,7 +145,7 @@ acq_shaded = AcquisitionInfo(
     nothing; is3D = false, image_size = (nx, ny), sensitivity_maps = maps_shaded,
     subsampling = create_sampling_pattern(UniformRandomSampling(2.0), (nx, ny)),
 )
-data_shaded = simulate_acquisition(x_true, acq_shaded; keep_sensitivity_maps = true)
+data_shaded = simulate_acquisition(x_true, acq_shaded; inverse_crime_check = false, keep_sensitivity_maps = true)
 
 #-
 P_shaded = DiagOp(ComplexF32.(1 ./ (energy_shaded .+ 1.0f-2)))
@@ -183,10 +190,10 @@ plot!(trace_precond.iterations, trace_precond.values; label = "preconditioned", 
 # slot in `DEFAULT_ALGORITHMS` belongs to POGM (next section).
 
 x_ista = reconstruct(
-    data, IterativeReconstruction(L1Wavelet2D(2.0f-3); algorithm = ISTA(), maxit = 50)
+    data, IterativeReconstruction(L1Wavelet(0.2f0); algorithm = ISTA(), maxit = 50)
 )
 x_fista = reconstruct(
-    data, IterativeReconstruction(L1Wavelet2D(2.0f-3); algorithm = FISTA(), maxit = 50)
+    data, IterativeReconstruction(L1Wavelet(0.2f0); algorithm = FISTA(), maxit = 50)
 )
 println("ISTA    NRMSE ", round(nrmse1(x_ista), digits = 4))
 println("FISTA   NRMSE ", round(nrmse1(x_fista), digits = 4))
@@ -200,7 +207,7 @@ println("FISTA   NRMSE ", round(nrmse1(x_fista), digits = 4))
 # but has no reason to be the default.
 
 x_pogm = reconstruct(
-    data, IterativeReconstruction(L1Wavelet2D(2.0f-3); algorithm = POGM(), maxit = 50)
+    data, IterativeReconstruction(L1Wavelet(0.2f0); algorithm = POGM(), maxit = 50)
 )
 println("POGM    NRMSE ", round(nrmse1(x_pogm), digits = 4))
 
@@ -211,7 +218,7 @@ println("POGM    NRMSE ", round(nrmse1(x_pogm), digits = 4))
 
 x_admm = reconstruct(
     data,
-    IterativeReconstruction(L1Wavelet2D(1.5f-3), TotalVariation2D(5.0f-4); algorithm = ADMM(), maxit = 50)
+    IterativeReconstruction(L1Wavelet(0.15f0), TotalVariation(0.05f0); algorithm = ADMM(), maxit = 50)
 )
 println("ADMM    NRMSE ", round(nrmse1(x_admm), digits = 4))
 
@@ -232,7 +239,7 @@ println("ADMM    NRMSE ", round(nrmse1(x_admm), digits = 4))
 x_dr = reconstruct(
     data,
     IterativeReconstruction(
-        L1Wavelet2D(2.0f-3);
+        L1Wavelet(0.2f0);
         fidelity = HardConsistency(maxit = 20), algorithm = DouglasRachford(), maxit = 40
     )
 )
@@ -254,7 +261,7 @@ x_auto = reconstruct(
     data,
     ## no `algorithm`, and the same budget as the POGM run above, so the two are comparable term
     ## by term
-    IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 50)
+    IterativeReconstruction(L1Wavelet(0.2f0); maxit = 50)
 )
 println("auto-selected NRMSE ", round(nrmse1(x_auto), digits = 4), "  (equals POGM: ", x_auto ≈ x_pogm, ")")
 
@@ -263,7 +270,7 @@ println("auto-selected NRMSE ", round(nrmse1(x_auto), digits = 4), "  (equals PO
 #
 # - **Restrict** when more than one default applies and you want the other one. An ℓ₁-wavelet
 #   model is accepted by POGM *and* by ADMM; `algorithm = (ADMM(),)` keeps the automatic
-#   behaviour of erroring out on a model it cannot parse, while making sure the model that *can*
+#   behavior of erroring out on a model it cannot parse, while making sure the model that *can*
 #   go to POGM does not.
 # - **Extend** when the solver you want is not in the defaults. `ISTA()` is not: the
 #   unaccelerated proximal gradient is only reachable by naming it. That matters when the
@@ -286,10 +293,10 @@ println("auto-selected NRMSE ", round(nrmse1(x_auto), digits = 4), "  (equals PO
 # search, and an L-BFGS buffer — and usually need far fewer of them.
 
 x_forced = reconstruct(
-    data, IterativeReconstruction(L1Wavelet2D(2.0f-3); algorithm = (ADMM(),), maxit = 50)
+    data, IterativeReconstruction(L1Wavelet(0.2f0); algorithm = (ADMM(),), maxit = 50)
 )
 x_extended = reconstruct(
-    data, IterativeReconstruction(L1Wavelet2D(2.0f-3); algorithm = (ISTA(), ADMM()), maxit = 50)
+    data, IterativeReconstruction(L1Wavelet(0.2f0); algorithm = (ISTA(), ADMM()), maxit = 50)
 )
 println("restricted to ADMM      NRMSE ", round(nrmse1(x_forced), digits = 4))
 println(
@@ -301,10 +308,10 @@ println(
 using Ristretto.ProximalAlgorithms: PANOC, ZeroFPR
 
 x_panoc = reconstruct(
-    data, IterativeReconstruction(L1Wavelet2D(2.0f-3); algorithm = PANOC(), maxit = 60)
+    data, IterativeReconstruction(L1Wavelet(0.2f0); algorithm = PANOC(), maxit = 60)
 )
 x_zerofpr = reconstruct(
-    data, IterativeReconstruction(L1Wavelet2D(2.0f-3); algorithm = ZeroFPR(), maxit = 60)
+    data, IterativeReconstruction(L1Wavelet(0.2f0); algorithm = ZeroFPR(), maxit = 60)
 )
 println("PANOC   NRMSE ", round(nrmse1(x_panoc), digits = 4))
 println("ZeroFPR NRMSE ", round(nrmse1(x_zerofpr), digits = 4))
@@ -328,36 +335,35 @@ println("ZeroFPR NRMSE ", round(nrmse1(x_zerofpr), digits = 4))
 #
 # where `x₀` is the initial guess (the direct reconstruction unless you pass one). `reltol = 0`
 # switches the test off entirely, which is what you want when comparing convergence curves.
-# Because the two are different quantities under one name, they used to be easy to confuse; the
-# method's keyword is `reltol` and the algorithm's is `tol`, and passing `tol` to
-# `IterativeReconstruction` is an error rather than a silent misreading.
+# The two are different quantities, so they have different names: the method's keyword is
+# `reltol` and the algorithm's is `tol`, and passing `tol` to `IterativeReconstruction` is an
+# error rather than a silent misreading.
 #
-# > **Note.** Setting either to `nothing` leaves the corresponding keyword out of the `solve`
-# > call altogether, so the algorithm's own value survives. That is the only way
-# > `algorithm = FISTA(maxit = 500)` becomes reachable: passed together with a `maxit` on the
-# > method, the method's value would be merged in last and overwrite it.
+# > **Note.** An algorithm constructed with its own `maxit` or `tol` runs by it:
+# > `algorithm = FISTA(maxit = 500)` runs 500 iterations. Setting the same limit on the method as
+# > well is an `ArgumentError`, and `nothing` on the method defers to the algorithm's value,
+# > its default included.
 
-x_loose = reconstruct(data, IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 200, reltol = 1.0f-3))
-x_tight = reconstruct(data, IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 200, reltol = 1.0f-6))
+x_loose = reconstruct(data, IterativeReconstruction(L1Wavelet(0.2f0); maxit = 200, reltol = 1.0f-3))
+x_tight = reconstruct(data, IterativeReconstruction(L1Wavelet(0.2f0); maxit = 200, reltol = 1.0f-6))
 println("reltol 1e-3 NRMSE ", round(nrmse1(x_loose), digits = 4), "   (stopped early)")
 println("reltol 1e-6 NRMSE ", round(nrmse1(x_tight), digits = 4), "   (ran further)")
 
-# The looser tolerance gives the *lower* NRMSE, which is not a mistake: stopping early is itself
-# a form of regularization, and the extra iterations the tighter run buys are spent fitting the
-# noise the data term is asking it to fit. `reltol` controls how faithfully the *objective* is
+# The two NRMSEs agree to within a few ten-thousandths: the extra iterations the tighter run buys
+# refine the objective value, not the image. `reltol` controls how faithfully the *objective* is
 # minimized; whether that objective's minimizer is the best image is λ's job.
 
-## Defer to the algorithm's own iteration count.
+## The algorithm's own iteration count.
 x_alg = reconstruct(
     data,
-    IterativeReconstruction(L1Wavelet2D(2.0f-3); algorithm = FISTA(maxit = 30), maxit = nothing)
+    IterativeReconstruction(L1Wavelet(0.2f0); algorithm = FISTA(maxit = 30))
 )
 println("algorithm-owned maxit: NRMSE ", round(nrmse1(x_alg), digits = 4))
 
 #-
 ## Passing an iteration parameter to `reconstruct` is an error rather than being ignored.
 try
-    reconstruct(data, IterativeReconstruction(L1Wavelet2D(2.0f-3)); maxit = 10)
+    reconstruct(data, IterativeReconstruction(L1Wavelet(0.2f0)); maxit = 10)
 catch e
     println(sprint(showerror, e))
 end
@@ -401,14 +407,14 @@ end
 
 println("reltol = 1e-3, maxit = 200 — watch the last row's index:")
 reconstruct(
-    data, IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 200, reltol = 1.0f-3);
+    data, IterativeReconstruction(L1Wavelet(0.2f0); maxit = 200, reltol = 1.0f-3);
     verbosity = Verbose(; timing = false)
 );
 
 #-
 println("reltol = 0, maxit = 20 — the tolerance is switched off, so the budget decides:")
 reconstruct(
-    data, IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 20, reltol = 0.0);
+    data, IterativeReconstruction(L1Wavelet(0.2f0); maxit = 20, reltol = 0.0);
     verbosity = Verbose(; timing = false, freq = 5)
 );
 
@@ -435,7 +441,7 @@ reconstruct(data, IterativeReconstruction(L2Image(1.0f-4); maxit = 5); verbosity
 # Ristretto's own phase log.
 
 println("--- Verbose(): frequency chosen from maxit = 60 ---")
-reconstruct(data, IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 60); verbosity = Verbose(; timing = false));
+reconstruct(data, IterativeReconstruction(L1Wavelet(0.2f0); maxit = 60); verbosity = Verbose(; timing = false));
 
 #-
 println("--- Verbose(; freq = 1): overridden, every iteration ---")
@@ -467,40 +473,48 @@ println(length(messages), " messages captured; first: ", first(messages))
 # The stopping tolerance, by contrast, is already scale-free: it is relative to
 # `maximum(abs, x₀)` (§3), so it needs no help from the scaling.
 #
-# `QuantileScaling`, the default, divides by the 99th percentile of the direct reconstruction's
-# magnitude; `BartScaling` divides by its 90th percentile or its maximum (the convention BART
-# uses), `MeasurementBasedScaling` derives the factor from the measurements,
-# `FixedScaling` takes a number you supply, and `NoScaling` leaves the data alone. The
-# reconstruction guide lists the others and how they compare. The output is
-# scaled back unless you ask otherwise, so the choice does not change the units you get out — it
-# changes the units the solver works in, and therefore what λ means.
+# `KSpaceNoiseScaling`, the default, divides by the noise standard deviation of the direct
+# reconstruction, which it measures in the outer k-space and carries through the adjoint, so λ is a
+# multiple of the noise level. `QuantileScaling` divides by the 99th percentile of the direct
+# reconstruction's magnitude, so λ is a fraction of the bright tissue's intensity; `BartScaling`
+# divides by its 90th percentile or its maximum (the convention BART uses),
+# `MeasurementBasedScaling` derives the factor from the measurements, `FixedScaling` takes a
+# number you supply, and `NoScaling` leaves the data alone. The reconstruction guide lists the
+# others and how they compare. The output is scaled back unless you ask otherwise, so the choice
+# does not change the units you get out — it changes the units the solver works in, and therefore
+# what λ means: on this phantom the noise level is about a hundredth of the bright tissue, so the
+# λ that suits `KSpaceNoiseScaling` is about a hundred times the one that suits the intensity
+# rules. Each rule below runs with a λ in its own units.
 
-for scaling in (NoScaling(), QuantileScaling(), BartScaling(), MeasurementBasedScaling())
+for (scaling, λ) in (
+        KSpaceNoiseScaling() => 0.2f0, NoScaling() => 2.0f-3, QuantileScaling() => 2.0f-3,
+        BartScaling() => 2.0f-3, MeasurementBasedScaling() => 2.0f-3,
+    )
     x̂ = reconstruct(
-        data, IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 40);
+        data, IterativeReconstruction(L1Wavelet(λ); maxit = 40);
         scaling = scaling
     )
     println(
-        rpad(string(typeof(scaling).name.name), 24), " NRMSE ", round(nrmse1(x̂), digits = 4),
+        rpad(string(typeof(scaling).name.name), 24), " λ ", rpad(λ, 8), " NRMSE ", round(nrmse1(x̂), digits = 4),
         "   max|x| ", round(maximum(abs, x̂), digits = 3)
     )
 end
 
-# The spread is small here because the simulated data is already close to unit scale, so there
-# is little for a scaling to fix. Multiply the k-space by 1000 — the kind of factor that
-# separates one scanner's raw units from another's — and point 1 becomes unmissable: with
-# `NoScaling` the same λ now under-regularizes badly, while `QuantileScaling` returns bit-for-bit
-# the reconstruction it gave on the original data.
+# The intensity rules land close together here because the simulated data is already close to
+# unit scale, so there is little for them to fix. Multiply the k-space by 1000 — the kind of factor
+# that separates one scanner's raw units from another's — and point 1 becomes unmissable: with
+# `NoScaling` the same λ now under-regularizes badly, while the default returns the
+# reconstruction it gave on the original data.
 
 for factor in (1.0f0, 1.0f3)
     data_scaled = AcquisitionInfo(data; kspace_data = data.kspace_data .* factor)
-    for scaling in (NoScaling(), QuantileScaling())
+    for (scaling, λ) in (NoScaling() => 2.0f-3, KSpaceNoiseScaling() => 0.2f0)
         x̂ = reconstruct(
-            data_scaled, IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 40);
+            data_scaled, IterativeReconstruction(L1Wavelet(λ); maxit = 40);
             scaling = scaling
         )
         println(
-            "k-space × ", rpad(factor, 8), rpad(string(typeof(scaling).name.name), 14),
+            "k-space × ", rpad(factor, 8), rpad(string(typeof(scaling).name.name), 20),
             " NRMSE ", round(nrmse1(x̂ ./ factor), digits = 5)
         )
     end
@@ -509,11 +523,11 @@ end
 #-
 ## Keep the internally scaled units instead of mapping back.
 x_scaled_back = reconstruct(
-    data, IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 40);
+    data, IterativeReconstruction(L1Wavelet(2.0f-3); maxit = 40);
     scaling = BartScaling()
 )
 x_unscaled = reconstruct(
-    data, IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 40);
+    data, IterativeReconstruction(L1Wavelet(2.0f-3); maxit = 40);
     scaling = BartScaling(), disable_inverse_scale_output = true
 )
 println("max|x| scaled back:  ", round(maximum(abs, x_scaled_back), digits = 3))
@@ -525,9 +539,9 @@ println("max|x| left scaled:  ", round(maximum(abs, x_unscaled), digits = 3))
 # terms whose result depends on where they start. It is also what the stopping threshold is
 # measured against (§3), so a warm start changes the tolerance as well as the starting point.
 
-x_stage1 = reconstruct(data, IterativeReconstruction(L1Wavelet2D(5.0f-3); maxit = 40))
+x_stage1 = reconstruct(data, IterativeReconstruction(L1Wavelet(0.5f0); maxit = 40))
 x_stage2 = reconstruct(
-    data, IterativeReconstruction(L1Wavelet2D(1.0f-3); maxit = 40); x₀ = x_stage1
+    data, IterativeReconstruction(L1Wavelet(0.1f0); maxit = 40); x₀ = x_stage1
 )
 println("stage 1 NRMSE ", round(nrmse1(x_stage1), digits = 4))
 println("stage 2 NRMSE ", round(nrmse1(x_stage2), digits = 4))
@@ -541,9 +555,8 @@ println("stage 2 NRMSE ", round(nrmse1(x_stage2), digits = 4))
 # upper bound — and hands the algorithm
 # $L_f = n\|\mathcal{A}\|^2$ — the Lipschitz constant of the data term's gradient, with $n$ the
 # number of optimization variables (one, unless the model has `Component`s). It does **not**
-# rescale $\mathcal{A}$: that used to be the implementation, and it silently multiplied the
-# effective λ and the returned image by $\|\mathcal{A}\|$. λ therefore means what it says, in the
-# data's own units.
+# rescale $\mathcal{A}$, which would multiply the effective λ and the returned image by
+# $\|\mathcal{A}\|$. λ therefore means what it says, in the data's own units.
 #
 # ### Which algorithms actually need it
 #
@@ -554,32 +567,23 @@ println("stage 2 NRMSE ", round(nrmse1(x_stage2), digits = 4))
 # | ADMM | **no** | its step is the penalty `ρ`, chosen adaptively; `Lf` is discarded |
 # | CG / CGNR | **no** | Krylov methods are scale invariant and derive everything themselves |
 #
-# Ristretto skips the estimate where it can prove nothing needs it — a *pure, unregularized* CG/CGNR
-# solve, which instead scales its warm start with a one-application Rayleigh-quotient proxy.
-# Everything else computes it, including ADMM, and that is not the waste it looks like: $L$ is
-# used for a second purpose the table above does not list. The default warm start is one
-# Landweber step, $x_0 = \mathcal{A}^*y/L^2$, because the bare adjoint is only on the image's
-# scale when $\mathcal{A}^*\mathcal{A} \approx I$. So an ADMM run spends the estimate on the
-# starting point rather than on a step size — and switching it off makes that run *slower*, not
-# faster, because the badly-scaled warm start costs more iterations than the estimate costs
-# milliseconds. The cell below measures exactly that.
+# Ristretto skips the estimate where nothing reads it: a *pure, unregularized* CG/CGNR solve, ADMM,
+# and an algorithm that already carries its own constant (see below). $L$ has a second use the
+# table does not list. The default warm start is one Landweber step, $x_0 = \mathcal{A}^*y/L^2$,
+# because the bare adjoint is only on the image's scale when $\mathcal{A}^*\mathcal{A} \approx I$;
+# for an uncompensated radial NFFT, $\mathcal{A}^*y$ is off by orders of magnitude. Where the
+# estimate is skipped, the warm start is divided by a one-application stand-in for
+# $\|\mathcal{A}\|^2$ instead, the Rayleigh quotient of $\mathcal{A}^*\mathcal{A}$ at
+# $\mathcal{A}^*y$, so the warm start is on the image's scale in every case. The cell below times
+# the estimate.
 
+println("timed on ", Sys.cpu_info()[1].model, " with ", Threads.nthreads(), " threads")
 𝒜 = get_encoding_operator(data)
 estimate_opnorm(𝒜)                                                       # warm up
 t_estimate = minimum(@elapsed(estimate_opnorm(𝒜)) for _ in 1:5)
 println("the operator-norm estimate costs ", round(1000 * t_estimate, digits = 1), " ms")
 
-for kwargs in ((;), (; disable_operator_normalization = true))
-    m = IterativeReconstruction(TotalVariation2D(5.0f-4); algorithm = ADMM(), maxit = 30, kwargs...)
-    x̂ = reconstruct(data, m)                              # warm up
-    t = minimum(@elapsed(reconstruct(data, m)) for _ in 1:3)
-    println(
-        rpad(isempty(kwargs) ? "ADMM, default" : "ADMM, no estimate", 20),
-        " NRMSE ", round(nrmse1(x̂), digits = 5), "   ", round(t, digits = 3), " s"
-    )
-end
-
-# ### The three options
+# ### The options
 #
 # **`exact_opnorm = true`** — replace `estimate_opnorm` with `LinearAlgebra.opnorm`, run to
 # convergence.
@@ -589,23 +593,11 @@ end
 # returns the upper end of that interval, so `1/Lf` is a slightly **smaller** step than the true
 # norm would give, which costs convergence rate but never safety.
 #
-# **Supplying the constant yourself** — `disable_operator_normalization` is not the only
-# alternative to estimating. Because Ristretto fills `Lf` in only when the algorithm does not already
-# carry one, an `Lf` you pass to the algorithm wins; combine it with
-# `disable_operator_normalization = true` and the estimate is skipped as well.
+# **Supplying the constant yourself** — Ristretto fills `Lf` in only when the algorithm does not
+# already carry one, so an `Lf` you pass to the algorithm (`gamma` for Douglas–Rachford,
+# `beta_f` for Vũ–Condat) wins, and the estimate is skipped.
 # *Costs* nothing, and *reach for it* whenever you already know $\|\mathcal{A}\|$ — a parameter
 # sweep over λ on one fixed operator computes it once and reuses it.
-#
-# **`disable_operator_normalization = true`** — skip the estimate and pass no `Lf`. The
-# forward-backward iteration then switches to `adaptive = true`: it seeds `γ` from its own cheap
-# lower bound on the smoothness constant and re-checks a descent condition every iteration,
-# halving `γ` whenever the check fails.
-# *Costs* one extra evaluation of the smooth term per iteration — the descent check — rather
-# than one power iteration up front, so it trades a fixed setup cost for a per-iteration one.
-# *Reach for it* for an operator whose norm you cannot estimate cheaply, or to check that a
-# suspicious step size is not the cause of a bad reconstruction.
-# For CG, CGNR and ADMM the setting is a no-op as far as the solve is concerned — they never use
-# `Lf` — so it only saves the estimate those runs would have discarded anyway.
 #
 # **The normal-operator substitution** is not a switch at all, but it is worth knowing about
 # because it decides how much a gradient costs. The model always carries the plain least-squares
@@ -628,29 +620,31 @@ end
 # wanted to read off $\tfrac12\|\mathcal{A}x - y\|^2$ itself.
 
 ## `Lf = n‖𝒜‖²` with n = 1: computed once here (the same `𝒜` as above), then handed to the
-## algorithm.
+## algorithm. Without the estimate the default warm start is divided by the Rayleigh-quotient
+## stand-in rather than by `L²`, so the warm start `𝒜'y / L²` is passed as well to start both runs
+## from the same point.
 L = estimate_opnorm(𝒜)
 println("‖A‖ = ", round(L, digits = 6))
 
-x_default = reconstruct(data, IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 40))
+x_default = reconstruct(data, IterativeReconstruction(L1Wavelet(0.2f0); maxit = 40))
 x_manual = reconstruct(
     data,
     IterativeReconstruction(
-        L1Wavelet2D(2.0f-3);
-        algorithm = POGM(Lf = L^2), disable_operator_normalization = true, maxit = 40
-    )
+        L1Wavelet(0.2f0);
+        algorithm = POGM(Lf = L^2), maxit = 40
+    );
+    x₀ = (𝒜' * data.kspace_data) ./ L^2,
 )
-println("hand-supplied Lf reproduces the default run exactly: ", x_manual ≈ x_default)
+println("hand-supplied Lf reproduces the default run: ", x_manual ≈ x_default)
 
 #-
-## The three options on the Cartesian problem this tutorial has used throughout.
-function compare_options(acq_data, err; maxit = 40)
+## The two settings on the Cartesian problem this tutorial has used throughout.
+function compare_options(acq_data, err, λ; maxit = 40)
     for (label, kwargs) in (
             ("default", (;)),
             ("exact_opnorm", (; exact_opnorm = true)),
-            ("no normalization", (; disable_operator_normalization = true)),
         )
-        m = IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit, kwargs...)
+        m = IterativeReconstruction(L1Wavelet(λ); maxit, kwargs...)
         reconstruct(acq_data, m)                           # warm up
         t = minimum(@elapsed(reconstruct(acq_data, m)) for _ in 1:3)
         x̂ = reconstruct(acq_data, m)
@@ -660,9 +654,9 @@ function compare_options(acq_data, err; maxit = 40)
 end
 
 println("--- Cartesian, 128², 8 coils ---")
-compare_options(data, nrmse1)
+compare_options(data, nrmse1, 0.2f0)
 
-# The same three options on a **non-Cartesian** acquisition — radial, 200 golden-angle spokes of
+# The same two settings on a **non-Cartesian** acquisition — radial, 200 golden-angle spokes of
 # 256 samples over the same phantom and coils (tutorial 08 is where non-Cartesian encoding is
 # covered properly). This is also where the normal-operator substitution stops being a footnote:
 # for an NFFT the normal operator is a Toeplitz embedding, one FFT pair on a padded grid, where
@@ -671,12 +665,14 @@ compare_options(data, nrmse1)
 traj_no = radial_trajectory(256, 200; ordering = GoldenAngle())
 acq_noncart = AcquisitionInfo(;
     trajectory = traj_no, image_size = (nx, ny),
-    sensitivity_maps = coil_sensitivities(nx, ny, nc),
+    sensitivity_maps = coil_sensitivities((nx, ny), nc),
 )
-data_noncart = simulate_acquisition(x_noisy, acq_noncart; keep_sensitivity_maps = true)
+data_noncart = simulate_acquisition(x_noisy, acq_noncart; inverse_crime_check = false, keep_sensitivity_maps = true)
 
 println("--- non-Cartesian, 200 radial spokes ---")
-compare_options(data_noncart, nrmse1; maxit = 30)
+## The radial adjoint carries the noise into the image with a larger gain than the Cartesian
+## one, so λ, a multiple of the image's noise level, is larger too.
+compare_options(data_noncart, nrmse1, 4.6f0; maxit = 30)
 
 # Several rows in those two tables are worth explaining, because none of them is obvious.
 # (Wall-clock timings vary from run to run; the *reasons* below are the part to keep.)
@@ -695,24 +691,6 @@ compare_options(data_noncart, nrmse1; maxit = 30)
 # magnitude longer, while the whole 40-iteration solve is only a couple of hundred
 # milliseconds. The setup, not the solve, is what grew.
 #
-# **Why "no normalization" costs extra time too, and where it goes.** Not to a longer setup —
-# there is none — but to the loop. Without `Lf` the iteration runs in adaptive mode and performs
-# a descent check every iteration, one extra evaluation of the smooth term each time. On the
-# Cartesian problem the check always passes and `γ` never actually shrinks (it stays close to the
-# `1/Lf` the estimate would have given), so the price is paid for information Ristretto could have
-# supplied once.
-#
-# **Why "no normalization" is a catastrophe on the radial problem, and what it is really telling
-# you.** That row's NRMSE is not a typo and it is not the solver failing: `‖𝒜‖` is used for a
-# *second* purpose, the default warm start `x₀ = 𝒜*y/L²`, and switching the estimate off switches
-# that scaling off with it. For a Cartesian FFT `𝒜*y` is already roughly on the image's scale and
-# nothing much happens. For an uncompensated radial NFFT it is not: here `‖𝒜*y‖ ≈ 5.2e7` against
-# `‖x‖ ≈ 25`, six orders of magnitude out, and thirty iterations starting from there get nowhere
-# near the solution. FISTA does exactly as badly, so this is not about which solver is in the
-# slot. The lesson is that `disable_operator_normalization` is not a pure "skip an estimate"
-# switch on non-Cartesian data — it also removes the one Landweber step that makes the adjoint a
-# usable starting point — and if that is what you want, supply `x₀` yourself.
-#
 # **Why the two settings differ in NRMSE at this budget.** Neither converges to a worse image —
 # they converge to the same one, at slightly different rates. The two calls return slightly
 # different numbers for `‖𝒜‖`: `estimate_opnorm` returns the *upper* end of a certified interval,
@@ -725,7 +703,7 @@ compare_options(data_noncart, nrmse1; maxit = 30)
 
 for (label, kwargs) in (("default", (;)), ("exact_opnorm", (; exact_opnorm = true)))
     x̂ = reconstruct(
-        data, IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 300, reltol = 0.0, kwargs...)
+        data, IterativeReconstruction(L1Wavelet(0.2f0); maxit = 300, reltol = 0.0, kwargs...)
     )
     println(rpad(label, 14), " NRMSE after 300 iterations ", round(nrmse1(x̂), digits = 5))
 end
@@ -743,13 +721,13 @@ end
 
 n_ms, nslices, nc_ms = 128, 32, 4
 vol = create_shepp_logan_phantom(n_ms, n_ms, nslices; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-smaps_ms = NamedDimsArray{(:x, :y, :coil)}(coil_sensitivities(n_ms, n_ms, nc_ms))
+smaps_ms = NamedDimsArray{(:x, :y, :coil)}(coil_sensitivities((n_ms, n_ms), nc_ms))
 
 acq_ms = AcquisitionInfo(
     NamedDimsArray{(:kx, :ky, :coil, :slice)}(zeros(ComplexF32, n_ms, n_ms, nc_ms, nslices));
     is3D = false, sensitivity_maps = smaps_ms
 )
-data_ms = simulate_acquisition(NamedDimsArray{(:x, :y, :slice)}(vol), acq_ms; keep_sensitivity_maps = true)
+data_ms = simulate_acquisition(NamedDimsArray{(:x, :y, :slice)}(vol), acq_ms; inverse_crime_check = false, keep_sensitivity_maps = true)
 println("multi-slice k-space: ", size(data_ms.kspace_data), " ", dimnames(data_ms.kspace_data))
 println("Julia threads: ", Threads.nthreads())
 
@@ -762,8 +740,8 @@ println("Julia threads: ", Threads.nthreads())
 # thread counts rather than the numbers of whichever machine built it; the notebook measures them
 # on yours.
 
-#nb method_ms = IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 150, reltol = 0.0)
-#nb warmup_ms = IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 2)
+#nb method_ms = IterativeReconstruction(L1Wavelet(0.2f0); maxit = 150, reltol = 0.0)
+#nb warmup_ms = IterativeReconstruction(L1Wavelet(0.2f0); maxit = 2)
 #nb function best_of(kwargs; reps = 3)
 #nb     reconstruct(data_ms, warmup_ms; kwargs...)   # compile everything first
 #nb     times = Float64[]
@@ -811,7 +789,7 @@ println("Julia threads: ", Threads.nthreads())
 
 # ### Which dimensions can be split
 #
-# `get_affected_dims(reg, acq_or_nothing, image_dims)` is the interface function that decides
+# `get_affected_dims(reg, image_dims)` is the interface function that decides
 # this, and it is what a custom regularizer implements. The rule is a single line of
 # `get_task_splitting_plan`: start from the non-Fourier image dimensions and remove every
 # dimension any term in the model affects. What is left over is split.
@@ -823,22 +801,22 @@ batch_dims = (:slice, :time)      # the non-Fourier dimensions of this layout
 
 regularizers = (
     L1Image(1.0f-3),
-    L1Wavelet2D(1.0f-3),
-    TotalVariation2D(1.0f-3),
+    L1Wavelet(1.0f-3),
+    TotalVariation(1.0f-3),
     NonNegative(),
-    L1Wavelet3D(1.0f-3),
-    TotalVariation3D(1.0f-3),
+    L1Wavelet(1.0f-3; dims = (:x, :y, :slice)),
+    TotalVariation(1.0f-3; dims = (:x, :y, :slice)),
     L1TemporalFourier(1.0f-2; time_dim = :time),
     TemporalTotalVariation(1.0f-2; time_dim = :time),
-    LowRank(1.0f-1; time_dim = :time),
-    LocallyLowRank(1.0f-1; block_size = 8, time_dim = :time),
+    LowRank(1.0f-1; column_dim = :time),
+    LocallyLowRank(1.0f-1; block_size = 8, column_dim = :time),
     L0Image(; count = 200),
 )
 
 println(rpad("regularizer", 26), rpad("couples", 26), "leaves splittable")
 println(repeat("-", 78))
 for reg in regularizers
-    coupled = get_affected_dims(reg, nothing, image_dims)
+    coupled = get_affected_dims(reg, image_dims)
     splittable = Tuple(d for d in batch_dims if d ∉ coupled)
     println(
         rpad(string(typeof(reg).name.name), 26),
@@ -852,9 +830,9 @@ end
 # | term | couples | because |
 # |---|---|---|
 # | `L1Image`, `NonNegative` | nothing at all | the penalty is a sum over voxels; every voxel is independent of every other, so both `:slice` and `:time` stay splittable |
-# | `L1Wavelet2D`, `TotalVariation2D` | `:x`, `:y` | a 2D transform mixes neighbouring pixels within a frame, and nothing across frames |
-# | `L1Wavelet3D`, `TotalVariation3D` | `:x`, `:y`, `:slice` | the third axis of the transform is the slice axis, so slices can no longer be solved apart — `:time` still can |
-# | `L1TemporalFourier`, `TemporalTotalVariation` | `:time` | the penalty is defined on differences (or a Fourier transform) *along* time, so a frame's value constrains its neighbours' — slices stay independent |
+# | `L1Wavelet`, `TotalVariation` | `:x`, `:y` | a 2D transform mixes neighboring pixels within a frame, and nothing across frames |
+# | the same with `dims = (:x, :y, :slice)` | `:x`, `:y`, `:slice` | the third axis of the transform is the slice axis, so slices can no longer be solved apart — `:time` still can |
+# | `L1TemporalFourier`, `TemporalTotalVariation` | `:time` | the penalty is defined on differences (or a Fourier transform) *along* time, so a frame's value constrains its neighbors' — slices stay independent |
 # | `LowRank`, `LocallyLowRank` | everything | the Casorati matrix is space × time; a nuclear norm on it is a joint property of all voxels and all frames at once, and cannot be evaluated on a piece of it |
 # | `L0Image(; count = k)` | everything | a *budget* of k non-zeros is a statement about the whole coefficient array — split it in two and each half would get its own budget of k. The threshold form, `L0Image(; threshold = λ)`, is a per-voxel test and couples nothing |
 #
@@ -866,9 +844,8 @@ end
 #
 # Ristretto parallelizes *across* slices and keeps each slice's work single-threaded, because a 128²
 # slice is small enough that splitting it costs more than it saves; a low-rank prox, whose SVDs
-# are level-3 BLAS, is the documented exception and keeps its threaded budget. The library-level
-# thread pools underneath (BLAS, FFTW, NFFT) are managed for you during the solve — do not call
-# `BLAS.set_num_threads` yourself.
+# are level-3 BLAS, is the documented exception and keeps its threaded budget. BLAS's thread pool
+# is managed for you during the solve — do not call `BLAS.set_num_threads` yourself.
 #
 # Two things are yours to set:
 #
@@ -877,20 +854,14 @@ end
 # - `export KMP_BLOCKTIME=0` **before** starting Julia, if you use MKL. It cannot be set from
 #   inside Julia, and without it MKL's spinning worker threads crowd out the reconstruction.
 #
-# FFTW plans each transform before its first use, either instantly from a heuristic or by timing
-# candidate algorithms (0.1–0.2 s per 2D transform), whose plans run up to several times faster.
-# Ristretto picks one from the problem size, algorithm and iteration count; when you will reconstruct
-# the same acquisition many times — this tutorial does — `fft_planning = :measure` pays the
-# timing once and every later reconstruction reuses the plans.
+# The FFTs are planned by FFTL.jl in milliseconds, so there is no FFT planning setting.
 
 using LinearAlgebra: BLAS
-using FFTW
 
 @show Threads.nthreads()
 @show BLAS.get_num_threads()
-@show FFTW.get_num_threads()
 @show get(ENV, "KMP_BLOCKTIME", "unset")
-@show Ristretto.serial_blas_threshold_bytes()
+@show get(ENV, "RISTRETTO_SERIAL_BLAS_THRESHOLD_BYTES", "unset")
 
 # ## 9. A convergence comparison
 #
@@ -907,7 +878,7 @@ using FFTW
 ## Warm up first, so the traced timings below measure the solve and not first-call compilation.
 for alg in (ISTA(), FISTA(), POGM(), ADMM())
     reconstruct(
-        data, IterativeReconstruction(L1Wavelet2D(2.0f-3); algorithm = alg, maxit = 2)
+        data, IterativeReconstruction(L1Wavelet(0.2f0); algorithm = alg, maxit = 2)
     )
 end
 
@@ -918,7 +889,7 @@ for (label, alg) in (("ISTA", ISTA()), ("FISTA", FISTA()), ("POGM", POGM()), ("A
     reconstruct(
         data,
         IterativeReconstruction(
-            L1Wavelet2D(2.0f-3); algorithm = alg, maxit = 100, reltol = 0.0, on_iteration = trace
+            L1Wavelet(0.2f0); algorithm = alg, maxit = 100, reltol = 0.0, on_iteration = trace
         )
     )
     traces[label] = trace
@@ -973,26 +944,25 @@ plot!(
 # | field | default | section |
 # |---|---|---|
 # | `verbosity` | `Silent()` | §4 |
-# | `scaling` | `QuantileScaling()` | §5 |
+# | `scaling` | `KSpaceNoiseScaling()` | §5 |
 # | `disable_inverse_scale_output` | `false` | §5 |
 # | `threaded` | `Threads.nthreads() > 1` | §8 |
 # | `task_executor` | `nothing` (chosen from the problem size) | §8 |
-# | `disable_task_splitting` | `false` | §8 |
-# | `fft_planning` | `:auto` (`:measure` pays off when the same acquisition is reconstructed many times) | §8 |
+# | `disable_task_splitting` | `nothing` (split on the host, not on a device) | §8 |
 #
 # The method-owned parameters stay on the method and are deliberately *rejected* here rather
 # than ignored: `maxit`, `reltol`, `algorithm`, `on_iteration` (§3, §9), and the operator-norm
-# switches `exact_opnorm` and `disable_operator_normalization` (§7), all of which are
+# switch `exact_opnorm` (§7), all of which are
 # constructor keywords of `IterativeReconstruction`.
 
 config = ReconstructionConfig(;
     verbosity = Silent(),
-    scaling = QuantileScaling(),
+    scaling = KSpaceNoiseScaling(),
     task_executor = SequentialExecutor(),
 )
 
-x1 = reconstruct(data, IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 30); config = config)
-x2 = reconstruct(data, IterativeReconstruction(TotalVariation2D(1.0f-3); maxit = 30); config = config)
+x1 = reconstruct(data, IterativeReconstruction(L1Wavelet(0.2f0); maxit = 30); config = config)
+x2 = reconstruct(data, IterativeReconstruction(TotalVariation(0.1f0); maxit = 30); config = config)
 println("reused config for two methods: ", round(nrmse1(x1), digits = 4), ", ", round(nrmse1(x2), digits = 4))
 
 #-
@@ -1008,7 +978,7 @@ println("silenced despite a verbose config")
 ## A method-owned keyword aimed at the run settings says where it belongs, rather than being
 ## quietly dropped.
 try
-    reconstruct(data, IterativeReconstruction(L1Wavelet2D(2.0f-3)); on_iteration = IterationTrace())
+    reconstruct(data, IterativeReconstruction(L1Wavelet(0.2f0)); on_iteration = IterationTrace())
 catch e
     println(sprint(showerror, e))
 end
@@ -1031,7 +1001,3 @@ end
 #   [FISTA](https://www.seas.ucla.edu/~vandenbe/236C/lectures/fista.pdf), [Douglas–Rachford splitting and ADMM](https://www.seas.ucla.edu/~vandenbe/236C/lectures/dr.pdf),
 #   [primal-dual methods](https://www.seas.ucla.edu/~vandenbe/236C/lectures/pdprox.pdf), [conjugate gradients](https://www.seas.ucla.edu/~vandenbe/236C/lectures/cg.pdf) and
 #   [quasi-Newton methods](https://www.seas.ucla.edu/~vandenbe/236C/lectures/qnewton.pdf) — the solvers of §2, one deck each.
-
-# ## Environment
-
-print_versions()

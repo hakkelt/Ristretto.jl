@@ -11,9 +11,9 @@
 # **Contents**
 # 1. The common test problem
 # 2. Image-domain terms — `L2Image`, `L1Image`
-# 3. Transform sparsity — `L1Wavelet2D`, `L1Wavelet3D`, `L1Contourlet`
-# 4. Total variation — `TotalVariation2D/3D`, anisotropic, second order, TGV, Huber
-# 5. Non-convex sparsity — `L0Image`, `L0Wavelet2D`
+# 3. Transform sparsity — `L1Wavelet`, `L1MSTransform`
+# 4. Total variation — `TotalVariation`, anisotropic, second order, TGV, Huber
+# 5. Non-convex sparsity — `L0Image`, `L0Wavelet`
 # 6. Plug-and-play priors
 # 7. Joint sparsity and reference priors
 # 8. Constraints
@@ -24,6 +24,7 @@ using .NotebookUtils
 
 using Ristretto
 using Ristretto: get_operator
+using Contourlets: NSCT
 using GeometricMedicalPhantoms: create_shepp_logan_phantom, MRISheppLoganIntensities,
     create_tubes_phantom, TubesIntensities
 using MIRTjim: jim
@@ -36,25 +37,33 @@ Random.seed!(0);
 
 # ## 1. The common test problem
 #
-# 128², eight coils, 4× variable-density undersampling, a little noise.
+# 128², eight coils, 4× variable-density undersampling, a little noise. As in
+# [Getting started](01_getting_started.md), the data are simulated from the area-sampled phantom on
+# a 202² grid, so the comparisons below are not flattered by the inverse crime (see
+# [Simulation](03_simulation.md)); the errors are measured against the same phantom on the 128²
+# reconstruction grid.
 
 nx, ny, nc = 128, 128, 8
+nfine = 202
 
-x_true = create_shepp_logan_phantom(
-    nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32
+phantom(n) = create_shepp_logan_phantom(
+    n, n, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32, supersample = 4
 )
+x_true = phantom(nx)
 ## Noise on the image itself, at a clinical SNR (tutorial 03 §7): `snr` is the mean signal in a box
-## at the centre of the image over the noise level, the ratio `estimate_snr` measures back.
+## at the center of the image over the noise level, the ratio `estimate_snr` measures back.
 x_noisy = add_noise(x_true; snr = 100)
-smaps = coil_sensitivities(nx, ny, nc)
 pattern = create_sampling_pattern(
-    VariableDensitySampling(PolynomialDistribution(3), 4.0, 0.05), (nx, ny)
+    VariableDensitySampling(PolynomialDistribution(3), 4.0; center_fraction = 0.05), (nx, ny)
 )
 
+## The coil maps act on the simulation grid; `keep_sensitivity_maps = true` returns them resampled
+## to the reconstruction grid.
 acq = AcquisitionInfo(;
-    is3D = false, image_size = (nx, ny), subsampling = pattern, sensitivity_maps = smaps
+    is3D = false, image_size = (nx, ny), subsampling = pattern,
+    sensitivity_maps = coil_sensitivities((nfine, nfine), nc),
 )
-data = simulate_acquisition(x_noisy, acq; keep_sensitivity_maps = true)
+data = simulate_acquisition(add_noise(phantom(nfine); snr = 100), acq; keep_sensitivity_maps = true)
 
 nrmse1(x̂) = nrmse(x̂, x_true)
 x_direct = reconstruct(data)
@@ -136,12 +145,12 @@ side_by_side(
 # - SigPy — `sigpy.prox.L1Reg`.
 # - MRIReco.jl — `L1Regularization(λ)`.
 
-x_l1 = show_recon(IterativeReconstruction(L1Image(5.0f-3); maxit = 40), "L1Image λ=5e-3")
+x_l1 = show_recon(IterativeReconstruction(L1Image(0.5f0); maxit = 40), "L1Image λ=0.5")
 jim(x_l1; title = "L1Image", size = (400, 350))
 
 # ## 3. Transform sparsity
 #
-# ### `L1Wavelet2D`
+# ### `L1Wavelet`
 #
 # **Problem:** $\min_x \tfrac12\|\mathcal{A}x - y\|_2^2 + \lambda\|\mathcal{W}x\|_1$
 #
@@ -170,21 +179,21 @@ jim(x_l1; title = "L1Image", size = (400, 350))
 #   transform is given as a separate operator argument (`MRIReco.jl` builds one with
 #   `MRIOperators.WaveletOp(shape)`), and the ℓ₁ penalty is applied to its output.
 
-reg_w = L1Wavelet2D(2.0f-3)
+reg_w = L1Wavelet(0.2f0)
 𝒲 = get_operator(reg_w, x_true)
 coeffs = 𝒲 * x_noisy
 
-x_wav = show_recon(IterativeReconstruction(reg_w; maxit = 60), "L1Wavelet2D λ=2e-3")
+x_wav = show_recon(IterativeReconstruction(reg_w; maxit = 60), "L1Wavelet λ=0.2")
 jim(
     jim(log.(abs.(coeffs) .+ 1.0f-4); title = "wavelet coefficients (log)"),
-    jim(x_wav; title = "L1Wavelet2D reconstruction");
+    jim(x_wav; title = "L1Wavelet reconstruction");
     layout = (1, 2), size = (800, 350)
 )
 
 #-
 ## Options: the wavelet family and the number of decomposition levels.
-x_haar = show_recon(IterativeReconstruction(L1Wavelet2D(2.0f-3; wavelet = WT.haar); maxit = 60), "Haar")
-x_db8 = show_recon(IterativeReconstruction(L1Wavelet2D(2.0f-3; wavelet = WT.db8, levels = 3); maxit = 60), "db8, 3 levels")
+x_haar = show_recon(IterativeReconstruction(L1Wavelet(0.2f0; wavelet = WT.haar); maxit = 60), "Haar")
+x_db8 = show_recon(IterativeReconstruction(L1Wavelet(0.2f0; wavelet = WT.db8, levels = 3); maxit = 60), "db8, 3 levels")
 
 jim(
     jim(x_haar; title = "Haar"),
@@ -192,12 +201,23 @@ jim(
     layout = (1, 2), size = (800, 350)
 )
 
-# ### `L1Wavelet3D`
+# Each level halves the image, so the transform needs every spatial side to be a multiple of
+# `2^levels`; the 128 × 128 image here is one for any level count up to 7. Any other image is
+# padded to the next multiple, and the `padding` keyword says what fills the margin:
+#
+# - `padding = :free` (the default) makes the margin an extra unknown, solved for alongside the
+#   image and dropped from the result. The padded image `(x, margin)` is then a one-to-one
+#   rearrangement, the term keeps its exact soft-thresholding prox, and `FISTA` and `POGM` work as
+#   on an unpadded image.
+# - `padding = :zero` fills the margin with zeros. The term then has no closed-form prox, and the
+#   reconstruction needs `ADMM`; the default algorithm list falls back to it.
+
+# ### `L1Wavelet` over three dimensions (`dims = 3`)
 #
 # **Problem:** $\min_x \tfrac12\|\mathcal{A}x - y\|_2^2 + \lambda\|\mathcal{W}_{3D}x\|_1$
 #
-# **Description:** The same penalty as `L1Wavelet2D` with a three-dimensional transform, for
-# volumes and multi-slice stacks. It exploits correlation between neighbouring slices, so at the
+# **Description:** The same penalty with a three-dimensional transform, `L1Wavelet(λ; dims = 3)`,
+# for volumes and multi-slice stacks. It exploits correlation between neighboring slices, so at the
 # same λ it is stronger than a per-slice 2D transform on a genuine volume — and worse than one on
 # a stack of unrelated slices.
 #
@@ -218,84 +238,98 @@ jim(
 #   shape (`MRIOperators.WaveletOp((nx, ny, nz))`).
 
 x3d = create_shepp_logan_phantom(64, 64, 32; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-smaps3d = coil_sensitivities(64, 64, 32, 4)
+smaps3d = coil_sensitivities((64, 64, 32), 4)
 pattern3d = create_sampling_pattern(
-    VariableDensitySampling(PolynomialDistribution(3), 4.0, 0.05), (64, 64, 32)
+    VariableDensitySampling(PolynomialDistribution(3), 4.0; center_fraction = 0.05), (64, 64, 32)
 )
 acq3d = AcquisitionInfo(;
     image_size = (64, 64, 32), sensitivity_maps = smaps3d, subsampling = pattern3d
 )
-data3d = simulate_acquisition(x3d, acq3d; keep_sensitivity_maps = true)
+data3d = add_noise(simulate_acquisition(x3d, acq3d; inverse_crime_check = false, keep_sensitivity_maps = true); snr_db = 30)
 
-x3d_wav = reconstruct(data3d, IterativeReconstruction(L1Wavelet3D(2.0f-3); maxit = 30))
+x3d_wav = reconstruct(data3d, IterativeReconstruction(L1Wavelet(0.2f0; dims = 3); maxit = 30))
 println("3D NRMSE: ", round(nrmse(x3d_wav, x3d), digits = 4))
-jim(x3d_wav[:, :, 9:4:29]; title = "L1Wavelet3D, four slices", nrow = 1, size = (1000, 280))
+jim(x3d_wav[:, :, 9:4:29]; title = "L1Wavelet, four slices", nrow = 1, size = (1000, 280))
 
-# > **2D and 3D regularizers are not tied to 2D and 3D encoding.** The `2D`/`3D` in a regularizer's
-# > name says how many dimensions its *transform* spans, not what kind of acquisition it may be
-# > used with. Beyond the two obvious pairings there are two useful mixed ones:
+# > **`dims` is not tied to 2D or 3D encoding.** A spatial regularizer's `dims` keyword says how
+# > many leading image dimensions its *transform* spans, not what kind of acquisition it may be
+# > used with. Left out, it takes the acquisition's own 2 or 3. Beyond the two obvious pairings
+# > there are two useful mixed ones:
 # >
-# > - a **2D regularizer on 3D-encoded data** applies the transform slice by slice. Every slice is
+# > - **`dims = 2` on 3D-encoded data** applies the transform slice by slice. Every slice is
 # >   then regularized independently, which is what lets the reconstruction split into per-slice
 # >   tasks (tutorial 06 §8) and makes it the faster of the two.
-# > - a **3D regularizer on multi-slice 2D-encoded data** couples the slices through the transform.
-# >   It cannot be split, so it costs more, but it exploits correlation between neighbouring slices
+# > - **`dims = 3` on multi-slice 2D-encoded data** couples the slices through the transform.
+# >   It cannot be split, so it costs more, but it exploits correlation between neighboring slices
 # >   and usually gives the better image — provided the slices really are a contiguous volume.
 # >
-# > The same applies to every other `2D`/`3D` pair in this tutorial (`TotalVariation2D/3D`,
-# > `AnisotropicTotalVariation2D/3D`, and the rest).
+# > The same applies to every other spatial regularizer in this tutorial (`TotalVariation`,
+# > `AnisotropicTotalVariation`, and the rest).
 
-# ### `L1Contourlet`
+# ### `L1MSTransform`: directional transforms
 #
-# **Problem:** $\min_x \tfrac12\|\mathcal{A}x - y\|_2^2 + \lambda\|\mathcal{C}x\|_1$
+# **Problem:** $\min_x \tfrac12\|\mathcal{A}x - y\|_2^2 + \lambda\|\mathcal{T}x\|_1$
 #
-# **Description:** The nonsubsampled contourlet transform is directional: elongated, oriented
-# structures — vessels, fibres, sharp curved boundaries — need far fewer coefficients than in a
-# wavelet basis, so at the same λ they survive better. The costs are real: the transform is
-# redundant (a stack of directional subbands rather than a basis), so it is several times more
-# expensive per iteration and uses more memory. The bands shown below are what the penalty acts
-# on — coarse approximation first, then increasingly fine directional detail.
-
+# **Description:** The same ℓ₁ penalty in the domain of a directional multiscale transform. Like a
+# wavelet transform it splits the image by scale, and it splits every scale further by orientation,
+# so a curved edge is represented by a few coefficients along it rather than by many small ones
+# across scales. Ristretto depends only on the
+# [AbstractMultiscaleTransforms](https://github.com/hakkelt/AbstractMultiscaleTransforms.jl)
+# interface; the transform comes from the package that defines it. Here it is the nonsubsampled
+# contourlet transform `NSCT` of Contourlets.jl; the shearlet systems of Shearlets.jl and the 3D
+# surfacelet transforms of Surfacelets.jl are passed the same way. The nonsubsampled transforms are
+# redundant, one image-sized subband per direction and scale, so an iteration costs several times
+# as much as with `L1Wavelet`.
+#
+# The coefficients of a redundant transform are smaller than an orthogonal wavelet's, so the λ
+# that suits it is smaller too: on this phantom the best `NSCT` λ is about `0.01`, against
+# `0.2` for the wavelet above. The
+# [Regularization reference](https://hakkelt.github.io/Ristretto.jl/dev/high-level/regularization/#Starting-Values-for-λ)
+# lists a starting λ for each transform.
+#
 # **References:**
 #
-# - A. L. da Cunha, J. Zhou, and M. N. Do, "The nonsubsampled contourlet transform: Theory, design,
+# - M. N. Do and M. Vetterli, "The contourlet transform: an efficient directional multiresolution
+#   image representation," *IEEE Transactions on Image Processing*, vol. 14, no. 12,
+#   pp. 2091–2106, 2005, doi: [10.1109/TIP.2005.859376](https://doi.org/10.1109/TIP.2005.859376)
+#   — the contourlet transform.
+# - A. L. da Cunha, J. Zhou, and M. N. Do, "The nonsubsampled contourlet transform: theory, design,
 #   and applications," *IEEE Transactions on Image Processing*, vol. 15, no. 10, pp. 3089–3101,
-#   2006, doi: [10.1109/TIP.2006.877507](https://doi.org/10.1109/TIP.2006.877507).
+#   2006, doi: [10.1109/TIP.2006.877507](https://doi.org/10.1109/TIP.2006.877507) — its
+#   shift-invariant, nonsubsampled form used here.
+# - X. Qu, W. Zhang, D. Guo, C. Cai, S. Cai, and Z. Chen, "Iterative thresholding compressed
+#   sensing MRI based on contourlet transform," *Inverse Problems in Science and Engineering*,
+#   vol. 18, no. 6, pp. 737–758, 2010,
+#   doi: [10.1080/17415977.2010.492509](https://doi.org/10.1080/17415977.2010.492509) — contourlet
+#   sparsity in compressed-sensing MRI.
 #
 # **Availability in other toolboxes:**
 #
-# - BART — none.
-# - SigPy — none.
-# - MRIReco.jl — none.
-#
-# No direct equivalent anywhere else: the transform itself would have to be supplied.
+# - BART — none; its sparsifying transforms are wavelets, finite differences and the like.
+# - SigPy — none; `sigpy.linop` has no directional transform.
+# - MRIReco.jl — no directional transform of its own; any operator can be passed as `regTrafo`, as
+#   for the wavelet above.
 
-reg_c = L1Contourlet(2.0f-3)
-𝒞 = get_operator(reg_c, x_true)
-bands = 𝒞 * x_noisy
-println("contourlet stack: ", size(bands))
-
-x_cont = show_recon(IterativeReconstruction(reg_c; maxit = 30), "L1Contourlet λ=2e-3")
-nbands = size(bands, 3)
-band_idx = unique(round.(Int, range(1, nbands; length = min(4, nbands))))
-rows_c, cols_c = grid_layout(length(band_idx) + 1)
-jim(
-    (jim(bands[:, :, b]; title = "band $b/$nbands") for b in band_idx)...,
-    jim(x_cont; title = "L1Contourlet reconstruction");
-    layout = (rows_c, cols_c), size = (330 * cols_c, 330 * rows_c)
+x_nsct = show_recon(IterativeReconstruction(L1MSTransform(0.01f0, NSCT(scales = 3)); maxit = 60), "L1MSTransform NSCT λ=0.01")
+side_by_side(
+    x_wav, x_nsct;
+    titles = (
+        "L1Wavelet\nNRMSE $(round(nrmse1(x_wav), digits = 3))",
+        "L1MSTransform, NSCT\nNRMSE $(round(nrmse1(x_nsct), digits = 3))",
+    ),
 )
 
 # ## 4. Total variation
 #
-# ### `TotalVariation2D`
+# ### `TotalVariation`
 #
 # **Problem:** $\min_x \tfrac12\|\mathcal{A}x - y\|_2^2 +
 # \lambda\sum_{\text{pixels}} \|\nabla x\|_2$
 #
-# **Description:** The isotropic gradient magnitude, summed over pixels. It favours
+# **Description:** The isotropic gradient magnitude, summed over pixels. It favors
 # piecewise-constant images, which is why it preserves edges better than any of the terms above —
 # and why, at too large a λ, it renders smooth intensity variation as a flight of steps
-# (*staircasing*), the artefact the second-order terms below exist to remove. The finite-difference
+# (*staircasing*), the artifact the second-order terms below exist to remove. The finite-difference
 # operator is not tight, so this term cannot be composed into a single proximal map: Ristretto solves it
 # with ADMM rather than the proximal-gradient default (POGM).
 #
@@ -320,11 +354,11 @@ jim(
 #   `GradientOp` transform instead, because `TVRegularization` routes through an inexact nested
 #   dual solve.
 
-reg_tv = TotalVariation2D(1.0f-3)
+reg_tv = TotalVariation(0.1f0)
 ∇ = get_operator(reg_tv, x_true)
 grad = ∇ * x_noisy
 
-x_tv = show_recon(IterativeReconstruction(reg_tv; maxit = 60), "TotalVariation2D λ=1e-3")
+x_tv = show_recon(IterativeReconstruction(reg_tv; maxit = 60), "TotalVariation λ=0.1")
 jim(
     jim(grad[:, :, 1]; title = "dx"),
     jim(grad[:, :, 2]; title = "dy"),
@@ -332,15 +366,15 @@ jim(
     layout = (1, 3), size = (1050, 300)
 )
 
-# ### `TotalVariation3D`
+# ### `TotalVariation` over three dimensions (`dims = 3`)
 #
 # **Problem:** $\min_x \tfrac12\|\mathcal{A}x - y\|_2^2 +
 # \lambda\sum_{\text{voxels}} \|\nabla_{3D} x\|_2$
 #
-# **Description:** the same penalty as `TotalVariation2D` with the gradient taken over all three
-# spatial dimensions, so through-plane structure is regularized too.
+# **Description:** the same penalty with the gradient taken over all three spatial dimensions,
+# `TotalVariation(λ; dims = 3)`, so through-plane structure is regularized too.
 #
-# **References:** as `TotalVariation2D` above (Rudin–Osher–Fatemi 1992; Block, Uecker & Frahm
+# **References:** as `TotalVariation` above (Rudin–Osher–Fatemi 1992; Block, Uecker & Frahm
 # 2007), both cited in full in the previous section.
 #
 # **Availability in other toolboxes:**
@@ -352,11 +386,11 @@ jim(
 #   shape and the dimensions the gradient acts over, so 3D is the same type with different
 #   arguments.
 
-x3d_tv = reconstruct(data3d, IterativeReconstruction(TotalVariation3D(1.0f-3); maxit = 30))
+x3d_tv = reconstruct(data3d, IterativeReconstruction(TotalVariation(0.02f0; dims = 3); maxit = 30))
 println("3D TV NRMSE: ", round(nrmse(x3d_tv, x3d), digits = 4))
-jim(x3d_tv[:, :, 9:4:29]; title = "TotalVariation3D, four slices", nrow = 1, size = (1000, 280))
+jim(x3d_tv[:, :, 9:4:29]; title = "TotalVariation, four slices", nrow = 1, size = (1000, 280))
 
-# ### `AnisotropicTotalVariation2D` / `AnisotropicTotalVariation3D`
+# ### `AnisotropicTotalVariation`
 #
 # **Problem:** $\min_x \tfrac12\|\mathcal{A}x - y\|_2^2 +
 # \lambda\big(\|\nabla_x x\|_1 + \|\nabla_y x\|_1\big)$ — the same finite differences as above,
@@ -366,7 +400,7 @@ jim(x3d_tv[:, :, 9:4:29]; title = "TotalVariation3D, four slices", nrow = 1, siz
 # gradient vector per pixel. The penalty is then separable, so its proximal map is plain soft
 # thresholding of the difference coefficients — cheaper than the isotropic prox, and usable by a
 # proximal-gradient algorithm. The price is that it is no longer rotation invariant: it is
-# cheapest for edges aligned with the sampling grid, so it favours horizontal and vertical
+# cheapest for edges aligned with the sampling grid, so it favors horizontal and vertical
 # structure and can leave a faint axis-aligned staircase on diagonal boundaries. Prefer it when
 # the object genuinely is axis-aligned (phantoms, hardware, rectangular structure); prefer the
 # isotropic term for anatomy.
@@ -391,8 +425,8 @@ jim(x3d_tv[:, :, 9:4:29]; title = "TotalVariation3D, four slices", nrow = 1, siz
 #   (its `TVRegularization` is the isotropic one).
 
 x_tv_aniso = show_recon(
-    IterativeReconstruction(AnisotropicTotalVariation2D(1.0f-3); maxit = 60),
-    "AnisotropicTotalVariation2D λ=1e-3"
+    IterativeReconstruction(AnisotropicTotalVariation(0.1f0); maxit = 60),
+    "AnisotropicTotalVariation λ=0.1"
 )
 jim(
     jim(x_tv; title = "isotropic TV"),
@@ -442,15 +476,15 @@ jim(
 
 x_tv2 = show_recon(
     IterativeReconstruction(
-        TotalVariation2D(1.0f-3), SecondOrderTotalVariation2D(2.0f-3);
+        TotalVariation(0.1f0), SecondOrderTotalVariation(0.2f0);
         algorithm = ADMM(), maxit = 60
     ),
     "TV + second-order TV"
 )
 
 x_tgv = show_recon(
-    IterativeReconstruction(TotalGeneralizedVariation2D(1.0f-3); algorithm = ADMM(), maxit = 60),
-    "TotalGeneralizedVariation2D λ=1e-3"
+    IterativeReconstruction(TotalGeneralizedVariation(0.1f0); algorithm = ADMM(), maxit = 60),
+    "TotalGeneralizedVariation λ=0.1"
 )
 
 jim(
@@ -460,7 +494,7 @@ jim(
     layout = (1, 3), size = (1050, 300)
 )
 
-# ### `EdgePreservingRoughness2D` (Huber)
+# ### `EdgePreservingRoughness` (Huber)
 #
 # **Problem:** $\min_x \tfrac12\|\mathcal{A}x - y\|_2^2 +
 # \lambda \sum_{\text{pixels}} \phi_\delta(\nabla x)$, with
@@ -501,12 +535,13 @@ diffs = abs.(diff(abs.(x_direct); dims = 1))
 δ = Float32(quantile(vec(diffs), 0.15))
 println("δ from the 15th percentile of |∇x_direct|: ", round(δ, digits = 5))
 
-## A larger iteration budget than the other terms in this tutorial get, and for a reason worth
-## knowing. Huber is the only *smooth* regularizer here, so it joins the data term in `f` rather
-## than becoming a proximal term `g`. Ristretto sizes the proximal-gradient step from the encoding
-## operator alone (`Lf = n‖𝒜‖²`, tutorial 06 §7), which does not see the curvature the Huber term
-## adds, so the step is a little too long for this `f` and the solver spends iterations correcting
-## instead of descending. It converges to the same place — it just takes longer to get there.
+## Huber is the only *smooth* regularizer here, so the whole objective is smooth: the term joins
+## the data term in `f` rather than becoming a proximal term `g`, and the default algorithm list
+## picks `LBFGS` for it. Its line search needs no Lipschitz constant, which matters here: the
+## Huber term's curvature grows as `λ/δ`, and a fixed proximal-gradient step `1/Lf` (`FISTA`,
+## `POGM`) has to shrink with it. The problem stays badly conditioned at a small `δ` all the same,
+## hence the larger iteration budget than the other terms in this tutorial get: on this phantom
+## L-BFGS is still 6 % from its limit after 150 iterations, and `FISTA` 23 % after 300.
 ##
 ## A natural question at this point is whether a smooth term could go to CG or CGNR instead, since
 ## those need no step size at all. It cannot: CG and CGNR minimize a *quadratic*, where the
@@ -516,11 +551,11 @@ println("δ from the 15th percentile of |∇x_direct|: ", round(δ, digits = 5))
 ## least-squares model, and why the parser never offers it this one. The classical way to get CG's
 ## speed here is *quadratic majorization* (Fessler's optimization transfer): replace the Huber
 ## term at each outer step by a weighted quadratic that touches it at the current iterate, and
-## solve that inner least-squares problem with CG. Ristretto has no such surrogate — it hands the term to
-## the proximal-gradient family as a smooth function and pays the iterations instead.
+## solve that inner least-squares problem with CG. Ristretto has no such surrogate; L-BFGS builds
+## its curvature model from the gradients instead.
 x_huber = show_recon(
-    IterativeReconstruction(EdgePreservingRoughness2D(1.0f-3; δ = δ); maxit = 300, reltol = 0.0),
-    "EdgePreservingRoughness2D"
+    IterativeReconstruction(EdgePreservingRoughness(0.1f0; δ = δ); maxit = 300, reltol = 0.0),
+    "EdgePreservingRoughness"
 )
 jim(x_huber; title = "Huber roughness penalty", size = (400, 350))
 
@@ -554,22 +589,22 @@ jim(x_huber; title = "Huber roughness penalty", size = (400, 350))
 # **Availability in other toolboxes:**
 #
 # - BART — `pics -R N:7:0:λ` is NIHT in the image domain (`L0Image`), `-R H:7:0:λ` is NIHT on
-#   wavelet coefficients (`L0Wavelet2D`).
+#   wavelet coefficients (`L0Wavelet`).
 # - SigPy — none.
 # - MRIReco.jl — none.
 #
-# The `count` constraint form has no equivalent in any of the three; it is the sparsity analogue of
-# `RankLimit`.
+# The `count` constraint form has no equivalent in any of the three; it is the sparsity analog of
+# `LowRank(; max_rank)`.
 
 x_hard = show_recon(
-    IterativeReconstruction(L0Wavelet2D(threshold = 2.0f-4); maxit = 40),
-    "L0Wavelet2D threshold (warm start)"; x₀ = x_wav
+    IterativeReconstruction(L0Wavelet(threshold = 2.0f0); maxit = 40),
+    "L0Wavelet threshold (warm start)"; x₀ = x_wav
 )
 
 ## The `count` form constrains the *number* of non-zero coefficients instead of penalizing them.
 x_sparsity = show_recon(
-    IterativeReconstruction(L0Wavelet2D(count = 2000); maxit = 40),
-    "L0Wavelet2D count=2000 (warm start)"; x₀ = x_wav
+    IterativeReconstruction(L0Wavelet(count = 2000); maxit = 40),
+    "L0Wavelet count=2000 (warm start)"; x₀ = x_wav
 )
 
 jim(
@@ -586,7 +621,7 @@ jim(
 # and the cell below shows exactly that.
 
 x_l0_image = show_recon(
-    IterativeReconstruction(L0Image(threshold = 2.0f-4); maxit = 40),
+    IterativeReconstruction(L0Image(threshold = 2.0f0); maxit = 40),
     "L0Image threshold (warm start)"; x₀ = x_wav
 )
 x_l0_image_count = show_recon(
@@ -642,25 +677,24 @@ jim(
 #
 # No denoiser ships with Ristretto — BM3D or a trained network are the usual choices. To show the
 # wiring (and to check it), a soft-thresholding "denoiser" reproduces the proximal operator of
-# `L1Image` exactly; the two reconstructions then agree to a couple of percent, the remaining
-# difference coming from the adaptive step size (the plug-and-play term has no objective value to
-# backtrack on). Because the implicit prior has no value function, the reported objective is
+# `L1Image` exactly, so the two `ISTA` reconstructions below agree to rounding error. Because the
+# implicit prior has no value function, the reported objective is
 # `NaN` and objective-based convergence checks are meaningless — this is the one place in the
 # tutorial where the algorithm has to be pinned explicitly: `ISTA` or `ADMM` with a
 # fixed iteration budget, never a line-search algorithm.
 #
-# `complex_handling` decides what the denoiser sees: `:split` (default) denoises the real and
-# imaginary parts separately, `:magnitude` denoises the magnitude and keeps the phase — the
-# latter is what matches complex soft thresholding.
+# `complex_handling`, which has no default, decides what the denoiser sees: `:magnitude` denoises
+# the magnitude and keeps the phase, which is what matches complex soft thresholding; `:split`
+# denoises the real and imaginary parts separately; `:native` hands the complex image over as it is.
 
 ## The denoiser is called as `denoiser(image, σ)` with `σ = strength * sqrt(γ)`, and the prox of
 ## `L1Image(λ)` corresponds to thresholding at `σ²` — hence `strength = sqrt(λ)` below.
 soft(image, σ) = sign.(image) .* max.(abs.(image) .- σ^2, 0)
 
-λ_pnp = 5.0f-3
+λ_pnp = 0.5f0
 x_pnp = show_recon(
     IterativeReconstruction(
-        PlugAndPlay(soft; strength = sqrt(λ_pnp), complex_handling = :magnitude);
+        PlugAndPlay(soft; complex_handling = :magnitude, strength = sqrt(λ_pnp));
         algorithm = ISTA(), maxit = 60
     ),
     "PlugAndPlay(soft threshold)"
@@ -668,7 +702,7 @@ x_pnp = show_recon(
 x_l1_ista = reconstruct(
     data, IterativeReconstruction(L1Image(λ_pnp); algorithm = ISTA(), maxit = 60)
 )
-println("‖PnP − L1Image‖/‖L1Image‖ = ", round(norm(x_pnp - x_l1_ista) / norm(x_l1_ista), digits = 6))
+println("‖PnP − L1Image‖/‖L1Image‖ = ", round(norm(x_pnp - x_l1_ista) / norm(x_l1_ista), sigdigits = 2))
 
 # (With this Ristretto version, the accelerated proximal-gradient path rejects the term at
 # problem-parsing time — both `POGM` and `FISTA` require a convex proximable term — while `ISTA`
@@ -710,8 +744,8 @@ n = 64
 base_fillings = [0.1, 0.3, 0.5, 0.7, 0.9, 1.0]
 echo_intensities = [TubesIntensities(tube_fillings = base_fillings .* w) for w in (1.0, 0.7, 0.45)]
 ## Named dimensions, so the term says which axis the contrasts live on by name rather than by
-## position: `dim = :echo` reads as what it means and survives a change in the dimension order,
-## where `dim = 3` silently regularizes the wrong axis.
+## position: `group_dim = :echo` reads as what it means and survives a change in the dimension order,
+## where `group_dim = 3` silently regularizes the wrong axis.
 echoes = NamedDimsArray{(:x, :y, :echo)}(
     create_tubes_phantom(n, n, :axial; ti = echo_intensities, eltype = ComplexF32)
 )
@@ -719,16 +753,16 @@ echoes = NamedDimsArray{(:x, :y, :echo)}(
 acq_me = AcquisitionInfo(;
     is3D = false,
     image_size = (n, n),
-    sensitivity_maps = NamedDimsArray{(:x, :y, :coil)}(coil_sensitivities(n, n, 4)),
+    sensitivity_maps = NamedDimsArray{(:x, :y, :coil)}(coil_sensitivities((n, n), 4)),
     subsampling = create_sampling_pattern(
-        VariableDensitySampling(PolynomialDistribution(3), 3.0, 0.05), (n, n)
+        VariableDensitySampling(PolynomialDistribution(3), 3.0; center_fraction = 0.05), (n, n)
     ),
 )
-data_me = simulate_acquisition(echoes, acq_me; keep_sensitivity_maps = true)
+data_me = add_noise(simulate_acquisition(echoes, acq_me; inverse_crime_check = false, keep_sensitivity_maps = true); snr_db = 30)
 println(dimnames(data_me.kspace_data), " ", size(data_me.kspace_data))
 
 x_joint = reconstruct(
-    data_me, IterativeReconstruction(JointSparsity(5.0f-3; dim = :echo); maxit = 40)
+    data_me, IterativeReconstruction(JointSparsity(0.9f0; group_dim = :echo); maxit = 40)
 )
 println("joint NRMSE: ", round(nrmse(x_joint, echoes), digits = 4))
 jim(x_joint; title = "JointSparsity — three echoes", nrow = 1, size = (900, 300))
@@ -769,8 +803,8 @@ jim(x_joint; title = "JointSparsity — three echoes", nrow = 1, size = (900, 30
 
 x_ref = x_wav                                   # pretend this is a prior high-quality scan
 x_piccs = show_recon(
-    IterativeReconstruction(ReferencePrior(1.0f-2, x_ref), L1Wavelet2D(1.0f-3); maxit = 40),
-    "ReferencePrior + L1Wavelet2D"
+    IterativeReconstruction(ReferencePrior(1.0f0, x_ref), L1Wavelet(0.1f0); maxit = 40),
+    "ReferencePrior + L1Wavelet"
 )
 jim(x_piccs; title = "reference-constrained reconstruction", size = (400, 350))
 
@@ -811,22 +845,23 @@ println(NonNegative())
 println(BoxConstraint(0.0, 1.0))
 
 try
-    reconstruct(data, IterativeReconstruction(TotalVariation2D(1.0f-3), NonNegative()))
+    reconstruct(data, IterativeReconstruction(TotalVariation(0.1f0), NonNegative()))
 catch e
     println("\nOn complex data, default (:error): ", sprint(showerror, e))
 end
 
 # `complex_handling = :real` projects onto the real, non-negative orthant instead of throwing:
-# the imaginary part is discarded and the real part clamped at 0. On the real, non-negative
-# Shepp–Logan phantom used throughout this tutorial, adding that constraint to TV should only
-# help — it rules out images the true one could never be.
+# the imaginary part is discarded and the real part clamped at 0. The constraint rules out images
+# the true one could never be, but that does not make the result more accurate: on this phantom
+# TV alone already returns an almost real, almost non-negative image, so the projection has little
+# left to correct and the two NRMSEs below differ only in the third decimal.
 
-x_tv_only = show_recon(IterativeReconstruction(TotalVariation2D(1.0f-3); maxit = 60), "TV alone")
+x_tv_only = show_recon(IterativeReconstruction(TotalVariation(0.1f0); maxit = 60), "TV alone")
 x_tv_pos = show_recon(
-    IterativeReconstruction(TotalVariation2D(1.0f-3), NonNegative(; complex_handling = :real); maxit = 60),
+    IterativeReconstruction(TotalVariation(0.1f0), NonNegative(; complex_handling = :real); maxit = 60),
     "TV + NonNegative(:real)"
 )
-println("NonNegative(:real) improves on TV alone: ", nrmse1(x_tv_pos) < nrmse1(x_tv_only))
+println("NRMSE change from the constraint: ", round(nrmse1(x_tv_pos) - nrmse1(x_tv_only), digits = 4))
 
 side_by_side(x_tv_only, x_tv_pos; titles = ("TV alone", "TV + NonNegative(:real)"))
 
@@ -837,8 +872,8 @@ side_by_side(x_tv_only, x_tv_pos; titles = ("TV alone", "TV + NonNegative(:real)
 # `algorithm = ...` keyword is needed here either.
 
 x_combo = show_recon(
-    IterativeReconstruction(L1Wavelet2D(1.5f-3), TotalVariation2D(5.0f-4); maxit = 60),
-    "L1Wavelet2D + TotalVariation2D"
+    IterativeReconstruction(L1Wavelet(0.15f0), TotalVariation(0.05f0); maxit = 60),
+    "L1Wavelet + TotalVariation"
 )
 jim(
     jim(x_wav; title = "wavelet only"),
@@ -848,24 +883,21 @@ jim(
 
 # ### Starting values for λ
 #
-# The default `QuantileScaling` divides the data by the 99th percentile of the direct
-# reconstruction before the solve and multiplies the image back afterwards, so λ acts on an image
-# whose bright tissue is about 1, whatever the scanner's units, and the reconstructed image comes
-# back in the data's own units.
+# The default `KSpaceNoiseScaling` divides the data by the noise standard deviation of the direct
+# reconstruction, measured in the outer k-space, before the solve, and multiplies the image back
+# afterwards. λ is therefore a multiple of the noise level, whatever the scanner's units and the
+# signal-to-noise ratio, and the reconstructed image comes back in the data's own units.
 #
 # The [Regularization reference](https://hakkelt.github.io/Ristretto.jl/dev/high-level/regularization/#Starting-Values-for-λ)
-# lists a measured starting λ and range for every term. The λ in this tutorial sit at or below
-# the bottom of those ranges, and that is right for this phantom: it is simulated on the
-# reconstruction grid (the inverse crime, tutorial 03 §6) with little noise, so there is little
-# noise and no model error for a penalty to suppress. On this data the total-variation terms do
-# best at about `1e-3`, and `TotalVariation2D` at the table's `7e-3` has about four times the
-# error. Measured or off-grid data put the optimum higher.
+# lists a measured starting λ and range for every term. On this phantom `L1Wavelet` does best
+# near the table's `0.2` and `TotalVariation` between `0.3` and `1`; the `0.1` used above for the
+# total-variation terms is slightly on the low side, which keeps their fine detail visible.
 #
 # Too noisy or aliased → increase λ; too smooth → decrease it; move in factors of 2–3.
 
-λs = [8.0e-4, 2.0e-3, 5.0e-3, 1.2e-2]
+λs = [0.08, 0.2, 0.5, 1.2]
 sweep = map(λs) do λ
-    x̂ = reconstruct(data, IterativeReconstruction(L1Wavelet2D(λ); maxit = 40))
+    x̂ = reconstruct(data, IterativeReconstruction(L1Wavelet(λ); maxit = 40))
     jim(x̂; title = "λ = $λ\nNRMSE $(round(nrmse1(x̂), digits = 3))")
 end
 jim(sweep...; layout = grid_layout(length(sweep)), size = (1000, 660))
@@ -873,7 +905,7 @@ jim(sweep...; layout = grid_layout(length(sweep)), size = (1000, 660))
 # ### Not covered here
 #
 # The temporal and low-rank terms — `L1TemporalFourier`, `TemporalTotalVariation`, `LowRank`,
-# `RankLimit`, `LocallyLowRank`, `MultiScaleLowRank` — need a dynamic series; they are covered in
+# `LocallyLowRank`, `MultiScaleLowRank` — need a dynamic series; they are covered in
 # `07_dynamic_and_decomposition.md`, together with the additive `Component` models (L+S).
 
 # ## Further reading
@@ -894,7 +926,3 @@ jim(sweep...; layout = grid_layout(length(sweep)), size = (1000, 660))
 #   a hands-on exercise on undersampled k-space, workshop slides with code, and the two papers
 #   (*Sparse MRI*, *Compressed Sensing MRI*) that introduced the ℓ₁-wavelet and TV formulation
 #   used here.
-
-# ## Environment
-
-print_versions()

@@ -1,9 +1,9 @@
 using TestItems
 
-@testitem "TotalVariation2D Regularization" tags = [:regularization] setup = [RegTestSetup, FiniteDiff] begin
+@testitem "TotalVariation Regularization" tags = [:regularization, :total_variation] setup = [RegTestSetup, FiniteDiff] begin
     @testset "get_operator - 2D input" for threaded in [false, true]
         x = rand(10, 10)
-        reg = TotalVariation2D(0.1)
+        reg = TotalVariation(0.1; dims = 2)
         op = get_operator(reg, x; threaded)
         # Don't assert exact operator type; validate behavior below
 
@@ -15,7 +15,7 @@ using TestItems
 
     @testset "get_operator - 3D input (batched)" for threaded in [false, true]
         x = rand(10, 10, 5)
-        reg = TotalVariation2D(0.1)
+        reg = TotalVariation(0.1; dims = 2)
         op = get_operator(reg, x; threaded)
         # Don't assert exact batching type; validate batched behavior below
 
@@ -27,14 +27,20 @@ using TestItems
 
     @testset "get_operator - dimension check" for threaded in [false, true]
         x = rand(10)  # 1D
-        reg = TotalVariation2D(0.1)
+        reg = TotalVariation(0.1; dims = 2)
         @test_throws ArgumentError get_operator(reg, x; threaded)
+    end
+
+    @testset "get_operator - 2×2 input" begin
+        x = rand(2, 2)
+        op = get_operator(TotalVariation(0.1; dims = 2), x; threaded = false)
+        @test length(op * x) == 2 * length(x)
     end
 
     @testset "materialize" for threaded in [false, true]
         x = rand(8, 8)
         λ = 0.3
-        reg = TotalVariation2D(λ)
+        reg = TotalVariation(λ; dims = 2)
         result = Ristretto.calculate(reg, x; threaded)
         @test result isa Real
         @test result ≥ 0  # TV norm is non-negative
@@ -49,7 +55,7 @@ using TestItems
 
     @testset "materialize - constant image" for threaded in [false, true]
         x = ones(Float64, 6, 6)  # Constant image
-        reg = TotalVariation2D(0.5)
+        reg = TotalVariation(0.5; dims = 2)
         result = Ristretto.calculate(reg, x; threaded)
         # TV of constant image should be zero (or very small due to boundary conditions)
         @test result ≈ 0.0 atol = 1.0e-10
@@ -58,17 +64,17 @@ using TestItems
     @testset "materialize - step function" for threaded in [false, true]
         x = zeros(Float64, 8, 8)
         x[1:4, :] .= 1.0  # Step function
-        reg = TotalVariation2D(1.0)
+        reg = TotalVariation(1.0; dims = 2)
         result = Ristretto.calculate(reg, x; threaded)
         # Should have non-zero TV due to the step
         @test result > 0
     end
 end
 
-@testitem "TotalVariation3D Regularization" tags = [:regularization] setup = [RegTestSetup, FiniteDiff] begin
+@testitem "TotalVariation Regularization, 3D" tags = [:regularization, :total_variation] setup = [RegTestSetup, FiniteDiff] begin
     @testset "get_operator - 3D input" for threaded in [false, true]
         x = rand(8, 8, 8)
-        reg = TotalVariation3D(0.1)
+        reg = TotalVariation(0.1; dims = 3)
         op = get_operator(reg, x; threaded)
         # Don't assert exact operator type; validate behavior below
 
@@ -80,7 +86,7 @@ end
 
     @testset "get_operator - 4D input (batched)" for threaded in [false, true]
         x = rand(8, 8, 8, 3)
-        reg = TotalVariation3D(0.1)
+        reg = TotalVariation(0.1; dims = 3)
         op = get_operator(reg, x; threaded)
         # Don't assert exact batching type; validate batched behavior below
 
@@ -92,14 +98,14 @@ end
 
     @testset "get_operator - dimension check" for threaded in [false, true]
         x = rand(10, 10)  # 2D
-        reg = TotalVariation3D(0.1)
+        reg = TotalVariation(0.1; dims = 3)
         @test_throws ArgumentError get_operator(reg, x; threaded)
     end
 
     @testset "materialize" for threaded in [false, true]
         x = rand(6, 6, 6)
         λ = 0.4
-        reg = TotalVariation3D(λ)
+        reg = TotalVariation(λ; dims = 3)
         result = Ristretto.calculate(reg, x; threaded)
         @test result isa Real
         @test result ≥ 0  # TV norm is non-negative
@@ -113,7 +119,7 @@ end
 
     @testset "materialize - constant volume" for threaded in [false, true]
         x = ones(Float64, 4, 4, 4)  # Constant volume
-        reg = TotalVariation3D(0.7)
+        reg = TotalVariation(0.7; dims = 3)
         result = Ristretto.calculate(reg, x; threaded)
         # TV of constant volume should be zero (or very small due to boundary conditions)
         @test result ≈ 0.0 atol = 1.0e-10
@@ -121,7 +127,7 @@ end
 end
 
 
-@testitem "TemporalTotalVariation regularization" tags = [:regularization] setup = [RegTestSetup] begin
+@testitem "TemporalTotalVariation regularization" tags = [:regularization, :total_variation] setup = [RegTestSetup] begin
     using LinearAlgebra
 
     @testset "Constructor" begin
@@ -166,12 +172,10 @@ end
     end
 
     @testset "get_affected_dims" begin
-        ksp = randn(ComplexF32, 8, 8, 10)
-        info = AcquisitionInfo(ksp; image_size = (8, 8))
         reg = TemporalTotalVariation(0.1f0; time_dim = 3)
-        @test Ristretto.get_affected_dims(reg, info, 1:3) == (3,)
+        @test Ristretto.get_affected_dims(reg, 1:3) == (3,)
         reg_named = TemporalTotalVariation(0.1f0; time_dim = :time)
-        @test Ristretto.get_affected_dims(reg_named, info, (:x, :y, :time)) == (:time,)
+        @test Ristretto.get_affected_dims(reg_named, (:x, :y, :time)) == (:time,)
     end
 
     @testset "scale_regularization" begin
@@ -182,18 +186,18 @@ end
 end
 
 
-@testitem "Second-order TotalVariation regularization" tags = [:regularization] setup = [RegTestSetup] begin
+@testitem "Second-order TotalVariation regularization" tags = [:regularization, :total_variation] setup = [RegTestSetup] begin
     using LinearAlgebra
 
     @testset "get_operator applies the gradient twice" for threaded in [false, true]
         x = randn(6, 6)
-        op = get_operator(SecondOrderTotalVariation2D(1.0), x; threaded)
+        op = get_operator(SecondOrderTotalVariation(1.0; dims = 2), x; threaded)
         @test size(op, 2) == size(x)
         @test size(op, 1) == (6, 6, 2, 2)
 
         # The two trailing axes are (first-derivative direction, second-derivative direction), so slice
         # (:, :, d, :) must be the gradient of the d-th component of the gradient of x.
-        Δ = get_operator(TotalVariation2D(1.0), x; threaded = false)
+        Δ = get_operator(TotalVariation(1.0; dims = 2), x; threaded = false)
         gradient = Δ * x
         result = op * x
         for d in 1:2
@@ -202,8 +206,8 @@ end
     end
 
     @testset "the operator is a correct adjoint pair" for reg in
-        (SecondOrderTotalVariation2D(1.0), SecondOrderTotalVariation3D(1.0))
-        n = reg isa SecondOrderTotalVariation2D ? (5, 5) : (4, 4, 4)
+        (SecondOrderTotalVariation(1.0; dims = 2), SecondOrderTotalVariation(1.0; dims = 3))
+        n = reg.dims == 2 ? (5, 5) : (4, 4, 4)
         op = get_operator(reg, randn(n...); threaded = false)
         u = randn(n...)
         w = randn(size(op, 1)...)
@@ -212,40 +216,40 @@ end
 
     @testset "a linear ramp is free, unlike for first-order TV" begin
         ramp2 = [2.0i + 3.0j for i in 1:6, j in 1:6]
-        @test Ristretto.calculate(SecondOrderTotalVariation2D(1.0), ramp2) ≈ 0 atol = 1.0e-12
-        @test Ristretto.calculate(TotalVariation2D(1.0), ramp2) > 1
+        @test Ristretto.calculate(SecondOrderTotalVariation(1.0; dims = 2), ramp2) ≈ 0 atol = 1.0e-12
+        @test Ristretto.calculate(TotalVariation(1.0; dims = 2), ramp2) > 1
 
         ramp3 = [i + 2.0j + 3.0k for i in 1:5, j in 1:5, k in 1:5]
-        @test Ristretto.calculate(SecondOrderTotalVariation3D(1.0), ramp3) ≈ 0 atol = 1.0e-12
-        @test Ristretto.calculate(TotalVariation3D(1.0), ramp3) > 1
+        @test Ristretto.calculate(SecondOrderTotalVariation(1.0; dims = 3), ramp3) ≈ 0 atol = 1.0e-12
+        @test Ristretto.calculate(TotalVariation(1.0; dims = 3), ramp3) > 1
     end
 
     @testset "calculate is the voxelwise ℓ₂ norm of all second derivatives" begin
         x = randn(6, 6)
         λ = 0.3
-        op = get_operator(SecondOrderTotalVariation2D(λ), x; threaded = false)
+        op = get_operator(SecondOrderTotalVariation(λ; dims = 2), x; threaded = false)
         d2 = reshape(op * x, length(x), 4)
         expected = λ * sum(sqrt.(sum(abs2, d2; dims = 2)))
-        @test Ristretto.calculate(SecondOrderTotalVariation2D(λ), x) ≈ expected
+        @test Ristretto.calculate(SecondOrderTotalVariation(λ; dims = 2), x) ≈ expected
     end
 
     @testset "dimensions beyond the spatial ones are batch dimensions" begin
         x = randn(6, 6, 3)
         λ = 0.2
         expected = sum(
-            Ristretto.calculate(SecondOrderTotalVariation2D(λ), x[:, :, k]) for k in 1:3
+            Ristretto.calculate(SecondOrderTotalVariation(λ; dims = 2), x[:, :, k]) for k in 1:3
         )
-        @test Ristretto.calculate(SecondOrderTotalVariation2D(λ), x) ≈ expected
+        @test Ristretto.calculate(SecondOrderTotalVariation(λ; dims = 2), x) ≈ expected
     end
 
     @testset "complex input" begin
         x = randn(ComplexF64, 6, 6)
-        @test Ristretto.calculate(SecondOrderTotalVariation2D(0.1), x) > 0
+        @test Ristretto.calculate(SecondOrderTotalVariation(0.1; dims = 2), x) > 0
     end
 
     @testset "NamedDimsArray input" begin
         x = NamedDimsArray{(:x, :y, :time)}(randn(6, 6, 2))
-        reg = SecondOrderTotalVariation2D(0.1)
+        reg = SecondOrderTotalVariation(0.1; dims = 2)
         op = get_operator(reg, x; threaded = false)
         @test op isa Ristretto.NamedDimsOp
         @test Ristretto.calculate(reg, x; threaded = false) ≈
@@ -253,53 +257,45 @@ end
     end
 
     @testset "too few dimensions" begin
-        @test_throws ArgumentError get_operator(SecondOrderTotalVariation2D(0.1), randn(6); threaded = false)
-        @test_throws ArgumentError get_operator(SecondOrderTotalVariation3D(0.1), randn(6, 6); threaded = false)
-    end
-
-    @testset "get_affected_dims" begin
-        ksp = randn(ComplexF32, 8, 8, 4)
-        info = AcquisitionInfo(ksp; image_size = (8, 8))
-        @test Ristretto.get_affected_dims(SecondOrderTotalVariation2D(0.1f0), info, 1:3) == 1:2
-        @test Ristretto.get_affected_dims(
-            SecondOrderTotalVariation3D(0.1f0), info, (:x, :y, :z, :time)
-        ) == (:x, :y, :z)
+        @test_throws ArgumentError get_operator(SecondOrderTotalVariation(0.1; dims = 2), randn(6); threaded = false)
+        @test_throws ArgumentError get_operator(SecondOrderTotalVariation(0.1; dims = 3), randn(6, 6); threaded = false)
     end
 
     @testset "scale_regularization" begin
-        @test Ristretto.scale_regularization(SecondOrderTotalVariation2D(0.2), 2.5).λ ≈ 0.5
-        @test Ristretto.scale_regularization(SecondOrderTotalVariation3D(0.2), 2.5).λ ≈ 0.5
+        @test Ristretto.scale_regularization(SecondOrderTotalVariation(0.2; dims = 2), 2.5).λ ≈ 0.5
+        @test Ristretto.scale_regularization(SecondOrderTotalVariation(0.2; dims = 3), 2.5).λ ≈ 0.5
     end
 end
 
-@testitem "TotalVariation output_dimnames match the real codomain layout" tags = [:regularization] setup = [RegTestSetup] begin
+@testitem "TotalVariation output_dimnames match the real codomain layout" tags = [:regularization, :total_variation] setup = [RegTestSetup] begin
 
-    # Regression: the names put :direction directly after the spatial axes, but the BatchOp codomain
-    # mask is (:_, :b..., :_), so the direction axis is actually last. NamedDims does not check names
-    # against sizes, so a dynamic image was silently mislabelled.
+    # The BatchOp codomain mask is (:_, :b..., :_), so the direction axis comes last, after the batch
+    # axes. NamedDims does not check names against sizes, so a wrong order would mislabel a dynamic
+    # image silently.
     x2 = NamedDimsArray{(:x, :y, :t)}(rand(ComplexF32, 8, 8, 4))
-    out2 = Ristretto.get_operator(TotalVariation2D(0.1), x2; threaded = false) * x2
+    out2 = Ristretto.get_operator(TotalVariation(0.1; dims = 2), x2; threaded = false) * x2
     @test size(out2) == (8, 8, 4, 2)
     @test dimnames(out2) == (:x, :y, :t, :direction)
 
     x3 = NamedDimsArray{(:x, :y, :z, :t)}(rand(ComplexF32, 6, 6, 6, 3))
-    out3 = Ristretto.get_operator(TotalVariation3D(0.1), x3; threaded = false) * x3
+    out3 = Ristretto.get_operator(TotalVariation(0.1; dims = 3), x3; threaded = false) * x3
     @test size(out3) == (6, 6, 6, 3, 3)
     @test dimnames(out3) == (:x, :y, :z, :t, :direction)
 
-    # Without batch dims the direction axis is last either way, which is why this went unnoticed.
+    # Without batch dims the direction axis is last in either order, so only the cases above tell
+    # the two orders apart.
     xs = NamedDimsArray{(:x, :y)}(rand(ComplexF32, 8, 8))
-    outs = Ristretto.get_operator(TotalVariation2D(0.1), xs; threaded = false) * xs
+    outs = Ristretto.get_operator(TotalVariation(0.1; dims = 2), xs; threaded = false) * xs
     @test dimnames(outs) == (:x, :y, :direction)
 end
 
-@testitem "AnisotropicTotalVariation2D/3D" tags = [:regularization] setup = [RegTestSetup, FiniteDiff] begin
+@testitem "AnisotropicTotalVariation" tags = [:regularization, :total_variation] setup = [RegTestSetup, FiniteDiff] begin
     using LinearAlgebra
 
     @testset "operator matches the isotropic term's" for threaded in [false, true]
         x = rand(10, 10)
-        aniso = Ristretto.get_operator(AnisotropicTotalVariation2D(0.1), x; threaded)
-        iso = Ristretto.get_operator(TotalVariation2D(0.1), x; threaded)
+        aniso = Ristretto.get_operator(AnisotropicTotalVariation(0.1; dims = 2), x; threaded)
+        iso = Ristretto.get_operator(TotalVariation(0.1; dims = 2), x; threaded)
         @test aniso * x == iso * x
         @test aniso * x == manual_gradient(x, 2)
     end
@@ -307,34 +303,34 @@ end
     @testset "value is the ℓ₁ norm of the differences, not the ℓ₂,₁ norm" for threaded in [false, true]
         x = rand(8, 8)
         λ = 0.3
-        grad = Ristretto.get_operator(AnisotropicTotalVariation2D(λ), x; threaded) * x
-        value = Ristretto.calculate(AnisotropicTotalVariation2D(λ), x; threaded)
+        grad = Ristretto.get_operator(AnisotropicTotalVariation(λ; dims = 2), x; threaded) * x
+        value = Ristretto.calculate(AnisotropicTotalVariation(λ; dims = 2), x; threaded)
         @test value ≈ λ * sum(abs, grad)
         # The two norms coincide only when one direction is zero everywhere, so on a generic image
         # the anisotropic value is the strictly larger of the two.
-        @test value > Ristretto.calculate(TotalVariation2D(λ), x; threaded)
+        @test value > Ristretto.calculate(TotalVariation(λ; dims = 2), x; threaded)
     end
 
     @testset "3D" for threaded in [false, true]
         x = rand(6, 6, 6)
         λ = 0.2
-        grad = Ristretto.get_operator(AnisotropicTotalVariation3D(λ), x; threaded) * x
+        grad = Ristretto.get_operator(AnisotropicTotalVariation(λ; dims = 3), x; threaded) * x
         @test grad == manual_gradient(x, 3)
-        @test Ristretto.calculate(AnisotropicTotalVariation3D(λ), x; threaded) ≈ λ * sum(abs, grad)
+        @test Ristretto.calculate(AnisotropicTotalVariation(λ; dims = 3), x; threaded) ≈ λ * sum(abs, grad)
     end
 
     @testset "constant image has zero variation" begin
-        @test Ristretto.calculate(AnisotropicTotalVariation2D(0.5), ones(6, 6); threaded = false) ≈ 0.0 atol = 1.0e-10
+        @test Ristretto.calculate(AnisotropicTotalVariation(0.5; dims = 2), ones(6, 6); threaded = false) ≈ 0.0 atol = 1.0e-10
     end
 
     @testset "dimension checks" begin
-        @test_throws ArgumentError Ristretto.get_operator(AnisotropicTotalVariation2D(0.1), rand(10); threaded = false)
-        @test_throws ArgumentError Ristretto.get_operator(AnisotropicTotalVariation3D(0.1), rand(10, 10); threaded = false)
+        @test_throws ArgumentError Ristretto.get_operator(AnisotropicTotalVariation(0.1; dims = 2), rand(10); threaded = false)
+        @test_throws ArgumentError Ristretto.get_operator(AnisotropicTotalVariation(0.1; dims = 3), rand(10, 10); threaded = false)
     end
 
     @testset "scale_regularization scales λ linearly" begin
-        @test Ristretto.scale_regularization(AnisotropicTotalVariation2D(0.1), 2).λ ≈ 0.2
-        @test Ristretto.scale_regularization(AnisotropicTotalVariation3D(0.1), 2).λ ≈ 0.2
+        @test Ristretto.scale_regularization(AnisotropicTotalVariation(0.1; dims = 2), 2).λ ≈ 0.2
+        @test Ristretto.scale_regularization(AnisotropicTotalVariation(0.1; dims = 3), 2).λ ≈ 0.2
     end
 
     @testset "reconstructs an undersampled acquisition" begin
@@ -345,13 +341,90 @@ end
             img,
             AcquisitionInfo(;
                 is3D = false, image_size = (nx, ny),
-                sensitivity_maps = coil_sensitivities(nx, ny, nc),
+                sensitivity_maps = coil_sensitivities((nx, ny), nc),
                 subsampling = create_sampling_pattern(RegularLatticeSampling(2; center_fraction = 0.2), (nx, ny)),
             ); inverse_crime_check = false, keep_sensitivity_maps = true
         )
-        x̂ = reconstruct(data, IterativeReconstruction(AnisotropicTotalVariation2D(1.0f-3); maxit = 40); verbosity = Silent())
+        x̂ = reconstruct(data, IterativeReconstruction(AnisotropicTotalVariation(1.0f-3; dims = 2); maxit = 40); verbosity = Silent())
         x_direct = reconstruct(data; verbosity = Silent())
         @test size(x̂) == (nx, ny)
         @test norm(x̂ - img) / norm(img) < norm(x_direct - img) / norm(img)
+    end
+end
+
+@testitem "spatial dims of the total-variation regularizers" tags = [:regularization, :reconstruction, :total_variation] setup = [RegTestSetup] begin
+    families = (TotalVariation, AnisotropicTotalVariation, SecondOrderTotalVariation)
+    multislice = (:x, :y, :slice)
+    volume = (:x, :y, :z, :time)
+
+    @testset "$F" for F in families
+        @test F(0.1).dims === nothing
+        @test_throws "`dims` must be 2 or 3" F(0.1; dims = 1)
+        @test get_affected_dims(F(0.1), multislice) == (:x, :y)
+        @test get_affected_dims(F(0.1; dims = 3), volume) == (:x, :y, :z)
+        @test_throws "an image with a `:z` dimension does not tell a 2D from a 3D transform" get_affected_dims(F(0.1), volume)
+        @test get_affected_dims(F(0.1; dims = (:x, :y)), volume) == (:x, :y)
+        @test get_affected_dims(F(0.1; dims = (:x, :y, :slice)), multislice) == multislice
+        @test get_affected_dims(F(0.1; dims = 2), 1:3) == 1:2
+        @test get_affected_dims(F(0.1; dims = 3), 1:4) == 1:3
+        @test bind_dimensions(F(0.1; dims = (:x, :y, :z)), volume).dims == 3
+        @test bind_dimensions(F(0.1), multislice).dims == 2
+        @test scale_regularization(F(0.1; dims = 3), 2.0).dims == 3
+        @test Ristretto.default_spatial_dims(F(0.1), 3).dims == 3
+        @test Ristretto.default_spatial_dims(F(0.1; dims = 2), 3).dims == 2
+        @test_throws "unnamed dimensions does not tell a 2D from a 3D transform" get_operator(F(0.1), rand(8, 8, 4))
+        @test_throws "must list the leading dimensions of the image in order" get_affected_dims(F(0.1; dims = (:x, :z)), volume)
+
+        # A 2D term on a volume is the 2D term of each slice.
+        x = rand(8, 8, 3)
+        per_slice = F(0.1; dims = 2)
+        for k in axes(x, 3)
+            @test calculate(per_slice, x[:, :, k]; threaded = false) ≈
+                calculate(per_slice, cat(x[:, :, k], zeros(8, 8, 2); dims = 3); threaded = false)
+        end
+        @test calculate(per_slice, x; threaded = false) ≈
+            sum(calculate(per_slice, x[:, :, k]; threaded = false) for k in axes(x, 3))
+        @test !(calculate(F(0.1; dims = 3), x; threaded = false) ≈ calculate(per_slice, x; threaded = false))
+    end
+
+    @testset "the default follows the acquisition" begin
+        x = rand(ComplexF32, 16, 16, 4)
+        acq2 = simulate_acquisition(x, AcquisitionInfo(; is3D = false, image_size = (16, 16)); inverse_crime_check = false)
+        acq3 = simulate_acquisition(x, AcquisitionInfo(; is3D = true, image_size = (16, 16, 4)); inverse_crime_check = false)
+        with_dims(dims) = IterativeReconstruction(AnisotropicTotalVariation(1.0f-2; dims); maxit = 5)
+        @test unname(reconstruct(acq2, with_dims(nothing))) ≈ unname(reconstruct(acq2, with_dims(2)))
+        @test unname(reconstruct(acq3, with_dims(nothing))) ≈ unname(reconstruct(acq3, with_dims(3)))
+        config = ReconstructionConfig()
+        @test Ristretto.get_task_splitting_plan(acq2, with_dims(nothing), config) !== nothing
+        @test Ristretto.get_task_splitting_plan(acq2, with_dims(3), config) === nothing
+    end
+end
+
+@testitem "TotalVariation term shows the isotropic norm" tags = [:regularization, :total_variation] begin
+    using Ristretto.StructuredOptimization
+    term = Ristretto.materialize(TotalVariation(0.5; dims = 2), Variable(randn(4, 4)); threaded = false)
+    @test occursin("‖∇", term.repr)
+end
+
+@testitem "TotalVariation stays finite where the sensitivity maps are zero" tags = [:regularization, :reconstruction, :total_variation] begin
+    # Zero sensitivity outside a disk leaves the background unobserved: TV drives its
+    # gradients to exact zeros and subnormals, whose `γλ / norm` must be `Inf` (shrinkage
+    # factor 0), not NaN. 192² is large enough for the threaded `NormL21` prox when the
+    # worker has more than one thread.
+    using GeometricMedicalPhantoms
+    using Random
+    n, nc = 192, 4
+    img = create_shepp_logan_phantom(n, n, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
+    smaps = coil_sensitivities((n, n), nc)
+    c = (n + 1) / 2
+    for j in 1:n, i in 1:n
+        hypot(i - c, j - c) > 0.35 * n && (smaps[i, j, :] .= 0)
+    end
+    pdf = VariableDensitySampling(PolynomialDistribution(3), 3.0; center_fraction = 0.1)
+    acq = AcquisitionInfo(; is3D = false, sensitivity_maps = smaps, subsampling = create_sampling_pattern(pdf, (n, n); rng = Xoshiro(0)))
+    data = simulate_acquisition(img, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
+    for reg in (TotalVariation(6.0f-3), TotalGeneralizedVariation(6.0f-3))
+        rec = reconstruct(data, IterativeReconstruction(reg; maxit = 6); verbosity = Silent())
+        @test all(isfinite, rec)
     end
 end

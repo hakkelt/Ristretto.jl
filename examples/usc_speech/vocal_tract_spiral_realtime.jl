@@ -17,13 +17,13 @@
 #    working in physical time does.
 #  * Every profile carries its own `repetition` counter, so nothing in the header groups the
 #    interleaves into frames. Reconstructed as loaded, all arms grid into one
-#    motion-averaged image. Renumbering `repetition` per frame (below) gives the extension a
-#    counter it can turn into a `:time` batch dimension, and the reconstruction becomes a
-#    frame-by-frame real-time series.
+#    motion-averaged image. Numbering the frames in the `phase` counter (below) gives the
+#    extension a counter it turns into a `:time` batch dimension, and the reconstruction becomes
+#    a frame-by-frame real-time series.
 #
-# Sensitivity estimation is Cartesian-only — there is no calibration window in a spiral
-# acquisition — so grid the samples first (the direct reconstruction here) and estimate maps
-# from that image if parallel imaging is wanted.
+# Without sensitivity maps every coil is reconstructed on its own. For parallel imaging,
+# `estimate_sensitivities(acq)` grids the spiral samples onto a Cartesian grid first and
+# estimates the maps from the frames' mean.
 #
 # Run: julia --project=examples examples/usc_speech/vocal_tract_spiral_realtime.jl
 
@@ -41,12 +41,12 @@ describe(raw)
 ninterleaves = length(unique(p.head.idx.kspace_encode_step_1 for p in raw.profiles))
 println("  $(ninterleaves) interleaves per frame, $(length(raw.profiles) ÷ ninterleaves) frames in the file")
 
-# Keep a handful of frames and number them in `repetition` so that the frame structure is in
-# the counters rather than implicit in profile order.
+# Keep a handful of frames and number them in `phase` so that the frame structure is in the
+# counters rather than implicit in profile order.
 nframes = 8
 frames = raw.profiles[1:(nframes * ninterleaves)]
 for (i, p) in enumerate(frames)
-    p.head.idx.repetition = (i - 1) ÷ ninterleaves
+    p.head.idx.phase = (i - 1) ÷ ninterleaves
 end
 dynamic = typeof(raw)(raw.params, frames)
 
@@ -59,6 +59,6 @@ save_image("usc_spiral_frame1", x)
 save_image("usc_spiral_frame$(nframes)", x; time = nframes)
 
 # Total variation in the image plane suits the low-SNR spiral frames better than wavelets.
-xcs = reconstruct(acq, IterativeReconstruction(TotalVariation2D(1.0f-2); maxit = 20))
+xcs = reconstruct(acq, IterativeReconstruction(TotalVariation(0.3f0); maxit = 20))
 report("CS, total variation", xcs)
 save_image("usc_spiral_cs_frame1", xcs)

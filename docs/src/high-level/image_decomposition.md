@@ -31,8 +31,8 @@ using Random
 Random.seed!(0)
 n, nc, nt = 64, 8, 8
 phantom = create_shepp_logan_phantom(n, n, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-smaps = coil_sensitivities(n, n, nc)
-pattern = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(3), 3.0, 0.08), (n, n))
+smaps = coil_sensitivities((n, n), nc)
+pattern = create_sampling_pattern(VariableDensitySampling(PolynomialDistribution(3), 3.0; center_fraction = 0.08), (n, n))
 simulate(x, acq) = add_noise(simulate_acquisition(x, acq; inverse_crime_check = false, keep_sensitivity_maps = true); snr_db = 30)
 acq = simulate(phantom, AcquisitionInfo(; image_size = (n, n), subsampling = pattern, sensitivity_maps = smaps))
 series = cat((phantom .* (1 .+ 0.3f0 .* Float32(sin(2π * t / nt)) .* (abs.(phantom) .> 0.9f0)) for t in 1:nt)...; dims = 3)
@@ -46,7 +46,7 @@ the components to `IterativeReconstruction`:
 ```@example decomposition
 img = reconstruct(acq, IterativeReconstruction(
     Component(:smooth, L2Image(0.01)),
-    Component(:sparse, L1Image(0.05)); maxit = 30))
+    Component(:sparse, L1Image(5.0)); maxit = 30))
 nothing # hide
 ```
 
@@ -79,8 +79,8 @@ carrying the dynamic foreground.
 img = reconstruct(
     acq_dynamic,
     IterativeReconstruction(
-        Component(:lowrank, LowRank(5e-2; time_dim = 3)),
-        Component(:sparse, TemporalTotalVariation(2e-2; time_dim = 3)); maxit = 100))
+        Component(:lowrank, LowRank(5.0; column_dim = 3)),
+        Component(:sparse, TemporalTotalVariation(2.0; time_dim = 3)); maxit = 100))
 
 background = img.lowrank   # e.g. static anatomy
 dynamics   = img.sparse    # e.g. contrast uptake, motion
@@ -107,7 +107,7 @@ It is *not* a general auxiliary-variable mechanism. Regularizers such as total
 generalized variation introduce an auxiliary variable that is coupled to the
 image through a term like `‖∇x - w‖`, while being absent from the data term
 entirely. That variable is not an additive image component, so it does not
-follow from the `Component` API. [`TotalGeneralizedVariation2D`](@ref) therefore
+follow from the `Component` API. [`TotalGeneralizedVariation`](@ref) therefore
 uses a separate mechanism — a regularization may declare auxiliary variables of
 its own, which are solved for alongside the image and discarded afterwards — and
 is used like any other regularizer, not as a component.
@@ -115,8 +115,8 @@ is used like any other regularizer, not as a component.
 Two related models *are* expressible as components, because they really are
 additive splittings:
 
-- **Infimal-convolution TV**: `Component(:cartoon, TotalVariation2D(λ))` plus
-  `Component(:ramp, SecondOrderTotalVariation2D(λ))` splits the image into a
+- **Infimal-convolution TV**: `Component(:cartoon, TotalVariation(λ))` plus
+  `Component(:ramp, SecondOrderTotalVariation(λ))` splits the image into a
   piecewise-constant and a piecewise-linear part.
 - **Multi-scale low rank**: one [`LocallyLowRank`](@ref) component per block
   size gives the exact model of Ong & Lustig, with the scales separated;
@@ -135,8 +135,8 @@ regularization API:
 
 ```@example decomposition
 IterativeReconstruction(
-    Component(:structured, L1Wavelet2D(0.01), TotalVariation2D(0.005)),
-    Component(:sparse, L1Image(0.05)))
+    Component(:structured, L1Wavelet(1.0), TotalVariation(0.5)),
+    Component(:sparse, L1Image(5.0)))
 ```
 
 ## Choosing λ per Component
@@ -156,7 +156,7 @@ L+S/RPCA warm start. Override this with `x₀` as a `Tuple` (component order) or
 `NamedTuple` (by component name):
 
 ```@example decomposition
-method = IterativeReconstruction(Component(:smooth, L2Image(0.01)), Component(:sparse, L1Image(0.05)); maxit = 30) # hide
+method = IterativeReconstruction(Component(:smooth, L2Image(0.01)), Component(:sparse, L1Image(5.0)); maxit = 30) # hide
 x̂ = reconstruct(acq)
 img = reconstruct(acq, method; x₀ = (smooth = x̂, sparse = zero(x̂)))
 nothing # hide
@@ -166,7 +166,7 @@ nothing # hide
 
 The same rules that govern algorithm selection for a single image apply here,
 term by term: a component with one regularization whose operator is
-`is_AAc_diagonal` (e.g. `L1Image`, `L1Wavelet2D/3D`) can be solved with
+`is_AAc_diagonal` (e.g. `L1Image`, `L1Wavelet`) can be solved with
 FISTA/PANOC-family algorithms; a component with multiple regularizations, or a
 non-tight operator, falls back to ADMM — exactly as for multiple
 regularizations on a single image. Use `StructuredOptimization.print_diagnostics`

@@ -3,14 +3,14 @@
 
     export blob, rel
 
-    # An off-centre Gaussian on an `n`-voxel grid over the field of view [-1, 1]^D, sampled at the
-    # voxel centres `-1 + (i - 1/2) 2/n`. Its spectrum is negligible beyond a 64-voxel grid's band,
+    # An off-center Gaussian on an `n`-voxel grid over the field of view [-1, 1]^D, sampled at the
+    # voxel centers `-1 + (i - 1/2) 2/n`. Its spectrum is negligible beyond a 64-voxel grid's band,
     # so finer grids must give the same data once restricted to that band.
-    function blob(dims::Int...; σ = 0.12, centre = (0.21, -0.17, 0.09))
+    function blob(dims::Int...; σ = 0.12, center = (0.21, -0.17, 0.09))
         coords(n) = [-1 + (i - 0.5) * 2 / n for i in 1:n]
         axes = coords.(dims)
         return [
-            ComplexF64(exp(-sum(((axes[d][I[d]] - centre[d]) / σ)^2 for d in 1:length(dims)) / 2))
+            ComplexF64(exp(-sum(((axes[d][I[d]] - center[d]) / σ)^2 for d in 1:length(dims)) / 2))
                 for I in CartesianIndices(dims)
         ]
     end
@@ -19,10 +19,9 @@ end
 
 @testitem "simulate_acquisition: a finer phantom gives the data of the reconstruction grid" tags = [:simulation] setup = [FinerGridSetup] begin
     using Ristretto, NamedDims
-    # Even and odd reconstruction and phantom grids; centred and FFT-ordered k-space; image origin
-    # at the first or the centre voxel, together and apart.
-    for n in (64, 63), (sK, sI) in (((), ()), ((1, 2), (1, 2)), ((1,), ()), ((), (2,))), fine in (101, 128, 77)
-        acq = AcquisitionInfo(is3D = false, image_size = (n, n), shifted_kspace_dims = sK, shifted_image_dims = sI)
+    # Even and odd reconstruction and phantom grids.
+    for n in (64, 63), fine in (101, 128, 77)
+        acq = AcquisitionInfo(is3D = false, image_size = (n, n))
         coarse = simulate_acquisition(blob(n, n), acq; inverse_crime_check = false).kspace_data
         finer = simulate_acquisition(blob(fine, fine), acq; inverse_crime_check = false).kspace_data
         @test size(finer) == size(coarse)
@@ -37,15 +36,22 @@ end
     acq = AcquisitionInfo(is3D = false, image_size = (40, 40))
     dc(k) = k[21, 21]
     @test dc(simulate_acquisition(ones(ComplexF64, 63, 63), acq).kspace_data) ≈ 40^2
+    # On an odd grid the zero frequency is at `n ÷ 2 + 1` too, from a finer phantom and on the same grid.
+    acq = AcquisitionInfo(is3D = false, image_size = (41, 41))
+    for phantom in (ones(ComplexF64, 63, 63), ones(ComplexF64, 41, 41))
+        k = simulate_acquisition(phantom, acq; inverse_crime_check = false).kspace_data
+        @test k[21, 21] ≈ 41^2
+        @test argmax(abs.(k)) == CartesianIndex(21, 21)
+    end
 end
 
 @testitem "simulate_acquisition: finer phantom with coils, subsampling and batch axes" tags = [:simulation] setup = [FinerGridSetup] begin
     using Ristretto, NamedDims
     n, fine, nc = 48, 77, 3
-    maps_fine = ComplexF64.(coil_sensitivities(fine, fine, nc))
-    pattern = create_sampling_pattern(UniformRandomSampling(2.0, 0.1), (n, n))
+    maps_fine = ComplexF64.(coil_sensitivities((fine, fine), nc))
+    pattern = create_sampling_pattern(UniformRandomSampling(2.0; center_fraction = 0.1), (n, n))
     acq = AcquisitionInfo(is3D = false, image_size = (n, n), subsampling = pattern, sensitivity_maps = maps_fine)
-    img = stack(blob(fine, fine; centre = (c, 0.1)) for c in (-0.2, 0.0, 0.3))
+    img = stack(blob(fine, fine; center = (c, 0.1)) for c in (-0.2, 0.0, 0.3))
     data = simulate_acquisition(img, acq; inverse_crime_check = false)
     # The same data from the coil images resampled to the reconstruction grid.
     coil_images = Ristretto._resample_sensitivity_maps(reshape(maps_fine, fine, fine, nc, 1) .* reshape(img, fine, fine, 1, 3), 2, (n, n))
@@ -87,7 +93,7 @@ end
     acq3 = AcquisitionInfo(is3D = true, image_size = (n, n, 8))
     @test_logs (:warn, r"along spatial axes 3 the phantom has") simulate_acquisition(blob(51, 51, 8), acq3)
     @test_throws ArgumentError simulate_acquisition(blob(n - 1, n), acq; inverse_crime_check = false)
-    maps = ComplexF64.(coil_sensitivities(n, n, 2))
+    maps = ComplexF64.(coil_sensitivities((n, n), 2))
     acq_maps = AcquisitionInfo(is3D = false, image_size = (n, n), sensitivity_maps = maps)
     @test_throws ArgumentError simulate_acquisition(blob(51, 51), acq_maps)
     @test simulate_acquisition(blob(n, n), acq_maps; inverse_crime_check = false, keep_sensitivity_maps = true).sensitivity_maps == maps
@@ -97,12 +103,12 @@ end
     @test_logs simulate_acquisition(blob(n, n), acq; inverse_crime_check = false)
 end
 
-@testitem "simulate_acquisition: shifted axes given by name, finer phantom" tags = [:simulation] setup = [FinerGridSetup] begin
+@testitem "simulate_acquisition: named template and phantom, finer phantom" tags = [:simulation] setup = [FinerGridSetup] begin
     using Ristretto, NamedDims
     n, fine = 32, 51
     template = NamedDimsArray{(:kx, :ky)}(zeros(ComplexF64, n, n))
-    by_name = AcquisitionInfo(template; image_size = (n, n), shifted_kspace_dims = (:kx,), shifted_image_dims = (:y,))
-    by_position = AcquisitionInfo(is3D = false, image_size = (n, n), shifted_kspace_dims = (1,), shifted_image_dims = (2,))
+    by_name = AcquisitionInfo(template; image_size = (n, n))
+    by_position = AcquisitionInfo(is3D = false, image_size = (n, n))
     reference = simulate_acquisition(blob(fine, fine), by_position).kspace_data
     @test simulate_acquisition(blob(fine, fine), by_name).kspace_data ≈ reference
     named = simulate_acquisition(NamedDimsArray{(:x, :y)}(blob(fine, fine)), by_name).kspace_data

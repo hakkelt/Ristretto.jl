@@ -1,27 +1,51 @@
-diff --git a/deps/NFFT/ext/NFFTGPUArraysExt/NFFTGPUArraysExt.jl b/deps/NFFT/ext/NFFTGPUArraysExt/NFFTGPUArraysExt.jl
-index 30daacb..33f6a71 100644
---- a/deps/NFFT/ext/NFFTGPUArraysExt/NFFTGPUArraysExt.jl
-+++ b/deps/NFFT/ext/NFFTGPUArraysExt/NFFTGPUArraysExt.jl
-@@ -1,7 +1,7 @@
- module NFFTGPUArraysExt
+diff --git a/deps/NFFT/ext/NFFTGPUExt.jl b/deps/NFFT/ext/NFFTGPUExt.jl
+index f86a579..15a5c5d 100644
+--- a/deps/NFFT/ext/NFFTGPUExt.jl
++++ b/deps/NFFT/ext/NFFTGPUExt.jl
+@@ -13,8 +13,8 @@
+ # helper functions that take everything as arguments.
+ module NFFTGPUExt
  
 -using NFFT, NFFT.AbstractNFFTs
--using NFFT.SparseArrays, NFFT.LinearAlgebra, NFFT.FFTW
+-using NFFT: halo, gridpos, weights, mirror
 +using ..NFFT, ..NFFT.AbstractNFFTs
-+using ..NFFT.SparseArrays, ..NFFT.LinearAlgebra, ..NFFT.FFTW
- using GPUArrays, Adapt
- using GPUArrays.KernelAbstractions: KernelAbstractions, @kernel, @index, @Const, get_backend
++using ..NFFT: halo, gridpos, weights, mirror
+ using AbstractFFTs: plan_fft!, plan_bfft!, plan_rfft, plan_brfft
+ using LinearAlgebra: mul!
+ using GPUArrays: AbstractGPUArray
+diff --git a/deps/NFFT/lib/NFFTTools/src/NFFTTools.jl b/deps/NFFT/lib/NFFTTools/src/NFFTTools.jl
+index 110bbcd..6cc0303 100644
+--- a/deps/NFFT/lib/NFFTTools/src/NFFTTools.jl
++++ b/deps/NFFT/lib/NFFTTools/src/NFFTTools.jl
+@@ -3,8 +3,8 @@ module NFFTTools
+ export sdc, sdc!
+ export calculateToeplitzKernel, calculateToeplitzKernel!, convolveToeplitzKernel!
+ 
+-using AbstractNFFTs: AbstractNFFTPlan, plan_nfft, nodes, nodes!, size_in, size_out, accuracy
+-using AbstractNFFTs: oversampled_size, resampling!, resampling_adjoint!
++using ..AbstractNFFTs: AbstractNFFTPlan, plan_nfft, nodes, nodes!, size_in, size_out, accuracy
++using ..AbstractNFFTs: oversampled_size, resampling!, resampling_adjoint!
+ using FFTL: fftshift, plan_fft, plan_ifft
+ using LinearAlgebra: adjoint, mul!
  
 diff --git a/deps/NFFT/src/NFFT.jl b/deps/NFFT/src/NFFT.jl
-index 7228aa7..e93e2fc 100644
+index 73e5c13..d9ea6fd 100644
 --- a/deps/NFFT/src/NFFT.jl
 +++ b/deps/NFFT/src/NFFT.jl
-@@ -63,7 +63,7 @@ include("convolution.jl")
+@@ -5,7 +5,7 @@ using FFTL
+ using StaticArrays
+ using Reexport
+ 
+-@reexport using AbstractNFFTs
++@reexport using ..AbstractNFFTs
+ 
+ export NFFTBackend, NFFTPlan, NFCTPlan, NFSTPlan, RNFFTPlan, NNFFTPlan, NDFTPlan, NDCTPlan, NDSTPlan, NNDFTPlan
+ export AbstractWindow, KaiserBessel, ExpSemicircle, CustomWindow
+@@ -39,7 +39,6 @@ include("plans.jl")
+ include("frames.jl")
+ include("nnfft.jl")
+ include("direct.jl")
+-include("precompile.jl")
  
  function __init__()
-   NFFT._use_threads[] = (Threads.nthreads() > 1)
--  activate!()
-+  ismissing(AbstractNFFTs.active_backend()) && activate!()
- end
- 
- include("precompile.jl")
+   activate!()

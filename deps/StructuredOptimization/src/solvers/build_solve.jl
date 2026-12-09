@@ -53,15 +53,21 @@ candidate_term_subsets(remaining_terms) = reverse(collect(powerset(remaining_ter
 # operator — a field access — and the trait predicates, so it neither builds an operator nor
 # touches an array; the whole score of a problem costs a few dozen type queries against the
 # thousands of operator applications of the optimization pass it selects.
+#
+# A term no formulation fits is one the assumption takes with its operator in a slot of its
+# own (`h ∘ L` of a primal-dual method): the algorithm then applies the operator and its
+# adjoint every iteration, which is the generic `:precompose` cost, not nothing.
 function selection_cost(assumption, term_selection)
-    needs = needs_prox(assumption) ? :prox : :any
+    needs = formulation_needs(assumption)
     total = 0.0
     for term in term_selection
         _, cost = best_formulation(operator(term), term.f, displacement(term), term.lambda, needs)
-        total += isfinite(cost) ? cost : 0.0
+        total += isfinite(cost) ? cost : _separate_operator_cost(operator(term))
     end
     return total
 end
+
+_separate_operator_cost(op) = is_eye(op) ? 0.0 : 2.0
 
 """
     match_assumption(assumption, remaining_terms, variables)
@@ -206,10 +212,9 @@ Why `terms` could not be parsed for `what` (a solver type name, or a phrase desc
 set of solvers), naming each unparseable term and the property that blocked it.
 
 `solve` prints the full `print_diagnostics` report before failing, but the report goes to
-stdout and is lost to a caller that catches the error. PLAN.md 2.4 asks for a *rejecting*
-ruleset, so the message itself has to carry the term's `repr` and the failed DCP-style
-property — that is the difference between a caught error a program can act on and one it
-can only re-raise.
+stdout and is lost to a caller that catches the error. The message itself therefore carries
+the term's `repr` and the failed DCP-style property — that is the difference between a
+caught error a program can act on and one it can only re-raise.
 """
 function parse_failure_message(terms::TermSet, what::AbstractString, algorithm = closest_algorithm(terms))
     lines = ["Sorry, I cannot parse this problem for $what."]
@@ -247,7 +252,8 @@ end
 # the formulation layer uses, with the order `get_algorithms` advertises breaking ties. The
 # two layers are scored jointly here: an algorithm that asks less of a term (a gradient
 # rather than a prox, say) may let that term take a cheaper formulation, and that shows up
-# in this total.
+# in this total. A parse the algorithm cannot run without a constant this package does not
+# supply (see `runs_unassisted`) is not a candidate.
 #
 # The ranking runs as a dry run, and only the winner is then prepared for real: the cost of a
 # parse never depends on what preparing builds, so every losing algorithm would otherwise
@@ -257,8 +263,8 @@ function parse_problem(terms::Union{Term, TermSet})
     best, best_key = nothing, nothing
     _dry_run() do
         for (position, algorithm) in enumerate(ProximalAlgorithms.get_algorithms())
-            _, remaining_terms, cost = parse_terms(terms, algorithm)
-            isempty(remaining_terms) || continue
+            kwargs, remaining_terms, cost = parse_terms(terms, algorithm)
+            (isempty(remaining_terms) && runs_unassisted(algorithm, kwargs)) || continue
             key = (cost, position)
             if best_key === nothing || key < best_key
                 best, best_key = algorithm, key
@@ -286,6 +292,16 @@ function select_solver(terms::Union{Term, TermSet}, solvers)
         end
         return nothing
     end
+end
+
+# Whether `algorithm` can run on the parse `kwargs` without a constant only the caller can
+# give. AFBA (Vũ-Condat) steps on its smooth terms `f` and `l` with the Lipschitz constants of
+# their gradients, `beta_f` and `beta_l`, which it neither estimates nor backtracks for, so a
+# parse that fills either slot needs the algorithm to carry the matching constant.
+runs_unassisted(algorithm, kwargs) = true
+function runs_unassisted(algorithm::IterativeAlgorithm{<:ProximalAlgorithms.AFBAIteration}, kwargs)
+    given = keys(algorithm.kwargs)
+    return (!haskey(kwargs, :f) || :beta_f in given) && (!haskey(kwargs, :l) || :beta_l in given)
 end
 
 """

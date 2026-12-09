@@ -1,6 +1,6 @@
 module RistrettoGPUExt
 
-# The NFFT, operator and proximal packages are submodules of Ristretto, and a submodule
+# The NFFT, wavelet, operator and proximal packages are submodules of Ristretto, and a submodule
 # cannot load package extensions, so their GPU extensions are included here instead. Each goes
 # into a module of its own that binds the package it extends, because the extensions import it
 # relatively (`..AbstractOperators`) and two of them are called `GpuExt`.
@@ -19,7 +19,7 @@ end
 
 module NFFTGPU
     using Ristretto: NFFT
-    include(joinpath(@__DIR__, "..", "deps", "NFFT", "ext", "NFFTGPUArraysExt", "NFFTGPUArraysExt.jl"))
+    include(joinpath(@__DIR__, "..", "deps", "NFFT", "ext", "NFFTGPUExt.jl"))
 end
 
 module NFFTOperatorsGPU
@@ -29,6 +29,11 @@ module NFFTOperatorsGPU
             @__DIR__, "..", "deps", "AbstractOperators", "NFFTOperators", "ext", "NFFTOperatorsGPUArraysExt.jl"
         )
     )
+end
+
+module WaveletsGPU
+    using Ristretto: Wavelets
+    include(joinpath(@__DIR__, "..", "deps", "Wavelets", "ext", "WaveletsGPUExt", "WaveletsGPUExt.jl"))
 end
 
 module ProximalOperatorsGPU

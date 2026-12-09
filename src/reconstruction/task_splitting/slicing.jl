@@ -12,19 +12,25 @@ function get_slices(plan, acq_data)
     return zip(indices, slice_ids, local_acq)
 end
 
+# A task acquisition carries no extra profiles: the solver does not read them, and a split over
+# `:coil` would leave them with more coils than the task's k-space.
 function get_acquisition_info_slice(acq_info::CartesianAcquisitionInfo, plan, idx, kspace_data, slice_sensitivity_maps)
     subsampling = slice_subsampling(acq_info.subsampling, acq_info.kspace_data, plan.kspace_batch_dims, idx)
     sensitivity_maps = slice_sensitivity_maps_of(acq_info, idx, slice_sensitivity_maps)
-    return CartesianAcquisitionInfo(acq_info; kspace_data, sensitivity_maps, subsampling)
+    return CartesianAcquisitionInfo(acq_info; kspace_data, sensitivity_maps, subsampling, extra_profiles = ProfileGroup[])
 end
 
 function get_acquisition_info_slice(acq_info::NonCartesianAcquisitionInfo, plan, idx, kspace_data, slice_sensitivity_maps)
     ksp = acq_info.kspace_data
-    nframe = _trajectory_frame_dims_count(acq_info.trajectory, ksp)
+    nframe = _frame_dims(acq_info)
     trajectory = slice_frames(acq_info.trajectory, nframe, ndims(ksp), plan.kspace_batch_dims, idx)
     dcf = slice_frames(acq_info.dcf, nframe, ndims(ksp), plan.kspace_batch_dims, idx)
     sensitivity_maps = slice_sensitivity_maps_of(acq_info, idx, slice_sensitivity_maps)
-    return NonCartesianAcquisitionInfo(acq_info; kspace_data, trajectory, dcf, sensitivity_maps)
+    # The task's k-space lacks the split axes, so its layout alone may read differently (a single
+    # coil left after splitting over `:coil`): the frame count goes with it, less the frame axes
+    # the split indexed away.
+    frame_dims = nframe - (ndims(acq_info.trajectory) - ndims(trajectory))
+    return NonCartesianAcquisitionInfo(acq_info; kspace_data, trajectory, dcf, sensitivity_maps, frame_dims, extra_profiles = ProfileGroup[])
 end
 
 # Maps with a slice axis (4-D for a 2-D encoding) go to each task one slice at a time.
@@ -46,6 +52,14 @@ function slice_frames(a, nframe, ksp_ndims, kspace_batch_dims, idx)
     return a[slicer...]
 end
 
+# A partitioned trajectory or dcf holds one part per frame along the k-space's last axis, the partition
+# axis, which task splitting always splits (see `_ksp_eachslice`): each task takes its frame's part.
+function slice_frames(a::PartitionedArray, nframe, ksp_ndims, kspace_batch_dims, idx)
+    position = findfirst(==(ksp_ndims), kspace_batch_dims)
+    @argcheck !isnothing(position) "a partitioned trajectory can only be split over its partition dimension ($ksp_ndims); task splitting asked for $kspace_batch_dims"
+    return parts(a)[idx[position]]
+end
+
 # A subsampling spec shared by every batch element (`nothing`, or the per-axis tuple `(:, mask)`)
 # is handed to each task unchanged.
 slice_subsampling(subsampling, kspace_data, kspace_batch_dims, idx) = subsampling
@@ -60,13 +74,8 @@ function slice_subsampling(subsampling::AbstractArray, kspace_data, kspace_batch
     fourier_dims = _get_subsampled_dims_count(subsampling)
     nonfourier = _ksp_trailing_size(kspace_data, fourier_dims + 1)
     n = ndims(subsampling)
-    starts = filter(s -> nonfourier[s:(s + n - 1)] == size(subsampling), 1:(length(nonfourier) - n + 1))
-    isempty(starts) && return subsampling
-    # The size alone is ambiguous when another axis has the same length (8 coils and 8 frames):
-    # the specs belong to batch elements, so an alignment that spans a batch dimension wins.
-    spans_batch(s) = any(j -> fourier_dims + s - 1 + j in kspace_batch_dims, 1:n)
-    i = findfirst(spans_batch, starts)
-    start = isnothing(i) ? first(starts) : starts[i]
+    start = _spec_array_alignment(nonfourier, size(subsampling))
+    isnothing(start) && return subsampling
     slicer = ntuple(n) do j
         kspace_dim = fourier_dims + start - 1 + j
         position = findfirst(==(kspace_dim), kspace_batch_dims)

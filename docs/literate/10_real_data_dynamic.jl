@@ -66,10 +66,9 @@ Random.seed!(0);
 #   acquired, and its k = 0 sits at `head.center_sample`, not at the middle of the block. The
 #   constructor places each sample at `raw_index - center + N ÷ 2` and reports the gap as a
 #   `subsampling` range rather than silently sliding the image along `x`.
-# * **The image-domain convention.** A scanner images an object centred in the FOV, whereas Ristretto's
-#   default is the plain-DFT one (image origin at index 1). The constructor sets
-#   `shifted_image_dims` on both spatial axes, so **no `fftshift` appears anywhere in this
-#   tutorial** — without it every frame would come out rolled by half the FOV.
+# * **The image-domain convention.** A scanner images an object centered in the FOV, which is
+#   Ristretto's default convention too, so **no `fftshift` appears anywhere in this tutorial**
+#   except the one round trip below.
 
 if MRITestData.get_download_path() === nothing
     MRITestData.set_download_path!(:cache)
@@ -102,8 +101,8 @@ println("cardiac phases:    ", size(acq_enc.kspace_data, :time))
 # first halves the size of every reconstruction below.
 #
 # The round trip is worth reading closely, because it is the one place in these two tutorials
-# where the FFT-shift convention has to be written out by hand. `reconstruct` hands back centred
-# images (`shifted_image_dims`), so going back to centred k-space is `fftshift ∘ fft ∘ ifftshift`
+# where the FFT-shift convention has to be written out by hand. `reconstruct` hands back centered
+# images, so going back to centered k-space is `fftshift ∘ fft ∘ ifftshift`
 # along both spatial axes — *not* a bare `fft`, which would treat array index 1 as the origin.
 
 coil_enc = reconstruct(acq_enc)    # no maps => one image per coil
@@ -112,10 +111,7 @@ x_lo = (size(coil_enc, :x) - nx_recon) ÷ 2 + 1
 coil_cropped = unname(coil_enc)[x_lo:(x_lo + nx_recon - 1), :, :, :]
 
 ksp_cine = ComplexF32.(fftshift(fft(ifftshift(coil_cropped, (1, 2)), (1, 2)), (1, 2)))
-acq_cine = AcquisitionInfo(
-    NamedDimsArray{(:kx, :ky, :coil, :time)}(ksp_cine);
-    is3D = false, shifted_image_dims = (:x, :y),
-)
+acq_cine = AcquisitionInfo(NamedDimsArray{(:kx, :ky, :coil, :time)}(ksp_cine); is3D = false)
 println("encoded  ", size(acq_enc.kspace_data), " -> cine ", size(acq_cine.kspace_data))
 
 ## The crop is a projection, so re-reconstructing must return exactly what we cropped.
@@ -125,7 +121,7 @@ println("round-trip error: ", norm(round_trip - coil_cropped) / norm(coil_croppe
 #-
 ## Fifteen channels is more than this problem needs; compressing to six virtual coils cuts the
 ## cost of every iterative reconstruction below by more than half at no visible cost in quality.
-acq_cine, _ = compress_coils(acq_cine, 6; method = SVDCompression())
+acq_cine = compress_coils(acq_cine, 6; method = SVDCompression())
 ksp_cine = unname(acq_cine.kspace_data)
 nkx, nky, ncoil, nframes = size(ksp_cine)
 println("after coil compression: ", size(ksp_cine))
@@ -138,11 +134,9 @@ println("after coil compression: ", size(ksp_cine))
 # dimension, so every frame would get its own maps — but that is twenty calibrations to carry
 # through the rest of the tutorial, each from one frame's worth of signal.)
 #
-# Take the frame out with the copy constructor rather than by slicing the bare array. Sensitivity
-# maps live in the image domain, so they inherit whatever FFT-shift convention they were
-# estimated under; calibrating from a raw `NamedDimsArray` would silently use Ristretto's *default*
-# convention and hand back maps rolled by half the FOV relative to this acquisition. Going
-# through the `AcquisitionInfo` carries `shifted_image_dims` along and cannot get that wrong.
+# Take the frame out with the copy constructor rather than by slicing the bare array: the copy
+# keeps everything else the acquisition says about the data, including its FFT-shift convention,
+# which the maps must share with the images they multiply.
 
 acq_frame1 = AcquisitionInfo(acq_cine; kspace_data = acq_cine.kspace_data[time = 1])
 smaps = estimate_sensitivities(
@@ -195,17 +189,17 @@ animate_slices(
 # The sampling pattern decides in advance how much a temporal model can possibly gain, so this
 # tutorial uses two of them at the **same** net acceleration:
 #
-# * **Fixed** — uniform R = 3 plus a fully sampled centre block, the same ky lines at every
+# * **Fixed** — uniform R = 3 plus a fully sampled center block, the same ky lines at every
 #   frame. The aliasing is then identical in every frame, i.e. perfectly *coherent* in time. A
-#   temporal regularizer sees a time series whose artefact does not change with time, and cannot
-#   separate the artefact from the anatomy by looking along time.
-# * **Interleaved** — the fully sampled centre block in *every* frame, and the remaining lines
+#   temporal regularizer sees a time series whose artifact does not change with time, and cannot
+#   separate the artifact from the anatomy by looking along time.
+# * **Interleaved** — the fully sampled center block in *every* frame, and the remaining lines
 #   drawn at random from the outer region, independently per frame. Same number of lines per
 #   frame, same net acceleration, but the outer aliasing now changes frame to frame and the
 #   *time average* of the acquired lines covers all of ky.
 #
-# The centre stays fixed on purpose, and it is the part that is easy to get wrong. It is what
-# carries the contrast and the coil calibration, so every frame needs it; randomising it as well
+# The center stays fixed on purpose, and it is the part that is easy to get wrong. It is what
+# carries the contrast and the coil calibration, so every frame needs it; randomizing it as well
 # would leave individual frames without a low-frequency estimate and cost more than the
 # incoherence gains. What a temporal prior needs incoherent is the *outer* k-space, where the
 # aliasing lives — which is exactly the split below.
@@ -221,7 +215,7 @@ mask_fixed[1:R:nky] .= true
 mask_fixed[center] .= true
 nlines = sum(mask_fixed)
 
-## The interleaved patterns: the centre block in every frame, plus enough randomly chosen outer
+## The interleaved patterns: the center block in every frame, plus enough randomly chosen outer
 ## lines to reach the same total. Equal counts per frame are a requirement, not a nicety — the
 ## simulated k-space is one dense array, so every frame has to contribute the same number of
 ## lines.
@@ -245,8 +239,7 @@ println(
 )
 
 ## Both acquisitions are built with the copy constructor, `AcquisitionInfo(info; field = value)`,
-## so `image_size`, `is3D` and — the one that bites — `shifted_image_dims` are inherited rather
-## than retyped.
+## so `image_size`, `is3D` and the sensitivity maps' grid are inherited rather than retyped.
 acq_fixed = AcquisitionInfo(
     acq_cine;
     kspace_data = acq_cine.kspace_data[ky = mask_fixed],
@@ -274,7 +267,7 @@ x_zf_interleaved = reconstruct(acq_interleaved)
 
 zf_fixed_mag = abs.(unname(x_zf_fixed))
 zf_interleaved_mag = abs.(unname(x_zf_interleaved))
-## One colour scale over both series and every frame: the two zero-filled images are on the same
+## One color scale over both series and every frame: the two zero-filled images are on the same
 ## scale by construction, and a per-frame scale would make the animation flicker.
 cl_zf = (0.0, max(maximum(zf_fixed_mag), maximum(zf_interleaved_mag)))
 
@@ -285,7 +278,7 @@ animate_frames(nframes; fps = 8) do t
     p_fixed = jim(pattern_fixed; title = "fixed pattern", aspect_ratio = :auto, xlabel = "ky", ylabel = "frame")
     hline!(p_fixed, [t]; color = :crimson, lw = 2, label = "")
     p_inter = jim(
-        pattern_interleaved; title = "interleaved pattern (fixed centre, random outer)",
+        pattern_interleaved; title = "interleaved pattern (fixed center, random outer)",
         aspect_ratio = :auto, xlabel = "ky", ylabel = "frame",
     )
     hline!(p_inter, [t]; color = :crimson, lw = 2, label = "")
@@ -355,22 +348,17 @@ end
 # ## 6. Choosing λ per method
 #
 # Every method below is a different penalty on a different transform, so its λ lives on a
-# different scale — nothing about "λ = 0.02" is comparable between `L1Wavelet2D` and `LowRank`.
+# different scale — nothing about "λ = 0.02" is comparable between `L1Wavelet` and `LowRank`.
 # Comparing methods at a shared λ, or at whatever λ each one was first written with, mostly
 # measures how lucky those choices were. So: a short log-spaced sweep per method, per pattern,
 # and each method is reported at the λ that minimizes its **dynamic** error.
 #
 # Three or four points is coarse: the best λ is accurate to a factor of ~3, which is enough to stop a
 # method being shown at a grossly wrong setting but not enough to split hairs between two methods
-# that land within a percent of each other. The brackets below are not arbitrary — they are the
-# third iteration. The first pass used one shared decade per family, and five of the seven methods
-# came back with their optimum sitting on an *end point* of their own grid, which means the search
-# never bracketed the minimum and the number it reported was a bound, not an optimum. Each grid was
-# recentred on that result; two of them (`L2Image` and `L1TemporalFourier`) came back on an end
-# point a second time and had to be moved again. Then each grid was cut to the three points around
-# its optimum, except for the two whose optimum lies between two grid points: on the fixed pattern
-# `TemporalTotalVariation` scores the same at 3e-3 and 1e-2, and L+S has its best λ at 0.3 on one
-# pattern and at 0.6 on the other. Every grid below has its minimum strictly inside it — you can
+# that land within a percent of each other. Each grid is the three points around its method's
+# optimum, except for the two whose optimum lies between two grid points: on the fixed pattern
+# `TemporalTotalVariation` scores the same at 0.6 and 2, and L+S has its best λ at 60 on one
+# pattern and at 120 on the other. Every grid below has its minimum strictly inside it — you can
 # check that yourself in the sweep numbers printed by the next cell.
 # **Always check it**: an optimum at the edge of your sweep is not a result.
 #
@@ -380,22 +368,22 @@ end
 sweeps = (
     "L2Image (per frame)" =>
         ([2.0e-2, 8.0e-2, 3.0e-1], λ -> IterativeReconstruction(L2Image(λ); maxit = 20)),
-    "L1Wavelet2D (per frame)" =>
-        ([1.0e-3, 3.0e-3, 1.0e-2], λ -> IterativeReconstruction(L1Wavelet2D(λ); maxit = 30)),
+    "L1Wavelet (per frame)" =>
+        ([0.2, 0.6, 2.0], λ -> IterativeReconstruction(L1Wavelet(λ); maxit = 30)),
     "L1TemporalFourier" =>
-        ([3.0e-4, 1.0e-3, 3.0e-3], λ -> IterativeReconstruction(L1TemporalFourier(λ; time_dim = :time); maxit = 30)),
+        ([0.06, 0.2, 0.6], λ -> IterativeReconstruction(L1TemporalFourier(λ; time_dim = :time); maxit = 30)),
     "TemporalTotalVariation" =>
-        ([3.0e-4, 1.0e-3, 3.0e-3, 1.0e-2], λ -> IterativeReconstruction(TemporalTotalVariation(λ; time_dim = :time); maxit = 30)),
+        ([0.06, 0.2, 0.6, 2.0], λ -> IterativeReconstruction(TemporalTotalVariation(λ; time_dim = :time); maxit = 30)),
     "LowRank" =>
-        ([1.0e-1, 3.0e-1, 1.0], λ -> IterativeReconstruction(LowRank(λ; time_dim = :time); maxit = 30)),
+        ([20.0, 60.0, 200.0], λ -> IterativeReconstruction(LowRank(λ; column_dim = :time); maxit = 30)),
     "LocallyLowRank" =>
-        ([1.0e-2, 3.0e-2, 1.0e-1], λ -> IterativeReconstruction(LocallyLowRank(λ; block_size = 8, time_dim = :time); maxit = 30)),
+        ([2.0, 6.0, 20.0], λ -> IterativeReconstruction(LocallyLowRank(λ; block_size = 8, column_dim = :time); maxit = 30)),
     ## L+S has two knobs, not one. Sweeping both would be sixteen reconstructions per pattern, so
     ## the sparse weight is held at a value swept separately (a two-parameter grid, off to one
-    ## side, over λ_L ∈ [1e-2, 2] × λ_S ∈ [1e-4, 3e-2]) and only λ_L is swept here. Tying the two
+    ## side, over λ_L ∈ [2, 400] × λ_S ∈ [0.02, 6]) and only λ_L is swept here. Tying the two
     ## at a fixed ratio — the obvious shortcut — does not work: at the λ_L this model actually
-    ## wants, a ratio of 1/5 puts λ_S around 6e-2, which soft-thresholds S to *exactly zero* and
-    ## quietly turns "L+S" into a plain `LowRank` run under another name. λ_S = 3e-3 is where the
+    ## wants, a ratio of 1/5 puts λ_S around 12, which soft-thresholds S to *exactly zero* and
+    ## quietly turns "L+S" into a plain `LowRank` run under another name. λ_S = 0.6 is where the
     ## separate sweep put the minimum, and it leaves S non-zero on a few per cent of the voxels.
     ##
     ## The sparse term is a plain `L1Image`, which is what Otazo's L+S actually uses: an entrywise
@@ -405,10 +393,10 @@ sweeps = (
     ## looking low-rank.
     "L+S (LowRank+L1Image)" =>
         (
-        [1.0e-1, 3.0e-1, 6.0e-1, 1.0],
+        [20.0, 60.0, 120.0, 200.0],
         λ -> IterativeReconstruction(
-            Component(:lowrank, LowRank(λ; time_dim = :time)),
-            Component(:sparse, L1Image(3.0f-3));
+            Component(:lowrank, LowRank(λ; column_dim = :time)),
+            Component(:sparse, L1Image(0.6f0));
             maxit = 30
         ),
     ),
@@ -468,11 +456,11 @@ plot(
 
 #-
 ## Animated over the cardiac cycle rather than frozen on one frame: what separates these methods
-## is temporal behaviour — over-smoothing, residual aliasing that moves — and a still frame is
-## precisely where that hides. Every panel is locked to the reference's colour scale so the
+## is temporal behavior — over-smoothing, residual aliasing that moves — and a still frame is
+## precisely where that hides. Every panel is locked to the reference's color scale so the
 ## animation does not flicker and the panels stay comparable.
 ## Amplitude-aligned to the reference first, the same least-squares scaling `scores` uses, since
-## different reconstructions come back on different scales and a shared colour limit would
+## different reconstructions come back on different scales and a shared color limit would
 ## otherwise say more about the scaling than about the image.
 align(a) = a .* (sum(a .* reference) / sum(abs2, a))
 panels = (
@@ -501,7 +489,7 @@ L_mag, S_mag, LS_mag = abs.(unname(L)), abs.(unname(S)), abs.(unname(x_ls))
 
 ## A single frame cannot show what "low-rank" and "sparse" mean here — the split is a statement
 ## about time. Played as an animation, `L` should sit almost still while `S` flickers only where
-## the heart moves. `S` needs its own colour scale — it is an order of magnitude weaker than `L`
+## the heart moves. `S` needs its own color scale — it is an order of magnitude weaker than `L`
 ## — and that scale is set from the *dynamic* pixels rather than from `S`'s global maximum, which
 ## sits on a rim of edge pixels at the top and bottom of the FOV. Scaling to that rim leaves the
 ## panel black and hides the thing the panel exists to show.
@@ -541,12 +529,12 @@ end
 #nb end
 
 #md # Measured on 2026-10-15 on one AMD EPYC 7763 node with Julia 1.13.1, best of two after a
-#md # warm-up, at λ = 0.08, 0.003, 0.001, 0.003, 0.3, 0.03 and 0.6 in the order of the rows:
+#md # warm-up, at λ = 0.08, 0.6, 0.2, 0.6, 60, 6 and 120 in the order of the rows:
 #md #
 #md # | method | 1 thread | 4 threads | 16 threads |
 #md # |---|---:|---:|---:|
 #md # | L2Image (per frame) | 5.49 s | 1.53 s | 0.82 s |
-#md # | L1Wavelet2D (per frame) | 11.31 s | 3.15 s | 1.54 s |
+#md # | L1Wavelet (per frame) | 11.31 s | 3.15 s | 1.54 s |
 #md # | L1TemporalFourier | 4.58 s | 2.11 s | 1.86 s |
 #md # | TemporalTotalVariation | 25.80 s | 8.76 s | 8.50 s |
 #md # | LowRank | 4.12 s | 5.15 s | 4.37 s |
@@ -569,7 +557,7 @@ end
 col = argmax(vec(sum(motion; dims = 1)))
 println("profiling column ", col)
 
-profile_methods = ("L1Wavelet2D (per frame)", "TemporalTotalVariation", "L+S (LowRank+L1Image)")
+profile_methods = ("L1Wavelet (per frame)", "TemporalTotalVariation", "L+S (LowRank+L1Image)")
 profiles = (
     "reference" => reference[:, col, :],
     "zero-filled" => abs.(unname(x_zf_interleaved))[:, col, :],
@@ -648,7 +636,7 @@ plot!()
 #   the two together and why `:time` comes last.
 # * **dcf** `(:sample, :interleaf)` — density-compensation weights, which this file ships: the
 #   third row of the MRD trajectory table is the vendor's own weighting, rising from 0 at the
-#   centre of k-space to 1 at the edge. Without it the adjoint counts the centre thirteen times
+#   center of k-space to 1 at the edge. Without it the adjoint counts the center thirteen times
 #   over and returns a blurred image (`08_non_cartesian.md` §3–§4).
 #
 # Each profile is one interleaf, tagged in `idx.kspace_encode_step_1`, and they arrive in a
@@ -796,12 +784,12 @@ end
 
 #-
 sweeps_sp = (
-    "L1Wavelet2D (per frame)" =>
-        ([1.0e-2, 3.0e-2, 1.0e-1], λ -> IterativeReconstruction(L1Wavelet2D(λ); maxit = 40)),
+    "L1Wavelet (per frame)" =>
+        ([0.2, 0.6, 2.0], λ -> IterativeReconstruction(L1Wavelet(λ); maxit = 40)),
     "L1TemporalFourier" =>
-        ([1.0e-3, 3.0e-3, 1.0e-2], λ -> IterativeReconstruction(L1TemporalFourier(λ; time_dim = :time); maxit = 40)),
+        ([0.02, 0.06, 0.2], λ -> IterativeReconstruction(L1TemporalFourier(λ; time_dim = :time); maxit = 40)),
     "LowRank" =>
-        ([3.0e-1, 1.0, 3.0], λ -> IterativeReconstruction(LowRank(λ; time_dim = :time); maxit = 40)),
+        ([6.0, 20.0, 60.0], λ -> IterativeReconstruction(LowRank(λ; column_dim = :time); maxit = 40)),
 )
 
 x_sp_adjoint = reconstruct(acq_spiral_us)
@@ -827,7 +815,7 @@ end;
 # a clear improvement on the density-compensated adjoint. Low-rank being competitive is the
 # expected part: a vocal tract moving through a handful of articulator positions is close to
 # *literally* low-rank — a few spatial patterns whose weights change with time — which is the
-# modelling assumption real-time speech reconstructions have been built on since Liang's
+# modeling assumption real-time speech reconstructions have been built on since Liang's
 # partially separable functions. What keeps it from winning is that 1.9 s of a read passage is
 # not a handful of postures: the tongue is moving through most of the window, so the series is
 # low-rank in the sense of *decaying* singular values, not of a small exact rank, and the same
@@ -886,7 +874,7 @@ end
 # the time `TemporalTotalVariation` takes (section 8). `L+S`, the most elaborate model here, costs
 # up to half again as much as `LowRank` alone, trails `TemporalTotalVariation` on the fixed
 # pattern and is beaten by both on the interleaved one. Against all of them, per-frame
-# `L1Wavelet2D` runs in seconds on a multi-core machine and lands some 20%
+# `L1Wavelet` runs in seconds on a multi-core machine and lands some 20%
 # behind the winner on the fixed pattern and some 60% behind on the interleaved one: a real gap
 # where the sampling gives the temporal models something to exploit, and a small one where it
 # does not. If a hundred slices have to
@@ -895,12 +883,12 @@ end
 # which is a claim about R = 6–10, and not something this tutorial measured.
 #
 # **The caveat: a two-knob model needs a two-knob search, and `L+S` is the cautionary tale.**
-# An earlier version of this tutorial tied its two weights at a fixed ratio and swept them as one
-# parameter, which is the obvious way to keep the sweep affordable. It was wrong in a way that
-# flattered the method rather than penalizing it: at the λ_L the model wants, the tied λ_S is
-# large enough to soft-threshold `S` to *exactly zero*, so the row labelled "L+S" was a plain
-# `LowRank` reconstruction with an extra variable that never left the origin — and it duly scored
-# within a thousandth of the `LowRank` row, which should have been the clue.
+# Tying the two weights at a fixed ratio and sweeping them as one parameter is the obvious way to
+# keep the sweep affordable, and it is wrong in a way that flatters the method rather than
+# penalizing it: at the λ_L the model wants, the tied λ_S is large enough to soft-threshold `S` to
+# *exactly zero*, so an "L+S" row found that way is a plain `LowRank` reconstruction with an extra
+# variable that never leaves the origin — and it scores within a thousandth of the `LowRank` row,
+# which is the clue.
 #
 # Swept properly (λ_L and λ_S independently, off to one side), the best pair leaves `S` non-zero
 # on a few per cent of the voxels and `L` holding ~99.7% of the energy — a decomposition that is
@@ -927,7 +915,3 @@ end
 #   trajectories suit dynamic imaging, and what they cost.
 # - [Compressed sensing](https://mriquestions.com/compressed-sensing.html) — the reconstruction
 #   side of the same bargain.
-
-# ## Environment
-
-print_versions()

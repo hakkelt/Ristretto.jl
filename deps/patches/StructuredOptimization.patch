@@ -1,5 +1,5 @@
 diff --git a/deps/StructuredOptimization/Project.toml b/deps/StructuredOptimization/Project.toml
-index fcbc51f..dd89574 100644
+index 3b56ae7..0046983 100644
 --- a/deps/StructuredOptimization/Project.toml
 +++ b/deps/StructuredOptimization/Project.toml
 @@ -2,9 +2,6 @@ name = "StructuredOptimization"
@@ -10,11 +10,11 @@ index fcbc51f..dd89574 100644
 -projects = ["test", "docs"]
 -
  [deps]
+ AbstractFFTs = "621f4979-c628-5d54-868e-fcf4e3e8185c"
  AbstractOperators = "d9c5613a-d543-52d8-9afd-8f241a8c3f1c"
- Combinatorics = "861a8166-3701-5b0c-9a16-15d98fcdc6aa"
-@@ -18,6 +15,13 @@ ProximalCore = "dc4f5ac2-75d1-4f31-931e-60435d74994b"
- ProximalOperators = "a725b495-10eb-56fe-b38b-717eba820537"
- RecursiveArrayTools = "731186ca-8d62-57ce-b412-fbd966d074cd"
+@@ -25,6 +22,13 @@ FFTW = "7a1cc6ca-52ef-59f5-83cd-3a7055c09341"
+ StructuredOptimizationDSPExt = "DSP"
+ StructuredOptimizationFFTWExt = "FFTW"
  
 +[sources]
 +AbstractOperators = {path = "../AbstractOperators"}
@@ -24,8 +24,38 @@ index fcbc51f..dd89574 100644
 +ProximalOperators = {path = "../ProximalOperators"}
 +
  [compat]
+ AbstractFFTs = "1"
  AbstractOperators = "0.4"
- Combinatorics = "1.0.2"
+diff --git a/deps/StructuredOptimization/ext/StructuredOptimizationDSPExt.jl b/deps/StructuredOptimization/ext/StructuredOptimizationDSPExt.jl
+index c84a749..0f508e5 100644
+--- a/deps/StructuredOptimization/ext/StructuredOptimizationDSPExt.jl
++++ b/deps/StructuredOptimization/ext/StructuredOptimizationDSPExt.jl
+@@ -2,8 +2,8 @@ module StructuredOptimizationDSPExt
+ 
+ # conv, xcorr and filt of an expression, as DSP.jl names them for arrays.
+ 
+-using StructuredOptimization: AbstractExpression, bind_operator
+-using StructuredOptimization.DSPOperators: Conv, Xcorr, Filt
++using ..StructuredOptimization: AbstractExpression, bind_operator
++using ..StructuredOptimization.DSPOperators: Conv, Xcorr, Filt
+ import DSP: conv, xcorr, filt
+ 
+ """
+diff --git a/deps/StructuredOptimization/ext/StructuredOptimizationFFTWExt.jl b/deps/StructuredOptimization/ext/StructuredOptimizationFFTWExt.jl
+index 9f10c74..165041f 100644
+--- a/deps/StructuredOptimization/ext/StructuredOptimizationFFTWExt.jl
++++ b/deps/StructuredOptimization/ext/StructuredOptimizationFFTWExt.jl
+@@ -2,8 +2,8 @@ module StructuredOptimizationFFTWExt
+ 
+ # dct and idct of an expression, as FFTW.jl names them for arrays.
+ 
+-using StructuredOptimization: AbstractExpression, bind_operator
+-using StructuredOptimization.FFTWOperators: DCT, IDCT
++using ..StructuredOptimization: AbstractExpression, bind_operator
++using ..StructuredOptimization.FFTWOperators: DCT, IDCT
+ import FFTW: dct, idct
+ 
+ """
 diff --git a/deps/StructuredOptimization/src/StructuredOptimization.jl b/deps/StructuredOptimization/src/StructuredOptimization.jl
 index 0ea93a1..10145db 100644
 --- a/deps/StructuredOptimization/src/StructuredOptimization.jl

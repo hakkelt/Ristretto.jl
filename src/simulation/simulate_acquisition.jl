@@ -4,50 +4,48 @@
     simulate_acquisition(phantom, acq_info::NonCartesianAcquisitionInfo;
                          inverse_crime_check = true, keep_sensitivity_maps = nothing)
 
-Simulate the k-space an acquisition described by `acq_info` would measure from `phantom`.
+Simulate the k-space `acq_info` would measure from `phantom`, and return a copy of `acq_info`
+holding it as `kspace_data`.
 
-`acq_info.image_size` is the grid the data will be reconstructed on; the phantom's spatial size
-is the grid it is simulated on, and must be at least as large along every spatial axis. Both
-grids cover the same field of view. When the phantom is finer, its full k-space is computed on
-its own grid and only the frequencies the reconstruction grid can represent are kept (Cartesian),
-or the trajectory is sampled at the same physical frequencies on the phantom grid
-(non-Cartesian), scaled and phase-shifted to the reconstruction grid's voxel size and origin.
-The non-Cartesian simulation then uses a more accurate NFFT than a reconstruction does, so the
-data do not share its gridding error.
+`phantom` is a plain array or a `NamedDimsArray` with its spatial axes first and any batch axes
+(slices, frames, ...) after them. Its spatial size is the grid the data are simulated on and must
+be at least `acq_info.image_size`, the reconstruction grid, along every spatial axis; both cover the
+same field of view. Only the frequencies the reconstruction grid represents are kept, scaled and
+phase-shifted to its voxel size and origin; a non-Cartesian simulation uses a more accurate NFFT
+than a reconstruction. The sensitivity maps of `acq_info`, if any, act on the phantom, so their
+spatial size must be the phantom's.
 
-Simulating with the operator that later reconstructs the data is the *inverse crime*
-[Kaipio & Somersalo]: the data are exactly consistent with the model, so reconstructions look
-better than they would on measured data. With `inverse_crime_check = true` a phantom of the
-reconstruction's size gets a warning, and so does an integer multiple of it, which leaves a
-point-sampled phantom partly consistent with the model; each is checked per spatial axis, so a
-phantom that is finer in-plane only is still reported for its other axes. Rasterize the phantom area-sampled
-(GeometricMedicalPhantoms' `supersample` keyword) on a grid about 1.6 times finer per axis, e.g.
-202² for a 128² reconstruction: in a study of the Shepp–Logan phantom its simulation error is
-then at the noise level of 30 dB SNR data [Guerquin-Kern et al.]. Score reconstructions against
-the same object rasterized area-sampled at `image_size`, not against a point-sampled one. Pass
-`inverse_crime_check = false` where the consistency is what a test checks.
-
-# Arguments
-- `phantom`: The object, a standard array or a `NamedDimsArray`, with its spatial axes first and
-  any batch axes (frames, slices, ...) after them.
-- `acq_info`: The acquisition: sampling pattern or trajectory, reconstruction grid
-  (`image_size`) and, optionally, coil sensitivity maps. Maps act on the phantom, so their spatial
-  size must be the phantom's.
+Simulating on the reconstruction grid itself is the *inverse crime* (Kaipio & Somersalo): the data
+fit the model exactly, so reconstructions look better than on measured data. A phantom grid that is
+an integer multiple of the reconstruction grid partly does the same for a point-sampled phantom. Use
+an area-sampled phantom (Guerquin-Kern et al.) on a grid about 1.6 times finer per axis (202² for a 128² reconstruction),
+and score reconstructions against the same object area-sampled at `image_size`.
 
 # Keywords
-- `inverse_crime_check::Bool = true`: warn when the phantom grid equals the reconstruction grid,
-  or is an integer multiple of it, along any spatial axis.
-- `keep_sensitivity_maps::Union{Bool, Nothing} = nothing`: `true` returns the sensitivity maps,
-  resampled to the reconstruction grid. Otherwise the returned acquisition carries none, since
-  the maps that simulated the data are themselves a part of the inverse crime; estimate them from
-  the data (`estimate_sensitivities`) instead. Without maps, a reconstruction of unnamed data
-  treats the coil axis as a batch axis, so the default `nothing` logs an info message when maps
-  are dropped; `false` drops them silently.
 
-# Returns
-- A copy of `acq_info` with the simulated k-space in `kspace_data`.
+- `inverse_crime_check::Bool = true`: warn when the phantom grid equals the reconstruction grid,
+  or is an integer multiple of it, along any spatial axis. Pass `false` where the consistency is
+  intended.
+- `keep_sensitivity_maps::Union{Bool, Nothing} = nothing`: `true` returns the sensitivity maps
+  resampled to the reconstruction grid. Otherwise the result carries none, since reusing them is
+  part of the inverse crime; estimate them from the data with [`estimate_sensitivities`](@ref).
+  The default `nothing` logs an info message when maps are dropped, `false` drops them silently.
+
+# Examples
+
+```julia
+using Random: Xoshiro
+phantom = zeros(ComplexF32, 101, 101)                  # finer than the 64×64 reconstruction grid
+phantom[30:72, 35:67] .= 1
+smaps = coil_sensitivities((101, 101), 4)              # on the phantom grid
+pattern = create_sampling_pattern(RegularLatticeSampling(2; center_fraction = 0.1), (64, 64))
+acq = AcquisitionInfo(; subsampling = pattern, sensitivity_maps = smaps, image_size = (64, 64))
+simulated = simulate_acquisition(phantom, acq; keep_sensitivity_maps = true)
+noisy = add_noise(simulated; snr_db = 30, rng = Xoshiro(1))
+```
 
 # References
+
 - Kaipio, J., & Somersalo, E. (2007). *Statistical inverse problems: discretization, model
   reduction and inverse crimes.* J Comput Appl Math, 198(2), 493-504.
   https://doi.org/10.1016/j.cam.2005.09.027
@@ -59,7 +57,7 @@ function simulate_acquisition(
         phantom, acq_info::CartesianAcquisitionInfo;
         inverse_crime_check::Bool = true, keep_sensitivity_maps::Union{Bool, Nothing} = nothing,
     )
-    acq_info = _with_positional_shifts(acq_info)
+    _check_one_based("the phantom", phantom)
     grid = _simulation_grid(phantom, acq_info)
     _check_simulation_grid(grid, acq_info.image_size, inverse_crime_check)
     _check_simulation_maps(acq_info, grid)
@@ -78,16 +76,23 @@ function simulate_acquisition(
         phantom, acq_info::NonCartesianAcquisitionInfo;
         inverse_crime_check::Bool = true, keep_sensitivity_maps::Union{Bool, Nothing} = nothing,
     )
+    _check_one_based("the phantom", phantom)
     grid = _simulation_grid(phantom, acq_info)
     _check_simulation_grid(grid, acq_info.image_size, inverse_crime_check)
     _check_simulation_maps(acq_info, grid)
+    if acq_info.trajectory isa PartitionedArray
+        ksp = _simulate_partitioned_acquisition(phantom, acq_info)
+        smaps = _returned_maps(acq_info, grid, keep_sensitivity_maps)
+        return NonCartesianAcquisitionInfo(acq_info; kspace_data = ksp, sensitivity_maps = smaps)
+    end
     ksp = if grid == acq_info.image_size
         _simulate_on_grid(phantom, acq_info)
     else
         _simulate_on_finer_grid(phantom, acq_info, grid)
     end
     smaps = _returned_maps(acq_info, grid, keep_sensitivity_maps)
-    return NonCartesianAcquisitionInfo(acq_info; kspace_data = ksp, sensitivity_maps = smaps)
+    frame_dims = _simulation_frame_dims_count(acq_info, phantom)
+    return NonCartesianAcquisitionInfo(acq_info; kspace_data = ksp, sensitivity_maps = smaps, frame_dims)
 end
 
 # The k-space of `image` on the reconstruction grid itself, `size(image)[1:nspatial] == image_size`.
@@ -98,7 +103,7 @@ function _simulate_on_grid(image, acq_info::CartesianAcquisitionInfo)
     end
     ksp = _kspace_template(image, acq_info)
     acq_info = CartesianAcquisitionInfo(acq_info; kspace_data = ksp)
-    E = get_encoding_operator(acq_info; fast_planning = true)
+    E = get_encoding_operator(acq_info)
     if eltype(image) <: Real
         image = complex.(image)
     end
@@ -106,7 +111,7 @@ function _simulate_on_grid(image, acq_info::CartesianAcquisitionInfo)
     return ksp
 end
 
-# The uninitialised k-space array the acquisition produces from `image`, named when `image` is.
+# The uninitialized k-space array the acquisition produces from `image`, named when `image` is.
 function _kspace_template(image, acq_info::CartesianAcquisitionInfo)
     ksp_size = get_kspace_size(image, acq_info)
     ksp = similar(image, complex(eltype(image)), ksp_size)
@@ -135,7 +140,7 @@ function _kspace_template(image, acq_info::CartesianAcquisitionInfo)
 end
 
 # The k-space of `image` on the reconstruction grid itself, `size(image)[1:nspatial] == image_size`.
-# `operator_kwargs` go to the encoding operator (the NFFT operating point).
+# `operator_kwargs` go to the encoding operator (the NFFT accuracy `reltol`).
 function _simulate_on_grid(image, acq_info::NonCartesianAcquisitionInfo; operator_kwargs...)
 
     # The simulated k-space is `(samples..., coil, batch...)`, the batch axes being the image's
@@ -143,7 +148,8 @@ function _simulate_on_grid(image, acq_info::NonCartesianAcquisitionInfo; operato
     # those batch axes.
     traj = acq_info.trajectory
     nspatial = acq_info.is3D ? 3 : 2
-    nsample = ndims(traj) - 1 - _simulation_frame_dims_count(traj, image, nspatial, acq_info.kspace_data)
+    nframe = _simulation_frame_dims_count(acq_info, image)
+    nsample = ndims(traj) - 1 - nframe
     sample_dims = size(traj)[2:(nsample + 1)]
     batch_dims = size(image)[(nspatial + 1):end]
     ncoil = isnothing(acq_info.sensitivity_maps) ? () : (size(acq_info.sensitivity_maps, nspatial + 1),)
@@ -156,8 +162,8 @@ function _simulate_on_grid(image, acq_info::NonCartesianAcquisitionInfo; operato
         ksp = NamedDimsArray{(sample_dimnames..., coil_dimnames..., batch_dimnames...)}(NamedDims.unname(ksp))
     end
 
-    acq_info = NonCartesianAcquisitionInfo(acq_info; kspace_data = ksp)
-    E = get_encoding_operator(acq_info; fast_planning = true, operator_kwargs...)
+    acq_info = NonCartesianAcquisitionInfo(acq_info; kspace_data = ksp, frame_dims = nframe)
+    E = get_encoding_operator(acq_info; operator_kwargs...)
     if eltype(image) <: Real
         image = complex.(image)
     end
@@ -165,13 +171,15 @@ function _simulate_on_grid(image, acq_info::NonCartesianAcquisitionInfo; operato
     return ksp
 end
 
-# The frame axes of a trajectory being simulated. An acquisition that carries k-space has had them
-# read by its constructor already. Otherwise they are the trajectory's trailing axes named like the
+# The frame axes of a trajectory being simulated. An acquisition that carries k-space, or was given
+# `frame_dims`, states them already. Otherwise they are the trajectory's trailing axes named like the
 # image's trailing batch axes, any sample axis remaining; a plain-array trajectory has no names to
 # tell a frame axis from a sample axis of the same size (24 spokes for a 24-frame cine), so it is
 # shared, as the constructor reads it when the sizes alone allow both.
-function _simulation_frame_dims_count(traj, image, nspatial::Int, ksp)
-    isnothing(ksp) || return _trajectory_frame_dims_count(traj, ksp)
+function _simulation_frame_dims_count(acq_info::NonCartesianAcquisitionInfo, image)
+    isnothing(acq_info.frame_dims) || return acq_info.frame_dims
+    traj = acq_info.trajectory
+    nspatial = acq_info.is3D ? 3 : 2
     (traj isa NamedDimsArray && image isa NamedDimsArray) || return 0
     s = dimnames(traj)[2:end]
     b = dimnames(image)[(nspatial + 1):end]
@@ -186,7 +194,7 @@ end
 
 Simulation when the per-frame subsampling specs select different numbers of samples: the result
 cannot be one dense array, so each frame is simulated on its own and the frames are collected into
-a [`PartitionedKSpace`](@ref).
+a [`PartitionedArray`](@ref).
 
 Each frame goes through the ordinary dense path — one frame, one spec — so the samples are exactly
 what a per-frame acquisition would have produced, which is also what the partitioned encoding
@@ -218,18 +226,43 @@ function _simulate_partitioned_acquisition(image, acq_info::CartesianAcquisition
     else
         (dimnames(first(frame_ksps))..., dimnames(image)[end])
     end
-    return PartitionedKSpace(
+    return PartitionedArray(
         collect(frame_ksps);
         ragged_dim = _ragged_subsampling_dim(acq_info.image_size, specs),
         dimnames = ksp_names,
     )
 end
 
+# A partitioned trajectory (frames with different numbers of samples): each frame is simulated as a
+# single-frame acquisition with its own part of the trajectory and of the dcf, the image's last axis
+# being the frames, and the frames are collected into a `PartitionedArray`.
+function _simulate_partitioned_acquisition(image, acq_info::NonCartesianAcquisitionInfo)
+    traj = acq_info.trajectory
+    nd = ndims(image)
+    nspatial = acq_info.is3D ? 3 : 2
+    @argcheck nd > nspatial && size(image, nd) == nparts(traj) "the image's last dimension must hold the $(nparts(traj)) frames of the partitioned trajectory; got an image of size $(size(image))"
+    frame_names = image isa NamedDimsArray ? dimnames(image)[1:(end - 1)] : nothing
+    raw_image = unname(image)
+    dcf = acq_info.dcf
+    frame_ksps = map(1:nparts(traj)) do t
+        frame_acq = NonCartesianAcquisitionInfo(
+            acq_info; trajectory = parts(traj)[t], dcf = isnothing(dcf) ? nothing : parts(dcf)[t],
+            kspace_data = nothing, frame_dims = 0,
+        )
+        frame_image = collect(selectdim(raw_image, nd, t))
+        isnothing(frame_names) || (frame_image = NamedDimsArray{frame_names}(frame_image))
+        return simulate_acquisition(frame_image, frame_acq; inverse_crime_check = false, keep_sensitivity_maps = false).kspace_data
+    end
+    first_ksp = first(frame_ksps)
+    names = first_ksp isa NamedDimsArray ? (dimnames(first_ksp)..., dimnames(image)[end]) : nothing
+    return PartitionedArray(collect(frame_ksps); ragged_dim = ragged_dim(traj) - 1, dimnames = names)
+end
+
 # ─── Simulation on a finer grid ─────────────────────────────────────────────────────────────────
 #
 # The phantom and the reconstruction grid cover the same field of view, voxel edge to voxel edge:
-# voxel `j` of an `n`-voxel axis is centred at `(j - 1/2) / n` of the FOV. A Fourier operator
-# places the origin of its phase at voxel `o` (`n ÷ 2 + 1` along a centred image axis, `1`
+# voxel `j` of an `n`-voxel axis is centered at `(j - 1/2) / n` of the FOV. A Fourier operator
+# places the origin of its phase at voxel `o` (`n ÷ 2 + 1` along a centered image axis, `1`
 # otherwise), so the same object has k-space `D_n(k) ≈ F(k) e^{2πi k (o - 1/2)/n} / Δ_n` on an
 # `n`-voxel grid. Data on the reconstruction grid (`M` voxels) follow from the phantom's (`N`) as
 #
@@ -238,55 +271,45 @@ end
 # per spatial axis, for every frequency `k` the reconstruction grid has: the samples of the finer
 # grid outside that band are what the reconstruction cannot represent.
 #
-# Cartesian k-space is centred, its zero frequency at `cld(n, 2) + 1` (the position `ifftshift`
-# moves it to), except along the axes listed in `shifted_kspace_dims`, which are in FFT order;
-# the image origin is voxel 1 except along the axes listed in `shifted_image_dims`. The
-# non-Cartesian operator always places it at the centre voxel.
+# Cartesian k-space is centered, its zero frequency at `n ÷ 2 + 1` (the position `fftshift`
+# moves it to), and for both acquisition types the image origin is the center voxel. The
+# sensitivity maps are resampled in FFT order (origin at voxel 1, zero frequency at index 1).
 
 # The image-domain origin of the Fourier operator along an axis of `n` voxels.
-_phase_origin(n::Integer, centred::Bool) = centred ? n ÷ 2 + 1 : 1
+_phase_origin(n::Integer, centered::Bool) = centered ? n ÷ 2 + 1 : 1
 
 # The signed frequency (cycles per FOV, in `-(n ÷ 2):((n - 1) ÷ 2)`) at position `p` of a
-# k-space axis of `n` samples, centred or in FFT order.
-function _axis_frequency(p::Integer, n::Integer, centred::Bool)
-    q = centred ? mod(p - 1 - cld(n, 2), n) : p - 1
+# k-space axis of `n` samples, centered or in FFT order.
+function _axis_frequency(p::Integer, n::Integer, centered::Bool)
+    q = centered ? mod(p - 1 - n ÷ 2, n) : p - 1
     return q <= (n - 1) ÷ 2 ? q : q - n
 end
 
 # The position of frequency `k` on such an axis.
-_frequency_position(k::Integer, n::Integer, centred::Bool) = mod(k + (centred ? cld(n, 2) : 0), n) + 1
+_frequency_position(k::Integer, n::Integer, centered::Bool) = mod(k + (centered ? n ÷ 2 : 0), n) + 1
 
 # The phase offset `δ` of the formula above, between grids of `M` and `N` voxels.
-_origin_offset(M::Integer, N::Integer, centred::Bool) =
-    (_phase_origin(M, centred) - 1 / 2) / M - (_phase_origin(N, centred) - 1 / 2) / N
+_origin_offset(M::Integer, N::Integer, centered::Bool) =
+    (_phase_origin(M, centered) - 1 / 2) / M - (_phase_origin(N, centered) - 1 / 2) / N
 
 # The k-space of the reconstruction grid from that of the phantom grid: along each axis in `dims`,
 # keep the `M` frequencies the coarser grid has, shift their phase to its origin, and scale by
 # `M / N`.
-function _restrict_kspace(K::AbstractArray, dims, coarse::Tuple, centred_k, centred_img)
+function _restrict_kspace(K::AbstractArray, dims, coarse::Tuple, centered_k, centered_img)
     out = K
     T = real(eltype(K))
     for (i, d) in enumerate(dims)
         N, M = size(K, d), coarse[i]
         N == M && continue
-        ks = [_axis_frequency(p, M, centred_k[i]) for p in 1:M]
-        src = [_frequency_position(k, N, centred_k[i]) for k in ks]
-        δ = _origin_offset(M, N, centred_img[i])
+        ks = [_axis_frequency(p, M, centered_k[i]) for p in 1:M]
+        src = [_frequency_position(k, N, centered_k[i]) for k in ks]
+        δ = _origin_offset(M, N, centered_img[i])
         w = [T(M / N) * cispi(T(2 * k * δ)) for k in ks]
         idx = ntuple(j -> j == d ? _to_storage_of(out, src) : Colon(), ndims(out))
         shape = ntuple(j -> j == d ? M : 1, ndims(out))
         out = out[idx...] .* _to_storage_of(out, reshape(w, shape))
     end
     return out
-end
-
-# `acq` with its shifted axes given by position rather than by name, so that its copies without
-# named k-space (the phantom-grid acquisition, the result of an unnamed phantom) stay valid.
-function _with_positional_shifts(acq::CartesianAcquisitionInfo)
-    ksp = something(acq.kspace_data, Int[])
-    sk = _normalize_shifted_dims(acq.shifted_kspace_dims, acq.is3D, ksp, "shifted_kspace_dims", (:kx, :ky, :kz))
-    si = _normalize_shifted_dims(acq.shifted_image_dims, acq.is3D, ksp, "shifted_image_dims", (:x, :y, :z))
-    return CartesianAcquisitionInfo(acq; shifted_kspace_dims = Tuple(sk), shifted_image_dims = Tuple(si))
 end
 
 # The spatial size of the phantom: the grid the data are simulated on.
@@ -325,7 +348,7 @@ function _check_simulation_grid(grid::Tuple, recon::Tuple, inverse_crime_check::
     if !isempty(multiple)
         @warn "simulate_acquisition: along spatial axes $(join(multiple, ", ")) the phantom is " *
             "an integer multiple ($(join(grid[multiple] .÷ recon[multiple], "×"))) of the " *
-            "reconstruction grid, so every voxel centre of the reconstruction is also one of " *
+            "reconstruction grid, so every voxel center of the reconstruction is also one of " *
             "the phantom; a point-sampled phantom then gives optimistic errors. Prefer a " *
             "non-integer ratio or an area-sampled phantom; pass `inverse_crime_check = false` " *
             "to silence this."
@@ -379,9 +402,8 @@ function _simulate_on_finer_grid(phantom, acq_info::CartesianAcquisitionInfo, gr
     recon = acq_info.image_size
     fine = CartesianAcquisitionInfo(acq_info; image_size = grid, subsampling = nothing, kspace_data = nothing)
     K = _simulate_on_grid(phantom, fine)
-    centred_k = ntuple(d -> !(d in acq_info.shifted_kspace_dims), nspatial)
-    centred_img = ntuple(d -> d in acq_info.shifted_image_dims, nspatial)
-    Kc = _restrict_kspace(unname(K), 1:nspatial, recon, centred_k, centred_img)
+    centered = ntuple(_ -> true, nspatial)
+    Kc = _restrict_kspace(unname(K), 1:nspatial, recon, centered, centered)
     K isa NamedDimsArray && (Kc = NamedDimsArray{dimnames(K)}(Kc))
     isnothing(acq_info.subsampling) && return Kc
     # The subsampled layout, and the operator that takes the full k-space to it, are those of the
@@ -403,10 +425,10 @@ function _simulate_on_finer_grid(phantom, acq_info::NonCartesianAcquisitionInfo,
     ratio = reshape(collect(eltype(traj), recon ./ grid), nspatial, ntuple(_ -> 1, ndims(traj) - 1)...)
     fine_traj = unname(traj) .* _to_storage_of(unname(traj), ratio)
     traj isa NamedDimsArray && (fine_traj = NamedDimsArray{dimnames(traj)}(fine_traj))
-    fine = NonCartesianAcquisitionInfo(acq_info; image_size = grid, trajectory = fine_traj)
-    # An NFFT about 100 times more accurate than a reconstruction's, at the level of `Float32`
-    # rounding, so the data do not carry the reconstruction's gridding error.
-    K = _simulate_on_grid(phantom, fine; m = 4, sigma = 2.0)
+    fine = NonCartesianAcquisitionInfo(acq_info; image_size = grid, trajectory = fine_traj, acq_info.frame_dims)
+    # An NFFT 100 times more accurate than a reconstruction's, so the data do not carry the
+    # reconstruction's gridding error.
+    K = _simulate_on_grid(phantom, fine; reltol = DEFAULT_NFFT_RELTOL / 100)
     # The amplitude and phase that move the data to the reconstruction grid's voxel size and
     # origin, per sample: `(M / N) exp(2πi k δ)` along each axis, with `k = traj · M` in cycles
     # per FOV.
@@ -417,7 +439,7 @@ function _simulate_on_finer_grid(phantom, acq_info::NonCartesianAcquisitionInfo,
     w = map(CartesianIndices(size(host_traj)[2:end])) do I
         amplitude * cispi(2 * sum(T(host_traj[d, I]) * recon[d] * δ[d] for d in 1:nspatial))
     end
-    nframe = _simulation_frame_dims_count(traj, phantom, nspatial, acq_info.kspace_data)
+    nframe = _simulation_frame_dims_count(acq_info, phantom)
     out = unname(K) .* _broadcast_weights(unname(K), w, nframe)
     return K isa NamedDimsArray ? NamedDimsArray{dimnames(K)}(out) : out
 end
@@ -458,7 +480,7 @@ function get_transformed_size(image, acq_info::CartesianAcquisitionInfo)
 
         first_index = first(CartesianIndices(acq_info.subsampling))
         sample_img = @view image[fill(:, spatial_dims)..., Tuple(first_index)..., fill(1, ndims(image) - spatial_dims - spreading_dims)...]
-        sample_subsampling = acq_info.subsampling[first_index]
+        sample_subsampling = _normalize_subsampling(acq_info.subsampling[first_index])
         Base.checkbounds(sample_img, sample_subsampling...)
         return size(@view(sample_img[sample_subsampling...]))
     else

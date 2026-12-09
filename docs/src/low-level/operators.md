@@ -36,6 +36,7 @@ get_encoding_operator
 get_fourier_operator
 get_sensitivity_map_operator
 Ristretto.get_subsampling_operator
+Ristretto.get_subsampled_fourier_operator
 ```
 
 ## Encoding Operators
@@ -46,7 +47,7 @@ using Ristretto: get_encoding_operator
 n, nc = 64, 8
 ky = falses(n); ky[1:2:n] .= true
 mask = (:, ky)
-sensitivity_maps = coil_sensitivities(n, n, nc)
+sensitivity_maps = coil_sensitivities((n, n), nc)
 ksp = rand(ComplexF32, n, count(ky), nc)
 acq = AcquisitionInfo(ksp; is3D = false, sensitivity_maps, image_size = (n, n), subsampling = mask)
 x = rand(ComplexF32, n, n)
@@ -57,19 +58,18 @@ with the same keywords `AcquisitionInfo` takes:
 
 ```@example operators
 𝒜 = get_encoding_operator(acq)
-𝒜 = get_encoding_operator(ksp, false; sensitivity_maps, image_size = (64, 64), subsampling = mask)
+𝒜 = get_encoding_operator(ksp; is3D = false, sensitivity_maps, image_size = (64, 64), subsampling = mask)
 x̂ = 𝒜' * (𝒜 * x)
 nothing # hide
 ```
 
 Keywords: `sensitivity_maps`, `image_size` (required with a subsampling pattern), `subsampling`,
-`threaded = true`, and `fast_planning = false`: the FFTs are planned with `FFTW.MEASURE`, or with
-the quicker `FFTW.ESTIMATE` when `fast_planning = true`. With named k-space, the operator maps the dimension names: its domain is named
+and `threaded = true`. With named k-space, the operator maps the dimension names: its domain is named
 `:x`, `:y`, `:z`, its codomain `:kx`, `:ky`, `:kz`, and batch names pass through.
 
 ## Fourier Operators
 
-`get_fourier_operator(x, is3D)` transforms the first two (or three) dimensions and leaves the
+`get_fourier_operator(x; is3D)` transforms the first two (or three) dimensions and leaves the
 others, coils and batch dimensions, untouched:
 
 ```math
@@ -81,7 +81,7 @@ up to that factor.
 
 ## Sensitivity Map Operators
 
-`get_sensitivity_map_operator(smaps, is3D; batch_dims)` maps a single image to one image per coil,
+`get_sensitivity_map_operator(smaps; is3D, batch_dims)` maps a single image to one image per coil,
 and its adjoint combines them:
 
 ```math
@@ -95,7 +95,12 @@ and its adjoint combines them:
 | 3D | `(nx, ny, nz, ncoil)` |
 | any, with batch dimensions the maps do not have | the maps above plus `batch_dims = (nt, ...)` |
 
-Named maps are `(:x, :y, [:z], :coil)`, in that order.
+Named maps are `(:x, :y, [:z], :coil)`, in that order, except per-slice 2D maps, which are
+`(:x, :y, :coil, :z)`: there `:z` is a batch dimension of the maps, not a transformed axis.
+
+`get_sensitivity_map_operator(acq)` builds the operator from an acquisition, Cartesian or
+non-Cartesian. It spans every image dimension the maps do not cover (the frames of a cine), so it
+is the factor `get_encoding_operator(acq)` composes with the Fourier operator.
 
 ## Subsampling Operators
 
@@ -109,16 +114,17 @@ The pattern takes any of these forms:
 | one pattern per axis | `(1:64, mask_ky)`, `(1:64, mask_ky, 1:2:32)` |
 | a mask over two axes and a pattern for the third | `(mask_xy, 1:2:32)`, `(1:64, mask_yz)` |
 
-## Contourlet Operators
+`get_subsampled_fourier_operator` builds the product `𝒫 * ℱ` in one call.
 
-`L1Contourlet` is built on the nonsubsampled contourlet transform from `ContourletOperators.jl`.
-`StackedNSCTOp` is the wrapper this package adds so that the NSCT bands, which the bare operator
-returns as a ragged tuple, come back as one array a `NormL1` term can be applied to.
+## Multiscale Transform Operators
+
+[`L1MSTransform`](@ref) is built on `MSTransformOp` from the `MultiscaleTransformOperators`
+package of the AbstractOperators ecosystem, which turns any transform of the
+AbstractMultiscaleTransforms interface into a linear operator: its product is the analysis, its
+adjoint the synthesis.
 
 ```@docs
-ContourletOperators.NSCTOp
-ContourletOperators.ContourletOp
-Ristretto.StackedNSCTOp
+Ristretto.MultiscaleTransformOperators.MSTransformOp
 ```
 
 ## See Also

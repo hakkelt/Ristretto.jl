@@ -52,19 +52,8 @@ unless they are named.
 
 ## Last verified
 
-All 35 scripts ran to completion on 2026-10-09 at commit `0e3aabe1` (Julia 1.13.1, 8 threads, login
-node; the large files included). `m4raw/brain_t1.jl` needed a second attempt after a Zenodo download
-timed out, which is the server, not the script.
-
-| source | scripts | result |
-| --- | --- | --- |
-| mridata.org | 9 | ok |
-| OCMR | 2 | ok |
-| CMRxRecon2024 | 7 | ok |
-| CMRxRecon-300 | 3 | ok |
-| USC Speech | 1 | ok |
-| M4Raw | 4 | ok |
-| fastMRI | 9 | ok |
+On 2026-12-01 (Julia 1.13.4, 8 threads, login node) all 35 scripts ran to completion, the large
+files included.
 
 ## What is where
 
@@ -105,7 +94,7 @@ timed out, which is the server, not the script.
 
 | Script | Dataset | Why it is here |
 | --- | --- | --- |
-| `cine_lax.jl` | `TrainingSet/P003/cine_lax` | 30 channels, 48 of 132 ky lines, coil compression |
+| `cine_lax.jl` | `TrainingSet/P001/cine_lax` | 30 channels, 48 of 132 ky lines, coil compression |
 | `t2map.jl` | `TestSet/P111/t2map` | the cheap smoke test for Synapse credentials |
 | `t1map_calibration_lines.jl` | `TestSet/P111/t1map` | calibration profiles mixed into the imaging k-space: zero maps until they are split off |
 

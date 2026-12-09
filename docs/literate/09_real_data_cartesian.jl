@@ -60,11 +60,13 @@ println("field strength: ", raw.params["systemFieldStrength_T"], " T")
 # ## 2. From `RawAcquisitionData` to `AcquisitionInfo`
 #
 # Turning a scanner file into the array a reconstruction can use is where most hand-written MRI
-# code goes wrong, so Ristretto does it for you. Loading `MRIFiles` (`MRITestData` already does)
+# code goes wrong, so Ristretto does it for you. Loading `MRIBase` (`MRIFiles` and `MRITestData` do)
 # activates a package extension that adds
 # `AcquisitionInfo(raw::MRIBase.RawAcquisitionData; sensitivity_maps = nothing)`.
 #
-# It reads the encoding matrix from the header, drops noise-calibration profiles, decides
+# It reads the encoding matrix from the header, keeps the noise, calibration and other non-image
+# profiles (navigators, phase-correction echoes, ...) next to the k-space as `extra_profiles`
+# (`prewhiten(acq)` reads the noise), decides
 # Cartesian vs. non-Cartesian from `raw.params["trajectory"]`, turns every encoding counter that
 # actually varies into a named batch dimension, and reduces the sampling pattern that is present
 # in the profiles to a `subsampling` spec.
@@ -75,13 +77,12 @@ println("field strength: ", raw.params["systemFieldStrength_T"], " T")
 #   whose k = 0 line sits at `enc_lim_kspace_encoding_step_1.center`, and its readout has k = 0 at
 #   `head.center_sample` — neither is necessarily the middle of the array. The constructor places
 #   each sample at `raw_index - center + N ÷ 2`, so DC really does land at `N ÷ 2 + 1`.
-# * **Image centring.** Ristretto's own default is the plain-DFT one, image origin at index 1 — fine for
-#   k-space Ristretto itself simulated, wrong for a scanner, which images an object centred in the FOV.
-#   The constructor therefore sets `shifted_image_dims` on every spatial axis.
+# * **Image centering.** A scanner images an object centered in the FOV, which is Ristretto's
+#   convention too.
 #
 # Together those mean **no `fftshift` anywhere in this tutorial**. Get either wrong and the
-# reconstruction comes out shifted — by half the FOV for the second one, which is the classic
-# "my brain is in the four corners" bug.
+# reconstruction comes out shifted — by half the FOV for an image-domain mismatch, which is the
+# classic "my brain is in the four corners" bug.
 
 acq_all = AcquisitionInfo(raw)
 
@@ -89,7 +90,6 @@ println(acq_all)
 println()
 println("dimensions:         ", dimnames(acq_all.kspace_data), " = ", size(acq_all.kspace_data))
 println("image size:         ", acq_all.image_size)
-println("shifted image dims: ", acq_all.shifted_image_dims)
 
 # The 18 slices came back as a `:z` batch dimension (a multi-slice 2D scan is *not* a 3D encoding,
 # and the constructor keeps them apart). Every `AcquisitionInfo` also acts as a copy constructor,
@@ -109,7 +109,7 @@ jim(
 )
 
 # Note the black bands at the top and bottom of every channel. This protocol used a reduced
-# **phase resolution**: only a centred block of the 256 encoded phase-encode lines was measured,
+# **phase resolution**: only a centered block of the 256 encoded phase-encode lines was measured,
 # and the file stores the rest as explicit zeros. The constructor cannot tell a measured zero
 # from an unmeasured one, so it reports the scan as fully sampled — flagging the empty lines is
 # on us.
@@ -151,7 +151,7 @@ jim(
 #
 # ### Noise prewhitening
 #
-# Receiver channels do not see independent noise. Neighbouring elements couple to each other and
+# Receiver channels do not see independent noise. Neighboring elements couple to each other and
 # to the same body noise, so the channel noise covariance $\Psi$ has off-diagonal entries, and
 # the channels do not even have equal noise variance (different cable lengths, preamplifier
 # gains, loading).
@@ -235,12 +235,12 @@ plot(
 # The two reconstructions below use the *same* sensitivity maps (estimated once, on the whitened
 # data, then pushed back through `L` for the un-whitened path) so the only difference is whether
 # the data term knows about $\Psi$. SNR is `estimate_snr` (tutorial 03 §7): the mean magnitude in a
-# box at the centre of the image over the standard deviation in boxes in its four corners, which on
+# box at the center of the image over the standard deviation in boxes in its four corners, which on
 # this dataset are pure background.
 #
 # Read the printed numbers, not the pictures — and read them for their *size*, not their sign: with
 # four channels whose largest correlation is about 0.3 the two reconstructions differ by a few
-# percent, which on this dataset comes out slightly in favour of the un-whitened one. That is not
+# percent, which on this dataset comes out slightly in favor of the un-whitened one. That is not
 # evidence against prewhitening. A single-image SNR estimate is itself uncertain at the percent
 # level here, and the measure is blind to what whitening actually buys: it makes the data term the
 # maximum-likelihood one, which is what the g-factor of section 7 is defined against. The step is
@@ -249,14 +249,18 @@ plot(
 
 ## One set of maps, estimated on the measured data, carried into the whitened frame by the very
 ## same transform `prewhiten` applies to the k-space — so the two reconstructions differ in
-## nothing but whether the data term knows about Ψ.
-maps_raw = estimate_sensitivities(acq_coils; method = ESPIRiT(calib_size = 24, kernel_size = 6)).sensitivity_maps
+## nothing but whether the data term knows about Ψ. `eigenvalue_threshold = 0` keeps the maps
+## nonzero outside the head: the default support mask would zero the corner boxes the SNR
+## estimate takes its noise from, and the ratio would be infinite.
+maps_raw = estimate_sensitivities(
+    acq_coils; method = ESPIRiT(calib_size = 24, kernel_size = 6, eigenvalue_threshold = 0)
+).sensitivity_maps
 maps_matched = prewhiten(maps_raw, Ψ)
 
 x_raw = reconstruct(AcquisitionInfo(acq_coils; sensitivity_maps = maps_raw))
 x_white = reconstruct(AcquisitionInfo(acq_white; sensitivity_maps = maps_matched))
 
-## `signal_box` and `noise_box` are sizes in pixels: a 56-pixel box at the centre sits well inside
+## `signal_box` and `noise_box` are sizes in pixels: a 56-pixel box at the center sits well inside
 ## the brain, and 40-pixel corner boxes are outside the head on every side.
 snr(x) = estimate_snr(unname(x); signal_box = 56, noise_box = 40)
 
@@ -282,23 +286,26 @@ side_by_side(
 # acquisition already contains.
 #
 # - **`SelfCalibrating(; calib_size)`** (McKenzie 2002, Bydder 2002) — take the fully sampled
-#   `calib_size × calib_size` block at the centre of k-space, transform it to a low-resolution
+#   `calib_size × calib_size` block at the center of k-space, transform it to a low-resolution
 #   image per channel, and divide by the root-sum-of-squares combination. The map is then
 #   literally "what this channel sees, relative to everything the channels see together".
-#   *Cheap and transparent*, and the one to reach for when the centre really is fully sampled.
+#   *Cheap and transparent*, and the one to reach for when the center really is fully sampled.
 #   Its weakness is the division: where no channel sees signal the denominator is noise, so the
 #   maps are noisy outside the object and carry no support information.
 # - **`AdaptiveCombine(; kernel_size)`** (Walsh 2000) — no calibration region at all. Around every
 #   pixel it forms the `kernel_size × kernel_size` local channel correlation matrix and takes its
 #   dominant eigenvector as the local sensitivity vector, which is the SNR-optimal combination at
-#   that pixel. *Use it when there is no ACS block*, or when the pattern is irregular; the maps
-#   are smooth, but the per-pixel eigenvector is only determined up to a phase, so the phase of
-#   the combined image is not the object's.
+#   that pixel. It transforms the whole k-space as given, so *it needs fully sampled k-space*, as
+#   here: on undersampled data the coil images are aliased and so are the maps. The maps are
+#   smooth, but the per-pixel eigenvector is only determined up to a phase, so the phase of the
+#   combined image is not the object's.
 # - **`ESPIRiT(; calib_size, kernel_size, eigenvalue_threshold, subspace_threshold)`**
 #   (Uecker 2014) — the autocalibrating one. It builds a calibration matrix from the same central
 #   block, keeps the subspace whose singular values pass `subspace_threshold`, and takes, per
-#   pixel, the eigenvectors of the operator built from that subspace. Every pixel whose leading
-#   eigenvalue falls below `eigenvalue_threshold` is declared *outside* the object and its map is
+#   pixel, the eigenvectors of the operator built from that subspace. Those eigenvalues lie in
+#   [0, 1], close to 1 inside the object, whatever the data scale or image size. Every pixel whose
+#   leading eigenvalue falls below `eigenvalue_threshold` (default 0.8) is declared *outside* the
+#   object and its map is
 #   set to zero — a built-in support mask no other estimator here produces, which is what a
 #   SENSE-type reconstruction wants and why it is the usual default for real data. It costs the
 #   most of the three, and it is the only one with two thresholds to think about.
@@ -347,6 +354,9 @@ for (label, maps) in (("estimated", maps_espirit), ("normalized", acq_norm.sensi
     )
 end
 
+# ESPIRiT's maps already come out with this scaling, so the two lines agree here; the call matters
+# for maps estimated or measured elsewhere.
+
 # Two things follow. The image comes back on the conventional intensity scale, so a regularization
 # strength carries over from one dataset to the next instead of competing with the map scale. And
 # the encoding operator becomes a contraction, $\|\mathcal{A}\| \le 1$, with equality when the
@@ -361,9 +371,11 @@ end
 # ### Coil compression
 #
 # With four channels there is little to gain, but the mechanics are the same as on a 32-channel
-# array: `compress_coils` returns the compressed acquisition and the compression matrix.
+# array: `coil_compression_matrix` computes the compression matrix and `compress_coils` applies
+# it. (`compress_coils(acq_espirit, 2)` does both in one call.)
 
-acq_compressed, C = compress_coils(acq_espirit, 2; method = SVDCompression())
+C = coil_compression_matrix(acq_espirit, 2; method = SVDCompression())
+acq_compressed = compress_coils(acq_espirit, C)
 println("compression matrix: ", size(C), "  (virtual x physical)")
 println("channels: ", size(acq_espirit.kspace_data, :coil), " -> ", size(acq_compressed.kspace_data, :coil))
 
@@ -413,7 +425,7 @@ side_by_side(
 # measured block, so the variable-density mask is intersected with `measured`; the acceleration
 # below is quoted against the lines that were actually acquired, not against the encoded 256.
 
-pdf = VariableDensitySampling(PolynomialDistribution(3), 3.0, 0.08)
+pdf = VariableDensitySampling(PolynomialDistribution(3), 3.0; center_fraction = 0.08)
 mask_us = create_sampling_pattern(pdf, acq_coils.image_size)[2] .& measured
 println(
     "retained phase encodes: ", sum(mask_us), " of ", sum(measured),
@@ -432,16 +444,16 @@ println("zero-filled: ", round(rel_err(x_zf), digits = 4))
 jim(abs.(unname(x_zf)); title = "zero-filled, undersampled", size = (480, 420))
 
 #-
-## λ is larger here than on the phantom of tutorial 5: this is 0.3 T data with four channels, so
-## the SNR is low and the noise, not the aliasing, is what limits the result. The values below are
-## the minima of a λ sweep on this exact acquisition (the sweep for `L1Wavelet2D` is the cell after
-## the panels, and it prints its own minimum rather than leaving you to read it off the plot).
+## This is 0.3 T data with four channels, so the SNR is low and the noise, not the aliasing, is
+## what limits the result. The regularized values below are the minima of a λ sweep on this exact acquisition (the sweep for `L1Wavelet`
+## is the cell after the panels, and it prints its own minimum rather than leaving you to read it
+## off the plot). The `L2Image` λ is kept small on purpose, so that solve is plain CG-SENSE.
 methods = (
     "L2Image (CG-SENSE)" => IterativeReconstruction(L2Image(1.0f-2); maxit = 30),
-    "L1Wavelet2D" => IterativeReconstruction(L1Wavelet2D(6.0f-3); maxit = 60),
-    "TotalVariation2D" => IterativeReconstruction(TotalVariation2D(6.0f-3); maxit = 60),
-    "wavelet + TV" => IterativeReconstruction(L1Wavelet2D(5.0f-3), TotalVariation2D(3.0f-3); algorithm = ADMM(), maxit = 60),
-    "TGV" => IterativeReconstruction(TotalGeneralizedVariation2D(6.0f-3); algorithm = ADMM(), maxit = 60),
+    "L1Wavelet" => IterativeReconstruction(L1Wavelet(0.45f0); maxit = 60),
+    "TotalVariation" => IterativeReconstruction(TotalVariation(0.23f0); maxit = 60),
+    "wavelet + TV" => IterativeReconstruction(L1Wavelet(0.11f0), TotalVariation(0.23f0); algorithm = ADMM(), maxit = 60),
+    "TGV" => IterativeReconstruction(TotalGeneralizedVariation(0.23f0); algorithm = ADMM(), maxit = 60),
 )
 
 recons = map(methods) do (label, method)
@@ -456,8 +468,9 @@ end;
 # into the answer — section 7 measures the g-factor for exactly this setup.
 #
 # Every prior beats the zero-filled adjoint, but the finite-difference ones (TV, TGV) beat it by
-# about half again as much as the wavelet does (0.036 of error removed against 0.025), and adding
-# a wavelet term to TV buys nothing over TV alone. That ordering is what this anatomy and this noise level ask for: at 0.3 T with a 2.5×
+# about twice as much as the wavelet does (0.032 of error removed against 0.015), and adding a
+# wavelet term to TV buys nothing over TV alone: on a sweep of both weights, the combination does
+# best at the smallest wavelet weight tried. That ordering is what this anatomy and this noise level ask for: at 0.3 T with a 2.5×
 # effective acceleration the error is dominated by noise rather than by aliasing, the
 # zero-filled adjoint is already a fair denoiser because the sensitivity-weighted combination
 # averages the four channels, and what is left for a prior to remove is noise on a brain that is
@@ -480,9 +493,9 @@ jim(
 ## A λ sweep on the real data — the same exercise as on the phantom, with a real noise floor. This
 ## is where the λ used above comes from; the minimum is shallow, and everything past it trades
 ## noise for blur faster than it removes aliasing.
-λs = [1.0e-3, 3.0e-3, 6.0e-3, 1.0e-2, 2.0e-2, 5.0e-2]
+λs = [0.025, 0.07, 0.14, 0.23, 0.45, 1.1]
 errs = map(λs) do λ
-    rel_err(reconstruct(acq_us, IterativeReconstruction(L1Wavelet2D(λ); maxit = 60)))
+    rel_err(reconstruct(acq_us, IterativeReconstruction(L1Wavelet(λ); maxit = 60)))
 end
 for (λ, e) in zip(λs, errs)
     println("λ = ", rpad(λ, 8), " relative error ", round(e, digits = 4))
@@ -508,10 +521,10 @@ plot(
 
 R = 2
 nky = acq_coils.image_size[2]
-ky_centre = nky ÷ 2 + 1
+ky_center = nky ÷ 2 + 1
 mask_pi = falses(nky)
 mask_pi[1:R:nky] .= true
-mask_pi[(ky_centre - 12):(ky_centre + 11)] .= true
+mask_pi[(ky_center - 12):(ky_center + 11)] .= true
 mask_pi .&= measured
 println("net acceleration: ", round(sum(measured) / sum(mask_pi), digits = 2), "x")
 
@@ -524,7 +537,7 @@ acq_pi = AcquisitionInfo(
 
 x_grappa = reconstruct(acq_pi, GRAPPA(kernel_size = (3, 2), calib_size = (size(ksp, 1), 24)))
 x_sense = reconstruct(acq_pi, IterativeReconstruction(L2Image(1.0f-2); maxit = 30))
-x_sense_cs = reconstruct(acq_pi, IterativeReconstruction(L1Wavelet2D(1.0f-2); maxit = 60))
+x_sense_cs = reconstruct(acq_pi, IterativeReconstruction(L1Wavelet(0.19f0); maxit = 60))
 
 println("GRAPPA               ", round(rel_err(x_grappa), digits = 4))
 println("SENSE (L2, CG)       ", round(rel_err(x_sense), digits = 4))
@@ -551,7 +564,7 @@ jim(
 #
 # For plain SENSE there is a closed-form $g$ map, because the reconstruction is a linear
 # operator you can write down. Every interesting reconstruction in this tutorial is **not**
-# linear: `L1Wavelet2D` thresholds, `TotalVariation2D` and TGV solve a non-smooth problem, GRAPPA
+# linear: `L1Wavelet` thresholds, `TotalVariation` and TGV solve a non-smooth problem, GRAPPA
 # fits kernels from the data. There is no matrix to invert, so there is no analytic $g$.
 #
 # ### How pseudo-replicas answer it anyway
@@ -567,14 +580,14 @@ jim(
 #    resulting magnitude images.
 #
 # The standard-deviation map is the noise the reconstruction actually delivers, non-linearity and
-# all. `pseudo_replica` also divides it by the corresponding fully-sampled map (with the
-# $\sqrt{R}$ factor removed) to give a `g_factor` field.
+# all. `pseudo_replica` also divides it by the noise of a fully sampled single-coil
+# reconstruction times $\sqrt{R}$ to give a `g_factor` field.
 #
 # ### How to read the map
 #
 # $g = 1$ means the acceleration cost nothing beyond the $\sqrt{R}$ sample loss; $g = 3$
 # means the noise in that pixel is three times worse than that. Expect a smooth map with its
-# maximum near the centre of the object, growing with acceleration and shrinking as channels are
+# maximum near the center of the object, growing with acceleration and shrinking as channels are
 # added. Only the values inside the object mean anything — outside it both maps are noise divided
 # by noise — so the map is shown masked.
 #
@@ -618,10 +631,10 @@ jim(
 
 # The same machinery works on a regularized reconstruction, which is the point of the Monte Carlo
 # approach. Note the caveat above when reading the comparison: the ℓ₁-wavelet σ map is lower
-# everywhere, but part of that is bias, not a better-conditioned inverse.
+# over most of the object, but part of that is bias, not a better-conditioned inverse.
 
 res_cs = pseudo_replica(
-    acq_us, IterativeReconstruction(L1Wavelet2D(2.0f-2); maxit = 30);
+    acq_us, IterativeReconstruction(L1Wavelet(2.0f-2); maxit = 30);
     replicas = 16, noise_std = noise_level, scaling = NoScaling()
 )
 
@@ -650,7 +663,3 @@ side_by_side(
 # - M. S. Hansen, P. Kellman, [*Image reconstruction: an overview for clinicians*](https://pmc.ncbi.nlm.nih.gov/articles/PMC4276738/),
 #   J. Magn. Reson. Imaging 2015 — noise prewhitening, coil combination and SNR units, the
 #   preprocessing chain of §3, in the order a scanner applies it.
-
-# ## Environment
-
-print_versions()

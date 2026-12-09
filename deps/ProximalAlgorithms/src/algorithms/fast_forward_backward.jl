@@ -83,18 +83,20 @@ function Base.iterate(iter::FastForwardBackwardIteration)
     x = copy(iter.x0)
     y = similar(x)
     f_x, grad_f_x = value_and_gradient(iter.f, x)
+    # `f` and `g` may evaluate in a wider type than the iterate (a Float64 weight on Float32 data); the state holds
+    # their values, like the stepsize, in the iterate's real type.
     R = real(eltype(x))
     gamma = R(iter.gamma === nothing ? 1 / lower_bound_smoothness_constant(iter.f, I, x, grad_f_x) : iter.gamma)
     @. y = x - gamma .* grad_f_x
     z, g_z = prox(iter.g, y, gamma)
     state = FastForwardBackwardState(
         x = x,
-        f_x = f_x,
+        f_x = R(f_x),
         grad_f_x = grad_f_x,
         gamma = gamma,
         y = y,
         z = z,
-        g_z = g_z,
+        g_z = R(g_z),
         res = x - z,
         extrapolation_sequence = if iter.extrapolation_sequence !== nothing
             Iterators.Stateful(iter.extrapolation_sequence)
@@ -205,9 +207,9 @@ See also: [`FastForwardBackwardIteration`](@ref), [`IterativeAlgorithm`](@ref).
 2. Beck, Teboulle, "A Fast Iterative Shrinkage-Thresholding Algorithm for Linear Inverse Problems", SIAM Journal on Imaging Sciences, vol. 2, no. 1, pp. 183-202 (2009).
 """
 FastForwardBackward(;
-    maxit = 10_000,
-    tol = 1e-8,
-    stop = (iter, state) -> default_stopping_criterion(tol, iter, state),
+    maxit = nothing,
+    tol = nothing,
+    stop = nothing,
     solution = default_solution,
     verbose = false,
     freq = 100,
@@ -216,8 +218,7 @@ FastForwardBackward(;
     kwargs...,
 ) = IterativeAlgorithm(
     FastForwardBackwardIteration;
-    maxit,
-    stop,
+    termination_parameters(maxit, tol, stop; default_maxit = 10_000, default_tol = 1e-8)...,
     solution,
     verbose,
     freq,

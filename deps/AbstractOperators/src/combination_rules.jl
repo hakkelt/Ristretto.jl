@@ -165,6 +165,25 @@ function combine(T1::AdjointOperator{<:DiagOp}, T2::AdjointOperator{<:DiagOp})
     return DiagOp(domain_type(T2), size(T2, 2), conj.(T1.A.d) .* conj.(T2.A.d))
 end
 
+# Dᴴ ∘ M ∘ D for a unit-modulus diagonal D and a square diagonal M
+#
+# Diagonals commute, so Dᴴ M D = M DᴴD = M |d|², which is M when every |dᵢ| = 1. This is the
+# phase-ramp counterpart of the `SignAlternation` pair rule: a ramp on the k-space side of a
+# DFT (an odd-length centered transform) meets its adjoint across the sampling mask in the
+# normal operator, and the pair would otherwise cost two full passes per application.
+# The tolerance only absorbs the rounding of a computed unit-modulus value.
+function _is_unit_modulus(d::AbstractArray)
+    tol = 8 * eps(real(float(eltype(d))))
+    return all(x -> abs(abs2(x) - 1) <= tol, d)
+end
+function can_be_combined(L::AdjointOperator{<:DiagOp}, M::AbstractOperator, R::DiagOp)
+    dL, dR = diag(L.A), diag(R)
+    return dL isa AbstractArray && dR isa AbstractArray &&
+        size(M, 1) == size(M, 2) == size(R, 1) && is_linear(M) && is_diagonal(M) &&
+        (dL === dR || dL == dR) && _is_unit_modulus(dR)
+end
+combine(::AdjointOperator{<:DiagOp}, M::AbstractOperator, ::DiagOp) = M
+
 can_be_combined(T1, ::Eye) = true
 combine(T1, ::Eye) = T1
 

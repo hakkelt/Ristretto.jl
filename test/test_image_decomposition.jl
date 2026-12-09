@@ -37,7 +37,7 @@ end
     @test t1 isa typeof(t2)
 end
 
-@testitem "ReconImage with components: array semantics" tags = [:components] begin
+@testitem "ReconImage with components: array semantics" tags = [:components, :recon_image] begin
     using Test
     using Ristretto
 
@@ -57,7 +57,7 @@ end
     @test img .+ 1 ≈ a + b .+ 1
 end
 
-@testitem "ReconImage: property access forwards to components" tags = [:components] begin
+@testitem "ReconImage: property access forwards to components" tags = [:components, :recon_image] begin
     using Test
     using Ristretto
 
@@ -83,7 +83,7 @@ end
     @test_throws ArgumentError components(ReconImage(a))
 end
 
-@testitem "ReconImage: components are sliced with the image and can be dropped" tags = [:components] begin
+@testitem "ReconImage: components are sliced with the image and can be dropped" tags = [:components, :recon_image] begin
     using Test
     using Ristretto
     using Ristretto: header
@@ -107,7 +107,7 @@ end
     @test propertynames(plain) == (:data, :header, :components)
 end
 
-@testitem "ReconImage: getproperty is type-stable for a literal Symbol" tags = [:components, :jet] begin
+@testitem "ReconImage: getproperty is type-stable for a literal Symbol" tags = [:components, :jet, :recon_image] begin
     using Test
     using JET
     using Ristretto
@@ -125,7 +125,7 @@ end
     @test_opt target_modules = (Ristretto,) get_data(img)
 end
 
-@testitem "A component named like a ReconImage field is rejected" tags = [:components] begin
+@testitem "A component named like a ReconImage field is rejected" tags = [:components, :recon_image] begin
     using Test
     using Ristretto
 
@@ -185,9 +185,9 @@ end
         sparse_true[i, j] = 1.0 + 0im
     end
     img_true = smooth_true + sparse_true
-    smaps = coil_sensitivities(nx, ny, nc)
+    smaps = coil_sensitivities((nx, ny), nc)
 
-    pdf = VariableDensitySampling(PolynomialDistribution(3), 2.0, 0.15)
+    pdf = VariableDensitySampling(PolynomialDistribution(3), 2.0; center_fraction = 0.15)
     pattern = create_sampling_pattern(pdf, (nx, ny))
     acq = AcquisitionInfo(is3D = false, sensitivity_maps = smaps, subsampling = pattern)
     acq_with_data = simulate_acquisition(img_true, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
@@ -207,7 +207,7 @@ end
     @test Array(img_recon) ≈ smooth_component .+ sparse_component
 end
 
-@testitem "reconstruct: Lf=n_components required for convergence" tags = [:components] begin
+@testitem "reconstruct: Lf=n_components required for convergence" tags = [:components, :opnorm] begin
     using Test
     using Ristretto
     using Ristretto.AbstractOperators
@@ -252,19 +252,19 @@ end
     @test admm_user.kwargs[:cg_maxit] == 10
 end
 
-@testitem "reconstruct: multi-regularization component falls back to ADMM" tags = [:components] begin
+@testitem "reconstruct: multi-regularization component falls back to ADMM" tags = [:components, :admm] begin
     using Test
     using Ristretto
     using GeometricMedicalPhantoms
 
     nx, ny, nc = 16, 16, 2
     img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-    smaps = coil_sensitivities(nx, ny, nc)
+    smaps = coil_sensitivities((nx, ny), nc)
     acq = AcquisitionInfo(is3D = false, sensitivity_maps = smaps)
     acq_with_data = simulate_acquisition(img_true, acq; inverse_crime_check = false, keep_sensitivity_maps = true)
 
     components = (
-        Component(:multi, L1Wavelet2D(0.001), TotalVariation2D(0.001)),
+        Component(:multi, L1Wavelet(0.001; dims = 2), TotalVariation(0.001; dims = 2)),
         Component(:sparse, L1Image(0.001)),
     )
 
@@ -274,7 +274,7 @@ end
     @test_throws ArgumentError reconstruct(acq_with_data, IterativeReconstruction(components...; algorithm = FISTA(), maxit = 20); verbosity = Silent())
 end
 
-@testitem "reconstruct: components interact with task splitting" tags = [:components, :integration] begin
+@testitem "reconstruct: components interact with task splitting" tags = [:components, :integration, :task_splitting] begin
     using Test
     using Ristretto
     using GeometricMedicalPhantoms
@@ -282,7 +282,7 @@ end
 
     nx, ny, nslices, nc = 16, 16, 3, 2
     img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-    smaps = coil_sensitivities(nx, ny, nc)
+    smaps = coil_sensitivities((nx, ny), nc)
     smaps_ms = repeat(smaps, 1, 1, 1, nslices)
     ksp_ms = zeros(ComplexF32, nx, ny, nc, nslices)
     for s in 1:nslices
@@ -313,11 +313,11 @@ end
     using Ristretto
     using GeometricMedicalPhantoms
 
-    # Regression: get_component_x0s falls back to copy(x̂)/zero(x̂) for any key it does not find, so a
-    # mistyped name silently discarded the caller's initial guess and warm-started from zero instead.
+    # get_component_x0s falls back to copy(x̂)/zero(x̂) for any key it does not find, so a mistyped
+    # component name must be an error, not a silent warm start from zero.
     nx, ny, nc = 16, 16, 2
     img_true = create_shepp_logan_phantom(nx, ny, :axial; ti = MRISheppLoganIntensities(), eltype = ComplexF32)
-    smaps = coil_sensitivities(nx, ny, nc)
+    smaps = coil_sensitivities((nx, ny), nc)
     acq = simulate_acquisition(img_true, AcquisitionInfo(is3D = false, sensitivity_maps = smaps); inverse_crime_check = false, keep_sensitivity_maps = true)
 
     components = (Component(:lowrank, L2Image(0.01)), Component(:sparse, L1Image(0.01)))
@@ -333,7 +333,7 @@ end
     @test isnothing(Ristretto.check_x₀_components_size(partial, components, (nx, ny)))
 end
 
-@testitem "reconstruct: LowRank + Sparse with NamedDimsArray and symbol time_dim" tags = [:components, :integration] begin
+@testitem "reconstruct: LowRank + Sparse with NamedDimsArray and symbol time_dim" tags = [:components, :integration, :low_rank] begin
     using Test
     using NamedDims
     using Ristretto
@@ -347,7 +347,7 @@ end
     acq_data = AcquisitionInfo(acq, kspace_data = ksp)
 
     components = (
-        Component(:lowrank, LowRank(0.01; time_dim = :time)),
+        Component(:lowrank, LowRank(0.01; column_dim = :time)),
         Component(:sparse, L1Image(0.01)),
     )
 
@@ -361,7 +361,7 @@ end
     @test all(isfinite, img_recon.sparse)
 end
 
-@testitem "reconstruct: components with task splitting and NamedDimsArray" tags = [:components, :integration] begin
+@testitem "reconstruct: components with task splitting and NamedDimsArray" tags = [:components, :integration, :task_splitting] begin
     using Test
     using NamedDims
     using Ristretto
@@ -384,8 +384,8 @@ end
     image_dims = Ristretto.get_image_dims(acq_data)
     @test image_dims == (:x, :y, :z, :time)
 
-    # bind_dimensions is the symbol-resolution step the fix moved ahead of unnaming: every
-    # component's regularizer must come back with an integer `time_dim` (4, here).
+    # bind_dimensions resolves dimension symbols before the image is unnamed: every component's
+    # regularizer must come back with an integer `time_dim` (4, here).
     bound = Ristretto.bind_dimensions(components, image_dims)
     @test bound[1].regularizations[1].time_dim == 4
     @test bound[2].regularizations[1].time_dim == 4
@@ -395,7 +395,7 @@ end
     @test plan.variable_batch_dims == (3,)  # slice over :z
 end
 
-@testitem "reconstruct: POGM with components on a device" tags = [:components, :gpu] setup = [GpuEnvSetup, GpuHelpers] begin
+@testitem "reconstruct: POGM with components on a device" tags = [:components, :gpu, :slow] setup = [GpuEnvSetup, GpuHelpers] begin
     using Test
     using Random
     using NamedDims
@@ -427,11 +427,71 @@ end
     ksp = simulate_acquisition(img_true, acq; inverse_crime_check = false, keep_sensitivity_maps = true).kspace_data
     acq_data = AcquisitionInfo(acq, kspace_data = ksp)
     method = IterativeReconstruction(
-        Component(:lowrank, LowRank(0.01; time_dim = :time)), Component(:sparse, L1Image(0.01));
+        Component(:lowrank, LowRank(0.01; column_dim = :time)), Component(:sparse, L1Image(0.01));
         algorithm = POGM(), maxit = 5,
     )
     test_on_devices(acq_data; rtol = 1.0e-3) do a
         x = reconstruct(a, method; verbosity = Silent())
         (unname(x), unname(x.lowrank), unname(x.sparse))
     end
+end
+
+@testitem "reconstruct: a NamedTuple x₀ starts the components it names" tags = [:components, :integration] begin
+    using Test
+    using Ristretto
+    using Random
+
+    # The named components start from the given arrays; an unnamed first component starts from the
+    # direct reconstruction and any other unnamed one from zero.
+    components = (Component(:smooth, L2Image(0.01)), Component(:sparse, L1Image(0.01)))
+    x̂ = rand(ComplexF32, 4, 4)
+    given = ones(ComplexF32, 4, 4)
+    x₀s = Ristretto.get_component_x0s(components, x̂, (sparse = given,))
+    @test x₀s[1] == x̂ && x₀s[1] !== x̂
+    @test x₀s[2] == given
+    x₀s = Ristretto.get_component_x0s(components, x̂, (smooth = given,))
+    @test x₀s[1] == given
+    @test iszero(x₀s[2])
+
+    Random.seed!(3)
+    nx, ny, nc, ns = 12, 12, 2, 2
+    smaps = coil_sensitivities((nx, ny), nc)
+    acq = simulate_acquisition(
+        rand(ComplexF32, nx, ny), AcquisitionInfo(is3D = false, sensitivity_maps = smaps);
+        inverse_crime_check = false, keep_sensitivity_maps = true,
+    )
+    method = IterativeReconstruction(components...; maxit = 3)
+    recon(a; kwargs...) = reconstruct(a, method; scaling = NoScaling(), verbosity = Silent(), kwargs...)
+
+    start = fill(ComplexF32(0.5), nx, ny)
+    single = recon(acq; x₀ = (sparse = start,))
+    @test single isa ReconImage
+    @test !(single.sparse ≈ recon(acq).sparse)
+
+    # Two identical slices, split into one task each: every slice gets its own part of the x₀.
+    acq_ms = AcquisitionInfo(
+        repeat(acq.kspace_data, 1, 1, 1, ns); is3D = false, sensitivity_maps = repeat(smaps, 1, 1, 1, ns),
+    )
+    plan = Ristretto.get_task_splitting_plan(acq_ms, method, ReconstructionConfig(; verbosity = Silent()))
+    @test plan.variable_batch_dims == (3,)
+    stack = reshape(Float32.(1:(nx * ny * ns)), nx, ny, ns)
+    sliced = Ristretto.slice_x₀_components((sparse = stack,), plan, (2,))
+    @test keys(sliced) == (:sparse,)
+    @test sliced.sparse == stack[:, :, 2]
+
+    per_slice = recon(acq_ms; x₀ = (sparse = repeat(start, 1, 1, ns),))
+    @test size(per_slice) == (nx, ny, ns)
+    for s in 1:ns
+        @test per_slice.sparse[:, :, s] ≈ single.sparse rtol = 1.0e-4
+        @test per_slice.smooth[:, :, s] ≈ single.smooth rtol = 1.0e-4
+    end
+end
+
+@testitem "IterativeReconstruction: bare regularizations and Components do not mix" tags = [:components] begin
+    using Test
+    using Ristretto
+
+    @test_throws "Cannot mix bare regularization terms with `Component`s" IterativeReconstruction(
+        Component(:a, L1Image(0.1)), Component(:b, L2Image(0.1)), TotalVariation(0.1)
+    )
 end

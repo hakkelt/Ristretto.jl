@@ -9,7 +9,7 @@ using Ristretto
 using Adapt, CUDA
 
 acq_gpu = adapt(CuArray, acq)           # k-space, sensitivity maps and dcf move to the GPU
-img_gpu = reconstruct(acq_gpu, IterativeReconstruction(TotalVariation2D(1e-3)))
+img_gpu = reconstruct(acq_gpu, IterativeReconstruction(TotalVariation(0.1)))
 img = Array(img_gpu)                    # back to host memory
 ```
 
@@ -36,10 +36,9 @@ differences of 1e-7 to 1e-4, depending on the number of iterations).
 | Scaling rules | native; only the sample a quantile reads is copied to the host |
 | All proximal algorithms (FISTA, POGM, ADMM, CG, …) | native |
 | L1/L2/L0 image and wavelet terms, TV, anisotropic TV, second-order TV, TGV, edge-preserving roughness, temporal TV, temporal Fourier, joint sparsity, constraints | native |
-| `LowRank`, `RankLimit` | native (the device's SVD) |
+| `LowRank` (penalty and `max_rank` form) | native (the device's SVD) |
 | `LocallyLowRank`, `MultiScaleLowRank` | native block gathering; on CUDA all blocks are thresholded at once by CUSOLVER's batched Jacobi solvers whenever a block has at most 32 voxels or 32 frames (5-25x faster than the fallback on an A100); otherwise each block goes through its small Gram matrix, whose eigendecomposition runs on the host |
 | `StructuredLowRank` (`:c`, `:s`, `:g`, ALOHA weights) | native lifts; the device's SVD |
-| `L1Contourlet` | the transform runs on the host, the rest on the device |
 | Direct, Homodyne, POCS, phase-constrained partial Fourier | native |
 | GRAPPA, SPIRiT | on a host copy; the image is moved back |
 | Sensitivity estimation, coil compression, density compensation, gradient delay correction | on a host copy; the result is moved back |
@@ -55,7 +54,6 @@ A `PlugAndPlay` denoiser receives device arrays and has to handle them.
 - `task_executor = MultiThreadingExecutor()` is rejected for the same reason.
 - `disable_task_splitting` defaults to [`DEVICE_DISABLES_TASK_SPLITTING`](@ref Ristretto.DEVICE_DISABLES_TASK_SPLITTING)
   (see below). Pass `false` to split anyway.
-- `fft_planning` has no effect: the device FFT is not FFTW.
 
 ### [Task splitting](@id gpu-task-splitting)
 

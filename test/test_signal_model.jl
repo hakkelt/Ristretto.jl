@@ -1,4 +1,4 @@
-@testitem "Signal model operator: TemporalBasis forward and adjoint" tags = [:encoding, :reconstruction] begin
+@testitem "Signal model operator: TemporalBasis forward and adjoint" tags = [:encoding, :reconstruction, :signal_model] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -37,7 +37,7 @@
     @test isapprox(unname(c_adj), expected_c_adj; rtol = 1.0e-5, atol = 1.0e-5)
 end
 
-@testitem "build_encoding_operator with signal model" tags = [:encoding] begin
+@testitem "build_encoding_operator with signal model" tags = [:encoding, :signal_model] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -64,7 +64,7 @@ end
     @test dimnames(𝒜_model, 1) == (:kx, :ky, :time)
 end
 
-@testitem "KSpaceToImage signal model: dim queries and encoding operator" tags = [:encoding, :reconstruction] begin
+@testitem "KSpaceToImage signal model: dim queries and encoding operator" tags = [:encoding, :reconstruction, :signal_model] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -78,7 +78,6 @@ end
     @test KSpaceToImage().coil_combination === RootSumSquares()
 
     m_rss = IterativeReconstruction(signal_model = KSpaceToImage(RootSumSquares()))
-    @test Ristretto.variable_dims(m_rss, acq) == (:kx, :ky, :coil)
     @test Ristretto.variable_size(m_rss, acq) == (Nx, Ny, Nc)
     @test Ristretto.output_dims(m_rss, acq) == (:x, :y)
 
@@ -92,7 +91,7 @@ end
     @test dimnames(𝒜, 2) == (:kx, :ky, :coil)
 end
 
-@testitem "Subspace reconstruction with TemporalBasis identity and permutation" tags = [:reconstruction, :minimizer] begin
+@testitem "Subspace reconstruction with TemporalBasis identity and permutation" tags = [:reconstruction, :minimizer, :signal_model] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -126,7 +125,7 @@ end
     @test isapprox(rec_perm, img_true; rtol = 1.0e-4, atol = 1.0e-4)
 end
 
-@testitem "Signal model: non-trailing time dimension" tags = [:reconstruction, :minimizer] begin
+@testitem "Signal model: non-trailing time dimension" tags = [:reconstruction, :minimizer, :signal_model] begin
     using Ristretto: CartesianAcquisitionInfo
     using Test
     using Ristretto
@@ -165,4 +164,55 @@ end
     @test size(rec) == (Nx, Ny, Nt, Nsl)
     @test dimnames(rec) == (:x, :y, :time, :slice)
     @test norm(unname(rec) .- imgs) / norm(imgs) < 1.0e-3
+end
+
+@testitem "a custom SignalModel implements the signal-model interface" tags = [:reconstruction, :signal_model] begin
+    using Ristretto
+    using Ristretto: SignalModel, get_encoding_operator
+
+    # The identity model: the variable is the image.
+    struct IdentityModel <: SignalModel end
+    Ristretto.model_encoding_operator(::IdentityModel, acq; threaded) =
+        get_encoding_operator(acq; threaded)
+    Ristretto.apply_signal_model(::IdentityModel, x̂, acq; threaded) = x̂
+    Ristretto.variable_size(::IdentityModel, acq) = Ristretto.variable_size(nothing, acq)
+    Ristretto.output_dims(::IdentityModel, acq) = Ristretto.output_dims(nothing, acq)
+    Ristretto.get_affected_dims(::IdentityModel, image_dims) = ()
+
+    nx, ny, ns = 16, 16, 3
+    img = ComplexF32.([exp(-((x - 8)^2 + (y - 8)^2) / (10 * s)) for x in 1:nx, y in 1:ny, s in 1:ns])
+    pattern = create_sampling_pattern(UniformRandomSampling(2.0; center_fraction = 0.2), (nx, ny))
+    acq = simulate_acquisition(
+        img, AcquisitionInfo(; is3D = false, image_size = (nx, ny), subsampling = pattern);
+        inverse_crime_check = false
+    )
+
+    reg = L1Image(1.0f-3)
+    plain = reconstruct(acq, IterativeReconstruction(reg; maxit = 10))
+    custom = reconstruct(acq, IterativeReconstruction(reg; maxit = 10, signal_model = IdentityModel()))
+    @test unname(custom) ≈ unname(plain)
+
+    @test TemporalBasis(randn(ComplexF32, 4, 2)) isa SignalModel
+    @test KSpaceToImage() isa SignalModel
+    @test_throws "signal_model must be a SignalModel or nothing, got a String" IterativeReconstruction(reg; signal_model = "x")
+    for name in (:SignalModel, :apply_signal_model, :variable_size, :output_dims)
+        @test Base.ispublic(Ristretto, name)
+        @test Docs.hasdoc(Ristretto, name)
+    end
+
+    # A regularizer couples dimensions of the image, whatever the acquisition.
+    @test Ristretto.get_affected_dims(L1Image(0.1), (:x, :y, :slice)) == ()
+    @test Ristretto.get_affected_dims(Component(:a, LowRank(0.1; column_dim = :time)), (:x, :y, :time, :slice)) == [:x, :y, :time]
+    @test_throws MethodError Ristretto.get_affected_dims(L1Image(0.1), nothing, (:x, :y))
+end
+
+@testitem "TemporalBasis: the variable has coefficients in place of time" tags = [:reconstruction, :signal_model] begin
+    using Ristretto: CartesianAcquisitionInfo
+    using Test
+    using Ristretto
+    using NamedDims
+
+    acq = CartesianAcquisitionInfo(NamedDimsArray{(:kx, :ky, :time)}(zeros(ComplexF32, 8, 8, 5)); is3D = false)
+    method = IterativeReconstruction(signal_model = TemporalBasis(randn(ComplexF32, 5, 2); time_dim = :time))
+    @test Ristretto.variable_size(method, acq) == (8, 8, 2)
 end

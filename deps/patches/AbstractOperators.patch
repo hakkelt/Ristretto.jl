@@ -1,36 +1,13 @@
-diff --git a/deps/AbstractOperators/ContourletOperators/src/ContourletOperators.jl b/deps/AbstractOperators/ContourletOperators/src/ContourletOperators.jl
-index e813b54..b71db92 100644
---- a/deps/AbstractOperators/ContourletOperators/src/ContourletOperators.jl
-+++ b/deps/AbstractOperators/ContourletOperators/src/ContourletOperators.jl
-@@ -2,15 +2,15 @@ module ContourletOperators
- 
- export ContourletOp, NSCTOp, ContourletParams, parabolic_levels
- 
--using AbstractOperators
-+using ..AbstractOperators
- using Contourlets
- using RecursiveArrayTools: ArrayPartition
- import LinearAlgebra: mul!
- import Base: size
--import AbstractOperators:
-+import ..AbstractOperators:
-     domain_type, codomain_type, domain_array_type, codomain_array_type,
-     fun_name, is_thread_safe, _normalize_array_type
--import OperatorCore: is_invertible
-+import ..OperatorCore: is_invertible
- 
- # ── Shared coefficient <-> ArrayPartition flattening (in-place, allocation-free) ──
- 
 diff --git a/deps/AbstractOperators/DSPOperators/src/DSPOperators.jl b/deps/AbstractOperators/DSPOperators/src/DSPOperators.jl
-index 19f6080..6e93c88 100644
+index ec751ae..97d81d2 100644
 --- a/deps/AbstractOperators/DSPOperators/src/DSPOperators.jl
 +++ b/deps/AbstractOperators/DSPOperators/src/DSPOperators.jl
 @@ -1,11 +1,12 @@
  module DSPOperators
  
--using AbstractOperators, FFTW
+-using AbstractOperators, FFTL
 +using ..AbstractOperators
-+using FFTW
++using FFTL
  using AbstractFFTs: AbstractFFTs
  import LinearAlgebra: mul!
  import Base: size, ndims
@@ -41,12 +18,12 @@ index 19f6080..6e93c88 100644
      codomain_type,
      check,
 diff --git a/deps/AbstractOperators/FFTWOperators/ext/GpuExt/GpuExt.jl b/deps/AbstractOperators/FFTWOperators/ext/GpuExt/GpuExt.jl
-index 87f606d..9b33d58 100644
+index 877aa4e..54591ef 100644
 --- a/deps/AbstractOperators/FFTWOperators/ext/GpuExt/GpuExt.jl
 +++ b/deps/AbstractOperators/FFTWOperators/ext/GpuExt/GpuExt.jl
-@@ -3,9 +3,9 @@ module GpuExt
+@@ -2,9 +2,9 @@ module GpuExt
+ 
  using AbstractFFTs: plan_fft, plan_bfft
- using FFTW: FFTW
  using GPUArrays
 -using AbstractOperators: check
 -using FFTWOperators
@@ -56,17 +33,17 @@ index 87f606d..9b33d58 100644
 +import ..FFTWOperators: DFT, Normalization, UNNORMALIZED, _dft_scaling, SignAlternation
  import LinearAlgebra: mul!
  
- # GPU constructor for DFT with real input — avoids FFTW-specific `flags`/`timelimit`/`num_threads` kwargs
+ # GPU constructor for DFT with real input. The plans come from the array's own FFT library
 diff --git a/deps/AbstractOperators/FFTWOperators/src/FFTWOperators.jl b/deps/AbstractOperators/FFTWOperators/src/FFTWOperators.jl
-index fd2546a..f21a74b 100644
+index b01410a..6193e0c 100644
 --- a/deps/AbstractOperators/FFTWOperators/src/FFTWOperators.jl
 +++ b/deps/AbstractOperators/FFTWOperators/src/FFTWOperators.jl
 @@ -1,19 +1,21 @@
  module FFTWOperators
  
--using AbstractOperators, FFTW, LinearAlgebra
+-using AbstractOperators, FFTL, LinearAlgebra
 +using ..AbstractOperators
-+using FFTW, LinearAlgebra
++using FFTL, LinearAlgebra
  using Base.Cartesian: @ncall
  using Polyester: @batch
  using FastBroadcast: @..
@@ -85,26 +62,45 @@ index fd2546a..f21a74b 100644
      allocate_in_domain,
      allocate_in_codomain,
      domain_array_type,
+diff --git a/deps/AbstractOperators/MultiscaleTransformOperators/src/MultiscaleTransformOperators.jl b/deps/AbstractOperators/MultiscaleTransformOperators/src/MultiscaleTransformOperators.jl
+index aa4b57a..d6493c6 100644
+--- a/deps/AbstractOperators/MultiscaleTransformOperators/src/MultiscaleTransformOperators.jl
++++ b/deps/AbstractOperators/MultiscaleTransformOperators/src/MultiscaleTransformOperators.jl
+@@ -2,15 +2,15 @@ module MultiscaleTransformOperators
+ 
+ export MSTransformOp
+ 
+-using AbstractOperators
++using ..AbstractOperators
+ using AbstractMultiscaleTransforms: AbstractMultiscaleTransform, SubbandVector, SubbandLayout,
+     analyze!, synthesize!, make_workspace, similar_coefficients
+ import LinearAlgebra: mul!
+ import Base: size
+-import AbstractOperators:
++import ..AbstractOperators:
+     domain_type, codomain_type, domain_array_type, codomain_array_type,
+     fun_name, is_thread_safe, _normalize_array_type
+-import OperatorCore: is_invertible
++import ..OperatorCore: is_invertible
+ 
+ """
+     MSTransformOp(t::AbstractMultiscaleTransform, T::Type, dim_in::Dims; array_type = Array{T}, threaded = nothing)
 diff --git a/deps/AbstractOperators/NFFTOperators/ext/NFFTOperatorsGPUArraysExt.jl b/deps/AbstractOperators/NFFTOperators/ext/NFFTOperatorsGPUArraysExt.jl
-index 3e1f4b1..c3fa432 100644
+index 6864901..fd53113 100644
 --- a/deps/AbstractOperators/NFFTOperators/ext/NFFTOperatorsGPUArraysExt.jl
 +++ b/deps/AbstractOperators/NFFTOperators/ext/NFFTOperatorsGPUArraysExt.jl
-@@ -1,9 +1,9 @@
+@@ -1,7 +1,7 @@
  module NFFTOperatorsGPUArraysExt
  
 -using NFFTOperators
--import NFFTOperators: _nfft_plan, _nfft_adapt, NFFTOp, _toeplitz_kernel, _nodes, _first_plan
--import NFFTOperators.NFFT: NFFT
--import NFFTOperators: FFTW
+-import NFFTOperators: _nfft_adapt, _embedding_fft_plans, _fft_once!, _release_plan!
 +using ..NFFTOperators
-+import ..NFFTOperators: _nfft_plan, _nfft_adapt, NFFTOp, _toeplitz_kernel, _nodes, _first_plan
-+import ..NFFTOperators.NFFT: NFFT
-+import ..NFFTOperators: FFTW
++import ..NFFTOperators: _nfft_adapt, _embedding_fft_plans, _fft_once!, _release_plan!
  using GPUArrays
  using Adapt
- using LinearAlgebra: mul!
+ using AbstractFFTs: AbstractFFTs, plan_fft!, plan_bfft!
 diff --git a/deps/AbstractOperators/NFFTOperators/src/NFFTOperators.jl b/deps/AbstractOperators/NFFTOperators/src/NFFTOperators.jl
-index f3125af..204d830 100644
+index 41d44e9..ee1c7fa 100644
 --- a/deps/AbstractOperators/NFFTOperators/src/NFFTOperators.jl
 +++ b/deps/AbstractOperators/NFFTOperators/src/NFFTOperators.jl
 @@ -3,14 +3,14 @@ module NFFTOperators
@@ -114,13 +110,14 @@ index f3125af..204d830 100644
 -using AbstractOperators
 +using ..AbstractOperators
  using FastBroadcast
- using NestedThreading: with_full_threads, with_restricted_threads
+ using NestedThreading: @budgeted_threads, quiesce_foreign_pools
  import LinearAlgebra: mul!
  import Base: size
 -import NFFT: NFFT
-+import ..NFFT: NFFT
- import NFFTTools: NFFTTools
+-import NFFTTools: NFFTTools
 -import AbstractOperators:
++import ..NFFT: NFFT
++import ..NFFTTools: NFFTTools
 +import ..AbstractOperators:
      domain_type,
      codomain_type,
@@ -143,7 +140,8 @@ index 0ea8cc2..e571199 100644
  
 -using AbstractOperators
 +using ..AbstractOperators
- using Wavelets
+-using Wavelets
++using ..Wavelets
  import LinearAlgebra: mul!, opnorm
  import Base: size
 -import AbstractOperators:
@@ -177,7 +175,7 @@ index f741841..382d252 100644
      AdjointOperator, Variation, NoOperatorBroadCast,
      domain_type, allocate_in_domain, allocate_in_codomain,
 diff --git a/deps/AbstractOperators/src/AbstractOperators.jl b/deps/AbstractOperators/src/AbstractOperators.jl
-index eea80d7..4b31869 100644
+index c6cda35..dc36ae5 100644
 --- a/deps/AbstractOperators/src/AbstractOperators.jl
 +++ b/deps/AbstractOperators/src/AbstractOperators.jl
 @@ -18,7 +18,7 @@ import LinearAlgebra: mul!
@@ -190,7 +188,7 @@ index eea80d7..4b31869 100644
      is_affine,
      is_eye,
 diff --git a/deps/AbstractOperators/src/calculus/OperatorWrapper.jl b/deps/AbstractOperators/src/calculus/OperatorWrapper.jl
-index 9118779..ba0db0c 100644
+index b4422a0..6a7de84 100644
 --- a/deps/AbstractOperators/src/calculus/OperatorWrapper.jl
 +++ b/deps/AbstractOperators/src/calculus/OperatorWrapper.jl
 @@ -97,7 +97,7 @@ domain_array_type(::OperatorWrapper{Op, DB, CB, DS, CS}) where {Op, DB, CB, DS,

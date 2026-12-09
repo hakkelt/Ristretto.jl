@@ -45,7 +45,7 @@ jim(x_true; title = "Shepp–Logan phantom (ground truth)", size = (400, 350))
 
 #-
 ## Smooth, complex-valued receive profiles for an 8-element array.
-smaps = coil_sensitivities(nx, ny, nc)
+smaps = coil_sensitivities((nx, ny), nc)
 jim(smaps; title = "Coil sensitivity maps", nrow = 2, size = (800, 400))
 
 # Simulated maps already satisfy $\sum_c |S_c(r)|^2 = 1$. Measured ones do not — their scale
@@ -58,8 +58,8 @@ jim(smaps; title = "Coil sensitivity maps", nrow = 2, size = (800, 400))
 println("sum_c |S_c|^2 range: ", round.(extrema(sum(abs2, smaps; dims = 3)), sigdigits = 6))
 
 #-
-## Variable-density random sampling: 4× acceleration, fully sampled 15% centre.
-pdf = VariableDensitySampling(PolynomialDistribution(3), 4.0, 0.15)
+## Variable-density random sampling: 4× acceleration, fully sampled 15% center.
+pdf = VariableDensitySampling(PolynomialDistribution(3), 4.0; center_fraction = 0.15)
 pattern = create_sampling_pattern(pdf, (nx, ny))
 
 mask = to_displayable_mask(pattern, (nx, ny))
@@ -84,7 +84,7 @@ acq = AcquisitionInfo(;
     is3D = false,
     image_size = (nx, ny),
     subsampling = pattern,
-    sensitivity_maps = coil_sensitivities(nfine, nfine, nc),
+    sensitivity_maps = coil_sensitivities((nfine, nfine), nc),
 )
 x_fine = phantom(nfine) + 0.01f0 * randn(ComplexF32, nfine, nfine)
 data = simulate_acquisition(x_fine, acq; keep_sensitivity_maps = true)
@@ -110,7 +110,7 @@ jim(jim(x_direct; title = "Direct (adjoint)"), difference_image(x_direct, x_true
 # positional arguments and everything that tunes the solve as keywords — `maxit`, `reltol` and
 # `algorithm` are all set on the method itself.
 
-method = IterativeReconstruction(L1Wavelet2D(2.0f-3); maxit = 60)
+method = IterativeReconstruction(L1Wavelet(0.2f0); maxit = 60)
 x_cs = reconstruct(data, method)
 
 println("CS NRMSE:     ", round(nrmse(x_cs, x_true), digits = 4))
@@ -142,12 +142,8 @@ side_by_side(x_true, x_direct, x_cs; titles = ("Ground truth", "Direct", "CS"), 
 # The physics this tutorial's five lines of code stand on, from *Questions and Answers in MRI*:
 #
 # - [What is k-space?](https://mriquestions.com/what-is-k-space.html) — what `kspace_data` is.
-# - [k-space: parts](https://mriquestions.com/parts-of-k-space.html) — centre versus periphery.
+# - [k-space: parts](https://mriquestions.com/parts-of-k-space.html) — center versus periphery.
 # - [Parallel imaging](https://mriquestions.com/what-is-pi.html) — why an acquisition has coils
 #   and sensitivity maps at all.
 # - [Compressed sensing](https://mriquestions.com/compressed-sensing.html) — why undersampled data
 #   needs a regularizer.
-
-# ## Environment
-
-print_versions()

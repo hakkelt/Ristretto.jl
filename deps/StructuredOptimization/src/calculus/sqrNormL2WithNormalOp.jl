@@ -207,7 +207,9 @@ that only fuses must also map into a codomain at least as large as its domain (s
 applied to an operator that advertises an optimized normal operator: there the operator itself
 has answered the question, and the estimate would veto exactly the structured cases it cannot
 model -- a subsampled Fourier encoding maps into a codomain smaller than its domain, and its
-normal operator is still the cheaper of the two.
+normal operator is still the cheaper of the two. The exception is an operator whose advertised
+normal operator is a dense Gram matrix (see [`reuses_optimized_normalop`](@ref)): it is taken
+when the size test passes and refused otherwise.
 
 `L` must carry no displacement; [`with_normal_op`](@ref) re-attaches it to the result.
 """
@@ -216,6 +218,7 @@ function fused_normal_op(L::AbstractOperator)
     reuses_optimized_normalop(L) && return L' * L
     normal_op_worthwhile(L) || return nothing
     LᴴL = L' * L
+    AbstractOperators.has_optimized_normalop(L) && return LᴴL
     return LᴴL isa AbstractOperators.Compose ? nothing : LᴴL
 end
 
@@ -299,7 +302,10 @@ _fuses(::Type{T}) where {T} = !(T === Any || T === Union{} || T <: AbstractOpera
 Whether the `SqrNormL2WithNormalOp` formulation is a candidate for `λ · f(op·x + disp)`,
 decided without building anything. It mirrors the guards of [`with_normal_op`](@ref) — a
 squared ``\\ell_2`` norm with scalar weights, a displacement that is either absent or an
-array — plus [`normal_op_worthwhile`](@ref) and the type-level [`normal_op_fuses`](@ref).
+array — and the decision of [`fused_normal_op`](@ref): an operator whose optimized normal
+operator is reused (see [`reuses_optimized_normalop`](@ref)) qualifies whatever its shape;
+otherwise [`normal_op_worthwhile`](@ref) must hold, and the operator must either advertise an
+optimized normal operator or pass the type-level [`normal_op_fuses`](@ref).
 """
 normal_op_applicable(f, op, disp, λ) = false
 function normal_op_applicable(f::SqrNormL2, op::AbstractOperator, disp, λ)
@@ -314,7 +320,8 @@ function normal_op_applicable(f::SqrNormL2, op::AbstractOperator, disp, λ)
     # than its domain, `normal_op_fuses` because `get_normal_op(::Compose)` fuses the innermost
     # adjoint pair and legitimately stays a `Compose`.
     reuses_optimized_normalop(op) && return true
-    return normal_op_worthwhile(op) && normal_op_fuses(op)
+    normal_op_worthwhile(op) || return false
+    return AbstractOperators.has_optimized_normalop(op) || normal_op_fuses(op)
 end
 
 """
@@ -332,15 +339,27 @@ gate. The predicate is trustworthy everywhere else it holds: `Eye`, `DiagOp`, `G
 in the "one shared computation instead of N identical ones" sense (see `has_optimized_normalop`
 in `AbstractOperators.HCAT.jl`) -- neither of which describes what a `MatrixOp` offers.
 
-!!! note "Known limitation"
-    The exclusion is a test on the outer type, so a `MatrixOp` behind a wrapper that forwards
-    the trait (`Scale`, `AffineAdd`, `Compose`, `Reshape`, or an `HCAT` of identical blocks)
-    still takes the bypass and still pays the dense Gram. The property actually wanted is
-    "the optimized normal operator is cheap to *form*", which is structural and recursive;
-    expressing it properly means either a second upstream trait alongside
-    `has_optimized_normalop` (which answers "cheap to *apply*") or walking the wrappers here.
+The exclusion follows the trait through the wrappers that forward it to a single inner
+operator (`Scale`, `AffineAdd`, `Reshape`), so a `MatrixOp` behind one of them is excluded
+as well, and through every factor of a `Compose`: `get_normal_op(::Compose)` fuses its last
+factor with its adjoint, and when that product is a multiple of the identity (a DFT's) the
+factors around it fuse in turn, so a `MatrixOp` anywhere in the chain can end up as its Gram
+matrix. An excluded operator still takes its normal operator when [`normal_op_worthwhile`](@ref)
+holds. An `HCAT` of identical blocks keeps the bypass whatever
+its blocks are: its one normal operator stands in for the N² block products. A `MatrixOp` inside a
+batching operator is not looked for.
 """
-reuses_optimized_normalop(op) = AbstractOperators.has_optimized_normalop(op) && !(op isa AbstractOperators.MatrixOp)
+reuses_optimized_normalop(op) = AbstractOperators.has_optimized_normalop(op) && !_forms_dense_gram(op)
+
+# Whether the normal operator `get_normal_op` forms for `op` may be a dense Gram matrix: `op`
+# is a `MatrixOp`, a wrapper whose `has_optimized_normalop` forwards to one, or a `Compose`
+# with one among its factors.
+_forms_dense_gram(op) = false
+_forms_dense_gram(::AbstractOperators.MatrixOp) = true
+_forms_dense_gram(op::AbstractOperators.Scale) = _forms_dense_gram(op.A)
+_forms_dense_gram(op::AbstractOperators.AffineAdd) = _forms_dense_gram(op.A)
+_forms_dense_gram(op::AbstractOperators.Reshape) = _forms_dense_gram(op.A)
+_forms_dense_gram(op::AbstractOperators.Compose) = any(_forms_dense_gram, op.A)
 
 # `size(op, i)` is a plain size tuple for a single-block operator and a tuple of such
 # tuples for a block operator (`HCAT`, `VCAT`), so count the elements of either shape.

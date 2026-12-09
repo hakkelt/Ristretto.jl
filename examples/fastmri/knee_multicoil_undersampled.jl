@@ -34,13 +34,13 @@ x = reconstruct(acq)
 report("direct, all coils", x)
 save_image("fastmri_knee_multicoil_test_direct", x)
 
-acq, _ = compress_coils(acq, 8; method = SVDCompression())  # returns (acquisition, mixing matrix)
+acq = compress_coils(acq, 8; method = SVDCompression())
 acq = estimate_sensitivities(acq)
 
 xs = reconstruct(acq)
 report("SENSE", xs)
 save_image("fastmri_knee_multicoil_test_sense", xs)
 
-xcs = reconstruct(acq, IterativeReconstruction(L1Wavelet2D(1.0f-3); maxit = 50))
+xcs = reconstruct(acq, IterativeReconstruction(L1Wavelet(0.2f0); maxit = 50))
 report("CS, wavelet sparsity", xcs)
 save_image("fastmri_knee_multicoil_test_cs", xcs)
