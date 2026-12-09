@@ -13,9 +13,9 @@ off. The aim is 0.5–1 s:
 
 - The workload compiles the serial paths only, so with 8 threads the first solve still takes
   7–8 s. Covering the threaded paths would remove most of that.
-- The vendored DSPOperators is loaded although no Ristretto code uses it; DSP itself stays,
-  because the vendored StructuredOptimization binds DSPOperators' functions.
-- SparseArrays arrives through IterativeSolvers, StatsBase and Polynomials.
+- The vendored DSPOperators is loaded although no Ristretto code uses it: the vendored
+  StructuredOptimization binds its `mimofilt`.
+- SparseArrays arrives through IterativeSolvers, StatsBase and ProximalOperators.
 - Optional features are switched off through Preferences.jl opt-outs rather than package
   extensions, since an extension cannot add new names and it is not obvious to users which package
   enables which feature. File export stays in package extensions.
@@ -81,6 +81,15 @@ Each of these changes a design rather than a few lines, so each needs a decision
   `acq.kspace_data` has, in `reconstruct` every solve pays for the copy; plain arrays carry no
   names, so the result must be permuted back; and per-batch subsampling vectors,
   `PartitionedArray` and sensitivity maps with batch dimensions must follow the same permutation.
+- **Threaded vector updates in CG and ADMM.** CG's and ADMM's level-1 work (axpy-style updates,
+  dot products, norms) runs on BLAS, serially unless a large CG step is granted BLAS threads.
+  Running it in fixed-size chunks on Julia's threads instead, within the NestedThreading budget and
+  with the partial sums added in chunk order (so the result does not depend on the thread count),
+  shortens large solves such as 3D TV when the threads span several NUMA domains, but not within
+  one domain, where the solve is bandwidth bound. An implementation is on the
+  `perf/threaded-vector-updates` branches of Ristretto and of the ProximalAlgorithms fork; it has
+  to be rebased onto ADMM's budgeted block loop, and its adoption depends on whether the target
+  machines run solves across NUMA domains.
 
 ## New methods
 

@@ -823,6 +823,13 @@ branch = "fix/admm-warm-start-z0"
 parent = "fix/admm-cg-relative-tol"
 pr = "hakkelt/ProximalAlgorithms.jl#19"
 
+# ADMM runs its threaded regularizer blocks under `@budgeted_threads`, so each block's threaded
+# libraries get that block's share of the threads.
+[[ProximalAlgorithms.stack]]
+branch = "perf/admm-budgeted-blocks"
+parent = "perf/cg-blas-grant"
+pr = ""
+
 # `pogm-algorithm` is deliberately absent: it added POGM as a `pogm::Bool` variant of
 # `FastForwardBackward`, and `master` (#100) supersedes it with a `src/algorithms/pogm.jl` of its
 # own. Merging it would only re-add the old path. The branch is still on the fork, unmerged.
@@ -833,7 +840,7 @@ upstream = "https://github.com/JuliaFirstOrder/StructuredOptimization.jl.git"
 base = "upstream/master"
 prefix = "deps/StructuredOptimization"
 prune = [
-    "test", "docs", "benchmark", "benchmarks", "demos", "ext", ".github", ".claude",
+    "test", "docs", "benchmark", "benchmarks", "demos", ".github", ".claude",
     "AGENTS.md", "CLAUDE.md", "Manifest.toml", "codecov.yml",
 ]
 
@@ -886,6 +893,13 @@ pr = "hakkelt/StructuredOptimization.jl#3"
 
 # Docs only (pruned from the vendored copy): the fork deploys its `integration` docs to its own
 # GitHub Pages, which Ristretto's documentation links to.
+# DSP and FFTW are weak dependencies: their bindings for expressions (conv, xcorr, filt; dct,
+# idct) are package extensions, which Ristretto's RistrettoDSPExt and RistrettoFFTWExt include.
+[[StructuredOptimization.stack]]
+branch = "feat/weak-dsp-fftw"
+parent = "master"
+pr = "hakkelt/StructuredOptimization.jl#9"
+
 [[StructuredOptimization.stack]]
 branch = "docs/fork-pages"
 parent = "master"

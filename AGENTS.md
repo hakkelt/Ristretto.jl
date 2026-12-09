@@ -76,10 +76,12 @@ They are inlined as **submodules** of `Ristretto` (see the `include`s at the top
   `NFFTGPUExt`, Wavelets' `WaveletsGPUExt`) are the third case: they stay under `deps/` and
   `ext/RistrettoGPUExt.jl` `include`s each one, into a module of its own where it
   imports relatively. ProximalOperators' `ProximalOperatorsCUDAExt` is included the same way by
-  `ext/RistrettoCUDAExt.jl`.
+  `ext/RistrettoCUDAExt.jl`, and StructuredOptimization's `StructuredOptimizationDSPExt` and
+  `StructuredOptimizationFFTWExt` by `ext/RistrettoDSPExt.jl` and `ext/RistrettoFFTWExt.jl`, so DSP
+  and FFTW load only when the user loads them.
 
 Only what Ristretto compiles is vendored. Each package's own `test/`, `docs/`, `benchmark/`, CI config
-and every `ext/` except the GPU ones are pruned on every sync (`prune` in `deps/vendor.toml`);
+and every `ext/` except the GPU ones and StructuredOptimization's are pruned on every sync (`prune` in `deps/vendor.toml`);
 they belong to the fork and run there. `git subtree pull` only carries changes, so a file that
 stops being pruned has to be restored from the fork's `integration` branch once by hand. `deps/` is therefore absent from Ristretto's own test run as well (`JuliaTestItems.toml`).
 
