@@ -46,7 +46,8 @@ struct GoldenAngle <: RadialOrdering end
     TinyGoldenAngle(index::Int = 2) <: RadialOrdering
 
 The `index`-th member of the tiny-golden-angle family, `π / (φ + index - 1)` with `φ = (1 + √5)/2`
-(Wundrak et al., Magn. Reson. Med. 2015 / IEEE Trans. Med. Imaging 2015). Consecutive spokes stay
+(Wundrak et al., IEEE Trans. Med. Imaging 34(6):1262-1269, 2015; Magn. Reson. Med.
+75(6):2372-2378, 2016). Consecutive spokes stay
 closer together than with the standard golden angle, which is what sliding-window / view-sharing
 reconstructions want, while the golden ratio's incremental-coverage property is retained.
 
