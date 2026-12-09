@@ -13,9 +13,9 @@ off. The aim is 0.5–1 s:
 
 - The workload compiles the serial paths only, so with 8 threads the first solve still takes
   7–8 s. Covering the threaded paths would remove most of that.
-- The vendored DSPOperators is loaded although no Ristretto code uses it; DSP itself stays,
-  because the vendored StructuredOptimization binds DSPOperators' functions.
-- SparseArrays arrives through IterativeSolvers, StatsBase and Polynomials.
+- The vendored DSPOperators is loaded although no Ristretto code uses it: the vendored
+  StructuredOptimization binds its `mimofilt`.
+- SparseArrays arrives through IterativeSolvers, StatsBase and ProximalOperators.
 - Optional features are switched off through Preferences.jl opt-outs rather than package
   extensions, since an extension cannot add new names and it is not obvious to users which package
   enables which feature. File export stays in package extensions.

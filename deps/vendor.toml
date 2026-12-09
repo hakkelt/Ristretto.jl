@@ -840,7 +840,7 @@ upstream = "https://github.com/JuliaFirstOrder/StructuredOptimization.jl.git"
 base = "upstream/master"
 prefix = "deps/StructuredOptimization"
 prune = [
-    "test", "docs", "benchmark", "benchmarks", "demos", "ext", ".github", ".claude",
+    "test", "docs", "benchmark", "benchmarks", "demos", ".github", ".claude",
     "AGENTS.md", "CLAUDE.md", "Manifest.toml", "codecov.yml",
 ]
 
@@ -893,6 +893,13 @@ pr = "hakkelt/StructuredOptimization.jl#3"
 
 # Docs only (pruned from the vendored copy): the fork deploys its `integration` docs to its own
 # GitHub Pages, which Ristretto's documentation links to.
+# DSP and FFTW are weak dependencies: their bindings for expressions (conv, xcorr, filt; dct,
+# idct) are package extensions, which Ristretto's RistrettoDSPExt and RistrettoFFTWExt include.
+[[StructuredOptimization.stack]]
+branch = "feat/weak-dsp-fftw"
+parent = "master"
+pr = ""
+
 [[StructuredOptimization.stack]]
 branch = "docs/fork-pages"
 parent = "master"
