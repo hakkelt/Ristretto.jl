@@ -83,6 +83,10 @@ x = Variable(randn(n) + im * randn(n))
 ex = irfft(x, 8)
 @test norm(operator(ex) * (~x) - op * (~x)) < 1.0e-12
 
+# dct, idct, conv, xcorr and filt are added by the FFTW and DSP extensions
+@test Base.get_extension(StructuredOptimization, :StructuredOptimizationFFTWExt) !== nothing
+@test Base.get_extension(StructuredOptimization, :StructuredOptimizationDSPExt) !== nothing
+
 # DCT
 n = 5
 op = DCT(Float64, (n,))

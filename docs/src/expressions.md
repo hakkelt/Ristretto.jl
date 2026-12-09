@@ -54,6 +54,10 @@ reshape
 ```
 
 ### DSP mappings
+
+`dct` and `idct` are defined once FFTW is loaded (`using FFTW`), `conv`, `xcorr` and
+`filt` once DSP is loaded (`using DSP`); the other mappings need neither.
+
 ```@docs
 fft
 ifft
