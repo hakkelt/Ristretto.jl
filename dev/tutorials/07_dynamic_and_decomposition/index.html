@@ -138,9 +138,9 @@ function sweep(build_reg)
     return best
 end
 
-λ_lr, x_lr, nrmse_lr = sweep(λ -&gt; LowRank(λ; time_dim = :time))
-λ_llr, x_llr, nrmse_llr = sweep(λ -&gt; LocallyLowRank(λ; block_size = 8, time_dim = :time))
-λ_mslr, x_mslr, nrmse_mslr = sweep(λ -&gt; MultiScaleLowRank(λ; block_sizes = (4, 8, 16), time_dim = :time))
+λ_lr, x_lr, nrmse_lr = sweep(λ -&gt; LowRank(λ; column_dim = :time))
+λ_llr, x_llr, nrmse_llr = sweep(λ -&gt; LocallyLowRank(λ; block_size = 8, column_dim = :time))
+λ_mslr, x_mslr, nrmse_mslr = sweep(λ -&gt; MultiScaleLowRank(λ; block_sizes = (4, 8, 16), column_dim = :time))
 
 println(&quot;best λ (interior optimum unless noted):&quot;)
 for (label, λ, best_nrmse) in ((&quot;LowRank&quot;, λ_lr, nrmse_lr), (&quot;LocallyLowRank(8)&quot;, λ_llr, nrmse_llr), (&quot;MultiScaleLowRank&quot;, λ_mslr, nrmse_mslr))
@@ -160,7 +160,7 @@ MultiScaleLowRank          global: 0.1034, lv_blood: 0.0423, rv_blood: 0.0353, h
 </code></pre><p><code>MultiScaleLowRank</code> also accepts one λ per scale instead of a single shared one — coarser blocks capture more of the signal energy, so they often want a different threshold than fine blocks. Comparing a per-scale λ against the best shared one shows what the extra degree of freedom buys.</p><pre><code class="language-julia hljs">x_mslr_per_scale = reconstruct(
     data_dyn,
     IterativeReconstruction(
-        MultiScaleLowRank([1.8f0, 3.0f0, 4.9f0]; block_sizes = (4, 8, 16), time_dim = :time); maxit = 60
+        MultiScaleLowRank([1.8f0, 3.0f0, 4.9f0]; block_sizes = (4, 8, 16), column_dim = :time); maxit = 60
     )
 )
 report(&quot;MultiScaleLowRank, shared λ&quot;, x_mslr)
@@ -174,7 +174,7 @@ MultiScaleLowRank, per-scale λ global: 0.1079, lv_blood: 0.0478, rv_blood: 0.04
 x_llr_shift = reconstruct(
     data_dyn,
     IterativeReconstruction(
-        LocallyLowRank(3.0f0; block_size = 8, time_dim = :time, shift = :random);
+        LocallyLowRank(3.0f0; block_size = 8, column_dim = :time, shift = :random);
         algorithm = FISTA(), maxit = 60
     )
 )
@@ -194,7 +194,7 @@ plot!(svdvals(casorati(x_dyn_direct))[1:12]; label = &quot;direct&quot;, lw = 2,
 plot!(svdvals(casorati(x_lr))[1:12]; label = &quot;LowRank&quot;, lw = 2, marker = :circle)</code></pre><p><img src="../07_dynamic_and_decomposition-img7.png" alt/></p><h2 id="4.-Image-decomposition-—-low-rank-sparse"><a class="docs-heading-anchor" href="#4.-Image-decomposition-—-low-rank-sparse">4. Image decomposition — low-rank + sparse</a><a id="4.-Image-decomposition-—-low-rank-sparse-1"></a><a class="docs-heading-anchor-permalink" href="#4.-Image-decomposition-—-low-rank-sparse" title="Permalink"></a></h2><p><code>Component(name, regularizers...)</code> declares one additive part of the image. The data term sees the <em>sum</em> of the components, so its cost is that of a single-image reconstruction; each part gets its own prior. The classic model (Otazo, Candès &amp; Sodickson 2015) is a low-rank background plus a temporally sparse foreground, and a cardiac cine is what it was designed for: the static chest is the background, the beating heart is the foreground.</p><p>The sparse part is penalized with <code>L1Image</code>, as in RPCA and in Otazo&#39;s L+S, rather than with a temporal-difference term — and that choice is what makes the split work at all. A <em>static</em> background costs <code>TemporalTotalVariation</code> nothing, so with that as the sparse term the &quot;sparse&quot; component absorbs the whole image at every λ and the low-rank one is left holding a few percent of the energy. An ℓ₁ penalty on the pixels themselves is expensive for a static background, so the background goes where it belongs.</p><p>The two λ then control the split directly. At <code>(4.9, 0.12)</code> the low-rank part carries about 98 % of the image energy and the sparse part is non-zero on roughly a seventh of the voxels — most of the energy in <code>L</code>, and an <code>S</code> that is neither empty nor a second copy of the image.</p><pre><code class="language-julia hljs">img_ls = reconstruct(
     data_dyn,
     IterativeReconstruction(
-        Component(:lowrank, LowRank(4.9f0; time_dim = :time)),
+        Component(:lowrank, LowRank(4.9f0; column_dim = :time)),
         Component(:sparse, L1Image(0.12f0));
         maxit = 80
     )
@@ -231,7 +231,7 @@ end</code></pre><p><img src="../07_dynamic_and_decomposition-img8.gif" alt/></p>
 img_multi = reconstruct(
     data_dyn,
     IterativeReconstruction(
-        Component(:structured, LowRank(3.0f0; time_dim = :time), TotalVariation(0.03f0)),
+        Component(:structured, LowRank(3.0f0; column_dim = :time), TotalVariation(0.03f0)),
         Component(:sparse, L1Image(0.3f0));
         maxit = 40
     )
@@ -243,7 +243,7 @@ report(&quot;two-reg component&quot;, img_multi)</code></pre><pre><code class="n
 img_warm = reconstruct(
     data_dyn,
     IterativeReconstruction(
-        Component(:lowrank, LowRank(4.9f0; time_dim = :time)),
+        Component(:lowrank, LowRank(4.9f0; column_dim = :time)),
         Component(:sparse, L1Image(0.12f0));
         maxit = 40
     );
@@ -258,4 +258,4 @@ catch e
 end</code></pre><pre><code class="nohighlight hljs">ArgumentError: Image decomposition needs at least two components; use the plain regularization API for a single component.
 length(components) &gt;= 2 must hold. Got
 length(components) =&gt; 1
-</code></pre><h2 id="Further-reading"><a class="docs-heading-anchor" href="#Further-reading">Further reading</a><a id="Further-reading-1"></a><a class="docs-heading-anchor-permalink" href="#Further-reading" title="Permalink"></a></h2><p>The acquisitions these temporal models are built for, from <em>Questions and Answers in MRI</em>:</p><ul><li><a href="https://mriquestions.com/real-time-cine.html">Real-time cine</a> — the regime where every frame is drastically undersampled, which is what the temporal priors here exploit.</li><li><a href="https://mriquestions.com/cine-parameters.html">SSFP cardiac cine</a> — the segmented alternative, and the temporal-resolution budget it works under.</li><li><a href="https://mriquestions.com/compressed-sensing.html">Compressed sensing</a> — why a different sampling pattern per frame is what makes these priors work.</li></ul><p>Lectures and tutorials elsewhere:</p><ul><li>Stanford EE369C lecture notes on <a href="https://web.stanford.edu/class/ee369c/Lectures/L18_Low_Rank.pdf">low-rank methods</a> — the Casorati matrix and why dynamic series are low rank.</li></ul></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../06_algorithms_and_configuration/">« Algorithms and configuration</a><a class="docs-footer-nextpage" href="../08_non_cartesian/">Non-Cartesian acquisitions »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Wednesday 9 December 2026 14:18">Wednesday 9 December 2026</span>. Using Julia version 1.13.4.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
+</code></pre><h2 id="Further-reading"><a class="docs-heading-anchor" href="#Further-reading">Further reading</a><a id="Further-reading-1"></a><a class="docs-heading-anchor-permalink" href="#Further-reading" title="Permalink"></a></h2><p>The acquisitions these temporal models are built for, from <em>Questions and Answers in MRI</em>:</p><ul><li><a href="https://mriquestions.com/real-time-cine.html">Real-time cine</a> — the regime where every frame is drastically undersampled, which is what the temporal priors here exploit.</li><li><a href="https://mriquestions.com/cine-parameters.html">SSFP cardiac cine</a> — the segmented alternative, and the temporal-resolution budget it works under.</li><li><a href="https://mriquestions.com/compressed-sensing.html">Compressed sensing</a> — why a different sampling pattern per frame is what makes these priors work.</li></ul><p>Lectures and tutorials elsewhere:</p><ul><li>Stanford EE369C lecture notes on <a href="https://web.stanford.edu/class/ee369c/Lectures/L18_Low_Rank.pdf">low-rank methods</a> — the Casorati matrix and why dynamic series are low rank.</li></ul></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../06_algorithms_and_configuration/">« Algorithms and configuration</a><a class="docs-footer-nextpage" href="../08_non_cartesian/">Non-Cartesian acquisitions »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Wednesday 9 December 2026 17:59">Wednesday 9 December 2026</span>. Using Julia version 1.13.4.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
