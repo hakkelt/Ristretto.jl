@@ -115,7 +115,7 @@ is read from GitHub via `gh`, not from remote-tracking refs, so a stale fetch ca
 unpushed branch look pushed.
 
 `deps/patches/<package>.patch`, which `sync` re-applies, carries **only** what vendoring itself
-forces: the relative imports, the inlined extension, the OSQP removal, the vendored `[sources]`
+forces: the relative imports, the inlined extension, the OSQP and DSP removals, the vendored `[sources]`
 paths. Nothing else belongs there. Work that would make sense to the upstream package goes on the
 branch that owns the code; work that is about MRI rather than about the dependency belongs in
 Ristretto's own `src/`. A hunk that is neither is a sign the fix was made in the wrong place —

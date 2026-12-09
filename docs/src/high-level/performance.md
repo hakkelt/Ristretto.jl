@@ -210,10 +210,14 @@ Ask for a different point on the curve explicitly:
   |------|----------------|---------|
   | dense `svd!`/`eigen!` in a low-rank prox | `ProximalOperators.FACTORIZATION_THREAD_WORK` | `m·n·min(m,n)` ≥ 2^22 |
   | `MatrixOp`/`LMatrixOp` `gemm` | `AbstractOperators.BLAS3_THREAD_WORK` | `m·n·k` ≥ 2^25 |
-  | a CG step's `dot`/`axpy!` | `ProximalAlgorithms.CG_BLAS_THREAD_BYTES` | 8 MiB on MKL, never on OpenBLAS |
+  | a CG step's `dot`/`axpy!` (iterates the chunked form below does not take) | `ProximalAlgorithms.CG_BLAS_THREAD_BYTES` | 8 MiB on MKL, never on OpenBLAS |
 
   A grant never goes past a hard limit, so inside a slice loop that already occupies every
-  thread nothing changes. Set a knob to `typemax(Int)` to keep that kind of call serial. On
+  thread nothing changes. Set a knob to `typemax(Int)` to keep that kind of call serial.
+  CG's and ADMM's own vector updates, dot products and norms on `Array` iterates of at least
+  `ProximalAlgorithms.VECTOR_THREADING_LENGTH[]` elements (2^20) call no BLAS: they run in
+  fixed-size chunks on Julia's threads, within the enclosing thread budget, with the same result
+  at any thread count. Set it to `typemax(Int)` to keep the BLAS forms. On
   OpenBLAS, closing a grant also shuts the BLAS worker threads down
   (the `park` hook NestedThreading registers for the `:blas` pool), which would otherwise spin for about 0.1 s on the cores the
   next FFT needs; this costs about 1 ms per grant, which is what the gates are sized against.

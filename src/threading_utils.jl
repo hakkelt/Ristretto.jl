@@ -95,7 +95,9 @@ open around it. The operator stack does so for three kinds of call, each behind 
 | `MatrixOp` / `LMatrixOp` `gemm`        | `AbstractOperators.BLAS3_THREAD_WORK`            | `m·n·k` ≥ 2^25  |
 | a CG step's `dot` / `axpy!`            | `ProximalAlgorithms.CG_BLAS_THREAD_BYTES`        | 8 MiB MKL, never OpenBLAS |
 
-Each gate is a `Ref`; set it to `typemax(Int)` to keep that kind of call serial. Only the `:blas`
+Each gate is a `Ref`; set it to `typemax(Int)` to keep that kind of call serial. CG's and ADMM's
+vector updates on `Array` iterates of at least `ProximalAlgorithms.VECTOR_THREADING_LENGTH[]`
+elements do not call BLAS and need no grant: they run in chunks on Julia's threads. Only the `:blas`
 and `:mkl` pools are narrowed: FFTs, NFFT and Polyester decide per kernel whether their input is
 large enough to thread.
 
