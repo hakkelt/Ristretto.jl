@@ -823,6 +823,13 @@ branch = "fix/admm-warm-start-z0"
 parent = "fix/admm-cg-relative-tol"
 pr = "hakkelt/ProximalAlgorithms.jl#19"
 
+# ADMM runs its threaded regularizer blocks under `@budgeted_threads`, so each block's threaded
+# libraries get that block's share of the threads.
+[[ProximalAlgorithms.stack]]
+branch = "perf/admm-budgeted-blocks"
+parent = "perf/cg-blas-grant"
+pr = ""
+
 # `pogm-algorithm` is deliberately absent: it added POGM as a `pogm::Bool` variant of
 # `FastForwardBackward`, and `master` (#100) supersedes it with a `src/algorithms/pogm.jl` of its
 # own. Merging it would only re-add the old path. The branch is still on the fork, unmerged.
