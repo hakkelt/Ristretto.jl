@@ -228,6 +228,11 @@ acq = estimate_sensitivities(acq; method = FlatMaps())
 
 ## References
 
+- Roemer, P. B., Edelstein, W. A., Hayes, C. E., Souza, S. P., & Mueller, O. M. (1990). *The NMR phased array.* Magnetic Resonance in Medicine, 16(2), 192-225. <https://doi.org/10.1002/mrm.1910160203> — coil combination and the sum-of-squares normalization of the sensitivity maps.
+- Pruessmann, K. P., Weiger, M., Scheidegger, M. B., & Boesiger, P. (1999). *SENSE: Sensitivity encoding for fast MRI.* Magnetic Resonance in Medicine, 42(5), 952-962. <https://doi.org/10.1002/(SICI)1522-2594(199911)42:5%3C952::AID-MRM16%3E3.0.CO;2-S>
+- Walsh, D. O., Gmitro, A. F., & Marcellin, M. W. (2000). *Adaptive reconstruction of phased array MR imagery.* Magnetic Resonance in Medicine, 43(5), 682-690. <https://doi.org/10.1002/(SICI)1522-2594(200005)43:5%3C682::AID-MRM10%3E3.0.CO;2-G> — [`AdaptiveCombine`](@ref).
+- McKenzie, C. A., Yeh, E. N., Ohliger, M. A., Price, M. D., & Sodickson, D. K. (2002). *Self-calibrating parallel imaging with automatic coil sensitivity extraction.* Magnetic Resonance in Medicine, 47(3), 529-538. <https://doi.org/10.1002/mrm.10087> — [`SelfCalibrating`](@ref).
+- Bydder, M., Larkman, D. J., & Hajnal, J. V. (2002). *Combination of signals from array coils using image-based estimation of coil sensitivity profiles.* Magnetic Resonance in Medicine, 47(3), 539-548. <https://doi.org/10.1002/mrm.10092>
 - Kellman, P., & McVeigh, E. R. (2005). *Image reconstruction in SNR units: A general method for SNR measurement.* Magnetic Resonance in Medicine, 54(6), 1439-1447. <https://doi.org/10.1002/mrm.20713> — [`prewhiten`](@ref).
 - Buehrer, M., Pruessmann, K. P., Boesiger, P., & Kozerke, S. (2007). *Array compression for MRI with large coil arrays.* Magnetic Resonance in Medicine, 57(6), 1131-1139. <https://doi.org/10.1002/mrm.21237> — [`SVDCompression`](@ref).
 - Huang, F., Vijayakumar, S., Li, Y., Hertel, S., & Duensing, G. R. (2008). *A software channel compression technique for faster reconstruction with many channels.* Magnetic Resonance Imaging, 26(1), 133-141. <https://doi.org/10.1016/j.mri.2007.04.010>

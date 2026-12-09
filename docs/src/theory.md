@@ -20,7 +20,9 @@ Where:
 This is the SENSE model (Pruessmann, Weiger, Scheidegger & Boesiger, *SENSE: Sensitivity encoding
 for fast MRI*, Magnetic Resonance in Medicine 42(5), 952-962, 1999,
 <https://doi.org/10.1002/(SICI)1522-2594(199911)42:5%3C952::AID-MRM16%3E3.0.CO;2-S>); solving it
-iteratively, as `IterativeReconstruction` does, is CG-SENSE when no regularizer is added.
+iteratively, as `IterativeReconstruction` does, is CG-SENSE (Pruessmann, Weiger, Börnert & Boesiger, *Advances in sensitivity encoding with
+arbitrary k-space trajectories*, Magnetic Resonance in Medicine 46(4), 638-651, 2001,
+<https://doi.org/10.1002/mrm.1241>) when no regularizer is added.
 Noise correlated across coils is assumed to have been whitened first (see [Pre-processing](high-level/preprocessing.md)).
 
 These operators are all linear maps, and they are usually represented as complex matrices in the literature. Even though, in practice, we implement them as efficient computational operators without explicitly forming large matrices, it gives theoretical background for defining adjoint operations (complex conjugate of transpose for matrices) that are essential for iterative reconstruction algorithms.

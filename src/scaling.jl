@@ -51,7 +51,8 @@ end
 """
     BartScaling() <: Scaling
 
-Scale as BART's `pics` does: by the 90th percentile of `|x₀|`, where `x₀` is the adjoint of the
+Scale as BART's `pics` does (Uecker et al., "Berkeley Advanced Reconstruction Toolbox", Proc.
+Intl. Soc. Mag. Reson. Med. 23, 2486, 2015): by the 90th percentile of `|x₀|`, where `x₀` is the adjoint of the
 encoding operator applied to the measured k-space data, when the maximum exceeds it by less than
 twice the gap between the 90th percentile and the median, and by the maximum otherwise. The median
 and the 90th percentile are computed on the same subsample as [`QuantileScaling`](@ref)'s; the
@@ -98,7 +99,8 @@ struct NoiseLevelScaling <: Scaling end
     MeasurementBasedScaling() <: Scaling
 
 Scale by the mean absolute value of the k-space samples, as `MeasurementBasedNormalization` in
-RegularizedLeastSquares.jl (used by MRIReco.jl) does.
+RegularizedLeastSquares.jl does for MRIReco.jl (Knopp and Grosser, "MRIReco.jl: An MRI
+reconstruction framework written in Julia", Magn. Reson. Med. 86(3), 2021).
 """
 struct MeasurementBasedScaling <: Scaling end
 
@@ -121,8 +123,10 @@ end
     SystemMatrixBasedScaling() <: Scaling
 
 Scale by `trace(𝒜ᴴ𝒜) / N`, the mean energy of the encoding operator's columns, as
-`SystemMatrixBasedNormalization` in RegularizedLeastSquares.jl does. The trace is estimated with
-four Rademacher probes (Hutchinson), so it costs four applications of `𝒜ᴴ𝒜`.
+`SystemMatrixBasedNormalization` in RegularizedLeastSquares.jl does for MRIReco.jl (Knopp and
+Grosser, Magn. Reson. Med. 86(3), 2021). The trace is estimated with four Rademacher probes
+(Hutchinson, "A stochastic estimator of the trace of the influence matrix for Laplacian smoothing
+splines", Commun. Stat. Simul. Comput. 18(3), 1989), so it costs four applications of `𝒜ᴴ𝒜`.
 
 For a positively homogeneous penalty, dividing the data by `s` and dividing `λ` by `s` are the same
 problem up to the scale of the solution, so this is RegularizedLeastSquares' regularization weight
@@ -156,8 +160,9 @@ carried through the adjoint:
 - `σₖ`: the standard deviation that the median absolute deviation of the real and imaginary parts of the
   k-space samples at a distance of at least `rmin` from the k-space center (coordinates in cycles
   per voxel, the edge of the sampled band at 0.5) implies for Gaussian noise, pooled over coils and
-  frames. Parts that are exactly zero (zero-filled samples) are left out. When every part is an
-  integer, as k-space stored by an integer ADC is, `σₖ` is fitted to a Gaussian rounded to integers
+  frames: the estimator [`NoiseLevelScaling`](@ref) applies to wavelet details (Donoho and
+  Johnstone 1994). Parts that are exactly zero (zero-filled samples) are left out. When every part
+  is an integer, as k-space stored by an integer ADC is, `σₖ` is fitted to a Gaussian rounded to integers
   instead, since the median of a few integer levels is biased by up to half a unit. That fit is
   not proportional to the data: `σₖ` of `c·y` differs from `c` times that of `y` when the noise
   spans only a few units.

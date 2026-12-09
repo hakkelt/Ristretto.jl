@@ -128,16 +128,18 @@ no longer shows, so its scale changes by slightly more or less than `c`.
 | scaling | `s` | source | robust to a few hot voxels |
 |---|---|---|---|
 | [`QuantileScaling`](@ref) | 99th percentile of `\|𝒜ᴴy\|` | percentile normalization | yes, to about 1 % of the voxels |
-| [`BartScaling`](@ref) | 90th percentile of `\|𝒜ᴴy\|`, or its maximum when the spread is large | BART `pics` | no when it selects the maximum |
-| [`MaxScaling`](@ref) | maximum of `\|𝒜ᴴy\|` | fastMRI | no |
-| [`StdScaling`](@ref) | standard deviation of `𝒜ᴴy` | fastMRI baselines | partly |
+| [`BartScaling`](@ref) | 90th percentile of `\|𝒜ᴴy\|`, or its maximum when the spread is large | BART `pics` (Uecker et al. 2015) | no when it selects the maximum |
+| [`MaxScaling`](@ref) | maximum of `\|𝒜ᴴy\|` | fastMRI (Zbontar et al. 2018) | no |
+| [`StdScaling`](@ref) | standard deviation of `𝒜ᴴy` | fastMRI baselines (Zbontar et al. 2018) | partly |
 | [`NoiseLevelScaling`](@ref) | noise level of `𝒜ᴴy` (MAD of the finest Haar details) | Donoho and Johnstone 1994 | yes |
-| [`KSpaceNoiseScaling`](@ref) (default) | noise level of outer k-space (MAD) times the white-noise gain of `𝒜ᴴ` | Donoho and Johnstone 1994 | yes |
-| [`MeasurementBasedScaling`](@ref) | mean `\|y\|` | RegularizedLeastSquares.jl | yes |
-| [`KSpaceNormScaling`](@ref) | `‖y‖₂ / 100` | BART `nlinv` | yes |
-| [`SystemMatrixBasedScaling`](@ref) | `trace(𝒜ᴴ𝒜) / N` | RegularizedLeastSquares.jl | not data-dependent |
+| [`KSpaceNoiseScaling`](@ref) (default) | noise level of outer k-space (MAD) times the white-noise gain of `𝒜ᴴ` | noise estimate from Donoho and Johnstone 1994; adjoint gain: Ristretto | yes |
+| [`MeasurementBasedScaling`](@ref) | mean `\|y\|` | RegularizedLeastSquares.jl (Knopp and Grosser 2021) | yes |
+| [`KSpaceNormScaling`](@ref) | `‖y‖₂ / 100` | BART `nlinv` (Uecker et al. 2008) | yes |
+| [`SystemMatrixBasedScaling`](@ref) | `trace(𝒜ᴴ𝒜) / N` | RegularizedLeastSquares.jl (Knopp and Grosser 2021) | not data-dependent |
 | [`FixedScaling`](@ref) | a given number | | |
 | [`NoScaling`](@ref) | 1 | | |
+
+The sources are listed under [References](#References) at the end of this page.
 
 On the benchmark harness's synthetic cases, which span 1- and 8-coil 2D, radial, 3D and
 multi-slice Cartesian, and Cartesian and radial cine, all simulated with one noise model, one `λ`
@@ -236,3 +238,13 @@ implementation cheaper than applying $\mathcal{A}$ and then $\mathcal{A}^*$ — 
 the FFT- and NFFT-based encoding operators this package builds. Nothing has to be requested:
 the model always carries the plain least-squares term, and the substitution is decided when the
 problem is handed to a solver, against the full set of variables the problem turns out to have.
+
+## References
+
+Scaling rules:
+- Uecker, M., Ong, F., Tamir, J. I., Bahri, D., Virtue, P., Cheng, J. Y., Zhang, T., & Lustig, M. (2015). *Berkeley Advanced Reconstruction Toolbox.* Proc. Intl. Soc. Mag. Reson. Med. 23, 2486. <https://doi.org/10.5281/zenodo.10277939> — the `pics` rule of [`BartScaling`](@ref).
+- Uecker, M., Hohage, T., Block, K. T., & Frahm, J. (2008). *Image reconstruction by regularized nonlinear inversion — joint estimation of coil sensitivities and image content.* Magnetic Resonance in Medicine, 60(3), 674-682. <https://doi.org/10.1002/mrm.21691> — the `nlinv` rule of [`KSpaceNormScaling`](@ref).
+- Zbontar, J., Knoll, F., Sriram, A., et al. (2018). *fastMRI: An open dataset and benchmarks for accelerated MRI.* arXiv:1811.08839. <https://doi.org/10.48550/arXiv.1811.08839> — [`MaxScaling`](@ref), [`StdScaling`](@ref).
+- Donoho, D. L., & Johnstone, I. M. (1994). *Ideal spatial adaptation by wavelet shrinkage.* Biometrika, 81(3), 425-455. <https://doi.org/10.1093/biomet/81.3.425> — the median-absolute-deviation noise estimate of [`NoiseLevelScaling`](@ref), which [`KSpaceNoiseScaling`](@ref) applies to outer k-space; the white-noise gain of `𝒜ᴴ` that it multiplies the estimate by is Ristretto's own.
+- Knopp, T., & Grosser, M. (2021). *MRIReco.jl: An MRI reconstruction framework written in Julia.* Magnetic Resonance in Medicine, 86(3), 1633-1646. <https://doi.org/10.1002/mrm.28792> — the framework whose RegularizedLeastSquares.jl solvers define the normalizations behind [`MeasurementBasedScaling`](@ref) and [`SystemMatrixBasedScaling`](@ref).
+- Hutchinson, M. F. (1989). *A stochastic estimator of the trace of the influence matrix for Laplacian smoothing splines.* Communications in Statistics — Simulation and Computation, 18(3), 1059-1076. <https://doi.org/10.1080/03610918908812806> — the trace estimate of [`SystemMatrixBasedScaling`](@ref).

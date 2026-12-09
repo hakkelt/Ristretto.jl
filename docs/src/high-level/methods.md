@@ -317,6 +317,7 @@ Ristretto.get_affected_dims
 ## References
 
 Parallel imaging:
+- Pruessmann, K. P., Weiger, M., Börnert, P., & Boesiger, P. (2001). *Advances in sensitivity encoding with arbitrary k-space trajectories.* Magnetic Resonance in Medicine, 46(4), 638-651. <https://doi.org/10.1002/mrm.1241> — CG-SENSE, [`IterativeReconstruction`](@ref) without a regularizer.
 - Griswold, M. A., et al. (2002). *Generalized autocalibrating partially parallel acquisitions (GRAPPA).* Magnetic Resonance in Medicine, 47(6), 1202-1210. <https://doi.org/10.1002/mrm.10171> — [`GRAPPA`](@ref).
 - Lustig, M., & Pauly, J. M. (2010). *SPIRiT: Iterative self-consistent parallel imaging reconstruction from arbitrary k-space.* Magnetic Resonance in Medicine, 64(2), 457-471. <https://doi.org/10.1002/mrm.22428> — [`SPIRiT`](@ref), [`SPIRiTConsistency`](@ref).
 

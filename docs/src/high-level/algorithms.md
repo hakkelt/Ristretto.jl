@@ -194,7 +194,7 @@ This algorithm solves the same problem class as FISTA,
 
     minimize f(x) + g(x),
 
-where `f` is smooth, using Kim & Fessler's optimized gradient method with Gu et al.'s adaptive
+where `f` is smooth, using Kim & Fessler's optimized gradient method with their gradient-based adaptive
 restart in place of FISTA's fixed momentum sequence.
 
 **Best for:** Single non-smooth regularizer, same problems FISTA targets, when a worst-case
@@ -211,8 +211,8 @@ convergence rate twice as tight as FISTA's is wanted.
 **References:**
 1. Kim, Fessler, "Optimized First-order Methods for Smooth Convex Minimization", Mathematical
    Programming, vol. 159, pp. 81-107 (2016).
-2. Gu, Bo, Kim, Yin, Fessler, "Optimized Gradient Method with Adaptive Restart for Faster
-   Smooth Convex Minimization" (2018).
+2. Kim, Fessler, "Adaptive Restart of the Optimized Gradient Method for Convex Optimization",
+   Journal of Optimization Theory and Applications, vol. 178, pp. 240-263 (2018).
 
 **Pros:**
 - ✅ Tighter worst-case convergence rate than FISTA
@@ -320,6 +320,12 @@ y_{k+1} = \operatorname{prox}_{\gamma f}(x_k), \quad z_{k+1} = \operatorname{pro
 **Cons:**
 - ❌ Restricted to at most two proximable terms
 
+**References:**
+1. Lions, Mercier, "Splitting Algorithms for the Sum of Two Nonlinear Operators", SIAM Journal on
+   Numerical Analysis, vol. 16, no. 6, pp. 964-979 (1979).
+2. Eckstein, Bertsekas, "On the Douglas-Rachford Splitting Method and the Proximal Point Algorithm
+   for Maximal Monotone Operators", Mathematical Programming, vol. 55, pp. 293-318 (1992).
+
 ### Primal-Dual Hybrid Gradient (`ChambollePock`, also `PDHG`)
 
 **When to use:**
@@ -328,7 +334,7 @@ y_{k+1} = \operatorname{prox}_{\gamma f}(x_k), \quad z_{k+1} = \operatorname{pro
   Cartesian data in particular.
 
 **How it works:**
-Chambolle-Pock's primal-dual method (Algorithm 1 of the 2011 paper) solves
+Chambolle-Pock's primal-dual method (Algorithm 1 of Chambolle & Pock 2011) solves
 ``\min_x g(x) + h(Kx)`` with ``g`` and ``h`` used only through their proximal operators and ``K``
 only through `K` and `K'`. `reconstruct` stacks every term into ``h``: the data term and each
 regularizer become blocks of ``K = [\mathcal{A}; D_1; …]`` and ``h`` their separable sum, so the data
@@ -361,6 +367,12 @@ every block, the large-norm data block dictates it, and the data dual barely mov
 - ❌ Needs more iterations than ADMM; count operator applications, not iterations, when comparing
   the two
 
+**References:**
+1. Chambolle, Pock, "A First-Order Primal-Dual Algorithm for Convex Problems with Applications to
+   Imaging", Journal of Mathematical Imaging and Vision, vol. 40, no. 1, pp. 120-145 (2011).
+2. Pock, Chambolle, "Diagonal preconditioning for first order primal-dual algorithms in convex
+   optimization", Proc. IEEE International Conference on Computer Vision, pp. 1762-1769 (2011).
+
 ```@example algorithms
 img = reconstruct(acq, IterativeReconstruction(TotalVariation(1.0); algorithm = PDHG(), maxit = 500))
 nothing # hide
@@ -383,6 +395,13 @@ as `beta_f`, which caps the primal step at about ``2/\|\mathcal{A}\|^2``.
 - `gamma1`, `gamma2`: primal and dual step sizes, derived from `beta_f` and ``\|D\|`` when not
   given.
 - `maxit`, `tol`.
+
+**References:**
+1. Vũ, "A splitting algorithm for dual monotone inclusions involving cocoercive operators",
+   Advances in Computational Mathematics, vol. 38, no. 3, pp. 667-681 (2013).
+2. Condat, "A Primal-Dual Splitting Method for Convex Optimization Involving Lipschitzian,
+   Proximable and Linear Composite Terms", Journal of Optimization Theory and Applications,
+   vol. 158, no. 2, pp. 460-479 (2013).
 
 ```@example algorithms
 img = reconstruct(acq, IterativeReconstruction(TotalVariation(1.0); algorithm = VuCondat(), maxit = 500))
@@ -416,6 +435,21 @@ Polak-Ribière+, `LBFGS` keeps the last `memory` correction pairs.
 
 **Cons:**
 - ❌ Smooth terms only: a non-smooth regularizer or a constraint needs a proximal method
+
+**References:**
+1. Polak, Ribière, "Note sur la convergence de méthodes de directions conjuguées", Revue française
+   d'informatique et de recherche opérationnelle, vol. 3, no. 16, pp. 35-43 (1969).
+2. Polyak, "The conjugate gradient method in extremal problems", USSR Computational Mathematics
+   and Mathematical Physics, vol. 9, no. 4, pp. 94-112 (1969).
+3. Gilbert, Nocedal, "Global Convergence Properties of Conjugate Gradient Methods for
+   Optimization", SIAM Journal on Optimization, vol. 2, no. 1, pp. 21-42 (1992). — the
+   Polak-Ribière+ rule.
+4. Liu, Nocedal, "On the limited memory BFGS method for large scale optimization", Mathematical
+   Programming, vol. 45, pp. 503-528 (1989). — L-BFGS.
+5. Nocedal, Wright, "Numerical Optimization", 2nd edition, Springer (2006), chapters 3, 5 and 7.
+6. Fessler, Booth, "Conjugate-gradient preconditioning methods for shift-variant PET image
+   reconstruction", IEEE Transactions on Image Processing, vol. 8, no. 5, pp. 688-699 (1999). — the
+   line search that reuses `L_i x` and `L_i d`.
 
 ```@example algorithms
 img = reconstruct(acq, IterativeReconstruction(EdgePreservingRoughness(1.0; δ = 0.01); algorithm = LBFGS(), maxit = 50))

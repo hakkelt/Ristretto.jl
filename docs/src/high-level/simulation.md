@@ -244,3 +244,17 @@ form for irregular patterns and the one `create_sampling_pattern` returns.
 2. Guerquin-Kern, M., Lejeune, L., Pruessmann, K. P., Unser, M., "Realistic analytical phantoms
    for parallel magnetic resonance imaging", IEEE Transactions on Medical Imaging 31(3):626–636
    (2012). <https://doi.org/10.1109/TMI.2011.2174158>
+3. Winkelmann, S., Schaeffter, T., Koehler, T., Eggers, H., Doessel, O., "An optimal radial profile
+   order based on the golden ratio for time-resolved MRI", IEEE Transactions on Medical Imaging
+   26(1):68–76 (2007). <https://doi.org/10.1109/TMI.2006.885337> — [`GoldenAngle`](@ref).
+4. Wundrak, S., Paul, J., Ulrici, J., Hell, E., Rasche, V., "A small surrogate for the golden angle
+   in time-resolved radial MRI based on generalized Fibonacci sequences", IEEE Transactions on
+   Medical Imaging 34(6):1262–1269 (2015). <https://doi.org/10.1109/TMI.2014.2382572> —
+   [`TinyGoldenAngle`](@ref).
+5. Wundrak, S., Paul, J., Ulrici, J., Hell, E., Geibel, M.-A., Bernhardt, P., Rottbauer, W.,
+   Rasche, V., "Golden ratio sparse MRI using tiny golden angles", Magnetic Resonance in Medicine
+   75(6):2372–2378 (2016). <https://doi.org/10.1002/mrm.25831>
+6. Dietrich, O., Raya, J. G., Reeder, S. B., Reiser, M. F., Schoenberg, S. O., "Measurement of
+   signal-to-noise ratios in MR images: influence of multichannel coils, parallel imaging, and
+   reconstruction filters", Journal of Magnetic Resonance Imaging 26(2):375–385 (2007).
+   <https://doi.org/10.1002/jmri.20969> — [`estimate_snr`](@ref).
