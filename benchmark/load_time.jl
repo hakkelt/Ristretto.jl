@@ -38,7 +38,7 @@ if length(ARGS) >= 1 && ARGS[1] == "child"
                 is3D = false, image_size = (n, n), subsampling = pattern,
                 sensitivity_maps = NamedDimsArray{(:x, :y, :coil)}(smaps),
             )
-            return simulate_acquisition(cine, acq; inverse_crime_check = false, keep_sensitivity_maps = true), IterativeReconstruction(LowRank(0.01f0; time_dim = :time); maxit = 20)
+            return simulate_acquisition(cine, acq; inverse_crime_check = false, keep_sensitivity_maps = true), IterativeReconstruction(LowRank(0.01f0; column_dim = :time); maxit = 20)
         end
         error("unknown workload $name")
     end

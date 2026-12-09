@@ -220,10 +220,13 @@ end
 
 AdjointOperator(L::NormalGetIndex) = L
 
-@inbounds function mul!(y::AbstractArray, L::NormalGetIndex, b::AbstractArray)
+# The constructor has checked `idx` against `dim_in`, and `check` the sizes of `y` and `b`, so
+# the views skip their bounds checks: on a device each would reduce over the index array and read
+# the result back to the host.
+function mul!(y::AbstractArray, L::NormalGetIndex, b::AbstractArray)
     check(y, L, b)
     fill!(y, 0)
-    setindex!(y, view(b, L.idx...), L.idx...)
+    @inbounds view(y, L.idx...) .= view(b, L.idx...)
     return y
 end
 

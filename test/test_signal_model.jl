@@ -202,7 +202,7 @@ end
 
     # A regularizer couples dimensions of the image, whatever the acquisition.
     @test Ristretto.get_affected_dims(L1Image(0.1), (:x, :y, :slice)) == ()
-    @test Ristretto.get_affected_dims(Component(:a, LowRank(0.1; time_dim = :time)), (:x, :y, :time, :slice)) == [:x, :y, :time]
+    @test Ristretto.get_affected_dims(Component(:a, LowRank(0.1; column_dim = :time)), (:x, :y, :time, :slice)) == [:x, :y, :time]
     @test_throws MethodError Ristretto.get_affected_dims(L1Image(0.1), nothing, (:x, :y))
 end
 

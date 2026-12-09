@@ -795,7 +795,7 @@ end
     # A locally-low-rank prox gives the same result whether its block SVDs are granted threads
     # or not.
     x = randn(ComplexF32, 16, 16, 6)
-    reg = LocallyLowRank(0.1; block_size = 8, time_dim = 3)
+    reg = LocallyLowRank(0.1; block_size = 8, column_dim = 3)
     f = SO.weighted_function(Ristretto.materialize(reg, SO.Variable(x); threaded = true))
     old = PO.FACTORIZATION_THREAD_WORK[]
     results = map((typemax(Int), 1)) do gate

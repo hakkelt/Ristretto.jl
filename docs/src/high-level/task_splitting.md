@@ -22,7 +22,7 @@ in 3D) nor the coil dimension: the slices of a 2D multi-slice acquisition, `:tim
 | `L1Wavelet`, `TotalVariation` and the other spatial terms on a 2D acquisition | `:x`, `:y` only, so every batch dimension is split |
 | the same with `dims = (:x, :y, :z)` on multi-slice 2D data | the slice dimension too |
 | `L1TemporalFourier`, `TemporalTotalVariation` | `:time` |
-| `LowRank`, `LocallyLowRank`, `MultiScaleLowRank` | every dimension up to and including `time_dim`; dimensions after it are still split |
+| `LowRank`, `LocallyLowRank`, `MultiScaleLowRank` | their `row_dims` (by default the spatial dimensions, plus a coil axis before `column_dim` for the block-wise terms) and `column_dim`; every other dimension is split |
 | `L0Image(; count)` | everything: a budget of non-zeros is a property of the whole array |
 
 A model that couples `:time` can still be split over the slices of a dynamic multi-slice

@@ -375,9 +375,9 @@ sweeps = (
     "TemporalTotalVariation" =>
         ([0.06, 0.2, 0.6, 2.0], λ -> IterativeReconstruction(TemporalTotalVariation(λ; time_dim = :time); maxit = 30)),
     "LowRank" =>
-        ([20.0, 60.0, 200.0], λ -> IterativeReconstruction(LowRank(λ; time_dim = :time); maxit = 30)),
+        ([20.0, 60.0, 200.0], λ -> IterativeReconstruction(LowRank(λ; column_dim = :time); maxit = 30)),
     "LocallyLowRank" =>
-        ([2.0, 6.0, 20.0], λ -> IterativeReconstruction(LocallyLowRank(λ; block_size = 8, time_dim = :time); maxit = 30)),
+        ([2.0, 6.0, 20.0], λ -> IterativeReconstruction(LocallyLowRank(λ; block_size = 8, column_dim = :time); maxit = 30)),
     ## L+S has two knobs, not one. Sweeping both would be sixteen reconstructions per pattern, so
     ## the sparse weight is held at a value swept separately (a two-parameter grid, off to one
     ## side, over λ_L ∈ [2, 400] × λ_S ∈ [0.02, 6]) and only λ_L is swept here. Tying the two
@@ -395,7 +395,7 @@ sweeps = (
         (
         [20.0, 60.0, 120.0, 200.0],
         λ -> IterativeReconstruction(
-            Component(:lowrank, LowRank(λ; time_dim = :time)),
+            Component(:lowrank, LowRank(λ; column_dim = :time)),
             Component(:sparse, L1Image(0.6f0));
             maxit = 30
         ),
@@ -789,7 +789,7 @@ sweeps_sp = (
     "L1TemporalFourier" =>
         ([0.02, 0.06, 0.2], λ -> IterativeReconstruction(L1TemporalFourier(λ; time_dim = :time); maxit = 40)),
     "LowRank" =>
-        ([6.0, 20.0, 60.0], λ -> IterativeReconstruction(LowRank(λ; time_dim = :time); maxit = 40)),
+        ([6.0, 20.0, 60.0], λ -> IterativeReconstruction(LowRank(λ; column_dim = :time); maxit = 40)),
 )
 
 x_sp_adjoint = reconstruct(acq_spiral_us)

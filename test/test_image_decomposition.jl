@@ -347,7 +347,7 @@ end
     acq_data = AcquisitionInfo(acq, kspace_data = ksp)
 
     components = (
-        Component(:lowrank, LowRank(0.01; time_dim = :time)),
+        Component(:lowrank, LowRank(0.01; column_dim = :time)),
         Component(:sparse, L1Image(0.01)),
     )
 
@@ -427,7 +427,7 @@ end
     ksp = simulate_acquisition(img_true, acq; inverse_crime_check = false, keep_sensitivity_maps = true).kspace_data
     acq_data = AcquisitionInfo(acq, kspace_data = ksp)
     method = IterativeReconstruction(
-        Component(:lowrank, LowRank(0.01; time_dim = :time)), Component(:sparse, L1Image(0.01));
+        Component(:lowrank, LowRank(0.01; column_dim = :time)), Component(:sparse, L1Image(0.01));
         algorithm = POGM(), maxit = 5,
     )
     test_on_devices(acq_data; rtol = 1.0e-3) do a

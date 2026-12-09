@@ -105,7 +105,9 @@ rule for their transforms.
 
 **Rule 3.3** — A dimension selected at runtime (a time axis, a coil axis) is a field, never a type
 suffix: `time_dim`, `coil_dim`, `group_dim`. `TemporalTotalVariation` needs no suffix because the temporal axis is
-one-dimensional by construction.
+one-dimensional by construction. The low-rank terms (`LowRank`, `LocallyLowRank`, `MultiScaleLowRank`)
+name the two sides of their Casorati matrix, `row_dims` and `column_dim`, since the column dimension
+need not be time (echoes, contrasts).
 
 ## 4. Abstract types
 

@@ -207,25 +207,26 @@ _block_stack_perm(::Val{N}) where {N} =
     (ntuple(i -> 2i - 1, Val(N))..., 2N + 1, ntuple(i -> 2i, Val(N))..., 2N + 2)
 
 """
-    LocallyLowRank(λ; block_size, time_dim = nothing, coil_dim = :coil, shift = :none, rng = Random.default_rng())
-    LLR(λ; block_size, time_dim = nothing, coil_dim = :coil, shift = :none, rng = Random.default_rng())
+    LocallyLowRank(λ; block_size, row_dims = nothing, column_dim = nothing, coil_dim = :coil, shift = :none, rng = Random.default_rng())
+    LLR(λ; block_size, row_dims = nothing, column_dim = nothing, coil_dim = :coil, shift = :none, rng = Random.default_rng())
 
-Create the locally low-rank regularization `λ ∑_b ‖𝓧_b‖_*`: the image is tiled into non-overlapping
-spatial blocks, and the nuclear norm of each block's Casorati matrix (voxels × frames along
-`time_dim`) is penalized. `LLR` is an alias of the same type.
+Create the locally low-rank regularization `λ ∑_b ‖𝓧_b‖_*`: the dimensions in `row_dims` are tiled
+into non-overlapping blocks, and the nuclear norm of each block's Casorati matrix (voxels × frames
+along `column_dim`) is penalized. Every other dimension is a batch dimension, each index with
+blocks of its own. `LLR` is an alias of the same type.
 
 # Arguments
 - `λ`: a non-negative scalar.
-- `block_size`: block edge, an `Integer` for every spatial dimension or a tuple with one entry per
-  dimension before `time_dim` (a coil axis among them excluded). Typical values are 4 to 16.
-- `time_dim`: the dimension holding the frames, an `Integer` index or a `Symbol` name. By default
-  the dimension named `:time` of a named image.
+- `block_size`: block edge, an `Integer` for every row dimension or a tuple with one entry per
+  row dimension (a coil axis among them excluded). Typical values are 4 to 16.
+- `row_dims`, `column_dim`: the dimensions tiled into blocks and the dimension holding the frames,
+  as for [`LowRank`](@ref).
 - `coil_dim`: the coil axis of an image reconstructed without sensitivity maps, an `Integer` or a
   `Symbol`; the default `:coil` is ignored when no dimension has that name. A coil axis before
-  `time_dim` is not split into blocks: every block stacks all coils into one Casorati matrix. A
-  `block_size` tuple with an entry for every dimension before `time_dim` is used as given, so an
-  entry of `1` on the coil axis gives one matrix per coil. A coil axis after `time_dim` is a batch
-  dimension.
+  `column_dim` joins the row dimensions without being split into blocks: every block stacks all
+  coils into one Casorati matrix. A `block_size` tuple with an entry for the coil axis as well is
+  used as given, so an entry of `1` there gives one matrix per coil. A coil axis after
+  `column_dim` is a batch dimension.
 - `shift`: the origin of the block grid. `:none` (default) starts at the first voxel, `:fixed` draws
   one random origin when the term is materialized, and `:random` draws a new one before every
   proximal evaluation. A shifted grid wraps around the image, so every spatial extent must be
@@ -251,28 +252,29 @@ spatial blocks, and the nuclear norm of each block's Casorati matrix (voxels × 
 using Random
 
 reg = LocallyLowRank(1.0; block_size = 8)                  # 8 × 8 (× 8) blocks
-reg = LocallyLowRank(1.0; block_size = (8, 4), time_dim = :time)
+reg = LocallyLowRank(1.0; block_size = (8, 4), column_dim = :time)
 reg = LLR(1.0; block_size = 8, shift = :random, rng = Random.Xoshiro(1))
 ```
 """
-struct LocallyLowRank{T, B, D, C, RNG} <: Regularization
+struct LocallyLowRank{T, B, R, D, C, RNG} <: Regularization
     λ::T
     block_size::B
-    time_dim::D
+    row_dims::R
+    column_dim::D
     coil_dim::C
     shift::Symbol
     rng::RNG
     function LocallyLowRank(
-            λ::T; block_size::B, time_dim::D = nothing, coil_dim::C = :coil,
+            λ::T; block_size::B, row_dims::R = nothing, column_dim::D = nothing, coil_dim::C = :coil,
             shift::Symbol = :none, rng::RNG = Random.default_rng()
-        ) where {T, B, D, C, RNG}
+        ) where {T, B, R, D, C, RNG}
         _check_λ(λ, "LocallyLowRank"; scalar = true)
         @argcheck block_size isa Integer || block_size isa Tuple{Vararg{Integer}} "block_size must be an Integer or a tuple of Integers"
         @argcheck all(block_size .> 0) "block_size must be positive"
         @argcheck shift in (:none, :fixed, :random) "shift must be :none, :fixed or :random, got :$shift"
-        _check_dim_spec(time_dim, "time_dim")
+        _check_casorati_dims(row_dims, column_dim, "LocallyLowRank")
         _check_dim_spec(coil_dim, "coil_dim")
-        return new{T, B, D, C, RNG}(λ, block_size, time_dim, coil_dim, shift, rng)
+        return new{T, B, R, D, C, RNG}(λ, block_size, row_dims, column_dim, coil_dim, shift, rng)
     end
 end
 
@@ -281,32 +283,45 @@ const LLR = LocallyLowRank
 
 get_operator(::LocallyLowRank, x::AbstractArray; threaded::Bool = true) = identity_operator(x)
 
-function get_affected_dims(reg::LocallyLowRank, image_dims)
-    # Blocks couple all spatial dimensions up to (and including) the temporal one.
-    return image_dims[1:get_time_dim(reg.time_dim, image_dims)]
+# The row and column indices of a block-wise low-rank term, a coil axis before the column among
+# the rows.
+function _block_casorati_dims(reg, image_dims)
+    coil = _resolve_coil_dim(reg.coil_dim, image_dims)
+    return _casorati_dims(reg.row_dims, reg.column_dim, image_dims, nameof(typeof(reg)); coil)
 end
+
+function _block_casorati_layout(reg, image_dims)
+    coil = _resolve_coil_dim(reg.coil_dim, image_dims)
+    return _casorati_layout(reg.row_dims, reg.column_dim, image_dims, nameof(typeof(reg)); coil)
+end
+
+function get_affected_dims(reg::LocallyLowRank, image_dims)
+    rows, column = _block_casorati_dims(reg, image_dims)
+    return _affected_casorati_dims(rows, column, image_dims)
+end
+
+_with_fields(reg::LocallyLowRank; λ = reg.λ, row_dims = reg.row_dims, column_dim = reg.column_dim, coil_dim = reg.coil_dim) =
+    LocallyLowRank(λ; block_size = reg.block_size, row_dims, column_dim, coil_dim, shift = reg.shift, rng = reg.rng)
 
 # The nuclear norm is homogeneous of degree 1, so λ scales linearly (see scale_regularization docstring).
-function scale_regularization(reg::LocallyLowRank, factor::Real)
-    return LocallyLowRank(
-        reg.λ * factor;
-        block_size = reg.block_size, time_dim = reg.time_dim, coil_dim = reg.coil_dim,
-        shift = reg.shift, rng = reg.rng
-    )
+scale_regularization(reg::LocallyLowRank, factor::Real) = _with_fields(reg; λ = reg.λ * factor)
+
+default_spatial_dims(reg::LocallyLowRank, n::Int) = reg.row_dims === nothing ? _with_fields(reg; row_dims = n) : reg
+
+# The resolved dimension fields of a block-wise low-rank term. The coil axis stays a field of its
+# own, so the rows keep only the dimensions `row_dims` names.
+function _bound_casorati_fields(reg, image_dims)
+    name = nameof(typeof(reg))
+    column = _resolve_column_dim(reg.column_dim, image_dims, name)
+    rows = _resolve_row_dims(reg.row_dims, image_dims, column, name)
+    coil = _resolve_coil_dim(reg.coil_dim, image_dims)
+    reg.row_dims === nothing && coil isa Integer && filter!(!=(coil), rows)
+    return (row_dims = Tuple(rows), column_dim = column, coil_dim = coil)
 end
 
-function bind_dimensions(reg::LocallyLowRank, image_dims)
-    return LocallyLowRank(
-        reg.λ;
-        block_size = reg.block_size,
-        time_dim = get_time_dim(reg.time_dim, image_dims),
-        coil_dim = _resolve_coil_dim(reg.coil_dim, image_dims),
-        shift = reg.shift,
-        rng = reg.rng,
-    )
-end
+bind_dimensions(reg::LocallyLowRank, image_dims) = _with_fields(reg; _bound_casorati_fields(reg, image_dims)...)
 
-# Index of the coil axis, or `nothing` when the image has none. Unlike `time_dim` a coil axis is optional,
+# Index of the coil axis, or `nothing` when the image has none. Unlike `column_dim` a coil axis is optional,
 # so a name that is not found (or a name on an unnamed image) means "no coil axis" instead of an error.
 function _resolve_coil_dim(coil_dim, image_dims)
     coil_dim isa Symbol || return coil_dim
@@ -314,7 +329,7 @@ function _resolve_coil_dim(coil_dim, image_dims)
     return findfirst(==(coil_dim), image_dims)
 end
 
-# Block size over the `N` dimensions before the temporal one. A coil axis among them (`coil_dim`) is
+# Block size over the `N` row dimensions. A coil axis among them (`coil_dim`) is
 # covered by a single block, so every block stacks all coils into one Casorati matrix; the requested size
 # then names only the other dimensions. A tuple with an entry for every dimension is taken as given (an
 # entry of 1 on the coil axis regularizes each coil on its own). A shifted grid stays exact on the coil
@@ -330,16 +345,17 @@ function _llr_block_size(requested, spatial_size::NTuple{N, Int}, coil_dim = not
     end
     expected = joint ? "$(N - 1) (or $N with the coil axis)" : "$N"
     @argcheck length(block_size) == N "block_size must have one entry per spatial dimension ($expected), got $(length(requested))"
-    @argcheck all(block_size .<= spatial_size) "block_size $(block_size) exceeds the spatial image size $(spatial_size) (the dimensions before time_dim)"
+    @argcheck all(block_size .<= spatial_size) "block_size $(block_size) exceeds the size $(spatial_size) of the row dimensions"
     return NTuple{N, Int}(block_size)
 end
 
 function materialize(reg::LocallyLowRank, x::Variable{T}; threaded::Bool) where {T}
     x_val = ~x
     dims = dims_of(x_val)
-    time_dim = get_time_dim(reg.time_dim, dims)
-    @argcheck time_dim > 1 "LocallyLowRank needs at least one spatial dimension before the temporal one"
-    spatial_size = NTuple{time_dim - 1, Int}(size(x_val)[1:(time_dim - 1)])
+    k = _block_casorati_layout(reg, dims)
+    @argcheck k > 0 "LocallyLowRank needs at least one row dimension"
+    time_dim = k + 1
+    spatial_size = NTuple{k, Int}(size(x_val)[1:k])
     block_size = _llr_block_size(reg.block_size, spatial_size, _resolve_coil_dim(reg.coil_dim, dims))
     num_batch = prod(size(x_val)[(time_dim + 1):end]; init = 1)
     # The term draws its grid origins from a copy of `rng`: the slices of a split reconstruction

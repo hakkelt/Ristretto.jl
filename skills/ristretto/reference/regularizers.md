@@ -24,17 +24,17 @@ Not every term takes λ as its first positional argument.
 | TGV | `TotalGeneralizedVariation(λ; ratio = 2.0, dims = nothing)` | Adds an auxiliary variable; solve with ADMM. |
 | Huber | `EdgePreservingRoughness(λ; δ = 0.01, dims = nothing)` | Smooth, so LBFGS is selected when it stands alone. |
 | temporal | `TemporalTotalVariation(λ; time_dim = nothing)`, `L1TemporalFourier(λ; time_dim = nothing)` | λ may be an array (the size of δₜx for TTV, of the image for the Fourier term). |
-| global low rank | `LowRank(λ; time_dim = nothing)` (nuclear-norm penalty), `LowRank(; max_rank, time_dim = nothing)` (rank constraint) | One Casorati matrix per index of the dimensions after `time_dim`. |
-| LLR | `LocallyLowRank(λ; block_size, time_dim = nothing, coil_dim = :coil, shift = :none, rng)`, alias `LLR` | Scalar λ. |
-| multi-scale LR | `MultiScaleLowRank(λ; block_sizes, time_dim = nothing, coil_dim = :coil, weights = nothing, shift = :none, rng)` | λ is a scalar or one value per scale. |
+| global low rank | `LowRank(λ; row_dims = nothing, column_dim = nothing)` (nuclear-norm penalty), `LowRank(; max_rank, row_dims = nothing, column_dim = nothing)` (rank constraint) | Rows: `row_dims` (default: the spatial dimensions), columns: `column_dim`; one Casorati matrix per index of every other dimension. |
+| LLR | `LocallyLowRank(λ; block_size, row_dims = nothing, column_dim = nothing, coil_dim = :coil, shift = :none, rng)`, alias `LLR` | Scalar λ. |
+| multi-scale LR | `MultiScaleLowRank(λ; block_sizes, row_dims = nothing, column_dim = nothing, coil_dim = :coil, weights = nothing, shift = :none, rng)` | λ is a scalar or one value per scale. |
 | k-space SLR | `StructuredLowRank(λ; window, …)` or `StructuredLowRank(; max_rank, window, structure = :c, weights = nothing, batch_dims = nothing, kspace_center = nothing)` | Use with `signal_model = KSpaceToImage()`; `:s` and `:g` are about 2.7 times slower than `:c`. |
 | joint sparsity | `JointSparsity(λ; group_dim)` | ℓ₂,₁ over `group_dim`. |
 | prior image | `ReferencePrior(λ, reference)` | λ may be an array of the image's size. |
 | constraints | `NonNegative(; complex_handling = :error)`, `BoxConstraint(lower, upper; complex_handling = :error)` | |
 | plug-and-play | `PlugAndPlay(denoiser; complex_handling, strength = 1, dims = nothing)` (`complex_handling` ∈ `:magnitude`/`:split`/`:native`, required) | Called as `denoiser(img, σ)` once per slice of the `dims` spatial dimensions (the `dims` protocol below); no denoiser is bundled. |
 
-`time_dim = nothing` finds the dimension named `:time`, which only works for named data; for a plain
-array pass an integer. `WT` and `wavelet` are reexported, so
+`time_dim = nothing` (and `column_dim = nothing` of the low-rank terms) finds the dimension named
+`:time`, which only works for named data; for a plain array pass an integer. `WT` and `wavelet` are reexported, so
 `L1Wavelet(λ; wavelet = WT.db4)` works after `using Ristretto` alone; the multiscale transforms are
 not, so `L1MSTransform` needs `using Contourlets` (or Surfacelets, Shearlets) too, and so do
 `L1Contourlets`, `L1Shearlets` and `L1Surfacelets`, whose constructors throw until their package is loaded. Every option type prints as the
@@ -94,8 +94,12 @@ same λ means the same thing whether or not the reconstruction is split.
 
 ## Low-rank details
 
-- `block_size` of `LocallyLowRank` is an Integer or a tuple over the dimensions before `time_dim`. An
-  Integer is expanded to every dimension before `time_dim` except the coil axis named by `coil_dim`
+- `row_dims` must be the leading dimensions of the image the term sees, followed by `column_dim`.
+  In `reconstruct` the other dimensions are split into tasks first, so `(:x, :y, :echo, :time)` works
+  with the default `row_dims`; list `:echo` in `row_dims` for one joint matrix across echoes (it must
+  then come before `:time`).
+- `block_size` of `LocallyLowRank` is an Integer or a tuple over the row dimensions. An
+  Integer is expanded to every row dimension except the coil axis named by `coil_dim`
   (default `:coil`, ignored when there is none). The coil axis of a maps-less image is one full-extent
   block, so all coils are stacked into one Casorati matrix; `block_size = (b, b, 1)` keeps the coils
   separate instead. A singleton axis with any other name (`:slice`, `:contrast`) is expanded like a
@@ -113,7 +117,8 @@ same λ means the same thing whether or not the reconstruction is split.
 
 Element-wise terms with a scalar λ couple nothing. Spatial terms couple the dimensions `dims` resolves
 to (`:x`, `:y` for a 2D acquisition, so every batch dimension is split). Temporal terms couple
-`:time`. The low-rank terms couple every dimension up to and including `time_dim`. `L0Image(; count)`
+`:time`. The low-rank terms couple their `row_dims` (by default the spatial dimensions, plus a coil axis
+before `column_dim` for the block-wise ones) and `column_dim`. `L0Image(; count)`
 couples everything, and so do `L1Image`, `L2Image`, `L1Wavelet`, `L1TemporalFourier`,
 `TemporalTotalVariation` and `ReferencePrior` when λ is an array. See `docs/src/high-level/task_splitting.md`.
 

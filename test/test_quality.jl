@@ -183,8 +183,8 @@ end
     @test_opt target_modules = (OWN_FRAMES,) TotalVariation(0.1; dims = 2)
     @test_opt target_modules = (OWN_FRAMES,) TotalVariation(0.1; dims = 3)
     @test_opt target_modules = (OWN_FRAMES,) L1TemporalFourier(0.1; time_dim = 2)
-    @test_opt target_modules = (OWN_FRAMES,) LowRank(0.1; time_dim = 2)
-    @test_opt target_modules = (OWN_FRAMES,) LowRank(; max_rank = 2, time_dim = 2)
+    @test_opt target_modules = (OWN_FRAMES,) LowRank(0.1; column_dim = 2)
+    @test_opt target_modules = (OWN_FRAMES,) LowRank(; max_rank = 2, column_dim = 2)
 
     @test_opt target_modules = (OWN_FRAMES,) UniformRandomSampling(2.0; center_fraction = 0.1)
     @test_opt target_modules = (OWN_FRAMES,) VariableDensitySampling(GaussianDistribution(), 2.0)

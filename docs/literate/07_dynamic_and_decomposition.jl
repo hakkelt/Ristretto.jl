@@ -231,9 +231,9 @@ function sweep(build_reg)
     return best
 end
 
-λ_lr, x_lr, nrmse_lr = sweep(λ -> LowRank(λ; time_dim = :time))
-λ_llr, x_llr, nrmse_llr = sweep(λ -> LocallyLowRank(λ; block_size = 8, time_dim = :time))
-λ_mslr, x_mslr, nrmse_mslr = sweep(λ -> MultiScaleLowRank(λ; block_sizes = (4, 8, 16), time_dim = :time))
+λ_lr, x_lr, nrmse_lr = sweep(λ -> LowRank(λ; column_dim = :time))
+λ_llr, x_llr, nrmse_llr = sweep(λ -> LocallyLowRank(λ; block_size = 8, column_dim = :time))
+λ_mslr, x_mslr, nrmse_mslr = sweep(λ -> MultiScaleLowRank(λ; block_sizes = (4, 8, 16), column_dim = :time))
 
 println("best λ (interior optimum unless noted):")
 for (label, λ, best_nrmse) in (("LowRank", λ_lr, nrmse_lr), ("LocallyLowRank(8)", λ_llr, nrmse_llr), ("MultiScaleLowRank", λ_mslr, nrmse_mslr))
@@ -253,7 +253,7 @@ report("MultiScaleLowRank", x_mslr)
 x_mslr_per_scale = reconstruct(
     data_dyn,
     IterativeReconstruction(
-        MultiScaleLowRank([1.8f0, 3.0f0, 4.9f0]; block_sizes = (4, 8, 16), time_dim = :time); maxit = 60
+        MultiScaleLowRank([1.8f0, 3.0f0, 4.9f0]; block_sizes = (4, 8, 16), column_dim = :time); maxit = 60
     )
 )
 report("MultiScaleLowRank, shared λ", x_mslr)
@@ -268,7 +268,7 @@ report("MultiScaleLowRank, per-scale λ", x_mslr_per_scale)
 x_llr_shift = reconstruct(
     data_dyn,
     IterativeReconstruction(
-        LocallyLowRank(3.0f0; block_size = 8, time_dim = :time, shift = :random);
+        LocallyLowRank(3.0f0; block_size = 8, column_dim = :time, shift = :random);
         algorithm = FISTA(), maxit = 60
     )
 )
@@ -312,7 +312,7 @@ plot!(svdvals(casorati(x_lr))[1:12]; label = "LowRank", lw = 2, marker = :circle
 img_ls = reconstruct(
     data_dyn,
     IterativeReconstruction(
-        Component(:lowrank, LowRank(4.9f0; time_dim = :time)),
+        Component(:lowrank, LowRank(4.9f0; column_dim = :time)),
         Component(:sparse, L1Image(0.12f0));
         maxit = 80
     )
@@ -352,7 +352,7 @@ end
 img_multi = reconstruct(
     data_dyn,
     IterativeReconstruction(
-        Component(:structured, LowRank(3.0f0; time_dim = :time), TotalVariation(0.03f0)),
+        Component(:structured, LowRank(3.0f0; column_dim = :time), TotalVariation(0.03f0)),
         Component(:sparse, L1Image(0.3f0));
         maxit = 40
     )
@@ -366,7 +366,7 @@ report("two-reg component", img_multi)
 img_warm = reconstruct(
     data_dyn,
     IterativeReconstruction(
-        Component(:lowrank, LowRank(4.9f0; time_dim = :time)),
+        Component(:lowrank, LowRank(4.9f0; column_dim = :time)),
         Component(:sparse, L1Image(0.12f0));
         maxit = 40
     );
