@@ -898,7 +898,7 @@ pr = "hakkelt/StructuredOptimization.jl#3"
 [[StructuredOptimization.stack]]
 branch = "feat/weak-dsp-fftw"
 parent = "master"
-pr = ""
+pr = "hakkelt/StructuredOptimization.jl#9"
 
 [[StructuredOptimization.stack]]
 branch = "docs/fork-pages"
