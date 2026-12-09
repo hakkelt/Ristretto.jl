@@ -808,8 +808,8 @@ regularizers = (
     TotalVariation(1.0f-3; dims = (:x, :y, :slice)),
     L1TemporalFourier(1.0f-2; time_dim = :time),
     TemporalTotalVariation(1.0f-2; time_dim = :time),
-    LowRank(1.0f-1; time_dim = :time),
-    LocallyLowRank(1.0f-1; block_size = 8, time_dim = :time),
+    LowRank(1.0f-1; column_dim = :time),
+    LocallyLowRank(1.0f-1; block_size = 8, column_dim = :time),
     L0Image(; count = 200),
 )
 

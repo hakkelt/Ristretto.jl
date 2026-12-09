@@ -79,7 +79,7 @@ carrying the dynamic foreground.
 img = reconstruct(
     acq_dynamic,
     IterativeReconstruction(
-        Component(:lowrank, LowRank(5.0; time_dim = 3)),
+        Component(:lowrank, LowRank(5.0; column_dim = 3)),
         Component(:sparse, TemporalTotalVariation(2.0; time_dim = 3)); maxit = 100))
 
 background = img.lowrank   # e.g. static anatomy

@@ -71,14 +71,14 @@ non-Cartesian direct or unregularized solve is not split on the host either (`_s
 ## L+S and subspace models
 
 ```julia
-m = IterativeReconstruction(Component(:L, LowRank(10.0; time_dim = :time)),
+m = IterativeReconstruction(Component(:L, LowRank(10.0; column_dim = :time)),
                             Component(:S, TemporalTotalVariation(0.2; time_dim = :time)); maxit = 100)
 img = reconstruct(acq, m); img.L; img.S
 m2 = IterativeReconstruction(L1Wavelet(0.2); signal_model = TemporalBasis(Φ; time_dim = :time))  # Φ: Nt × K
 ```
 
 `x₀` for components is a Tuple (in component order) or a NamedTuple. `Component`s and bare terms cannot be
-mixed. A rank-constrained low-rank part is `Component(:L, LowRank(; max_rank = 3, time_dim = :time))`.
+mixed. A rank-constrained low-rank part is `Component(:L, LowRank(; max_rank = 3, column_dim = :time))`.
 
 ## Practical numbers (measured on an NVIDIA A100 and a shared CPU node)
 

@@ -19,7 +19,7 @@ using TestItems
         TotalGeneralizedVariation(1.0e-3; ratio = 3.0, dims = 2) => "TotalGeneralizedVariation(0.001; ratio = 3.0, dims = 2)",
         L1TemporalFourier(0.1; time_dim = :time) => "L1TemporalFourier(0.1; time_dim = :time)",
         LowRank(0.1) => "LowRank(0.1)",
-        LowRank(; max_rank = 2, time_dim = 3) => "LowRank(; max_rank = 2, time_dim = 3)",
+        LowRank(; max_rank = 2, column_dim = 3) => "LowRank(; max_rank = 2, column_dim = 3)",
         LocallyLowRank(0.05; block_size = 8, shift = :random) => "LocallyLowRank(0.05; block_size = 8, shift = :random)",
         MultiScaleLowRank(0.05; block_sizes = (4, 8)) => "MultiScaleLowRank(0.05; block_sizes = (4, 8))",
         StructuredLowRank(0.03; window = (6, 6)) => "StructuredLowRank(0.03; window = (6, 6))",
@@ -70,7 +70,7 @@ using TestItems
 
     # What is printed is the call: evaluating it gives a value that prints the same.
     @testset "round trip of $(repr(x))" for x in (
-            L1Wavelet(0.01; dims = (:x, :y)), L0Wavelet(count = 5, dims = 2), LowRank(; max_rank = 2, time_dim = 3),
+            L1Wavelet(0.01; dims = (:x, :y)), L0Wavelet(count = 5, dims = 2), LowRank(; max_rank = 2, column_dim = 3),
             LocallyLowRank(0.05; block_size = 8, shift = :random), StructuredLowRank(; max_rank = 4, window = (5, 5), structure = :s),
             BoxConstraint(0.0, 1.0), GRAPPA(kernel_size = (3, 2)), SPIRiT(; iterative = true, maxit = 10),
             IterativeReconstruction(L1Wavelet(0.01), TotalVariation(1.0e-3); maxit = 50),

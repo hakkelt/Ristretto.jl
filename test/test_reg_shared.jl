@@ -119,9 +119,9 @@ end
         @test scaled.wavelet == reg.wavelet
         @test scaled.levels == reg.levels
 
-        reg_lr = LowRank(0.4; time_dim = 3)
+        reg_lr = LowRank(0.4; column_dim = 3)
         scaled_lr = Ristretto.scale_regularization(reg_lr, 2.0)
-        @test scaled_lr.time_dim == 3
+        @test scaled_lr.column_dim == 3
     end
 end
 
@@ -169,7 +169,7 @@ end
 
 @testitem "Low-rank operator on a named image with batch dimensions" tags = [:regularization, :low_rank] setup = [RegTestSetup] begin
     x = NamedDimsArray{(:x, :y, :time, :echo)}(rand(ComplexF32, 4, 4, 5, 2))
-    op = get_operator(LowRank(0.1; time_dim = :time), x; threaded = false)
+    op = get_operator(LowRank(0.1; column_dim = :time), x; threaded = false)
     @test op isa Ristretto.NamedDimsOp
     @test dimnames(op) == ((:space, :time, :echo), (:x, :y, :time, :echo))
     y = op * x

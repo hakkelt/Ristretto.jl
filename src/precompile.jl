@@ -24,7 +24,7 @@ PrecompileTools.@setup_workload begin
             sensitivity_maps = NamedDimsArray{(:x, :y, :coil)}(smaps),
         )
         data_cine = simulate_acquisition(cine, acq_cine; inverse_crime_check = false, keep_sensitivity_maps = true)
-        reconstruct(data_cine, IterativeReconstruction(LowRank(0.01f0; time_dim = :time); maxit = 2); verbosity = Silent())
+        reconstruct(data_cine, IterativeReconstruction(LowRank(0.01f0; column_dim = :time); maxit = 2); verbosity = Silent())
     end
 end
 

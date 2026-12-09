@@ -37,7 +37,7 @@ end
     @testset "LocallyLowRank" begin
         @test relerr(
             reconstruct(
-                acq, IterativeReconstruction(LocallyLowRank(0.02f0; block_size = 4, time_dim = 3), maxit = 60); verbosity = Silent()
+                acq, IterativeReconstruction(LocallyLowRank(0.02f0; block_size = 4, column_dim = 3), maxit = 60); verbosity = Silent()
             )
         ) < 0.1
     end
@@ -52,7 +52,7 @@ end
 
     @testset "L+S with LocallyLowRank and TemporalTotalVariation components" begin
         components = (
-            Component(:lowrank, LocallyLowRank(0.02f0; block_size = 4, time_dim = 3)),
+            Component(:lowrank, LocallyLowRank(0.02f0; block_size = 4, column_dim = 3)),
             Component(:sparse, TemporalTotalVariation(0.02f0; time_dim = 3)),
         )
         img_recon = reconstruct(acq, IterativeReconstruction(components...; maxit = 100); verbosity = Silent())
@@ -62,7 +62,7 @@ end
 
     @testset "L+S with LowRank and L1Image components" begin
         components = (
-            Component(:lowrank, LowRank(0.02f0; time_dim = 3)),
+            Component(:lowrank, LowRank(0.02f0; column_dim = 3)),
             Component(:sparse, L1Image(0.02f0)),
         )
         img_recon = reconstruct(acq, IterativeReconstruction(components...; maxit = 100); verbosity = Silent())
@@ -75,7 +75,7 @@ end
     # `is_AAc_diagonal == true` only when it has a `diag_AAc` method to back the claim.
     @testset "LowRank + TemporalTotalVariation components" begin
         components = (
-            Component(:lowrank, LowRank(0.02f0; time_dim = 3)),
+            Component(:lowrank, LowRank(0.02f0; column_dim = 3)),
             Component(:sparse, TemporalTotalVariation(0.02f0; time_dim = 3)),
         )
         img_recon = reconstruct(acq, IterativeReconstruction(components...; maxit = 100); verbosity = Silent())
@@ -93,15 +93,15 @@ end
 # device run covers).
 @testitem "Regularization terms in reconstruction: device runs, low rank" tags = [:regularization, :integration, :gpu, :low_rank, :slow] setup = [RegReconCine, GpuEnvSetup, GpuHelpers] begin
     @testset "on a device: $(nameof(typeof(reg)))" for reg in (
-            LocallyLowRank(0.02f0; block_size = 4, time_dim = 3),
-            LowRank(0.02f0; time_dim = 3),
+            LocallyLowRank(0.02f0; block_size = 4, column_dim = 3),
+            LowRank(0.02f0; column_dim = 3),
         )
         test_on_devices(a -> device_reconstruct(a, reg), acq; rtol = 1.0e-3)
     end
     # A rank projection of a nearly degenerate spectrum is not continuous in its input, so the
     # device's full SVD and the host's truncated one part ways by more than rounding.
     @testset "on a device: LowRank(; max_rank)" begin
-        test_on_devices(a -> device_reconstruct(a, LowRank(; max_rank = 3, time_dim = 3)), acq; rtol = 5.0e-2)
+        test_on_devices(a -> device_reconstruct(a, LowRank(; max_rank = 3, column_dim = 3)), acq; rtol = 5.0e-2)
     end
 end
 

@@ -1,5 +1,5 @@
 """
-    MultiScaleLowRank(λ; block_sizes, time_dim = nothing, coil_dim = :coil, weights = nothing, shift = :none, rng = Random.default_rng())
+    MultiScaleLowRank(λ; block_sizes, row_dims = nothing, column_dim = nothing, coil_dim = :coil, weights = nothing, shift = :none, rng = Random.default_rng())
 
 Create a multi-scale locally low-rank regularization: the block-wise nuclear norm of
 [`LocallyLowRank`](@ref) at several block sizes, combined by the proximal average of the per-scale
@@ -12,7 +12,8 @@ terms (see [`ProximalAverage`](@ref)).
 - `weights`: the convex weights of the proximal average, one per scale, non-negative and summing
   to 1. Default uniform. Unlike a per-scale `λ`, which sets the threshold within a scale, they bias
   the average between scales.
-- `time_dim`, `coil_dim`, `shift`, `rng`: as for [`LocallyLowRank`](@ref), applied to every scale.
+- `row_dims`, `column_dim`, `coil_dim`, `shift`, `rng`: as for [`LocallyLowRank`](@ref), applied to
+  every scale.
 
 # Notes
 - The proximal average approximates the sum of the per-scale penalties: the reported objective is
@@ -30,18 +31,19 @@ reg = MultiScaleLowRank(1.2; block_sizes = (4, 8, 16))
 reg = MultiScaleLowRank([1.0, 2.0]; block_sizes = (4, (8, 8)), weights = [0.25, 0.75], shift = :random)
 ```
 """
-struct MultiScaleLowRank{T, B, D, C, W, RNG} <: Regularization
+struct MultiScaleLowRank{T, B, R, D, C, W, RNG} <: Regularization
     λ::T
     block_sizes::B
-    time_dim::D
+    row_dims::R
+    column_dim::D
     coil_dim::C
     weights::W
     shift::Symbol
     rng::RNG
     function MultiScaleLowRank(
-            λ::T; block_sizes::B, time_dim::D = nothing, coil_dim::C = :coil, weights::W = nothing,
-            shift::Symbol = :none, rng::RNG = Random.default_rng()
-        ) where {T, B, D, C, W, RNG}
+            λ::T; block_sizes::B, row_dims::R = nothing, column_dim::D = nothing, coil_dim::C = :coil,
+            weights::W = nothing, shift::Symbol = :none, rng::RNG = Random.default_rng()
+        ) where {T, B, R, D, C, W, RNG}
         @argcheck λ isa Real || λ isa AbstractVector{<:Real} "MultiScaleLowRank requires λ to be a scalar or a vector of reals, one per scale"
         _check_λ(λ, "MultiScaleLowRank")
         @argcheck !isempty(block_sizes) "block_sizes must contain at least one scale"
@@ -58,40 +60,32 @@ struct MultiScaleLowRank{T, B, D, C, W, RNG} <: Regularization
             @argcheck sum(weights) ≈ 1 "MultiScaleLowRank: weights must sum to 1, got $(sum(weights))"
         end
         @argcheck shift in (:none, :fixed, :random) "shift must be :none, :fixed or :random, got :$shift"
-        _check_dim_spec(time_dim, "time_dim")
+        _check_casorati_dims(row_dims, column_dim, "MultiScaleLowRank")
         _check_dim_spec(coil_dim, "coil_dim")
-        return new{T, B, D, C, W, RNG}(λ, block_sizes, time_dim, coil_dim, weights, shift, rng)
+        return new{T, B, R, D, C, W, RNG}(λ, block_sizes, row_dims, column_dim, coil_dim, weights, shift, rng)
     end
 end
 
 get_operator(::MultiScaleLowRank, x::AbstractArray; threaded::Bool = true) = identity_operator(x)
 
 function get_affected_dims(reg::MultiScaleLowRank, image_dims)
-    # As for LocallyLowRank, the blocks couple every dimension up to and including the temporal one.
-    return image_dims[1:get_time_dim(reg.time_dim, image_dims)]
+    rows, column = _block_casorati_dims(reg, image_dims)
+    return _affected_casorati_dims(rows, column, image_dims)
 end
+
+_with_fields(reg::MultiScaleLowRank; λ = reg.λ, row_dims = reg.row_dims, column_dim = reg.column_dim, coil_dim = reg.coil_dim) =
+    MultiScaleLowRank(
+    λ; block_sizes = reg.block_sizes, row_dims, column_dim, coil_dim,
+    weights = reg.weights, shift = reg.shift, rng = reg.rng
+)
 
 # Each scale is a nuclear norm, homogeneous of degree 1, and so is their average: λ scales linearly
 # (elementwise when λ is a per-scale vector).
-function scale_regularization(reg::MultiScaleLowRank, factor::Real)
-    return MultiScaleLowRank(
-        reg.λ .* factor;
-        block_sizes = reg.block_sizes, time_dim = reg.time_dim, coil_dim = reg.coil_dim,
-        weights = reg.weights, shift = reg.shift, rng = reg.rng
-    )
-end
+scale_regularization(reg::MultiScaleLowRank, factor::Real) = _with_fields(reg; λ = reg.λ .* factor)
 
-function bind_dimensions(reg::MultiScaleLowRank, image_dims)
-    return MultiScaleLowRank(
-        reg.λ;
-        block_sizes = reg.block_sizes,
-        time_dim = get_time_dim(reg.time_dim, image_dims),
-        coil_dim = _resolve_coil_dim(reg.coil_dim, image_dims),
-        weights = reg.weights,
-        shift = reg.shift,
-        rng = reg.rng,
-    )
-end
+default_spatial_dims(reg::MultiScaleLowRank, n::Int) = reg.row_dims === nothing ? _with_fields(reg; row_dims = n) : reg
+
+bind_dimensions(reg::MultiScaleLowRank, image_dims) = _with_fields(reg; _bound_casorati_fields(reg, image_dims)...)
 
 function _mslr_weights(reg::MultiScaleLowRank, ::Type{R}) where {R <: Real}
     n = length(reg.block_sizes)
@@ -108,9 +102,10 @@ end
 function materialize(reg::MultiScaleLowRank, x::Variable{T}; threaded::Bool) where {T}
     x_val = ~x
     dims = dims_of(x_val)
-    time_dim = get_time_dim(reg.time_dim, dims)
-    @argcheck time_dim > 1 "MultiScaleLowRank needs at least one spatial dimension before the temporal one"
-    spatial_size = NTuple{time_dim - 1, Int}(size(x_val)[1:(time_dim - 1)])
+    k = _block_casorati_layout(reg, dims)
+    @argcheck k > 0 "MultiScaleLowRank needs at least one row dimension"
+    time_dim = k + 1
+    spatial_size = NTuple{k, Int}(size(x_val)[1:k])
     num_batch = prod(size(x_val)[(time_dim + 1):end]; init = 1)
     λs = _mslr_lambdas(reg, real(T))
     coil_dim = _resolve_coil_dim(reg.coil_dim, dims)

@@ -356,14 +356,20 @@ LowRank
 **Example:**
 ```@example reg
 # Dynamic series with low-rank structure
-img = reconstruct(acq_dynamic, IterativeReconstruction(LowRank(10.0; time_dim = 3)))
+img = reconstruct(acq_dynamic, IterativeReconstruction(LowRank(10.0; column_dim = 3)))
 
 # The same model with the rank limited to 3 instead of penalized
-img = reconstruct(acq_dynamic, IterativeReconstruction(LowRank(; max_rank = 3, time_dim = 3)))
+img = reconstruct(acq_dynamic, IterativeReconstruction(LowRank(; max_rank = 3, column_dim = 3)))
 nothing # hide
 ```
 
 **Practical tip:** Low-rank methods can be computationally expensive. Use for datasets where temporal correlations are strong.
+
+**Other dimensions:** every dimension besides `row_dims` and `column_dim` is a batch dimension. For a
+multi-echo cine with the dimensions `(:x, :y, :echo, :time)`, `LowRank(λ; column_dim = :time)` gives
+one Casorati matrix per echo, and `reconstruct` solves the echoes as separate tasks. A joint model
+across echoes lists the dimension among the rows, `LowRank(λ; row_dims = (:x, :y, :echo), column_dim = :time)`;
+the row dimensions must then come first, followed by `column_dim`.
 
 #### Locally Low Rank
 
@@ -380,13 +386,13 @@ LLR
 
 **Example:**
 ```@example reg
-img = reconstruct(acq_dynamic, IterativeReconstruction(LocallyLowRank(5.0; block_size = 8, time_dim = 3)))
+img = reconstruct(acq_dynamic, IterativeReconstruction(LocallyLowRank(5.0; block_size = 8, column_dim = 3)))
 nothing # hide
 ```
 
 **Practical tip:** `block_size` trades locality against cost and stability: 4-8 voxels for strongly varying dynamics, 12-16 when the temporal signal is smooth over larger regions. Each iteration performs one SVD of a `(∏ block_size) × n_frames` matrix per block. A single fixed block grid can leave visible block boundaries at large λ; pass `shift = :random` to redraw the grid before every proximal step, which averages them out (see below).
 
-**Coil images without sensitivity maps:** the image then keeps a `:coil` axis. `LocallyLowRank` never splits it into blocks: every block stacks the voxels of all coils into one Casorati matrix, since the coil images share their temporal dynamics. `block_size` names only the other spatial dimensions; a tuple with a `1` on the coil axis (for example `(8, 8, 1)`) regularizes every coil on its own instead.
+**Coil images without sensitivity maps:** the image then keeps a `:coil` axis. `LocallyLowRank` never splits it into blocks: every block stacks the voxels of all coils into one Casorati matrix, since the coil images share their temporal dynamics. `block_size` names only the other row dimensions; a tuple with a `1` on the coil axis (for example `(8, 8, 1)`) regularizes every coil on its own instead.
 
 ##### Shifting the Block Grid
 
@@ -406,7 +412,7 @@ line searches (`PANOC`, `PANOCplus`, `ZeroFPR`) and the default `POGM`, whose ad
 `algorithm` explicitly.
 
 ```@example reg
-img = reconstruct(acq_dynamic, IterativeReconstruction(LocallyLowRank(5.0; block_size = 8, time_dim = 3, shift = :random); algorithm = FISTA()))
+img = reconstruct(acq_dynamic, IterativeReconstruction(LocallyLowRank(5.0; block_size = 8, column_dim = 3, shift = :random); algorithm = FISTA()))
 nothing # hide
 ```
 
@@ -424,7 +430,7 @@ MultiScaleLowRank
 
 **Example:**
 ```@example reg
-img = reconstruct(acq_dynamic, IterativeReconstruction(MultiScaleLowRank(5.0; block_sizes = (4, 8, 16), time_dim = 3)))
+img = reconstruct(acq_dynamic, IterativeReconstruction(MultiScaleLowRank(5.0; block_sizes = (4, 8, 16), column_dim = 3)))
 nothing # hide
 ```
 
@@ -435,7 +441,7 @@ which also gives you the separated scales:
 
 ```@example reg
 components = Tuple(
-    Component(Symbol(:scale, b), LocallyLowRank(5.0; block_size = b, time_dim = 3)) for b in (4, 8, 16)
+    Component(Symbol(:scale, b), LocallyLowRank(5.0; block_size = b, column_dim = 3)) for b in (4, 8, 16)
 )
 ```
 
@@ -445,7 +451,7 @@ Cost grows linearly with the number of scales, so two or three are usually enoug
 thresholds instead of the single value applied everywhere:
 
 ```@example reg
-MultiScaleLowRank([2.0, 5.0, 10.0]; block_sizes = (4, 8, 16), time_dim = 3)
+MultiScaleLowRank([2.0, 5.0, 10.0]; block_sizes = (4, 8, 16), column_dim = 3)
 ```
 
 This is a different knob from `weights`: `λⱼ` is scale `j`'s own nuclear-norm threshold, while

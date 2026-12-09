@@ -168,7 +168,7 @@ end
     @test align_nrmse(reconstruct(shared, IterativeReconstruction(; maxit = 30); verbosity = Silent()), img) > 0.3
 
     # A temporal regularizer couples the frames through the per-frame operator.
-    xl = reconstruct(acq, IterativeReconstruction(LowRank(0.01; time_dim = :time); maxit = 20); verbosity = Silent())
+    xl = reconstruct(acq, IterativeReconstruction(LowRank(0.01; column_dim = :time); maxit = 20); verbosity = Silent())
     @test size(xl) == (n, n, nt)
     @test align_nrmse(xl, img) < 0.2
 
