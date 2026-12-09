@@ -145,6 +145,8 @@ end
         op_vec = GetIndex(gpu_zeros(backend, Float64, n), idx_vec)
         @test Base.typename(typeof(op_vec.idx[1])).wrapper == backend_type_wrapper
         test_op(op_vec, gpu_randn(backend, n), gpu_randn(backend, length(idx_vec)), false)
+        x_vec = gpu_randn(backend, n)
+        @test Array(AbstractOperators.get_normal_op(op_vec) * x_vec) ≈ Array(op_vec' * (op_vec * x_vec))
         op_vec_kw = GetIndex(Float64, (n,), idx_vec; array_type = gpu_wrapper(backend, Float64, 1))
         @test Base.typename(typeof(op_vec_kw.idx[1])).wrapper == backend_type_wrapper
 
@@ -182,6 +184,7 @@ end
             y = to_gpu(backend, yh)
             @test Array(op_d * x) ≈ op_h * xh
             @test Array(op_d' * y) ≈ op_h' * yh
+            @test Array(AbstractOperators.get_normal_op(op_d) * x) ≈ op_h' * (op_h * xh)
             test_op(op_d, x, y, false)
         end
     end
