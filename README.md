@@ -1,9 +1,12 @@
 # Ristretto.jl
 
 [![CI](https://github.com/hakkelt/Ristretto.jl/actions/workflows/CI.yml/badge.svg)](https://github.com/hakkelt/Ristretto.jl/actions/workflows/CI.yml)
-[![Docs](https://img.shields.io/badge/docs-dev-blue.svg)](https://hakkelt.github.io/Ristretto.jl/dev/)
-[![Codecov](https://codecov.io/gh/hakkelt/Ristretto.jl/graph/badge.svg)](https://codecov.io/gh/hakkelt/Ristretto.jl)
+[![Stable docs](https://img.shields.io/badge/docs-stable-blue.svg)](https://hakkelt.github.io/Ristretto.jl/stable/)
+[![Dev docs](https://img.shields.io/badge/docs-dev-blue.svg)](https://hakkelt.github.io/Ristretto.jl/dev/)
+[![Codecov](https://codecov.io/gh/hakkelt/Ristretto.jl/branch/master/graph/badge.svg)](https://codecov.io/gh/hakkelt/Ristretto.jl)
 [![Aqua QA](https://juliatesting.github.io/Aqua.jl/dev/assets/badge.svg)](https://github.com/JuliaTesting/Aqua.jl)
+[![](https://img.shields.io/badge/%F0%9F%9B%A9%EF%B8%8F_tested_with-JET.jl-233f9a)](https://github.com/aviatesk/JET.jl)
+[![code style: runic](https://img.shields.io/badge/code_style-%E1%9A%B1%E1%9A%A2%E1%9A%BE%E1%9B%81%E1%9A%B2-black)](https://github.com/fredrikekre/Runic.jl)
 
 **Ristretto** (*Regularized Imaging Solvers Toolbox: Rapid, Efficient, Threaded, Tunable, Open*)
 reconstructs MRI images from k-space data: Cartesian and non-Cartesian, single- and multi-coil,
