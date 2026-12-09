@@ -81,6 +81,15 @@ Each of these changes a design rather than a few lines, so each needs a decision
   `acq.kspace_data` has, in `reconstruct` every solve pays for the copy; plain arrays carry no
   names, so the result must be permuted back; and per-batch subsampling vectors,
   `PartitionedArray` and sensitivity maps with batch dimensions must follow the same permutation.
+- **Threaded vector updates in CG and ADMM.** CG's and ADMM's level-1 work (axpy-style updates,
+  dot products, norms) runs on BLAS, serially unless a large CG step is granted BLAS threads.
+  Running it in fixed-size chunks on Julia's threads instead, within the NestedThreading budget and
+  with the partial sums added in chunk order (so the result does not depend on the thread count),
+  shortens large solves such as 3D TV when the threads span several NUMA domains, but not within
+  one domain, where the solve is bandwidth bound. An implementation is on the
+  `perf/threaded-vector-updates` branches of Ristretto and of the ProximalAlgorithms fork; it has
+  to be rebased onto ADMM's budgeted block loop, and its adoption depends on whether the target
+  machines run solves across NUMA domains.
 
 ## New methods
 
