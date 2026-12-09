@@ -70,10 +70,11 @@ See also: [`ADMM`](@ref).
   `‖A‖²` of the data term, and would otherwise have to rebuild the penalty sequence. The
   default sequence's starting `rho` of 1 is not scaled.
 - `threaded=true`: run the per-regularizer loops (the adjoint accumulation of the x-update and
-  the whole z/y-update) over `Threads.@threads`. Set it to `false` from a caller that is
-  already threading at a coarser level — nested threading regions oversubscribe rather than
-  speed anything up. With a single regularizer block there is nothing to spread and the loops
-  stay serial either way.
+  the whole z/y-update) over `Threads.@threads` when there are several regularizer blocks, and
+  the vector updates, dot products and norms of large iterates (ADMM's own and the inner CG's,
+  see `VECTOR_THREADING_LENGTH`) in chunks on Julia's threads; inside a threaded block loop
+  those stay serial. Set it to `false` from a caller that is already threading at a coarser
+  level — nested threading regions oversubscribe rather than speed anything up.
 
 The adaptive penalty parameter schemes are implemented through the penalty sequence types, 
 following various strategies from the literature. See the individual penalty sequence types 
@@ -340,6 +341,53 @@ function ADMMState(iter::ADMMIteration{R,Tx}) where {R,Tx}
 	return ADMMState(x, u, z, z_old, rᵏ, sᵏ, tempˣ, Bx, Δx_norm, rᵏ_norm, sᵏ_norm, ϵᵖʳⁱ, ϵᵈᵘᵃ, cg_state, cg_operator, 0)
 end
 
+# Whether `foreach_block` runs the blocks on Julia's threads.
+threads_blocks(iter) = length(iter.g) > 1 && iter.threaded
+
+# Run `body(i)` for every regularizer block, threaded or not as `iter.threaded` says. Both
+# per-block loops of one ADMM iteration are independent across blocks, so either is safe to
+# thread; a caller that is already threading at a coarser level passes `threaded = false`,
+# since nested threading regions oversubscribe rather than speed anything up. A single block
+# never gets a threading scope, because there is nothing to spread.
+function foreach_block(body, iter)
+	if threads_blocks(iter)
+		Threads.@threads for i in eachindex(iter.g)
+			body(i)
+		end
+	else
+		for i in eachindex(iter.g)
+			body(i)
+		end
+	end
+	return nothing
+end
+
+"""
+	RelativeResidualStop(tol, floor)
+
+Stopping rule of ADMM's inner CG solve: stop once the residual norm has fallen to `tol` times the
+residual norm at the starting point, or to `floor` (round-off level of the right-hand side).
+
+The x-update is warm-started at the previous `x`, whose residual shrinks as ADMM converges. A fixed
+absolute threshold would accept that starting point unchanged as soon as its residual is below the
+threshold, and `x` would stop moving before ADMM has converged. A threshold relative to the starting
+residual makes every x-update reduce the residual by the same factor instead.
+"""
+mutable struct RelativeResidualStop{R<:Real}
+	const tol::R
+	const floor::R
+	threshold::R # set from the starting residual on the first call; negative until then
+end
+RelativeResidualStop(tol::R, floor) where {R<:Real} = RelativeResidualStop{R}(tol, R(floor), -one(R))
+
+function (stop::RelativeResidualStop)(::AbstractCGIteration, state::AbstractCGState)
+	residual = sqrt(state.r²)
+	if stop.threshold < 0
+		stop.threshold = max(stop.tol * residual, stop.floor)
+	end
+	return residual <= stop.threshold
+end
+
 """
 	Base.iterate(iter::ADMMIteration, state::ADMMState=ADMMState(iter))
 
@@ -397,53 +445,6 @@ formulas.
 
 The function returns the updated state, allowing the ADMM algorithm to proceed iteratively until convergence.
 """
-# Whether `foreach_block` runs the blocks on Julia's threads.
-threads_blocks(iter) = length(iter.g) > 1 && iter.threaded
-
-# Run `body(i)` for every regularizer block, threaded or not as `iter.threaded` says. Both
-# per-block loops of one ADMM iteration are independent across blocks, so either is safe to
-# thread; a caller that is already threading at a coarser level passes `threaded = false`,
-# since nested threading regions oversubscribe rather than speed anything up. A single block
-# never gets a threading scope, because there is nothing to spread.
-function foreach_block(body, iter)
-	if threads_blocks(iter)
-		Threads.@threads for i in eachindex(iter.g)
-			body(i)
-		end
-	else
-		for i in eachindex(iter.g)
-			body(i)
-		end
-	end
-	return nothing
-end
-
-"""
-	RelativeResidualStop(tol, floor)
-
-Stopping rule of ADMM's inner CG solve: stop once the residual norm has fallen to `tol` times the
-residual norm at the starting point, or to `floor` (round-off level of the right-hand side).
-
-The x-update is warm-started at the previous `x`, whose residual shrinks as ADMM converges. A fixed
-absolute threshold would accept that starting point unchanged as soon as its residual is below the
-threshold, and `x` would stop moving before ADMM has converged. A threshold relative to the starting
-residual makes every x-update reduce the residual by the same factor instead.
-"""
-mutable struct RelativeResidualStop{R<:Real}
-	const tol::R
-	const floor::R
-	threshold::R # set from the starting residual on the first call; negative until then
-end
-RelativeResidualStop(tol::R, floor) where {R<:Real} = RelativeResidualStop{R}(tol, R(floor), -one(R))
-
-function (stop::RelativeResidualStop)(::AbstractCGIteration, state::AbstractCGState)
-	residual = sqrt(state.r²)
-	if stop.threshold < 0
-		stop.threshold = max(stop.tol * residual, stop.floor)
-	end
-	return residual <= stop.threshold
-end
-
 function Base.iterate(iter::ADMMIteration, state=ADMMState(iter))
 	# Get current rho values. `rho` aliases `iter.penalty_sequence.rho` and is mutated in place,
 	# so `state.cg_operator` (an `ADMMNormalOp` holding that same vector) always sees the current

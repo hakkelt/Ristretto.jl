@@ -52,6 +52,18 @@ using ProximalAlgorithms: NestedThreading
         w = randn(rng, n)
         @test PA._real_dot(v, w; threaded = true) == dot(v, w)
         @test PA._norm2(v; threaded = true) == norm(v)
+        # Inputs of different shapes take the broadcast, which rejects them.
+        @test_throws DimensionMismatch PA._map!(+, zeros(n), zeros(n), zeros(1, n); threaded = true)
+        # A sum of squares in the subnormal range takes the rescaling `norm`.
+        tiny = fill(1.0f-22, n)
+        @test PA._norm2(tiny; threaded = true) ≈ norm(tiny)
+        # Empty inputs, chunked once the threshold is 0, reduce to zero.
+        PA.VECTOR_THREADING_LENGTH[] = 0
+        @test PA._real_dot(Float64[], Float64[]; threaded = true) == 0
+        @test PA._norm2(ComplexF32[]; threaded = true) == 0
+        # The chunk loop runs on no more tasks than the enclosing thread budget allows.
+        @test NestedThreading.with_threads_disabled(PA._julia_thread_budget) == 1
+        @test NestedThreading.with_thread_limit(PA._julia_thread_budget, 2) == min(2, Threads.nthreads())
     finally
         PA.VECTOR_THREADING_LENGTH[] = threshold
     end
