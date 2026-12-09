@@ -22,25 +22,30 @@ const _VECTOR_CHUNK = 2^14
 
 _chunked(x, ys...) =
 	x isa Array && length(x) >= VECTOR_THREADING_LENGTH[] &&
-	all(y -> y isa Array && length(y) == length(x), ys)
+	all(y -> y isa Array && axes(y) == axes(x), ys)
 
-# Julia's threads count as available unless an enclosing NestedThreading scope holds the
-# threaded libraries to one thread (`with_threads_disabled`, or a saturated
-# `@budgeted_threads` worker). Polyester's pool stands for them: it runs on the same threads.
-function _julia_threads_available()
-	Threads.nthreads() > 1 || return false
+# The number of tasks a chunk loop may run on: Julia's threads, capped by the limit an enclosing
+# NestedThreading scope puts on the threaded libraries (`with_threads_disabled`, or the share of
+# a `@budgeted_threads` worker). Polyester's pool stands for them: it runs on the same threads.
+function _julia_thread_budget()
+	n = Threads.nthreads()
+	n > 1 || return 1
 	limit = NestedThreading.thread_limit(:polyester)
-	return limit === nothing || limit > 1
+	return limit === nothing ? n : clamp(limit, 1, n)
 end
 
-# Run `f(c, range)` for every chunk `c` of `1:n`, on Julia's threads if `threaded`.
+# Run `f(c, range)` for every chunk `c` of `1:n`, if `threaded` on as many tasks as the thread
+# budget allows, each taking a contiguous run of chunks.
 function _foreach_chunk(f::F, n::Int, threaded::Bool) where {F}
 	nchunks = cld(n, _VECTOR_CHUNK)
 	chunk(c) = ((c - 1) * _VECTOR_CHUNK + 1):min(c * _VECTOR_CHUNK, n)
-	if threaded && _julia_threads_available()
+	ntasks = threaded ? min(_julia_thread_budget(), nchunks) : 1
+	if ntasks > 1
 		NestedThreading.quiesce_foreign_pools()
-		Threads.@threads for c in 1:nchunks
-			f(c, chunk(c))
+		@sync for t in 1:ntasks
+			Threads.@spawn for c in ((t - 1) * nchunks ÷ ntasks + 1):(t * nchunks ÷ ntasks)
+				f(c, chunk(c))
+			end
 		end
 	else
 		for c in 1:nchunks
@@ -61,7 +66,7 @@ function _chunked_sum(g::G, ::Type{T}, threaded::Bool, x, ys::Vararg{Any,K}) whe
 		end
 		partials[c] = s
 	end
-	return foldl(+, partials)
+	return foldl(+, partials; init = zero(T))
 end
 
 _real_conj_mul(a, b) = real(a) * real(b) + imag(a) * imag(b)
@@ -80,13 +85,14 @@ end
 """
 	_norm2(x; threaded) -> Real
 
-The Euclidean norm of `x`. A sum of squares that overflows or underflows falls back to
-`norm`, which rescales.
+The Euclidean norm of `x`. A sum of squares that overflows, or that is small enough for its terms
+to have lost precision as subnormals, falls back to `norm`, which rescales.
 """
 function _norm2(x; threaded::Bool)
 	_chunked(x) || return norm(x)
-	s = _chunked_sum(abs2, real(eltype(x)), threaded, x)
-	return isfinite(s) && (s > 0 || iszero(x)) ? sqrt(s) : norm(x)
+	T = real(eltype(x))
+	s = _chunked_sum(abs2, T, threaded, x)
+	return isfinite(s) && s >= floatmin(T) * length(x) ? sqrt(s) : norm(x)
 end
 
 """
