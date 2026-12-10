@@ -1,4 +1,4 @@
-ffe24c510888fdb8276f25f072382a6b4ff183232879bd3d0f73c8565d79739f
+301d2f15c86d5aa88f8a2fea3cbe9c3295a38b5e3649deb51ceed94b2d46f479
 c736b2e333292e739da87de358aa6fc20e048c8d7d0c0015c7300d08582b5923 Project.toml
 c0071012893e6f50d103edbbe9e54f8198172b07589b0c0f1f8fe98101a7f35a docs/Project.toml
 15b0d7ea3dc121df9d84d99947db2b82150af9b0f45d7056d9862dcce6a4d4cc docs/make.jl
@@ -547,7 +547,7 @@ d7959d00afc642d9e99f50c85153f3d6fa73df48ef9e9e5367de754df9ceef89 deps/patches/Pr
 1.13.4_06d90f699285d055e34f0b014636a75a17ff2252 package JSON
 3.2.1+0_e06b451acfb1c6fa5ea753b5042207226271f455 package JpegTurbo_jll
 1.12.0_dev package JuliaSyntaxHighlighting
-3.100.3+0_059aabebaa7c82ccb853dd4a0ee9d17796f7e1bc package LAME_jll
+4.1.0_a3ed447e7065d2860d1db8f8f2c16458e71b7c8a package LAME_jll
 4.3.1_ecb9fa57cbe5b2be60d908c00825e1c725ecfe35 package LERC_jll
 23.1.1+0_e5b100780d4d30d63b4618d7930d48af409c1772 package LLVMOpenMP_jll
 1.4.1_f88f3ccef05a6a72a0cf0ed417c8fd68530f4ab2 package LaTeXStrings
@@ -742,6 +742,7 @@ d7959d00afc642d9e99f50c85153f3d6fa73df48ef9e9e5367de754df9ceef89 deps/patches/Pr
 1.6.59+1_1fcd6cf05d23adab0b5ffc496d020537215751dc package libpng_jll
 2.24.1+0_21cbc8fc2ac0bb182ed461e556d9c062ae6a3164 package libva_jll
 1.3.8+0_11e1772e7f3cc987e9d3de991dd4f6b2602663a5 package libvorbis_jll
+1.34.0_6ba307937e0ec95521aeea5492083e0e7b8fa5c1 package mpg123_jll
 1.0.1+0_52e322f7a6d418576cdeb043dd2a7f7ad9a8abd0 package mpif_jll
 1.1.7+0_b4d631fd51f2e9cdd93724ae25b2efc198b059b1 package mtdev_jll
 1.70.0+0_dev package nghttp2_jll
