@@ -6,10 +6,10 @@ module ProximalOperatorsSparseArraysExt
 using LinearAlgebra
 using SparseArrays
 
-using ProximalOperators
-using ProximalOperators:
+using ..ProximalOperators
+using ..ProximalOperators:
     QuadraticDirect, LeastSquaresDirect, IndAffineDirect, IndGraphSparse, EpicomposeQuadratic
-import ProximalOperators: IndGraph, factor_step!
+import ..ProximalOperators: IndGraph, factor_step!
 import ProximalCore: prox!
 
 # Quadratic
