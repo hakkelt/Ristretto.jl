@@ -15,11 +15,6 @@ off. The aim is 0.5–1 s:
   7–8 s. Covering the threaded paths would remove most of that.
 - About half of the load is Ristretto's own package image, most of it the workload, so trimming
   dependencies alone cannot reach the aim.
-- SparseArrays arrives through StatsBase (Ristretto uses only its weighted sampling, which a small
-  helper can replace), IterativeSolvers (only the vendored ProximalOperators' iterative quadratic
-  and least-squares functions call its CG) and the vendored ProximalOperators' direct and sparse
-  functions (`quadraticDirect`, `leastSquaresDirect`, `IndAffine`, `IndGraph`,
-  `epicomposeQuadratic`). Dropping it needs all three removed or made dense-only.
 - Optional features are switched off through Preferences.jl opt-outs rather than package
   extensions, since an extension cannot add new names and it is not obvious to users which package
   enables which feature. File export stays in package extensions.

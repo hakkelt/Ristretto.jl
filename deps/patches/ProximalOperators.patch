@@ -1,23 +1,24 @@
 diff --git a/deps/ProximalOperators/Project.toml b/deps/ProximalOperators/Project.toml
-index e576b3f..89344ab 100644
+index 407da87..65af3fb 100644
 --- a/deps/ProximalOperators/Project.toml
 +++ b/deps/ProximalOperators/Project.toml
-@@ -19,14 +19,12 @@ TSVD = "9449cd9e-2762-5aa3-a617-5413e99d722e"
+@@ -17,7 +17,6 @@ TSVD = "9449cd9e-2762-5aa3-a617-5413e99d722e"
  CUDA = "052768ef-5323-5732-b1bb-66c8b64840ba"
  GPUArrays = "0c68f7d7-f131-5f86-a1c3-88cf8149b2d7"
  KernelAbstractions = "63c18a36-062a-441e-b654-da1e3ab1ce7c"
 -OSQP = "ab2f91bb-94b4-55e3-9ba0-7f65df51de79"
  RecursiveArrayTools = "731186ca-8d62-57ce-b412-fbd966d074cd"
+ SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
  
- [extensions]
+@@ -25,7 +24,6 @@ SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
  GpuExt = ["GPUArrays", "KernelAbstractions"]
  GpuRecursiveArrayToolsExt = ["GPUArrays", "RecursiveArrayTools"]
  ProximalOperatorsCUDAExt = ["CUDA", "GPUArrays", "KernelAbstractions"]
--ProximalOperatorsOSQPExt = "OSQP"
+-ProximalOperatorsOSQPExt = ["OSQP", "SparseArrays"]
+ ProximalOperatorsSparseArraysExt = "SparseArrays"
  RecursiveArrayToolsExt = "RecursiveArrayTools"
  
- [compat]
-@@ -37,7 +35,6 @@ KernelAbstractions = "0.9, 0.10"
+@@ -36,7 +34,6 @@ KernelAbstractions = "0.9, 0.10"
  LinearAlgebra = "1.4"
  LoopVectorization = "0.12"
  NestedThreading = "0.2"
@@ -53,11 +54,29 @@ index f864744..556884a 100644
  using CUDA: CuArray, CUBLAS, CUSOLVER
  using GPUArrays: AbstractGPUArray
  
+diff --git a/deps/ProximalOperators/ext/ProximalOperatorsSparseArraysExt.jl b/deps/ProximalOperators/ext/ProximalOperatorsSparseArraysExt.jl
+index ed31f7a..4530596 100644
+--- a/deps/ProximalOperators/ext/ProximalOperatorsSparseArraysExt.jl
++++ b/deps/ProximalOperators/ext/ProximalOperatorsSparseArraysExt.jl
+@@ -6,10 +6,10 @@ module ProximalOperatorsSparseArraysExt
+ using LinearAlgebra
+ using SparseArrays
+ 
+-using ProximalOperators
+-using ProximalOperators:
++using ..ProximalOperators
++using ..ProximalOperators:
+     QuadraticDirect, LeastSquaresDirect, IndAffineDirect, IndGraphSparse, EpicomposeQuadratic
+-import ProximalOperators: IndGraph, factor_step!
++import ..ProximalOperators: IndGraph, factor_step!
+ import ProximalCore: prox!
+ 
+ # Quadratic
 diff --git a/deps/ProximalOperators/src/ProximalOperators.jl b/deps/ProximalOperators/src/ProximalOperators.jl
-index 85335a8..e696b8c 100644
+index fa95f0a..1f8554f 100644
 --- a/deps/ProximalOperators/src/ProximalOperators.jl
 +++ b/deps/ProximalOperators/src/ProximalOperators.jl
-@@ -70,7 +70,6 @@ include("functions/indNonnegative.jl")
+@@ -71,7 +71,6 @@ include("functions/indNonnegative.jl")
  include("functions/indRealNonnegative.jl")
  include("functions/indNonpositive.jl")
  include("functions/indPoint.jl")
@@ -65,7 +84,7 @@ index 85335a8..e696b8c 100644
  include("functions/indPSD.jl")
  include("functions/indSimplex.jl")
  include("functions/indSOC.jl")
-@@ -118,6 +117,8 @@ include("calculus/sum.jl")
+@@ -119,6 +118,8 @@ include("calculus/sum.jl")
  include("calculus/pointwiseMinimum.jl")
  include("calculus/proximalAverage.jl")
  

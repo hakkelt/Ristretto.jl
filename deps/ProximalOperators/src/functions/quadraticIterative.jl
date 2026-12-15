@@ -1,7 +1,6 @@
 ### CONCRETE TYPE: ITERATIVE PROX EVALUATION
 
 using LinearAlgebra
-using IterativeSolvers
 
 struct QuadraticIterative{M, V} <: Quadratic
     Q::M
@@ -28,7 +27,7 @@ function prox!(y, f::QuadraticIterative{M, V}, x, gamma) where {M, V}
     y .= x
     f.temp .= x./gamma .- f.q
     op = ScaleShift(R(1), f.Q, R(1)/gamma)
-    IterativeSolvers.cg!(y, op, f.temp)
+    cg!(y, op, f.temp)
     mul!(f.temp, f.Q, y)
     fy = 0.5*dot(y, f.temp) + dot(y, f.q)
     return fy
@@ -41,7 +40,7 @@ function gradient!(y, f::QuadraticIterative, x)
 end
 
 function prox_naive(f::QuadraticIterative, x, gamma)
-    y = IterativeSolvers.cg(gamma*f.Q + I, x - gamma*f.q)
+    y = cg(gamma*f.Q + I, x - gamma*f.q)
     fy = 0.5*dot(y, f.Q*y) + dot(y, f.q)
     return y, fy
 end
