@@ -2,7 +2,7 @@ module Ristretto
 
 using LinearAlgebra: LinearAlgebra, Diagonal, Hermitian, I, cholesky, cross, eigen, lmul!, normalize, svd, svd!,
     svdvals!, tr
-using Random: Random, AbstractRNG
+using Random: Random, AbstractRNG, randexp
 using Base.Cartesian
 using ProximalCore: ProximalCore
 import ProgressMeter
@@ -49,7 +49,6 @@ using Printf: @sprintf
 using Statistics: median, mean, std
 using SpecialFunctions: erfinv
 using Base.Threads: @threads, @spawn, nthreads
-using StatsBase: sample, ProbabilityWeights
 
 const ISTA = ProximalAlgorithms.ForwardBackward
 const FISTA = ProximalAlgorithms.FastForwardBackward

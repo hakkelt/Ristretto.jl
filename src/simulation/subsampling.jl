@@ -276,10 +276,73 @@ function _create_sampling_pattern(subsampling::Subsampling, dims, center_region,
         num_samples -= prod(map(length, center_region))
     end
     num_samples = max(num_samples, 0) # the center region may already exceed the sample budget
-    for idx in sample(rng, vec(CartesianIndices(dims)), ProbabilityWeights(vec(W)), num_samples; replace = false)
-        mask[idx] = true
+    _weighted_sample_without_replacement!(mask, rng, W, num_samples)
+    return mask
+end
+
+# Sets `k` distinct entries of `mask`, drawn with probabilities proportional to `weights` (an
+# array of the same size), using Efraimidis and Spirakis' A-ExpJ algorithm ("Weighted random
+# sampling with a reservoir", Inf. Process. Lett. 97(5), 2006, doi:10.1016/j.ipl.2005.11.003).
+# Each positive weight w gets the key w / E with E ~ Exp(1); the k largest keys are kept in a
+# min-heap, and exponential jumps skip the entries that cannot enter it. The random stream is
+# consumed as `StatsBase.sample(rng, a, ProbabilityWeights(vec(weights)), k; replace = false)`
+# consumes it, so a seeded `rng` draws the same pattern.
+function _weighted_sample_without_replacement!(mask, rng::AbstractRNG, weights, k::Integer)
+    axes(mask) == axes(weights) ||
+        throw(DimensionMismatch("mask and weights must match: $(axes(mask)) vs $(axes(weights))"))
+    k > 0 || return mask
+    w_all = vec(weights)
+    isfinite(sum(w_all)) || throw(ArgumentError("only finite weights are supported"))
+    heap = Vector{Pair{Float64, Int}}(undef, k) # key => linear index, smallest key on top
+    count = 0
+    position = firstindex(w_all) - 1
+    for i in eachindex(w_all)
+        position = i
+        w = w_all[i]
+        w < 0 && throw(ArgumentError("negative weight $w at index $i"))
+        if w > 0
+            count += 1
+            heap[count] = w / randexp(rng) => i
+        end
+        count >= k && break
+    end
+    count < k && throw(DimensionMismatch("weights must have at least $k strictly positive entries (got $count)"))
+    for i in (k ÷ 2):-1:1
+        _sift_down!(heap, i)
+    end
+    threshold = first(heap[1])
+    X = threshold * randexp(rng)
+    for i in (position + 1):lastindex(w_all)
+        w = w_all[i]
+        w < 0 && throw(ArgumentError("negative weight $w at index $i"))
+        w > 0 || continue
+        X -= w
+        X <= 0 || continue
+        t = exp(-w / threshold)
+        heap[1] = -w / log(t + rand(rng) * (1 - t)) => i
+        _sift_down!(heap, 1)
+        threshold = first(heap[1])
+        X = threshold * randexp(rng)
+    end
+    mask_entries = vec(mask) # shares memory with `mask`, entries in the order of `w_all`
+    for (_, i) in heap
+        mask_entries[i] = true
     end
     return mask
+end
+
+# Restores the min-heap order of `heap` below position `i`.
+function _sift_down!(heap, i)
+    n = length(heap)
+    while true
+        smallest = i
+        left, right = 2i, 2i + 1
+        left <= n && isless(heap[left], heap[smallest]) && (smallest = left)
+        right <= n && isless(heap[right], heap[smallest]) && (smallest = right)
+        smallest == i && return heap
+        heap[i], heap[smallest] = heap[smallest], heap[i]
+        i = smallest
+    end
 end
 
 function _create_sampling_pattern(subsampling::PoissonDiskSampling, dims, center_region, rng::AbstractRNG)

@@ -373,6 +373,35 @@ end
     end
 end
 
+@testitem "Weighted sampling without replacement" tags = [:simulation] begin
+    using Random: Xoshiro
+    using StatsBase: sample, ProbabilityWeights
+    # The same entries as StatsBase's weighted sampling without replacement draws from the same
+    # random stream, so a seeded pattern does not depend on which of the two drew it.
+    for (dims, k) in (((64,), 16), ((32, 24), 100), ((16, 16, 8), 500), ((10,), 10))
+        for seed in 1:5
+            W = rand(Xoshiro(100 + seed), dims...) .^ 2
+            W[1] = 0 # zero weights are never drawn
+            k = min(k, count(>(0), W))
+            mask = Ristretto._weighted_sample_without_replacement!(falses(dims), Xoshiro(seed), W, k)
+            expected = falses(dims)
+            for idx in sample(Xoshiro(seed), vec(CartesianIndices(dims)), ProbabilityWeights(vec(W)), k; replace = false)
+                expected[idx] = true
+            end
+            @test mask == expected
+            @test count(mask) == k
+            @test !mask[1]
+        end
+    end
+    @test count(Ristretto._weighted_sample_without_replacement!(falses(4), Xoshiro(1), ones(4), 0)) == 0
+    @test_throws "at least 3 strictly positive entries" Ristretto._weighted_sample_without_replacement!(
+        falses(4), Xoshiro(1), [1.0, 0, 0, 1], 3
+    )
+    @test_throws "negative weight" Ristretto._weighted_sample_without_replacement!(
+        falses(3), Xoshiro(1), [1.0, -1, 1], 1
+    )
+end
+
 @testitem "Sampling patterns" tags = [:simulation] begin
     using Ristretto
     using Ristretto: get_encoding_operator, get_fourier_operator
