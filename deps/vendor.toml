@@ -631,6 +631,15 @@ branch = "fix/normL1-weighted-device"
 parent = "threaded-kernels"
 pr = "hakkelt/ProximalOperators.jl#22"
 
+# The proximal operators of a `SparseMatrixCSC` in a SparseArrays extension, and a conjugate
+# gradient solver of the package's own in place of IterativeSolvers, so that loading the package
+# loads neither SparseArrays nor SuiteSparse. Ristretto's `RistrettoSparseArraysExt` includes the
+# extension.
+[[ProximalOperators.stack]]
+branch = "feat/sparsearrays-ext"
+parent = "chore/ka-0.10"
+pr = ""
+
 # Docs only (pruned from the vendored copy): the fork deploys its `integration` docs to its own
 # GitHub Pages, which Ristretto's documentation links to.
 [[ProximalOperators.stack]]

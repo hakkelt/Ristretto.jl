@@ -30,3 +30,42 @@ end
     cmd = `$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project()) -e $code`
     @test read(cmd, String) == ""
 end
+
+@testitem "using Ristretto loads neither SparseArrays nor SuiteSparse" tags = [:extension, :quality] begin
+    code = """
+    using Ristretto
+    using Libdl: dllist
+    ids = (
+        Base.PkgId(Base.UUID("2f01184e-e22b-5df5-ae63-d93ebab69eaf"), "SparseArrays"),
+        Base.PkgId(Base.UUID("bea87d4a-7f5b-5778-9afe-8cc45184846c"), "SuiteSparse_jll"),
+    )
+    libraries = filter(l -> occursin(r"cholmod|umfpack|spqr|suitesparse"i, l), basename.(dllist()))
+    print(join([[id.name for id in ids if haskey(Base.loaded_modules, id)]; libraries], ","))
+    """
+    cmd = `$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project()) -e $code`
+    @test read(cmd, String) == ""
+end
+
+@testitem "proximal operators of sparse matrices come with SparseArrays" tags = [:extension] begin
+    using SparseArrays: sprandn, SparseMatrixCSC
+    using LinearAlgebra: I
+    using Random: Xoshiro
+    PO = Ristretto.ProximalOperators
+    rng = Xoshiro(0)
+    n = 30
+    B = sprandn(rng, n, n, 0.2)
+    Q = SparseMatrixCSC(B' * B + I)
+    q = randn(rng, n)
+    x = randn(rng, n)
+    for f in (PO.Quadratic(Q, q), PO.LeastSquares(B + I, q), PO.IndAffine(B[1:5, :] + [I zeros(5, n - 5)], q[1:5]))
+        y, fy = PO.prox(f, x, 0.7)
+        y_naive, fy_naive = PO.prox_naive(f, x, 0.7)
+        @test y ≈ y_naive rtol = 1.0e-8
+        @test fy ≈ fy_naive rtol = 1.0e-8 atol = 1.0e-10
+    end
+    g = PO.IndGraph(B[1:10, :])
+    @test g isa PO.IndGraphSparse
+    c, d = randn(rng, n), randn(rng, 10)
+    (xg, yg), _ = PO.prox(g, (c, d))
+    @test B[1:10, :] * xg ≈ yg
+end
