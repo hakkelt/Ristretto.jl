@@ -1,26 +1,14 @@
 using LinearAlgebra
-using SparseArrays
 
-struct IndGraphSparse{T, Ti} <: IndGraph
+# Constructed from a `SparseMatrixCSC` by `ProximalOperatorsSparseArraysExt`.
+struct IndGraphSparse{T, M, F} <: IndGraph
   m::Int
   n::Int
-  A::SparseMatrixCSC{T, Ti}
-  F::SparseArrays.CHOLMOD.Factor{T} #LDL factorization
+  A::M
+  F::F # LDL factorization
   tmp::Vector{T}
   tmpx::SubArray{T, 1, Vector{T}, Tuple{UnitRange{Int}}, true}
   res::Vector{T}
-end
-
-function IndGraphSparse(A::SparseMatrixCSC{T,Ti}) where {T, Ti}
-  m, n = size(A)
-  K = [SparseMatrixCSC{T}(I, n, n) A'; A -SparseMatrixCSC{T}(I, m, m)]
-  F = ldlt(K)
-  tmp = Array{T, 1}(undef, m + n)
-  tmpx = view(tmp, 1:n)
-  tmpy = view(tmp, (n + 1):(n + m)) #second part is always zeros
-  fill!(tmpy, 0)
-  res = Array{T,1}(undef, m + n)
-  return IndGraphSparse(m, n, A, F, tmp, tmpx, res)
 end
 
 function (f::IndGraphSparse)(x, y)

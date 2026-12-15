@@ -6,35 +6,37 @@ version = "0.17.0"
 projects = ["docs", "test", "benchmark"]
 
 [deps]
-IterativeSolvers = "42fd0dbc-a981-5370-80f2-aaf504508153"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 LoopVectorization = "bdcacae8-1622-11e9-2a5c-532679323890"
 NestedThreading = "e10243f7-6390-482b-b557-80f41d32665c"
 Polyester = "f517fe37-dbe3-4b94-8317-1923a5111588"
 ProximalCore = "dc4f5ac2-75d1-4f31-931e-60435d74994b"
-SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
 TSVD = "9449cd9e-2762-5aa3-a617-5413e99d722e"
 
 [weakdeps]
 CUDA = "052768ef-5323-5732-b1bb-66c8b64840ba"
 GPUArrays = "0c68f7d7-f131-5f86-a1c3-88cf8149b2d7"
 KernelAbstractions = "63c18a36-062a-441e-b654-da1e3ab1ce7c"
+OSQP = "ab2f91bb-94b4-55e3-9ba0-7f65df51de79"
 RecursiveArrayTools = "731186ca-8d62-57ce-b412-fbd966d074cd"
+SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
 
 [extensions]
 GpuExt = ["GPUArrays", "KernelAbstractions"]
 GpuRecursiveArrayToolsExt = ["GPUArrays", "RecursiveArrayTools"]
 ProximalOperatorsCUDAExt = ["CUDA", "GPUArrays", "KernelAbstractions"]
+ProximalOperatorsOSQPExt = ["OSQP", "SparseArrays"]
+ProximalOperatorsSparseArraysExt = "SparseArrays"
 RecursiveArrayToolsExt = "RecursiveArrayTools"
 
 [compat]
 CUDA = "5, 6"
 GPUArrays = "10, 11, 12"
-IterativeSolvers = "0.8 - 0.9"
 KernelAbstractions = "0.9, 0.10"
 LinearAlgebra = "1.4"
 LoopVectorization = "0.12"
 NestedThreading = "0.2"
+OSQP = "0.3 - 0.8"
 Polyester = "0.7"
 ProximalCore = "0.2.0"
 RecursiveArrayTools = "2, 3, 4"
