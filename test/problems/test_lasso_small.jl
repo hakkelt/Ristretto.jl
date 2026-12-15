@@ -3,7 +3,7 @@ using Test
 
 using Zygote
 using DifferentiationInterface: AutoZygote
-using ProximalOperators: NormL1, LeastSquares, SqrNormL2, ElasticNet, Translate, SlicedSeparableSum, SeparableSum
+using ProximalOperators: NormL1, LeastSquares, SqrNormL2, ElasticNet, Translate, SlicedSeparableSum, SeparableSum, prox
 using RecursiveArrayTools: ArrayPartition
 
 # `[A; I]` with an `ArrayPartition` codomain, one block per row block.
@@ -523,16 +523,19 @@ LinearAlgebra.mul!(y, ::DoublingOp, x) = (y .= 2 .* x; nothing)
     end
 
     @testset "ADMM warm start" begin
-        # z starts at `B * x0`, not at zero: a warm start at the solution stays close to it after
-        # one iteration instead of being pulled towards the minimizer of ½‖Ax - b‖² + ρ/2 ‖x‖².
-        # (ρ comparable to ‖A‖²: with the default adaptive penalty ρ starts small and z barely matters.)
-        ps = ProximalAlgorithms.FixedPenalty([opnorm(A)^2])
+        # z starts at the z-update of `B * x0`, not at zero: a warm start at the solution stays close
+        # to it after one iteration instead of being pulled towards the minimizer of
+        # ½‖Ax - b‖² + ρ/2 ‖x‖². (ρ comparable to ‖A‖²: with the default adaptive penalty ρ starts
+        # small and z barely matters.)
+        ρ = opnorm(A)^2
+        ps = ProximalAlgorithms.FixedPenalty([ρ])
         iter = ProximalAlgorithms.ADMMIteration(x0 = copy(x_star), A = A, b = b, g = (g,), penalty_sequence = ps)
-        @test iter.z0[1] ≈ x_star
+        @test iter.z0[1] ≈ first(prox(g, x_star, 1 / R(ρ)))
         state, _ = iterate(iter)
         cold = ProximalAlgorithms.ADMMIteration(
             x0 = copy(x_star), A = A, b = b, g = (g,), z0 = (zeros(T, n),), penalty_sequence = ps,
         )
+        @test cold.z0[1] == zeros(T, n)  # a given z0 is used as it is
         state_cold, _ = iterate(cold)
         @test norm(state.x - x_star) < norm(state_cold.x - x_star) / 2
     end
@@ -540,7 +543,8 @@ LinearAlgebra.mul!(y, ::DoublingOp, x) = (y .= 2 .* x; nothing)
     @testset "ADMM warm start with an operator whose mul! returns nothing" begin
         # z0 is the buffer `mul!` wrote into, not `mul!`'s return value.
         iter = ProximalAlgorithms.ADMMIteration(x0 = copy(x_star), A = A, b = b, g = (g,), B = (DoublingOp(),))
-        @test iter.z0[1] ≈ 2 .* x_star
+        ρ = iter.penalty_sequence.rho[1]
+        @test iter.z0[1] ≈ first(prox(g, 2 .* x_star, 1 / ρ))
         @test typeof(iter.z0) == typeof(iter.y0)
     end
 
