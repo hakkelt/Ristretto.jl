@@ -123,6 +123,7 @@ end
 end
 
 @testset "Utilities" begin
+    include("test_cg.jl")
     include("test_symmetricpacked.jl")
     include("test_mixed_precision.jl")
     include("test_locally_smooth.jl")

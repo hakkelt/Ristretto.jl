@@ -17,12 +17,6 @@ function EpicomposeQuadratic(L, Q::P, q) where {R, P <: DenseMatrix{R}}
     }(L, Q, q)
 end
 
-function EpicomposeQuadratic(L, Q::P, q) where {R, P <: SparseMatrixCSC{R}}
-    return EpicomposeQuadratic{
-        SparseArrays.CHOLMOD.Factor{R}, typeof(L), P, typeof(q), real(eltype(L))
-    }(L, Q, q)
-end
-
 # TODO: enable construction from other types of quadratics, e.g. LeastSquares
 # TODO: probably some access methods are needed to obtain Hessian and linear term?
 

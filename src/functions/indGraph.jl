@@ -18,10 +18,9 @@ prox!((c, d), f, (x, y))
 ```
 writes to `(c, d)` the projection onto ``G_A`` of `(x, y)`.
 """
+# A `SparseMatrixCSC` is handled by `ProximalOperatorsSparseArraysExt`, with `IndGraphSparse`.
 function IndGraph(A::AbstractMatrix)
-    if issparse(A)
-        IndGraphSparse(A)
-    elseif size(A, 1) > size(A, 2)
+    if size(A, 1) > size(A, 2)
         IndGraphSkinny(A)
     else
         IndGraphFat(A)

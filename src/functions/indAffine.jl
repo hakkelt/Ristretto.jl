@@ -1,7 +1,6 @@
 # indicator of an affine set
 
 using LinearAlgebra
-using SparseArrays
 
 export IndAffine
 
@@ -39,9 +38,6 @@ function IndAffine(A::M, b::V; iterative=false) where {M, V}
 end
 
 ### INCLUDE CONCRETE TYPES
-
-using LinearAlgebra
-using SparseArrays
 
 include("indAffineDirect.jl")
 include("indAffineIterative.jl")

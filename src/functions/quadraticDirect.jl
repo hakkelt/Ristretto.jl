@@ -3,7 +3,6 @@
 # The factorization is cached and recomputed whenever gamma changes
 
 using LinearAlgebra
-using SparseArrays
 
 mutable struct QuadraticDirect{R, M, V, F} <: Quadratic
     Q::M
@@ -17,11 +16,6 @@ mutable struct QuadraticDirect{R, M, V, F} <: Quadratic
         end
         new(Q, q, -1, similar(q))
     end
-end
-
-function QuadraticDirect(Q::M, q) where M <: SparseMatrixCSC
-    R = eltype(M)
-    QuadraticDirect{R, M, typeof(q), SparseArrays.CHOLMOD.Factor{R}}(Q, q)
 end
 
 function QuadraticDirect(Q::M, q) where M <: DenseMatrix
@@ -49,7 +43,9 @@ function prox!(y, f::QuadraticDirect{R, M, V, <:Cholesky}, x, gamma) where {R, M
     return fy
 end
 
-function prox!(y, f::QuadraticDirect{R, M, V, <:SparseArrays.CHOLMOD.Factor}, x, gamma) where {R, M, V}
+# Any other factorization, such as the sparse one that `ProximalOperatorsSparseArraysExt` sets up,
+# is applied through its `\`.
+function prox!(y, f::QuadraticDirect, x, gamma)
     is_cpu_storage(typeof(x)) || return host_prox!(y, f, x, gamma)
     if gamma != f.gamma
         factor_step!(f, gamma)
@@ -65,11 +61,6 @@ end
 function factor_step!(f::QuadraticDirect{R, <:DenseMatrix, V, F}, gamma) where {R, V, F}
     f.gamma = gamma
     f.fact = cholesky(f.Q + I/gamma)
-end
-
-function factor_step!(f::QuadraticDirect{R, <:SparseMatrixCSC, V, F}, gamma) where {R, V, F}
-    f.gamma = gamma
-    f.fact = ldlt(f.Q; shift = 1/gamma)
 end
 
 function gradient!(y, f::QuadraticDirect{R, M, V, F}, x) where {R, M, V, F}

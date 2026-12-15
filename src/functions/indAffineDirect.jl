@@ -22,8 +22,6 @@ end
 
 IndAffineDirect(A::M, b::V) where {T, M <: DenseMatrix{T}, V} = IndAffineDirect{M, V, QRCompactWY{T, M}}(A, b)
 
-IndAffineDirect(A::M, b::V) where {T, M <: SparseMatrixCSC{T}, V} = IndAffineDirect{M, V, SparseArrays.SPQR.Factorization{T}}(A, b)
-
 IndAffineDirect(a::V, b::T) where {T, V <: AbstractVector{T}} = IndAffineDirect(reshape(a,1,:), [b])
 
 factorization_type(::IndAffineDirect{M, V, F}) where {M, V, F} = F
@@ -48,25 +46,6 @@ function prox!(::Type{<:QRCompactWY}, y, f::IndAffineDirect, x, gamma)
     LinearAlgebra.LAPACK.trtrs!('U', 'C', 'N', Rfact, f.res)
     LinearAlgebra.LAPACK.trtrs!('U', 'N', 'N', Rfact, f.res)
     mul!(y, adjoint(f.A), f.res)
-    y .+= x
-    return real(eltype(x))(0)
-end
-
-function prox!(::Type{<:SparseArrays.SPQR.Factorization}, y, f::IndAffineDirect, x, gamma)
-    mul!(f.res, f.A, x)
-    f.res .= f.b .- f.res
-    ##############################################################################
-    # We need to solve for z: AA'z = res
-    # We have: QR=PA'S so A'=P'QRS' and AA'=SR'Q'PP'QRS'=SR'RS'
-    # So: z = S'\R\R'\S\res
-    # TODO: the following lines should be made more efficient
-    temp = f.res[f.fact.pcol]
-    temp = LowerTriangular(adjoint(f.fact.R))\temp
-    temp = UpperTriangular(f.fact.R)\temp
-    RRres = similar(temp)
-    RRres[f.fact.pcol] .= temp
-    ##############################################################################
-    mul!(y, adjoint(f.A), RRres)
     y .+= x
     return real(eltype(x))(0)
 end

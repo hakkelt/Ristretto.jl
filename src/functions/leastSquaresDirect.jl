@@ -4,7 +4,6 @@
 # The factorization is cached and recomputed whenever gamma changes
 
 using LinearAlgebra
-using SparseArrays
 
 mutable struct LeastSquaresDirect{N, R, C, M, V, F, IsConvex} <: LeastSquares
     A::M # m-by-n
@@ -42,12 +41,6 @@ function LeastSquaresDirect(A::M, b, lambda) where M <: DenseMatrix
     LeastSquaresDirect{ndims(b), R, C, M, typeof(b), Cholesky{C, M}, lambda >= 0}(A, b, R(lambda))
 end
 
-function LeastSquaresDirect(A::M, b, lambda) where M <: SparseMatrixCSC
-    C = eltype(M)
-    R = real(C)
-    LeastSquaresDirect{ndims(b), R, C, M, typeof(b), SparseArrays.CHOLMOD.Factor{C}, lambda >= 0}(A, b, R(lambda))
-end
-
 function LeastSquaresDirect(A::Union{Transpose, Adjoint}, b, lambda)
     LeastSquaresDirect(copy(A), b, lambda)
 end
@@ -82,11 +75,6 @@ end
 
 function factor_step!(f::LeastSquaresDirect{N, R, C, M, V, F}, gamma) where {N, R, C, M, V, F}
     f.fact = cholesky(f.S + I/gamma)
-    f.gamma = gamma
-end
-
-function factor_step!(f::LeastSquaresDirect{N, R, C, <:SparseMatrixCSC, V, F}, gamma) where {N, R, C, V, F}
-    f.fact = ldlt(f.S; shift = R(1)/gamma)
     f.gamma = gamma
 end
 
