@@ -66,6 +66,7 @@ end
     g = PO.IndGraph(B[1:10, :])
     @test g isa PO.IndGraphSparse
     c, d = randn(rng, n), randn(rng, 10)
-    (xg, yg), _ = PO.prox(g, (c, d))
+    xg, yg = zeros(n), zeros(10)
+    PO.prox!((xg, yg), g, (c, d), 1.0)
     @test B[1:10, :] * xg ≈ yg
 end
