@@ -100,4 +100,4 @@ version of every toolbox measured.
 
 ## License
 
-MIT, see [LICENSE.txt](LICENSE.txt).
+MIT, see [LICENSE.txt](LICENSE.txt), which also lists the licenses of the packages vendored under `deps/` (all MIT).
