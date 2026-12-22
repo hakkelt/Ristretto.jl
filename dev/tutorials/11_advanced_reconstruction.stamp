@@ -1,4 +1,4 @@
-73ce095cfe76173ca59c03ca50e749eda80a7234f1917af182e7243b953f1645
+bbb08929d8538a6716f4fe3dd8d38770019dcb2952c4daa0f18b7df367cea0e9
 7cad5896b0e79ee37989370a3736adebab56f2cb0df95c9c56d818515b80d68b Project.toml
 c0071012893e6f50d103edbbe9e54f8198172b07589b0c0f1f8fe98101a7f35a docs/Project.toml
 15b0d7ea3dc121df9d84d99947db2b82150af9b0f45d7056d9862dcce6a4d4cc docs/make.jl
@@ -453,7 +453,7 @@ e276c5da22932dd63250a66d48e2389a6915177f98d738f9f68de754b91f3917 deps/patches/NF
 62d1ec3bbfdef94f040e58e6e1abdcef2bb88075a544bb01e4ec7bf032c0252e deps/patches/README.md
 96ef1c8e30b06c15a04c30a0c6a13b56c895bf1359a62ccaf176937e14dbd15e deps/patches/StructuredOptimization.patch
 7c5d771eaa74857fedd74961cf4a94a89a459f134ba0e2ffd8892b10aa9b6abb deps/patches/Wavelets.patch
-1.25.0_019c53d956dbcded3fd425d05f923dd126e41778 package ADTypes
+1.25.1_638d5d2fa3d2daaf8c4fce91b728f488b8321ba0 package ADTypes
 0.0.1_574baf8110975760d391c710b6341da1afa48d8c package ANSIColoredPrinters
 1.5.0_d92ad398961a3ed262d8bf04a1a2b8340f915fef package AbstractFFTs
 0.1.0_4ee9d894d29590e2f6a7fda28f66c15e576d6836 package AbstractMultiscaleTransforms
@@ -471,7 +471,7 @@ e276c5da22932dd63250a66d48e2389a6915177f98d738f9f68de754b91f3917 deps/patches/NF
 1.8.0_9670d3febc2b6da60a0ae57846ba74670290653f package BenchmarkTools
 0.1.6_f21cfd4950cb9f0587d5067e69405ad2acd27b87 package BitTwiddlingConvenienceFunctions
 1.2.2_6863c5b7fc997eadcabdbaf6c5f201dc30032643 package BufferedStreams
-1.0.10_4d0b66ab0ba8ed6fccfd82631775b22fc1f6823a package Bzip2_jll
+1.0.11_55ec717e96f2198bdc7b46a82cee80437526ae84 package Bzip2_jll
 0.2.7_f3a21d7fc84ba618a779d1ed2fcca2e682865bab package CPUSummary
 1.18.8+1_0cfb779e24fdced77a05df1dbe99200821a9f563 package Cairo_jll
 0.1.13_05ba0d07cd4fd8b7a39541e31a7b0254704ea581 package CloseOpenIntervals
@@ -482,7 +482,7 @@ e276c5da22932dd63250a66d48e2389a6915177f98d738f9f68de754b91f3917 deps/patches/NF
 0.11.3_1b26bfe1e23b0fbf350ef5e37a8608caeeafd9de package ColorVectorSpace
 0.13.4_0737a3e59f9d94957f5b177fa2ca40901636b85b package Colors
 1.1.0_c761b00e7755700f9cdf5b02039939d1359330e1 package Combinatorics
-1.2.2_7c4ea0adfb7238bf4678aa36325863fab6163f6f package CommonWorldInvalidations
+1.2.3_f04d13a8f9bfbb670c46bfe66d2af051d79f16a0 package CommonWorldInvalidations
 4.18.1_9d8a54ce4b17aa5bdce0ea5c34bc5e7c340d16ad package Compat
 1.5.5+2_dev package CompilerSupportLibraries_jll
 0.1.2_802bb88cd69dfd1509f6670416bd4434015693ad package CompositionsBase
@@ -527,7 +527,7 @@ e276c5da22932dd63250a66d48e2389a6915177f98d738f9f68de754b91f3917 deps/patches/NF
 1.6.0_b6bbcd5bd3910544c88fb4e7e43e85a0ea25bff7 package Git
 3.8.1+0_d310b22511a51569401e975194cc76077bcd3786 package Git_LFS_jll
 2.56.0+0_3842d761162baf8efce819cdfb5ea070fe44ac40 package Git_jll
-2.90.2+0_1638fea231fe18a947dcbf007ce4975ffd2ef3aa package Glib_jll
+2.90.3+0_7c974f765a6f6d013e22769fc39492625b4dc10d package Glib_jll
 1.3.16+0_69ffb934a5c5b7e086a0b4fee3427db2556fba6e package Graphite2_jll
 0.17.5_b1fd67f981c94389d9b2a00857320a1236231943 package HDF5
 1.1.0_c6aa0d2423f01c19dd8fcfe03e99f58e27c700fc package HDF5DocURLs
@@ -546,8 +546,8 @@ e276c5da22932dd63250a66d48e2389a6915177f98d738f9f68de754b91f3917 deps/patches/NF
 1.11.0_123311cf9834c6ee6a8347bba9af68f255615391 package IterTools
 0.1.11_82f7acdc599b65e0f8ccd270ffa1467c21cb647b package JLFzf
 1.8.0_7204148362dafe5fe6a273f855b8ccbe4df8173e package JLLWrappers
-1.13.4_06d90f699285d055e34f0b014636a75a17ff2252 package JSON
-3.2.1+0_e06b451acfb1c6fa5ea753b5042207226271f455 package JpegTurbo_jll
+1.14.0_4cd7f6d1d468bbc41941a25015962e4d6a7f0442 package JSON
+3.2.2_0853ba3eb77ef3747a5d38f9e910ef8e6011bd88 package JpegTurbo_jll
 1.12.0_dev package JuliaSyntaxHighlighting
 4.1.0_a3ed447e7065d2860d1db8f8f2c16458e71b7c8a package LAME_jll
 4.3.1_ecb9fa57cbe5b2be60d908c00825e1c725ecfe35 package LERC_jll
@@ -566,7 +566,7 @@ e276c5da22932dd63250a66d48e2389a6915177f98d738f9f68de754b91f3917 deps/patches/NF
 1.11.0_dev package Libdl
 3.4.7+0_c8da7e6a91781c41a863611c7e966098d783c57a package Libffi_jll
 1.7.2+0_7d92ef565f56395eaacab00a76578d234521abc4 package Libglvnd_jll
-1.18.1_7b395350a0ba7cf31fd533af9f59ebc8eb144e08 package Libiconv_jll
+1.18.2_a31ee5d986bf94461853b5b06edffa2b3c1ac9a3 package Libiconv_jll
 2.42.4+0_b8a91037379e1fd661e9b5ff3d7a770424b1f9f2 package Libmount_jll
 4.7.3+0_aebd334d06cee9f24cea70bd19a39749daf73881 package Libtiff_jll
 2.42.4+0_9e887184f306b28dbfcff88cefbb0ec80f1aa9e0 package Libuuid_jll
@@ -575,12 +575,12 @@ e276c5da22932dd63250a66d48e2389a6915177f98d738f9f68de754b91f3917 deps/patches/NF
 2.21.1_efd9964fe1c6829ba53725239003e0db355f0cd8 package Literate
 1.0.6_52847246e86dd3dd88c39716748c57fd2bc43dce package LogExpFunctions
 1.11.0_dev package Logging
-0.12.176_601fbca43b01121626e25c084dce417f6bb8a4b3 package LoopVectorization
+0.12.178_3627968da65a48b2c70eef960b8e14d41e875d9b package LoopVectorization
 0.10.7_1d2dd9b186742b0f317f2530ddcbf00eebb18e96 package MAT
 0.27.0_9eab1489d1352a327606057e5c0c5cb913f43b26 package MIRTjim
 2025.2.0+0_282cadc186e7b2ae0eeadbd7a4dffed4196ae2aa package MKL_jll
-1.0.1+0_42e2cada9f35500b4d227106ce2b60e85d9f15bc package MPIABI_jll
-5.0.3+0_08cb47f95a2f1b795e43a9e4f9783e68ecdc1ca6 package MPICH_jll
+1.0.2+0_d546aed4f35aeb143ea7fb49901aa9be84258002 package MPIABI_jll
+5.0.4+0_142764fdfa85ee07406e17f45ac4a29d42cbedf8 package MPICH_jll
 0.1.12_8e98d5d80b87403c311fd51e8455d4546ba7a5f8 package MPIPreferences
 5.5.7+0_09a99227205419c00e734f413ee98c18bc1b02e4 package MPItrampoline_jll
 0.4.6_085cc7b8873c752001e178b693e0aa25f8c0246a package MRIBase
@@ -641,19 +641,19 @@ e276c5da22932dd63250a66d48e2389a6915177f98d738f9f68de754b91f3917 deps/patches/NF
 0.3.2_b9039e93773ddcfc828f12aadf7115b4b4d225f5 package RangeArrays
 1.4.0_0c0dcffc464cda2ff33fc8ffc1dd1bdd53cd98be package RecipesBase
 0.6.12_45cf9fd0ca5839d06ef333c8201714e888486342 package RecipesPipeline
-4.6.1_93a500a6604f077afdbbe7d564b826f0de8fde39 package RecursiveArrayTools
+4.7.0_18cd55bdad22679734193ced01f0d0ae786898f5 package RecursiveArrayTools
 1.2.2_45e428421666073eab6f2da5c9d310d99bb12f9b package Reexport
 0.1.0_ffd19052caf598b8653b99404058fce14828be51 package RegistryInstances
 1.0.1_ffdaf70d81cf6ff22c2b6e733c900c3321cab864 package RelocatableFolders
 1.3.1_62389eeff14780bfe55195b7204c0d8738436d64 package Requires
 0.2.0_dev package Ristretto
-0.5.27_9bb075002b40849582905394bb3031fb77aa102d package RuntimeGeneratedFunctions
+0.5.28_1386d48423d23c7692223530a279f281294f8552 package RuntimeGeneratedFunctions
 1.0.0_dev package SHA
 3.10.1_1c56173c95e282e9d4150d66b0d43479e44367ad package SIMD
 0.1.0_330289636fb8107c5f32088d2741e9fd7a061a5c package SIMDTypes
 0.6.46_72312aa278823c0e99ce31186e22d917d2d11f99 package SLEEFPirates
-1.3.0_74685afb51732a464fbce79a72708f7c4203ceb7 package SciMLPublic
-1.10.6_4b8fc0ffe22b4ecba7a02f1fec0b3757db014d0c package SciMLStructures
+1.3.1_d61f5b53292beb784e1e720fe370f7df2d921e18 package SciMLPublic
+1.10.7_3e8225a294e0c432d165e98f2688bbb8ffa16bec package SciMLStructures
 1.6.2_67a144433c4ce877ee6d1ada69a124d6b1ecf7be package ScopedValues
 1.3.0_9b81b8393e50b7d4e6d0a9f14e192294d3b7c109 package Scratch
 1.11.0_dev package Serialization
@@ -664,7 +664,7 @@ e276c5da22932dd63250a66d48e2389a6915177f98d738f9f68de754b91f3917 deps/patches/NF
 1.13.0_dev package SparseArrays
 2.9.2_d1a08b3cb5d1470a2b6dc98ba644f1436d5a740f package SpecialFunctions
 0.1.2_be1cf4eb0ac528d96f5115b4ed80c26a8d8ae621 package StackViews
-1.4.6_474a5283ad435618090122872eea6a8165ea6bcf package Static
+1.4.7_92ea95a62a47c542a6712cbd43bc5c88d558ad30 package Static
 1.10.0_2a635e15d5035c53b345077c947f31ff91744078 package StaticArrayInterface
 1.9.26_e2d2ac3446375f17ddd340b197c2ea9fffbb6daa package StaticArrays
 1.4.5_bf7e2d0d9ed9ac2a652fd598c0f784910cc759f2 package StaticArraysCore
@@ -675,14 +675,14 @@ e276c5da22932dd63250a66d48e2389a6915177f98d738f9f68de754b91f3917 deps/patches/NF
 2.12.1_d9cfc07e1d1a8985aa9d03870d642b5d7ab2cf33 package StructUtils
 1.11.0_dev package StyledStrings
 7.10.1+0_dev package SuiteSparse_jll
-0.3.56_42dd4c193a1bacea5b6adf78b6224de907b06351 package SymbolicIndexingInterface
+0.3.58_be0e039e282d1edd669b7503afb064dcff5aa10d package SymbolicIndexingInterface
 1.0.3_dev package TOML
 0.4.4_c39caef6bae501e5607a6caf68dd9ac6e8addbcb package TSVD
 2.8.2_00a41076f23ee7e5d2846def7e28ffd26531887a package Tachikoma
 1.10.0_dev package Tar
 0.1.1_1feb45f88d133a655e001435632f019a9a1bcdb6 package TensorCore
 1.11.0_dev package Test
-0.5.7_e12924c87b5476110130841e973ba9b9f20ae599 package ThreadingUtilities
+0.5.8_c8fd9f72a3be12aa7d9757173934d4045eec82fc package ThreadingUtilities
 0.11.3_0c45878dcfdcfa8480052b6ab162cdd138781742 package TranscodingStreams
 1.11.0_dev package UUIDs
 1.0.2_387c1f73762231e86e0c9c5443ce3b4a0a9a0c2b package UnPack
@@ -692,7 +692,7 @@ e276c5da22932dd63250a66d48e2389a6915177f98d738f9f68de754b91f3917 deps/patches/NF
 0.21.74_807a234dc5e6132dd6cf4c9317ca0917c4001ab3 package VectorizationBase
 1.3.243+0_2f0486047a07670caad3a81a075d2e518acc5c59 package Vulkan_Loader_jll
 1.24.0+0_96478df35bbc2f3e1e791bc7a3d0eeee559e60e9 package Wayland_jll
-2.15.6_23e76d5b9bfd8d95f4b33eab4ce964e724ce8534 package XML2_jll
+2.15.7_2b6474aa6394836121fa58dc6244fd909b695a94 package XML2_jll
 5.8.5+0_fa1ee5ad9fa54c034e5b076efb2040a271bfd891 package XZ_jll
 1.1.2+0_a3ea76ee3f4facd7a64684f9af25310825ee3668 package Xorg_libICE_jll
 1.2.6+0_9c7ad99c629a44f81e7799eb05ec2746abb5d588 package Xorg_libSM_jll
@@ -706,7 +706,7 @@ e276c5da22932dd63250a66d48e2389a6915177f98d738f9f68de754b91f3917 deps/patches/NF
 1.1.7+0_0ba01bc7396896a4ace8aab67db31403c71628f4 package Xorg_libXinerama_jll
 1.5.6+0_6c174ef70c96c76f4c3f4d3cfbe09d018bcd1b53 package Xorg_libXrandr_jll
 0.9.13+0_a54cf54677c9f6eac0d97e9d757c233b56bc21b9 package Xorg_libXrender_jll
-0.19.0+0_58972370b81423fc546c56a60ed1a009450177c3 package Xorg_libpciaccess_jll
+0.19.1+0_7d187cdd221c689cdac5021493600f0d4646a2bf package Xorg_libpciaccess_jll
 1.17.1+0_bfcaf7ec088eaba362093393fe11aa141fa15422 package Xorg_libxcb_jll
 1.2.0+0_ed756a03e95fff88d8f738ebc2849431bdd4fd1a package Xorg_libxkbfile_jll
 0.1.6+0_9750dc53819eba4e9a20be42349a6d3b86c7cdf8 package Xorg_xcb_util_cursor_jll
