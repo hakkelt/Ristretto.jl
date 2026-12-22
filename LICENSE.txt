@@ -19,3 +19,44 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+--------------------------------------------------------------------------------
+
+Vendored packages
+
+The directory deps/ contains copies of the following packages. Each is
+distributed under the MIT "Expat" License, whose terms are the same as above,
+with its own copyright notice. The full license text of each is in the file
+named below.
+
+- AbstractOperators.jl, with DSPOperators.jl and FFTWOperators.jl
+  Copyright (c) 2017: Lorenzo Stella, Niccolò Antonello.
+  deps/AbstractOperators/LICENSE.md, deps/AbstractOperators/DSPOperators/LICENSE.md,
+  deps/AbstractOperators/FFTWOperators/LICENSE.md
+- MultiscaleTransformOperators.jl, NFFTOperators.jl and WaveletOperators.jl
+  (part of AbstractOperators.jl)
+  Copyright (c) 2017: Lorenzo Stella, Niccolò Antonello, Tamás Hakkel.
+  deps/AbstractOperators/MultiscaleTransformOperators/LICENSE.md,
+  deps/AbstractOperators/NFFTOperators/LICENSE.md,
+  deps/AbstractOperators/WaveletOperators/LICENSE.md
+- NFFT.jl
+  Copyright (c) 2013: Tobias Knopp.
+  deps/NFFT/LICENSE.md
+- AbstractNFFTs.jl and NFFTTools.jl (part of NFFT.jl)
+  Copyright (c) 2022: Tobias Knopp.
+  deps/NFFT/lib/AbstractNFFTs/LICENSE.md, deps/NFFT/lib/NFFTTools/LICENSE.md
+- OperatorCore.jl
+  Copyright 2025 Tamás Hakkel
+  deps/OperatorCore/LICENCE
+- ProximalAlgorithms.jl
+  Copyright (c) 2017: Lorenzo Stella.
+  deps/ProximalAlgorithms/LICENSE
+- ProximalOperators.jl
+  Copyright (c) 2016: Lorenzo Stella, Niccolò Antonello.
+  deps/ProximalOperators/LICENSE
+- StructuredOptimization.jl
+  Copyright (c) 2018: Lorenzo Stella, Niccolò Antonello.
+  deps/StructuredOptimization/LICENSE.md
+- Wavelets.jl
+  Copyright (c) 2014: Gudmundur Adalsteinsson.
+  deps/Wavelets/LICENSE.md
