@@ -54,6 +54,29 @@ end
     @test (@vecnorm_eq_eps y2 ye2 stderr2)
 end
 
+@testset "Filter kernels" begin
+    # Single-level transforms of 2-D and 3-D arrays against 1-D transforms of every line
+    alongdims(f, x, dims) = foldl((a, d) -> mapslices(f, a, dims=d), dims, init=x)
+    filters = [wavelet(c) for c in (WT.haar, WT.db2, WT.db3, WT.db4, WT.db10, WT.coif6, WT.batt2)]
+    # 1-D transforms of odd-length filters are defined as well
+    push!(filters, WT.OrthoFilter{WT.PerBoundary}([0.5, 0.7, 0.2], "odd"))
+    sizes = ((2, 2), (4, 2), (2, 64), (36, 34), (600, 4), (2, 4, 6), (18, 20, 34))
+    @testset "$(WT.name(wt)) $T $sz" for wt in filters, T in (Float32, ComplexF64), sz in sizes
+        x = rand(T, sz)
+        y = dwt(x, wt, 1)
+        @test y ≈ alongdims(v -> dwt(v, wt, 1), x, reverse(1:ndims(x)))
+        @test idwt(x, wt, 1) ≈ alongdims(v -> idwt(v, wt, 1), x, 1:ndims(x))
+        # strided arrays that are not `Array`s
+        xv = view(cat(x, x, dims=ndims(x)), axes(x)...)
+        yv = view(similar(x, sz .+ 1), axes(x)...)
+        @test dwt!(yv, xv, wt, 1) ≈ y
+    end
+    # different element types of input and output
+    x = rand(Float32, 16, 16)
+    y = zeros(ComplexF64, 16, 16)
+    @test dwt!(y, x, wavelet(WT.db4), 2) ≈ dwt(x, wavelet(WT.db4), 2)
+end
+
 @testset "Lifting vs filter" begin
     n = 32
     stderr1 = 1e-10*sqrt(n)
