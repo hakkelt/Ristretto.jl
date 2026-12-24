@@ -1,4 +1,3 @@
-
 ##################################################################################
 #
 #  ORTHOFILTER TRANSFORMS
@@ -60,6 +59,182 @@ function _dwt!(y::AbstractVector{<:Number}, x::AbstractVector{<:Number},
     end
     return y
 end
+
+# The taps of a single-level periodic transform of length `n` with filters of even length `flen`,
+# in 0-based positions:
+#   scaling[k] = sum(sc[j] * x[2k+j])         detail[k] = sum(dc[j] * x[2k+j-flen+2])
+# and, for the inverse, the transpose of that map. `scfilter` and `dcfilter` come from
+# `WT.makereverseqmfpair`, which returns them reversed for the forward transform. They hold real
+# coefficients even if their element type is complex.
+
+# Position `p` in the period `0:n-1`. The loops run at most a few times, which is cheaper than `mod`.
+@inline function _wrap(p::Int, n::Int)
+    while p < 0
+        p += n
+    end
+    while p >= n
+        p -= n
+    end
+    return p
+end
+@inline function _down_tap(f::AbstractVector, flen::Int, n::Int, k::Int, shift::Int, j::Int)
+    return _wrap(2k+j+shift, n), real(@inbounds f[flen-j])
+end
+# tap `t` of output `i` of the inverse: even `t` take scaling, odd `t` detail coefficients
+@inline function _up_tap(scfilter::AbstractVector, dcfilter::AbstractVector, flen::Int, n::Int,
+                            i::Int, t::Int)
+    h = n>>1
+    k, odd = i>>1, i&1
+    j = t>>1
+    return iseven(t) ?
+        (_wrap(k-j, h), real(@inbounds scfilter[2j+odd+1])) :
+        (_wrap(k+(flen>>1)-1-j, h) + h, real(@inbounds dcfilter[2j+odd+1]))
+end
+
+# One output: the sum over all taps, `tap(t)` giving the 0-based position and the coefficient
+@inline function _tapsum(tap::F, ntaps::Int, x::AbstractVector) where F
+    p, c = tap(0)
+    s = c * @inbounds x[p+1]
+    for t = 1:ntaps-1
+        p, c = tap(t)
+        s = muladd(c, (@inbounds x[p+1]), s)
+    end
+    return s
+end
+
+# `len` outputs of the forward transform from `y[iy]`, whose taps start at `x[ix]` and stay in bounds
+@inline function _down_run!(y::AbstractVector, iy::Int, x::AbstractVector, ix::Int,
+                            f::AbstractVector, flen::Int, len::Int)
+    j = 0
+    while j < flen
+        c1, c2 = real(@inbounds f[flen-j]), real(@inbounds f[flen-j-1])
+        i = ix + j
+        if j + 4 <= flen
+            c3, c4 = real(@inbounds f[flen-j-2]), real(@inbounds f[flen-j-3])
+            if j == 0
+                @inbounds @simd ivdep for k = 0:len-1
+                    y[iy+k] = muladd(c4, x[i+2k+3], muladd(c3, x[i+2k+2],
+                                muladd(c2, x[i+2k+1], c1*x[i+2k])))
+                end
+            else
+                @inbounds @simd ivdep for k = 0:len-1
+                    y[iy+k] = muladd(c4, x[i+2k+3], muladd(c3, x[i+2k+2],
+                                muladd(c2, x[i+2k+1], muladd(c1, x[i+2k], y[iy+k]))))
+                end
+            end
+            j += 4
+        else
+            if j == 0
+                @inbounds @simd ivdep for k = 0:len-1
+                    y[iy+k] = muladd(c2, x[i+2k+1], c1*x[i+2k])
+                end
+            else
+                @inbounds @simd ivdep for k = 0:len-1
+                    y[iy+k] = muladd(c2, x[i+2k+1], muladd(c1, x[i+2k], y[iy+k]))
+                end
+            end
+            j += 2
+        end
+    end
+    return nothing
+end
+
+# `len` pairs of outputs of the inverse transform from `y[iy]`. The first pair takes the scaling
+# coefficients `x[is], x[is-1], ...` and the detail coefficients `x[id], x[id-1], ...`.
+@inline function _up_run!(y::AbstractVector, iy::Int, x::AbstractVector, is::Int, id::Int,
+                            scfilter::AbstractVector, dcfilter::AbstractVector, flen::Int, len::Int)
+    for j = 0:(flen>>1)-1
+        @inbounds a0, a1 = real(scfilter[2j+1]), real(scfilter[2j+2])
+        @inbounds b0, b1 = real(dcfilter[2j+1]), real(dcfilter[2j+2])
+        s, d = is - j, id - j
+        if j == 0
+            @inbounds @simd ivdep for k = 0:len-1
+                u, v = x[s+k], x[d+k]
+                y[iy+2k] = muladd(b0, v, a0*u)
+                y[iy+2k+1] = muladd(b1, v, a1*u)
+            end
+        else
+            @inbounds @simd ivdep for k = 0:len-1
+                u, v = x[s+k], x[d+k]
+                y[iy+2k] = muladd(b0, v, muladd(a0, u, y[iy+2k]))
+                y[iy+2k+1] = muladd(b1, v, muladd(a1, u, y[iy+2k+1]))
+            end
+        end
+    end
+    return nothing
+end
+
+# Outputs of a line computed together, few enough to stay in the L1 cache over all taps
+const LINE_RUN = 256
+
+# Single-level transform of the vector `x` with filters of even length. `y` must not alias `x`.
+function _dwt1level_even!(y::AbstractVector{<:Number}, x::AbstractVector{<:Number}, fw::Bool,
+                            dcfilter::AbstractVector, scfilter::AbstractVector)
+    n = length(x)
+    length(y) == n || throw(DimensionMismatch("in and out array size must match"))
+    flen = length(scfilter)
+    h = n>>1
+    if fw
+        for (f, shift, iout) in ((scfilter, 0, 1), (dcfilter, 2-flen, h+1))
+            # the taps of outputs lo:hi-1 do not wrap around
+            lo = min(-shift>>1, h)
+            hi = max(lo, min(h, (n-flen-shift)>>1 + 1))
+            for r in (0:lo-1, hi:h-1), k in r
+                @inbounds y[iout+k] = _tapsum(j -> _down_tap(f, flen, n, k, shift, j), flen, x)
+            end
+            for k = lo:LINE_RUN:hi-1
+                _down_run!(y, iout+k, x, 2k+shift+1, f, flen, min(LINE_RUN, hi-k))
+            end
+        end
+    else
+        reach = (flen>>1) - 1
+        lo = min(reach, h)
+        hi = max(lo, h-reach)
+        for r in (0:2lo-1, 2hi:n-1), i in r
+            @inbounds y[i+1] = _tapsum(t -> _up_tap(scfilter, dcfilter, flen, n, i, t), flen, x)
+        end
+        for k = lo:LINE_RUN:hi-1
+            _up_run!(y, 2k+1, x, k+1, h+k+reach+1, scfilter, dcfilter, flen, min(LINE_RUN, hi-k))
+        end
+    end
+    return y
+end
+
+# Write to `z[iz+1:iz+len]` the sum over all taps of the runs of `len` elements of `x` that
+# start after `tap(t)[1]`, weighted by `tap(t)[2]`. `z` must not alias `x`.
+@inline function _lanesum!(z::AbstractVector, iz::Int, tap::F, ntaps::Int, x::AbstractArray, len::Int) where F
+    t = 0
+    while t < ntaps
+        (i1, c1), (i2, c2) = tap(t), tap(t+1)
+        if t + 4 <= ntaps
+            (i3, c3), (i4, c4) = tap(t+2), tap(t+3)
+            if t == 0
+                @inbounds @simd ivdep for b = 1:len
+                    z[iz+b] = muladd(c4, x[i4+b], muladd(c3, x[i3+b], muladd(c2, x[i2+b], c1*x[i1+b])))
+                end
+            else
+                @inbounds @simd ivdep for b = 1:len
+                    z[iz+b] = muladd(c4, x[i4+b], muladd(c3, x[i3+b],
+                                muladd(c2, x[i2+b], muladd(c1, x[i1+b], z[iz+b]))))
+                end
+            end
+            t += 4
+        else
+            if t == 0
+                @inbounds @simd ivdep for b = 1:len
+                    z[iz+b] = muladd(c2, x[i2+b], c1*x[i1+b])
+                end
+            else
+                @inbounds @simd ivdep for b = 1:len
+                    z[iz+b] = muladd(c2, x[i2+b], muladd(c1, x[i1+b], z[iz+b]))
+                end
+            end
+            t += 2
+        end
+    end
+    return nothing
+end
+
 function unsafe_dwt1level!(y::AbstractVector{<:Number}, x::AbstractVector{<:Number},
                             filter::OrthoFilter, fw::Bool,
                             dcfilter::FVector{T}, scfilter::FVector{T},
@@ -67,6 +242,7 @@ function unsafe_dwt1level!(y::AbstractVector{<:Number}, x::AbstractVector{<:Numb
     n = length(x)
     l = 1
     filtlen = length(filter)
+    iseven(filtlen) && return _dwt1level_even!(y, x, fw, dcfilter, scfilter)
 
     if fw
         # detail coefficients
@@ -82,17 +258,58 @@ function unsafe_dwt1level!(y::AbstractVector{<:Number}, x::AbstractVector{<:Numb
     return y
 end
 
+# Lines transformed together by `dwt_transform_strided!`
+const STRIDED_LANES = 16
+
+# Transform `msub` lines of length `nsub` and step `stride`. The start indices `idx_func(1:msub)`
+# must be consecutive, so that a block of neighboring lines is read and written along the
+# contiguous dimension.
 function dwt_transform_strided!(y::AbstractArray{<:Number}, x::AbstractArray{<:Number},
                             msub::Int, nsub::Int, stride::Int, idx_func::Function,
                             tmpvec::FVector{T}, tmpvec2::FVector{T},
                             filter::OrthoFilter, fw::Bool,
-                            dcfilter::FVector{T}, scfilter::FVector{T}, si::FVector{T}) where T<:Number
-    for i=1:msub
-        xi = idx_func(i)
-        stridedcopy!(tmpvec, x, xi, stride, nsub)
-        unsafe_dwt1level!(tmpvec2, tmpvec, filter, fw, dcfilter, scfilter, si)
-        stridedcopy!(y, xi, stride, tmpvec2, nsub)
+                            dcfilter::FVector{T}, scfilter::FVector{T}, si::FVector{T},
+                            block::Vector{T} = Vector{T}(undef, STRIDED_LANES*nsub)) where T<:Number
+    flen = length(filter)
+    if isodd(flen)
+        for i=1:msub
+            xi = idx_func(i)
+            stridedcopy!(tmpvec, x, xi, stride, nsub)
+            unsafe_dwt1level!(tmpvec2, tmpvec, filter, fw, dcfilter, scfilter, si)
+            stridedcopy!(y, xi, stride, tmpvec2, nsub)
+        end
+        return nothing
     end
+
+    length(block) >= STRIDED_LANES*nsub ||
+        throw(ArgumentError("length of block incorrect"))
+    msub > 0 && nsub > 0 || return nothing
+    first, last = idx_func(1), idx_func(msub) + (nsub-1)*stride
+    checkbounds(x, first:last)
+    checkbounds(y, first:last)
+    h = nsub>>1
+    for line=1:STRIDED_LANES:msub
+        xi = idx_func(line)
+        lanes = min(STRIDED_LANES, msub-line+1)
+        if fw
+            for (f, shift, iout) in ((scfilter, 0, 0), (dcfilter, 2-flen, h)), k = 0:h-1
+                tap = j -> (p = _down_tap(f, flen, nsub, k, shift, j); (p[1]*stride+xi-1, p[2]))
+                _lanesum!(block, (iout+k)*lanes, tap, flen, x, lanes)
+            end
+        else
+            for i = 0:nsub-1
+                tap = t -> (p = _up_tap(scfilter, dcfilter, flen, nsub, i, t); (p[1]*stride+xi-1, p[2]))
+                _lanesum!(block, i*lanes, tap, flen, x, lanes)
+            end
+        end
+        # the inputs of a block are overwritten only after all its outputs are computed
+        @inbounds for c = 0:nsub-1
+            @simd ivdep for b = 0:lanes-1
+                y[xi+c*stride+b] = block[c*lanes+1+b]
+            end
+        end
+    end
+    return nothing
 end
 
 function dwt_transform_cols!(y::AbstractArray{<:Number}, x::AbstractArray{<:Number},
@@ -141,6 +358,7 @@ function _dwt!(y::AbstractMatrix{<:Number}, x::AbstractMatrix{<:Number},
         return copyto!(y,x)
     end
     row_stride = m
+    block = Vector{T}(undef, STRIDED_LANES*n)
     #s = x
 
     if fw
@@ -165,7 +383,7 @@ function _dwt!(y::AbstractMatrix{<:Number}, x::AbstractMatrix{<:Number},
         if fw
             # rows
             dwt_transform_strided!(y, inputArray, msub, nsub, row_stride, row_idx_func,
-                tmpvec2, tmpvec3, filter, fw, dcfilter, scfilter, si)
+                tmpvec2, tmpvec3, filter, fw, dcfilter, scfilter, si, block)
             l == lrange[1] && (inputArray = y)
 
             # columns
@@ -179,7 +397,7 @@ function _dwt!(y::AbstractMatrix{<:Number}, x::AbstractMatrix{<:Number},
 
             # rows
             dwt_transform_strided!(y, y, msub, nsub, row_stride, row_idx_func,
-                tmpvec2, tmpvec3, filter, fw, dcfilter, scfilter, si)
+                tmpvec2, tmpvec3, filter, fw, dcfilter, scfilter, si, block)
         end
         msub = (fw ? msub>>1 : msub<<1)
         nsub = (fw ? nsub>>1 : nsub<<1)
@@ -221,6 +439,7 @@ function _dwt!(y::AbstractArray{<:Number, 3}, x::AbstractArray{<:Number, 3},
     end
     row_stride = m
     plane_stride = m*n
+    block = Vector{T}(undef, STRIDED_LANES*max(n, d))
 
     if fw
         lrange = 1:L
@@ -248,7 +467,7 @@ function _dwt!(y::AbstractArray{<:Number, 3}, x::AbstractArray{<:Number, 3},
             for j in 1:nsub
                 plane_idx_func = i -> plane_idx(i, j, m)
                 dwt_transform_strided!(y, inputArray, msub, dsub, plane_stride, plane_idx_func,
-                    tmphei, tmphei2, filter, fw, dcfilter, scfilter, si)
+                    tmphei, tmphei2, filter, fw, dcfilter, scfilter, si, block)
             end
             l == lrange[1] && (inputArray = y)
 
@@ -256,7 +475,7 @@ function _dwt!(y::AbstractArray{<:Number, 3}, x::AbstractArray{<:Number, 3},
             for j in 1:dsub
                 row_idx_func = i -> row_idx(i, j, m, n)
                 dwt_transform_strided!(y, y, msub, nsub, row_stride, row_idx_func,
-                    tmprow, tmprow2, filter, fw, dcfilter, scfilter, si)
+                    tmprow, tmprow2, filter, fw, dcfilter, scfilter, si, block)
             end
             # columns
             for j in 1:dsub
@@ -277,13 +496,13 @@ function _dwt!(y::AbstractArray{<:Number, 3}, x::AbstractArray{<:Number, 3},
             for j in 1:dsub
                 row_idx_func = i -> row_idx(i, j, m, n)
                 dwt_transform_strided!(y, y, msub, nsub, row_stride, row_idx_func,
-                    tmprow, tmprow2, filter, fw, dcfilter, scfilter, si)
+                    tmprow, tmprow2, filter, fw, dcfilter, scfilter, si, block)
             end
             # planes
             for j in 1:nsub
                 plane_idx_func = i -> plane_idx(i, j, m)
                 dwt_transform_strided!(y, y, msub, dsub, plane_stride, plane_idx_func,
-                    tmphei, tmphei2, filter, fw, dcfilter, scfilter, si)
+                    tmphei, tmphei2, filter, fw, dcfilter, scfilter, si, block)
             end
         end
         msub = (fw ? msub>>1 : msub<<1)

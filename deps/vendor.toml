@@ -112,6 +112,12 @@ branch = "refactor/drop-dsp"
 parent = ""
 pr = "hakkelt/Wavelets.jl#1"
 
+# SIMD kernels for the 2-D and 3-D transforms with an even-length orthogonal filter.
+[[Wavelets.stack]]
+branch = "perf/filter-kernels"
+parent = ""
+pr = "hakkelt/Wavelets.jl#2"
+
 [AbstractOperators]
 fork = "https://github.com/hakkelt/AbstractOperators.jl.git"
 upstream = "https://github.com/kul-optec/AbstractOperators.jl.git"
