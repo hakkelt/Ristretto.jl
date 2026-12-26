@@ -134,7 +134,7 @@ end
 
     # Small transforms, threaded regardless of the size policy, applied often enough that the
     # collector runs while the line kernels still write through the per-block scratch.
-    for dims in ((64, 64), (32, 32, 32))
+    for dims in ((128, 128), (32, 32, 32))
         serial = WaveletOp(ComplexF32, wavelet(WT.db2), dims, 3; threaded = false)
         P = typeof(serial).parameters
         threaded = typeof(serial).name.wrapper{P[1:4]..., true}(serial.wavelet, serial.dim_in, serial.levels)
@@ -150,6 +150,31 @@ end
             round % 50 == 0 && GC.gc(false)
         end
         @test bad == 0
+    end
+end
+
+@testitem "WaveletOp: line blocks of the threaded transforms" tags = [:wavelet, :WaveletOp, :Threading] setup = [TestUtils] begin
+    using Wavelets, WaveletOperators
+    WO = WaveletOperators
+
+    # The blocks partition the lines, and none is much smaller than the minimum block size.
+    for (nlines, linelen) in ((1, 1), (7, 3), (64, 64), (65, 64), (100, 128), (512, 512), (3, 2^16))
+        blocks = Tuple{Int, Int}[]
+        guard = ReentrantLock()
+        WO._foreach_line_block(nlines, linelen, Float32, 4, 8) do lo, cnt, si, tmp
+            @lock guard push!(blocks, (lo, cnt))
+        end
+        sort!(blocks)
+        @test reduce(vcat, [collect(lo:(lo + cnt - 1)) for (lo, cnt) in blocks]) == 1:nlines
+        @test length(blocks) <= min(Threads.nthreads(), nlines)
+        @test length(blocks) == 1 || all(cnt * linelen >= WO._MIN_BLOCK_ELEMENTS ÷ 2 for (_, cnt) in blocks)
+    end
+
+    # No variable that the line-block closures capture is boxed.
+    W = typeof(wavelet(WT.db2))
+    for A in (Matrix{ComplexF32}, Array{ComplexF32, 3})
+        body = only(code_typed(WO._threaded_dwt!, (A, A, W, Int, Bool))).first
+        @test !occursin("Core.Box", string(body))
     end
 end
 
