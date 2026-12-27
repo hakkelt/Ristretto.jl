@@ -258,9 +258,9 @@ where:
 - `z0=nothing`: initial auxiliary variables
 - `penalty_sequence=nothing`: penalty sequence for adaptive rho updating. The following options are available:
   - `FixedPenalty(rho)`: fixed penalty sequence with specified rho values
-  - `ResidualBalancingPenalty(rho; mu=10.0, tau=2.0)`: adaptive penalty sequence based on residual balancing [2]
+  - `ResidualBalancingPenalty(rho; mu=10.0, tau=2.0, normalized=false)`: adaptive penalty sequence based on residual balancing [2], with `normalized = true` on relative residuals
   - `SpectralRadiusBoundPenalty(rho; tau=10.0, eta=100.0)`: adaptive penalty sequence based on spectral radius bounds [3]
-  - `SpectralRadiusApproximationPenalty(rho; tau=10.0)`: adaptive penalty sequence based on spectral radius approximation [4]
+  - `SpectralRadiusApproximationPenalty(rho; tau=10.0, eta=20.0, adp_freq=5)`: adaptive penalty sequence based on spectral radius approximation [4]; the default, starting from `rho = 1`. It adapts every `adp_freq` iterations with the weight $2^{-n/\mathrm{eta}}$ after $n$ iterations, so the penalty settles, as convergence requires [3]; `eta = Inf` removes this damping
   Note: rho can be specified either as the `rho` parameter or within the penalty sequence constructor, but not both.
 
 In `reconstruct`, a `rho` given either way is relative to the curvature $\|\mathcal{A}\|^2$ of

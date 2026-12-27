@@ -20,8 +20,9 @@ variable of the reconstruction problem and is solved for with the image (see
 - TGV preserves edges like [`TotalVariation`](@ref) and reproduces smooth ramps without
   staircasing. As `ratio → ∞` it becomes plain total variation.
 - `w` costs `N × length(image)` extra values for an `N`-dimensional term.
-- Use `ADMM`: the proximal-gradient algorithms cannot separate the coupling `∇x − w`. If the
-  adaptive penalty parameter does not settle, pass a fixed one, e.g. `ADMM(rho = 1.0)`.
+- Use `ADMM`: the proximal-gradient algorithms cannot separate the coupling `∇x − w`. The
+  default adaptive penalty recovers slowly from a starting `rho` that is orders of magnitude too
+  large; if you set one, prefer a small value.
 - Bredies, Kunisch & Pock, *Total generalized variation*, SIAM J Imaging Sci 2010; Knoll, Bredies,
   Pock & Stollberger, *Second order total generalized variation (TGV) for MRI*, Magn Reson Med 2011.
 """

@@ -81,10 +81,10 @@ function patch_algorithm_with_default_values(
     # the outer stopping tolerance. Pinning any constant would break that coupling and cap the
     # reachable accuracy whenever a caller tightens `tol`.
     #
-    # `rho` is left to ADMM's adaptive `SpectralRadiusApproximationPenalty`, which converges far
-    # faster than any fixed penalty on the problems this package builds: on a 2x-undersampled
-    # L1Wavelet + TV reconstruction the adaptive penalty reaches 0.035 relative error within 100
-    # iterations, while a fixed `rho = 1` needs ~2000 iterations to match it. Terms whose ADMM
+    # `rho` is left to ADMM's adaptive `SpectralRadiusApproximationPenalty`: the best penalty
+    # differs by orders of magnitude between regularization terms and with `λ`, and a fixed one
+    # far from it needs many times more iterations. Its adaptation is damped with the iterations,
+    # so it also converges when run long. Terms whose ADMM
     # behavior is sensitive to the penalty should document a tuned `rho` of their own rather than
     # have one imposed on every caller here. A `rho` the caller does give is relative to `‖𝒜‖²`
     # (`_scale_admm_penalty`).

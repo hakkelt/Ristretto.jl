@@ -789,6 +789,21 @@ end
     @test norm(rec(data, 1.0) - x1) / norm(x1) > 1.0e-2
 end
 
+@testitem "Default ADMM settles on total variation" tags = [:minimizer, :reconstruction, :total_variation, :admm] setup = [SubsampledCartesianCase] begin
+    using LinearAlgebra
+    import Ristretto.ProximalAlgorithms as PA
+
+    acq = SubsampledCartesianCase.subsampled_cartesian_data(1)
+    rec(alg, maxit) = unname(
+        reconstruct(acq, IterativeReconstruction(TotalVariation(0.3); algorithm = alg, maxit, reltol = 1.0e-12); verbosity = Silent())
+    )
+    # More iterations must bring the default closer to the solution, whatever its penalty does.
+    reference = rec(ADMM(; penalty_sequence = PA.ResidualBalancingPenalty()), 1500)
+    error(alg, maxit) = norm(rec(alg, maxit) - reference) / norm(reference)
+    @test error(ADMM(), 150) < 1.0e-4
+    @test error(ADMM(), 400) < 1.0e-4
+end
+
 @testitem "ADMM's stopping rule does not depend on the scale of the data" tags = [:minimizer, :reconstruction, :admm] begin
     using LinearAlgebra
 
