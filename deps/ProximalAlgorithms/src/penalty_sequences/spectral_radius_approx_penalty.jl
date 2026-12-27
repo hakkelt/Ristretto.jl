@@ -1,19 +1,27 @@
 """
-    SpectralRadiusApproximationPenalty{R,T,Tmin,Tmax}
+    SpectralRadiusApproximationPenalty{R,T,Tmin,Tmax,Teta}
 
-Adaptive penalty parameter strategy based on spectral radius approximation. Updates penalties using the formula:
-    ρ = ‖yᵢ - yᵢ₋₁‖ / ‖(zᵢ - zᵢ₋₁)‖
+Adaptive penalty parameter strategy based on spectral radius approximation. Every `adp_freq` iterations
+the penalty is moved towards the estimate
+    ρ̂ = ‖yᵢ - yᵢ₋₁‖ / ‖zᵢ - zᵢ₋₁‖
+of McCann and Wohlberg, taken over a single iteration, by the damped update
+    ρ ← ρ^(1 - ωₙ) ρ̂^ωₙ,  ωₙ = 2^(-n / eta)
+after `n` iterations. The estimate keeps fluctuating near the solution, and following it without
+damping can keep the iterates from converging. With `ρ` bounded and `ωₙ` summable the changes of
+`ρ` are summable, which is the condition under which non-stationary ADMM converges (Lorenz and
+Tran-Dinh, Theorem 3.1). `eta = Inf` gives the undamped published rule.
 
 # Arguments
 - `rho::R`: Initial penalty parameters (one per regularizer block)
-- `tau::T=10`: Scaling factor for the penalty update (default is 10)
-- `rho_min::Tmin=1e-6`: Lower bound `ρ` is clamped to after every update
-- `rho_max::Tmax=1e6`: Upper bound `ρ` is clamped to after every update -- without it, a block whose
+- `tau::T=10`: Factor `ρ` is multiplied or divided by when only one of the two changes is zero
+- `rho_min::Tmin=1e-6`: Lower bound the estimate is clamped to
+- `rho_max::Tmax=1e6`: Upper bound the estimate is clamped to -- without it, a block whose
   `z` reaches a fixed point (a satisfied indicator/constraint term is the common case: its prox
   is idempotent once feasible, so `Δz_norm ≈ 0` every iteration after that) compounds `ρ *= τ`
   without limit and overflows within a few dozen iterations
-- `adp_freq::Int=1`: Frequency of adaptation (every adp_freq iterations)
-- `adp_start_iter::Int=2`: Iteration to start adaptation
+- `eta::Teta=20`: Number of iterations in which the weight `ωₙ` of the estimate halves
+- `adp_freq::Int=5`: Frequency of adaptation (every adp_freq iterations)
+- `adp_start_iter::Int=max(3, adp_freq + 1)`: Iteration to start adaptation
 - `adp_end_iter::Int=typemax(Int)`: Iteration to end adaptation
 - `current_iter::Int=0`: Current iteration counter
 
@@ -24,51 +32,54 @@ Adaptive penalty parameter strategy based on spectral radius approximation. Upda
 2. Lozenski, L., McCann, M. T., & Wohlberg, B. (2025). An Adaptive Multiparameter
    Penalty Selection Method for Multiconstraint and Multiblock ADMM (No. arXiv:2502.21202).
    arXiv. https://doi.org/10.48550/arXiv.2502.21202
+3. Lorenz, D. A., & Tran-Dinh, Q. (2019). Non-stationary Douglas–Rachford and
+   alternating direction method of multipliers: Adaptive step-sizes and convergence.
+   Computational Optimization and Applications, 74(1), 67–92. https://doi.org/10.1007/s10589-019-00106-9
 """
-@kwdef mutable struct SpectralRadiusApproximationPenalty{R,T,Tmin,Tmax} <: PenaltySequence
+@kwdef mutable struct SpectralRadiusApproximationPenalty{R,T,Tmin,Tmax,Teta} <: PenaltySequence
     rho::R = nothing
     tau::T = nothing
     rho_min::Tmin = nothing
     rho_max::Tmax = nothing
-    adp_freq::Int = 1
-    adp_start_iter::Int = 2
+    eta::Teta = nothing
+    adp_freq::Int = 5
+    adp_start_iter::Int = max(3, adp_freq + 1)
     adp_end_iter::Int = typemax(Int)
     current_iter::Int = 0
-    uᵢ₋₁::Union{Nothing,Tuple} = nothing  # Storage for previous u values
-    function SpectralRadiusApproximationPenalty{R,T,Tmin,Tmax}(
+    function SpectralRadiusApproximationPenalty{R,T,Tmin,Tmax,Teta}(
         rho::R,
         tau::T,
         rho_min::Tmin,
         rho_max::Tmax,
+        eta::Teta,
         adp_freq::Int,
         adp_start_iter::Int,
         adp_end_iter::Int,
-        current_iter::Int,
-        uᵢ₋₁::Union{Nothing,Tuple}
-    ) where {R,T,Tmin,Tmax}
+        current_iter::Int
+    ) where {R,T,Tmin,Tmax,Teta}
         @assert adp_start_iter >= 2
         @assert adp_start_iter <= adp_end_iter
         @assert adp_freq > 0
         @assert current_iter >= 0
-        new{R,T,Tmin,Tmax}(
+        new{R,T,Tmin,Tmax,Teta}(
             isnothing(rho) ? nothing : copy(rho),
             isnothing(tau) ? nothing : copy(tau),
             isnothing(rho_min) ? nothing : copy(rho_min),
             isnothing(rho_max) ? nothing : copy(rho_max),
+            isnothing(eta) ? nothing : copy(eta),
             adp_freq,
             adp_start_iter,
             adp_end_iter,
-            current_iter,
-            uᵢ₋₁
+            current_iter
         )
     end
 end
 
 # Constructors
 function SpectralRadiusApproximationPenalty(
-    rho::R, tau::T, rho_min::Tmin, rho_max::Tmax, args...
-) where {R,T,Tmin,Tmax}
-    SpectralRadiusApproximationPenalty{R,T,Tmin,Tmax}(rho, tau, rho_min, rho_max, args...)
+    rho::R, tau::T, rho_min::Tmin, rho_max::Tmax, eta::Teta, args...
+) where {R,T,Tmin,Tmax,Teta}
+    SpectralRadiusApproximationPenalty{R,T,Tmin,Tmax,Teta}(rho, tau, rho_min, rho_max, eta, args...)
 end
 function SpectralRadiusApproximationPenalty(rho::Union{AbstractVector,Number}; kwargs...)
     SpectralRadiusApproximationPenalty(; rho=rho, kwargs...)
@@ -85,17 +96,19 @@ function reinstantiate_penalty_sequence(
     rho_min_vec = ensure_correct_value(default_rho_min, R, seq.rho_min)
     default_rho_max = fill(R(1e6), n_blocks)
     rho_max_vec = ensure_correct_value(default_rho_max, R, seq.rho_max)
+    default_eta = fill(R(20.0), n_blocks)
+    eta_vec = ensure_correct_value(default_eta, R, seq.eta)
     T = typeof(final_rho)
-    SpectralRadiusApproximationPenalty{T,T,T,T}(;
+    SpectralRadiusApproximationPenalty{T,T,T,T,T}(;
         rho=final_rho,
         tau=tau_vec,
         rho_min=rho_min_vec,
         rho_max=rho_max_vec,
+        eta=eta_vec,
         adp_freq=seq.adp_freq,
         adp_start_iter=seq.adp_start_iter,
         adp_end_iter=seq.adp_end_iter,
-        current_iter=0,
-        uᵢ₋₁=nothing
+        current_iter=0
     )
 end
 
@@ -103,48 +116,35 @@ function get_next_rho!(
     seq::SpectralRadiusApproximationPenalty, iter::ADMMIteration, state::ADMMState
 )
     seq.current_iter += 1
+    check_iter(seq) || return seq.rho, false
 
-    # Initialize storage _after_ first iteration
-    if seq.current_iter == max(2, seq.adp_start_iter - seq.adp_freq)
-        seq.uᵢ₋₁ = Tuple(copy.(state.u))
-        return seq.rho, false
-    elseif 2 < seq.current_iter && check_iter(seq)
-        changed = false
-        for i in eachindex(iter.g)
-            # Current penalty parameter for this block
-            ρ, τ = seq.rho[i], seq.tau[i]
-            ρ_min, ρ_max = seq.rho_min[i], seq.rho_max[i]
+    changed = false
+    n = seq.current_iter - 1 # completed iterations
+    for i in eachindex(iter.g)
+        ρ, τ, η = seq.rho[i], seq.tau[i], seq.eta[i]
 
-            # Spectral radius approximation
-            temp = seq.uᵢ₋₁[i]
-            Δy = @. temp = state.u[i] - seq.uᵢ₋₁[i]
-            Δy_norm = ρ * norm(Δy)
-            Δz = @. temp = state.z[i] - state.z_old[i]
-            Δz_norm = norm(Δz)
+        # Changes over the last iteration alone, whatever `adp_freq` is: only then does their
+        # ratio approximate the dominant eigenvector's. The dual update is
+        # yᵢ - yᵢ₋₁ = ρ(Bx - z), so its norm is that of the primal residual times ρ.
+        Δy_norm = ρ * state.rᵏ_norm[i]
+        Δz = state.Bx[i] # scratch space between iterations
+        Δz .= state.z[i] .- state.z_old[i]
+        Δz_norm = norm(Δz)
 
-            if Δy_norm ≈ 0 && Δz_norm > 0
-                ρ /= τ
-            elseif Δy_norm > 0 && Δz_norm ≈ 0
-                ρ *= τ
-            elseif Δy_norm > 0 && Δz_norm > 0
-                ρ = Δy_norm / Δz_norm
-            end # if Δy_norm ≈ 0 && Δz_norm ≈ 0 -> ρ remains unchanged
-            # Without this clamp, a block whose z has reached a fixed point (an indicator term
-            # is the common case) repeats the τ-multiply branch every adaptation and ρ grows
-            # geometrically without bound, eventually overflowing state.u's rescale below.
-            ρ = clamp(ρ, ρ_min, ρ_max)
-
-            if ρ != seq.rho[i]
-                state.u[i] .*= seq.rho[i] / ρ
-                seq.rho[i] = ρ
-                changed = true
-            end
-
-            # Update storage for next iteration
-            seq.uᵢ₋₁[i] .= state.u[i]
+        estimate = if iszero(Δy_norm) && iszero(Δz_norm)
+            ρ
+        elseif iszero(Δy_norm)
+            ρ / τ
+        elseif iszero(Δz_norm)
+            ρ * τ
+        else
+            Δy_norm / Δz_norm
         end
-        return seq.rho, changed
-    end
+        estimate = clamp(estimate, seq.rho_min[i], seq.rho_max[i])
 
-    return seq.rho, false
+        # The weights are summable, and so are the changes of log(ρ) with a bounded estimate.
+        ω = exp2(-n / η)
+        changed |= update_rho!(seq, state, i, ρ^(1 - ω) * estimate^ω)
+    end
+    return seq.rho, changed
 end

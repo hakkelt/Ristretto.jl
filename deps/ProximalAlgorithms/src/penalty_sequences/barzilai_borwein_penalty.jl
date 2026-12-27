@@ -1,42 +1,41 @@
-# TODO: Probably something is wrong with this implementation, as it does not
-#       converge in tests. Needs debugging.
-# Original implementation by Z. Xu to be used for debugging:
-#  - Adaptive ADMM: https://github.com/nightldj/admm_release/blob/master/2017-aistats-aadmm/solver/aadmm_core.m
-#  - Adaptive Multiblock ADMM: https://github.com/nightldj/admm_release/blob/master/2019-thesis-amadmm/solver/amadmm_core.m
-
 """
-	BarzilaiBorweinStorage{N,R,T}
+	BarzilaiBorweinStorage(ρ, state::ADMMState)
 
-Storage for intermediate variables used in Barzilai-Borwein spectral penalty parameter selection.
+Quantities at the last curvature estimate, one array per block, and scratch space for the
+differences.
 
 # Fields
-- `uᵢ₋₁::Union{Nothing,AbstractArray}`: Dual variables from the previous iteration
-- `ŷᵢ₋₁::Union{Nothing,AbstractArray}`: Hat dual variables from the previous iteration
-- `xᵢ₋₁::Union{Nothing,AbstractArray}`: Primal variables from the previous iteration
-- `zᵢ₋₁::Union{Nothing,AbstractArray}`: Primal variables from the previous iteration
-- `temp::Union{Nothing,AbstractArray}`: Temporary storage for spectral computation
-- `temp₂::Union{Nothing,AbstractArray}`: Additional temporary storage for spectral computation
-- `temp₃::Union{Nothing,AbstractArray}`: Temporary storage for spectral computation (one per block)
+- `y`: dual variables `yᵢ = ρᵢuᵢ`
+- `ŷ`: intermediate dual variables `ŷᵢ = yᵢᵏ + ρᵢ(Bᵢxᵏ⁺¹ - zᵢᵏ)`
+- `Bx`: `Bᵢx`
+- `z`: auxiliary variables
+- `Δprimal`, `Δdual`: scratch space
 """
-struct BarzilaiBorweinStorage{N,Ty,Tx}
-	uᵢ₋₁::NTuple{N,Ty}
-	ŷᵢ₋₁::NTuple{N,Ty}
-	xᵢ₋₁::Tx
-	zᵢ₋₁::NTuple{N,Ty}
-	temp::NTuple{N,Ty}
-	temp₂::NTuple{N,Ty}
-	temp₃::NTuple{N,Tx}
-	function BarzilaiBorweinStorage(ρ, state::ADMMState)
-		new{length(state.u),typeof(state.u[1]),typeof(state.x)}(
-			copy.(state.u), # uᵢ₋₁
-			ntuple(i -> ρ[i] * (state.u[i] + state.rᵏ[i]), length(state.u)), # ŷᵢ₋₁
-			copy(state.x), # xᵢ₋₁
-			copy.(state.z), # zᵢ₋₁
-			similar.(state.u), # temp
-			similar.(state.u), # temp₂
-			ntuple(i -> similar(state.x), length(state.u)), # temp₃
-		)
+struct BarzilaiBorweinStorage{V}
+	y::V
+	ŷ::V
+	Bx::V
+	z::V
+	Δprimal::V
+	Δdual::V
+end
+
+function BarzilaiBorweinStorage(ρ, state::ADMMState)
+	storage = BarzilaiBorweinStorage(ntuple(_ -> similar.(state.z), 6)...)
+	for i in eachindex(ρ)
+		store_block!(storage, i, ρ[i], state)
 	end
+	return storage
+end
+
+# After an iteration, `rᵏ = Bx - z` and `u = u_old + rᵏ`, so `Bx = rᵏ + z` and
+# `ŷ = ρ(u_old + Bx - z_old) = ρ(u + z - z_old)`.
+function store_block!(st::BarzilaiBorweinStorage, i, ρ, state::ADMMState)
+	st.y[i] .= ρ .* state.u[i]
+	st.ŷ[i] .= ρ .* (state.u[i] .+ state.z[i] .- state.z_old[i])
+	st.Bx[i] .= state.rᵏ[i] .+ state.z[i]
+	st.z[i] .= state.z[i]
+	return st
 end
 
 """
@@ -50,8 +49,8 @@ for gradient descent, but adapted for the ADMM framework.
 
 # Arguments
 - `rho::R`: Initial penalty parameters (one per regularizer block)
-- `eps_cor::T=0.5`: Correlation threshold to determine if curvature can be estimated
-- `adp_freq::Int=1`: Frequency of adaptation (every adp_freq iterations)
+- `eps_cor::T=0.2`: Correlation threshold to determine if curvature can be estimated
+- `adp_freq::Int=2`: Frequency of adaptation (every adp_freq iterations)
 - `adp_start_iter::Int=2`: Iteration to start adaptation
 - `adp_end_iter::Int=typemax(Int)`: Iteration to end adaptation
 - `current_iter::Int=0`: Current iteration counter
@@ -67,8 +66,8 @@ for gradient descent, but adapted for the ADMM framework.
 """
 @kwdef mutable struct BarzilaiBorweinSpectralPenalty{R,T} <: PenaltySequence
 	rho::R = nothing
-	eps_cor::T = 0.5
-	adp_freq::Int = 1
+	eps_cor::T = 0.2
+	adp_freq::Int = 2
 	adp_start_iter::Int = 2
 	adp_end_iter::Int = typemax(Int)
 	current_iter::Int = 0
@@ -126,80 +125,54 @@ function get_next_rho!(
 )
 	seq.current_iter += 1
 
-	# Initialize storage _after_ first iteration
-	if seq.current_iter == max(2, seq.adp_start_iter - seq.adp_freq)
-		seq.storage = BarzilaiBorweinStorage(seq.rho, state)
-		return seq.rho, false
-		# We estimate the penalty parameters only after initialization is done
-		# and after adp_start_iter < current_iter < adp_end_iter, and only every adp_freq iterations
-	elseif 2 < seq.current_iter && check_iter(seq)
-		changed = false
-		for i in eachindex(iter.g)
-			# Current penalty parameter for this block
-			ρ = seq.rho[i]
-
-			# Spectral step size estimation using finite differences
-			st = seq.storage
-			Δz = @. st.temp[i] = state.z[i] - st.zᵢ₋₁[i]
-			Δy = @. st.temp₂[i] = ρ * (state.u[i] - st.uᵢ₋₁[i])
-			Δy² = real(dot(Δy, Δy))
-			Δz_Δy = real(dot(Δz, Δy))
-			Δz² = real(dot(Δz, Δz))
-			ŷᵢ = @. st.temp[i] = ρ * (state.u[i] + state.rᵏ[i]) # we already calculated Bᵢ * x - zᵢ₊₁ = rᵏ
-			Δŷ = @. st.temp₂[i] = ŷᵢ - st.ŷᵢ₋₁[i]
-			BΔx = iter.B[i] * (state.x - st.xᵢ₋₁)
-			Δŷ² = real(dot(Δŷ, Δŷ))
-			BΔx_Δŷ = real(dot(BΔx, Δŷ))
-			BΔx² = real(dot(BΔx, BΔx))
-
-			ϵ = eps(typeof(ρ)) # numerical stability threshold
-
-			α̂ˢᵈ = Δŷ² / (BΔx_Δŷ + ϵ) # sd stands for steepest descent
-			α̂ᵐᵍ = BΔx_Δŷ / (BΔx² + ϵ) # mg stands for minimum gradient
-			α̂ = curv_adaptive_BB(α̂ˢᵈ, α̂ᵐᵍ)
-			β̂ˢᵈ = Δy² / (Δz_Δy + ϵ)
-			β̂ᵐᵍ = Δz_Δy / (Δz² + ϵ)
-			β̂ = curv_adaptive_BB(β̂ˢᵈ, β̂ᵐᵍ)
-
-			# Safeguarding by assessing the quality of the curvature estimates
-			# To enhance numerical stability, the per-theory implementation is commented out
-			# and replaced with a more robust check
-			ϵᶜᵒʳ = seq.eps_cor
-			# αᶜᵒʳ = BΔx_Δŷ / sqrt(BΔx² * Δŷ²)
-			# βᶜᵒʳ = Δz_Δy / sqrt(Δz² * Δy²)
-			α̂_is_reliable = BΔx_Δŷ > ϵᶜᵒʳ * sqrt(BΔx² * Δŷ²) && abs(α̂) > ϵ && isfinite(α̂) # αᶜᵒʳ > ϵᶜᵒʳ
-			β̂_is_reliable = Δz_Δy > ϵᶜᵒʳ * sqrt(Δz² * Δy²) && abs(β̂) > ϵ && isfinite(β̂) # βᶜᵒʳ > ϵᶜᵒʳ
-			if α̂_is_reliable && β̂_is_reliable
-				ρ = sqrt(α̂ * β̂)
-			elseif α̂_is_reliable
-				ρ = α̂
-			elseif β̂_is_reliable
-				ρ = β̂
-			end
-			# If neither curvature can be estimated, keep current ρ
-
-			if α̂_is_reliable || β̂_is_reliable # If ρ is changed
-                n = seq.current_iter # - seq.adp_start_iter) ÷ seq.adp_freq
-				η = 100
-                ω = 2^(-n / η)
-				ρⁿᵉʷ = ρ
-				ρᵒˡᵈ = seq.rho[i]
-                ρ = (1 - ω) * ρᵒˡᵈ + ω * ρⁿᵉʷ
-				state.u[i] .*= seq.rho[i] / ρ
-				seq.rho[i] = ρ
-				changed = true
-			end
-
-			# Update storage for next iteration
-			st.uᵢ₋₁[i] .= state.u[i]
-			st.ŷᵢ₋₁[i] .= ŷᵢ
-			st.xᵢ₋₁ .= state.x[i]
-			st.zᵢ₋₁[i] .= state.z[i]
+	# The differences need an earlier iterate, stored as soon as one iteration is complete.
+	if isnothing(seq.storage)
+		if seq.current_iter >= seq.adp_start_iter
+			seq.storage = BarzilaiBorweinStorage(seq.rho, state)
 		end
-		return seq.rho, changed
+		return seq.rho, false
 	end
+	check_iter(seq) || return seq.rho, false
 
-	return seq.rho, false
+	changed = false
+	for i in eachindex(iter.g)
+		ρ = seq.rho[i]
+		ρⁿᵉʷ = spectral_penalty(seq.storage, i, ρ, seq.eps_cor, state)
+		store_block!(seq.storage, i, ρ, state)
+		changed |= update_rho!(seq, state, i, ρⁿᵉʷ)
+	end
+	return seq.rho, changed
+end
+
+# Penalty of block `i` from the curvatures of the two dual terms, or `ρ` if neither is reliable.
+function spectral_penalty(st::BarzilaiBorweinStorage, i, ρ, ϵᶜᵒʳ, state::ADMMState)
+	Δp, Δd = st.Δprimal[i], st.Δdual[i]
+
+	# x-side: the data term's gradient is -Bᵢᴴŷᵢ, so Bᵢx and -ŷᵢ are positively correlated
+	Δp .= state.rᵏ[i] .+ state.z[i] .- st.Bx[i]
+	Δd .= st.ŷ[i] .- ρ .* (state.u[i] .+ state.z[i] .- state.z_old[i])
+	α̂ = curvature(Δp, Δd, ϵᶜᵒʳ)
+
+	# z-side: yᵢ is a subgradient of gᵢ at zᵢ
+	Δp .= state.z[i] .- st.z[i]
+	Δd .= ρ .* state.u[i] .- st.y[i]
+	β̂ = curvature(Δp, Δd, ϵᶜᵒʳ)
+
+	if !isnothing(α̂) && !isnothing(β̂)
+		return sqrt(α̂ * β̂)
+	else
+		return something(α̂, β̂, ρ)
+	end
+end
+
+# Spectral estimate of the curvature relating two differences, or `nothing` if their correlation
+# is at most `ϵᶜᵒʳ`.
+function curvature(Δprimal, Δdual, ϵᶜᵒʳ)
+	Δp², Δd² = norm(Δprimal)^2, norm(Δdual)^2
+	Δp_Δd = real(dot(Δprimal, Δdual))
+	Δp_Δd > ϵᶜᵒʳ * sqrt(Δp² * Δd²) || return nothing
+	estimate = curv_adaptive_BB(Δd² / Δp_Δd, Δp_Δd / Δp²)
+	return isfinite(estimate) && estimate > 0 ? estimate : nothing
 end
 
 """

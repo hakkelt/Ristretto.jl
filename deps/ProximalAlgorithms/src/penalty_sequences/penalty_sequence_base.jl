@@ -11,9 +11,10 @@ this function.
 function reinstantiate_penalty_sequence end
 
 function ensure_correct_value(old_value, ::Type{R}, new_value) where {R}
-	final_rho = isnothing(new_value) ? old_value : new_value
+	final_rho, other = isnothing(new_value) ? (old_value, new_value) : (new_value, old_value)
 	if final_rho isa Number
-		final_rho = fill(final_rho, length(new_value))
+		# one value for every block: the other argument has the number of blocks
+		final_rho = fill(final_rho, length(other))
 	end
 	return R.(final_rho)  # Ensure correct type conversion
 end
@@ -34,3 +35,22 @@ function check_iter(seq::PenaltySequence)::Bool
     return mod(seq.current_iter - seq.adp_start_iter, seq.adp_freq) == 0 &&
            seq.adp_start_iter <= seq.current_iter < seq.adp_end_iter
 end
+
+"""
+    update_rho!(seq::PenaltySequence, state::ADMMState, i, ρ) -> Bool
+
+Set the penalty of block `i` to `ρ` and rescale its scaled dual variable `uᵢ = yᵢ/ρᵢ`, so that `yᵢ`
+is unchanged. Return whether the penalty changed.
+"""
+function update_rho!(seq::PenaltySequence, state, i, ρ)
+    ρ_old = seq.rho[i]
+    ρ_new = oftype(ρ_old, ρ)
+    ρ_new == ρ_old && return false
+    state.u[i] .*= ρ_old / ρ_new
+    seq.rho[i] = ρ_new
+    return true
+end
+
+# `ρ` limited to [ρ_min, ρ_max], an interval widened to contain the current penalty `ρ_old`: a
+# starting penalty outside the bounds is kept until an update moves it inwards.
+bound_rho(ρ, ρ_old, ρ_min, ρ_max) = clamp(ρ, min(ρ_min, ρ_old), max(ρ_max, ρ_old))

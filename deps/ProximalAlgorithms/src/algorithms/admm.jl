@@ -64,7 +64,7 @@ See also: [`ADMM`](@ref).
   - `FixedPenalty(rho)`: fixed penalty sequence with specified rho values
   - `ResidualBalancingPenalty(rho; mu=10.0, tau=2.0)`: adaptive penalty sequence based on residual balancing [2]
   - `SpectralRadiusBoundPenalty(rho; tau=10.0, eta=100.0)`: adaptive penalty sequence based on spectral radius bounds [3]
-  - `SpectralRadiusApproximationPenalty(rho; tau=10.0)`: adaptive penalty sequence based on spectral radius approximation [4]
+  - `SpectralRadiusApproximationPenalty(rho; tau=10.0, eta=20.0, adp_freq=5)`: adaptive penalty sequence based on spectral radius approximation [4], damped with the iterations; the default, starting from `rho = 1`
   Note: rho can be specified either as the `rho` parameter or within the penalty sequence constructor, but not both.
 - `rho_scale=1`: factor applied to a given `rho` (the parameter or the penalty sequence's own),
   for a caller that states `rho` relative to a scale of the problem, such as the curvature
@@ -443,7 +443,7 @@ This function advances the ADMM optimization process by sequentially executing f
 	rᵢ ← Bᵢ⋅x - zᵢ
 	ϵᵖʳⁱ ← √p ϵᵃᵇˢ + ϵʳᵉˡ max{norm(Bᵢ⋅x), norm(zᵢ)}
 	sᵢ ← ρᵢ⋅Bᵢᴴ⋅(zᵢ - zᵢ₋₁)
-	ϵᵈᵘᵃ ← √n ϵᵃᵇˢ + ϵʳᵉˡ norm(yᵢ₊₁)
+	ϵᵈᵘᵃ ← √n ϵᵃᵇˢ + ϵʳᵉˡ norm(Bᵢᴴ⋅yᵢ₊₁)
 	```
 	where n and p are the length of the primal and dual variables, respectively,
 	and `ϵᵃᵇˢ` and `ϵʳᵉˡ` are the absolute and relative tolerances specified in the ADMM iteration.
@@ -522,13 +522,14 @@ function Base.iterate(iter::ADMMIteration, state=ADMMState(iter))
 		state.ϵᵖʳⁱ[i] = max(norm(state.Bx[i]), norm(state.z[i]))
 
 		# Raw dual residual: sᵏ = ρ * Bᵢᴴ * (zᵢ₊₁ - zᵢ)
-		# Normalization factor: ϵᵈᵘᵃˡ = ρ * norm(yᵢ₊₁)
+		# Normalization factor: ϵᵈᵘᵃ = norm(Bᵢᴴ * yᵢ₊₁) = ρ * norm(Bᵢᴴ * uᵢ₊₁)
 		# Normalized dual residual: sᵏ_norm[i] = norm(sᵏ) / ϵᵈᵘᵃ
 		Δz = state.Bx[i]  # we don't need Bx anymore, so we can reuse it to store Δz
 		Δz .= state.z[i] .- state.z_old[i]
 		mul!(state.sᵏ[i], iter.B[i]', Δz) # by definition, we should multiply by ρᵢ, but it is cheaper to multiple the norms later
 		state.sᵏ_norm[i] = rho[i] * norm(state.sᵏ[i])
-		state.ϵᵈᵘᵃ[i] = rho[i] * norm(state.u[i])
+		mul!(state.tempˣ[i], iter.B[i]', state.u[i]) # tempˣ is free: Δx_norm is already stored
+		state.ϵᵈᵘᵃ[i] = rho[i] * norm(state.tempˣ[i])
 	end
 
 	return state, state
