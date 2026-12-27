@@ -553,9 +553,9 @@ LinearAlgebra.mul!(y, ::DoublingOp, x) = (y .= 2 .* x; nothing)
         x0_backup = copy(x0)
         @testset "$(typeof(ps).name.name)" for ps in [
             ProximalAlgorithms.FixedPenalty(),
-            # ProximalAlgorithms.ResidualBalancingPenalty(adp_freq = 5), # TODO: This does not converge, needs parameter tuning
-            # ProximalAlgorithms.WohlbergPenalty(), # TODO: This does not converge, needs parameter tuning
-            # ProximalAlgorithms.BarzilaiBorweinSpectralPenalty(), # TODO: This does not converge, needs debugging
+            ProximalAlgorithms.ResidualBalancingPenalty(adp_freq = 5),
+            ProximalAlgorithms.WohlbergPenalty(),
+            ProximalAlgorithms.BarzilaiBorweinSpectralPenalty(),
             ProximalAlgorithms.SpectralRadiusBoundPenalty(),
             ProximalAlgorithms.SpectralRadiusApproximationPenalty(),
         ]

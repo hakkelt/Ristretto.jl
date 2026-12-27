@@ -196,11 +196,13 @@ end
         x0_backup = copy(x0)
         @testset "$(typeof(ps).name.name)" for ps in [
             ProximalAlgorithms.FixedPenalty(),
-            # ProximalAlgorithms.ResidualBalancingPenalty(normalized=true), # TODO: This does not converge, needs parameter tuning
-            # ProximalAlgorithms.WohlbergPenalty(), # TODO: This does not converge, needs parameter tuning
-            # ProximalAlgorithms.BarzilaiBorweinSpectralPenalty(), # TODO: This does not converge, needs debugging
-            # ProximalAlgorithms.SpectralRadiusBoundPenalty(), # TODO: This does not converge, needs parameter tuning
-            # ProximalAlgorithms.SpectralRadiusApproximationPenalty(), # TODO: This does not converge, needs parameter tuning
+            ProximalAlgorithms.SpectralRadiusBoundPenalty(),
+            # Spreads the penalties of the blocks over ten orders of magnitude (z of IndPoint and y
+            # of Linear never change), and CG then fails on the x-update in Float32.
+            (T == Float64 ? (ProximalAlgorithms.SpectralRadiusApproximationPenalty(),) : ())...,
+            # The other rules are left out. The steps of ResidualBalancingPenalty and WohlbergPenalty
+            # do not decrease, and the penalties can cycle on this problem without the iterates
+            # converging; BarzilaiBorweinSpectralPenalty needs an accurate x-update here.
         ]
             solver = ProximalAlgorithms.ADMM(; tol=1e-6, maxit=10000, penalty_sequence = ps)
             x_admm, it_admm = @inferred solver(; x0, g = (Linear(c), IndNonnegative(), IndPoint(b)), B = (I, I, A))

@@ -294,15 +294,16 @@ using ProximalAlgorithms
             ProximalAlgorithms.FixedPenalty(),
             ProximalAlgorithms.ResidualBalancingPenalty(),
             ProximalAlgorithms.WohlbergPenalty(),
-            # ProximalAlgorithms.BarzilaiBorweinSpectralPenalty(), # TODO: This does not converge, needs debugging
-            # ProximalAlgorithms.SpectralRadiusBoundPenalty(), # TODO: This does not converge, needs parameter tuning
-            # ProximalAlgorithms.SpectralRadiusApproximationPenalty(), # TODO: This does not converge, needs parameter tuning
+            ProximalAlgorithms.BarzilaiBorweinSpectralPenalty(),
+            ProximalAlgorithms.SpectralRadiusBoundPenalty(),
+            ProximalAlgorithms.SpectralRadiusApproximationPenalty(),
         ]
             solver = ProximalAlgorithms.ADMM(tol = 1e-5, maxit=1000, penalty_sequence = ps)
             x_admm, it_admm = @inferred solver(; x0, A, b, g)
             @test eltype(x_admm) == T
             @test norm(x_admm - x_star, Inf) <= 1e-3
-            @test it_admm < 50
+            # the slowly damped bound converges more slowly here
+            @test it_admm < (ps isa ProximalAlgorithms.SpectralRadiusBoundPenalty ? 150 : 50)
             @test x0 == x0_backup
         end
     end

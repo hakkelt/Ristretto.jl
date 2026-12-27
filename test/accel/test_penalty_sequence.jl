@@ -1,18 +1,23 @@
 using Test
 using ProximalAlgorithms
 using LinearAlgebra
+using Random
+using ProximalOperators: NormL1, SqrNormL2
 
 # Import internal types for testing - these may be internal API
 import ProximalAlgorithms:
     FixedPenalty,
     ResidualBalancingPenalty,
+    WohlbergPenalty,
+   BarzilaiBorweinSpectralPenalty,
     SpectralRadiusBoundPenalty,
     SpectralRadiusApproximationPenalty,
     reinstantiate_penalty_sequence,
     get_next_rho!,
     ADMMState,
     ADMMIteration,
-    CGState
+    CGState,
+    ADMM
 
 @testset "Penalty Sequences for ADMM" begin
 
@@ -169,7 +174,7 @@ import ProximalAlgorithms:
         @test seq_scalar.rho == 1.5
     end
 
-    #=@testset "WohlbergPenalty" begin
+    @testset "WohlbergPenalty" begin
         rho_init = [1.0, 2.0]
         mu = 10.0
         tau_init = [2.0, 2.0]
@@ -214,9 +219,9 @@ import ProximalAlgorithms:
         @test !changed2  # No change when residuals are balanced
     end
 
-    @testset " BarzilaiBorweinSpectralPenalty" begin
+    @testset "BarzilaiBorweinSpectralPenalty" begin
         rho_init = [1.0, 2.0]
-        seq =  BarzilaiBorweinSpectralPenalty(rho=rho_init)
+        seq = BarzilaiBorweinSpectralPenalty(rho=rho_init)
         iter = create_mock_admm_iteration(2)
 
         @test seq.rho == rho_init
@@ -235,7 +240,7 @@ import ProximalAlgorithms:
         @test seq.current_iter == 2
         # Storage should be initialized but no adaptation yet
         @test !changed2
-    end=#
+    end
 
     @testset "Type Consistency" begin
         # Test that reinstantiate_penalty_sequence works correctly for all penalty types
@@ -254,7 +259,7 @@ import ProximalAlgorithms:
             @test typeof(seq2_converted.mu) == T
             @test typeof(seq2_converted.tau) == T
 
-            #= Test WohlbergPenalty
+            # Test WohlbergPenalty
             seq3 = WohlbergPenalty(rho=rho, mu=T(10), tau=fill(T(2), length(rho)), tau_max=T(10))
             seq3_converted = reinstantiate_penalty_sequence(seq3, T, nothing)
             @test eltype(seq3_converted.rho) == T
@@ -262,12 +267,11 @@ import ProximalAlgorithms:
             @test eltype(seq3_converted.tau) == T
             @test typeof(seq3_converted.tau_max) == T
 
-            # Test  BarzilaiBorweinSpectralPenalty
-            seq4 =  BarzilaiBorweinSpectralPenalty(rho=rho)
+            # Test BarzilaiBorweinSpectralPenalty
+            seq4 = BarzilaiBorweinSpectralPenalty(rho=rho)
             seq4_converted = reinstantiate_penalty_sequence(seq4, T, nothing)
             @test eltype(seq4_converted.rho) == T
-            @test eltype(seq4_converted.orthval) == T
-            @test eltype(seq4_converted.minval) == T=#
+            @test typeof(seq4_converted.eps_cor) == T
         end
     end
 
@@ -316,7 +320,7 @@ import ProximalAlgorithms:
         @test ResidualBalancingPenalty([1.0, 2.0]).rho == [1.0, 2.0]
         @test ResidualBalancingPenalty(1.5).rho == 1.5
 
-        #= WohlbergPenalty
+        # WohlbergPenalty
         @test WohlbergPenalty().rho === nothing
         @test WohlbergPenalty([1.0, 2.0]).rho == [1.0, 2.0]
         @test WohlbergPenalty(1.5).rho == 1.5
@@ -327,10 +331,10 @@ import ProximalAlgorithms:
         @test length(seq_multi.tau) == 3
         @test all(seq_multi.tau .== 2.0)  # default tau_init
 
-        #  BarzilaiBorweinSpectralPenalty
-        @test  BarzilaiBorweinSpectralPenalty().rho === nothing
-        @test  BarzilaiBorweinSpectralPenalty([1.0, 2.0]).rho == [1.0, 2.0]
-        @test  BarzilaiBorweinSpectralPenalty(1.5).rho == 1.5=#
+        # BarzilaiBorweinSpectralPenalty
+        @test BarzilaiBorweinSpectralPenalty().rho === nothing
+        @test BarzilaiBorweinSpectralPenalty([1.0, 2.0]).rho == [1.0, 2.0]
+        @test BarzilaiBorweinSpectralPenalty(1.5).rho == 1.5
     end
 
     @testset "Convert Types with Provided Rho" begin
@@ -350,13 +354,25 @@ import ProximalAlgorithms:
         @test typeof(converted_seq2.mu) == Float32
         @test typeof(converted_seq2.tau) == Float32
 
-        #= Test with WohlbergPenalty 
-        original_seq3 = WohlbergPenalty(rho=[1.0, 2.0], mu=10.0, tau=[2.0, 2.0])
+        # Test with WohlbergPenalty
+        original_seq3 = WohlbergPenalty(rho=[1.0, 2.0], mu=10.0, tau=2.0)
         converted_seq3 = reinstantiate_penalty_sequence(original_seq3, Float32, new_rho)
         @test converted_seq3.rho == new_rho
         @test typeof(converted_seq3.mu) == Float32
         @test eltype(converted_seq3.tau) == Float32
-        @test length(converted_seq3.tau) == length(new_rho)  # tau should match new rho length=#
+        @test length(converted_seq3.tau) == length(new_rho)  # tau should match new rho length
+    end
+
+    @testset "Scalar parameters apply to every block" begin
+        rho = Float32[1, 2, 3]
+        @test reinstantiate_penalty_sequence(SpectralRadiusBoundPenalty(; rho_max = 10), Float32, rho).rho_max == fill(10.0f0, 3)
+        for P in (SpectralRadiusApproximationPenalty, SpectralRadiusBoundPenalty)
+            seq = reinstantiate_penalty_sequence(P(; tau = 4, eta = 30, rho_min = 1.0e-3, rho_max = 1.0e3), Float32, rho)
+            @test seq.tau == fill(4.0f0, 3)
+            @test seq.eta == fill(30.0f0, 3)
+            @test seq.rho_min == fill(1.0f-3, 3)
+            @test seq.rho_max == fill(1.0f3, 3)
+        end
     end
 
     @testset "SpectralRadiusBoundPenalty" begin
@@ -394,7 +410,7 @@ import ProximalAlgorithms:
         # so the τ-multiply branch fires every time and ρ grew geometrically without bound until
         # it overflowed. Feed exactly that: z never changes, y does.
         rho_init = [1.0]
-        seq = SpectralRadiusApproximationPenalty(rho = rho_init, rho_max = [1.0e3])
+        seq = SpectralRadiusApproximationPenalty(rho = rho_init, rho_max = [1.0e3], adp_freq = 1, eta = Inf)
         seq = reinstantiate_penalty_sequence(seq, Float64, rho_init)
         iter = create_mock_admm_iteration(1)
 
@@ -416,7 +432,7 @@ import ProximalAlgorithms:
 
     @testset "SpectralRadiusApproximationPenalty" begin
         rho_init = [1.0, 2.0]
-        seq = SpectralRadiusApproximationPenalty(rho=rho_init)
+        seq = SpectralRadiusApproximationPenalty(rho=rho_init, adp_freq=1)
         seq = reinstantiate_penalty_sequence(seq, Float64, rho_init)
         iter = create_mock_admm_iteration(2)
 
@@ -441,5 +457,112 @@ import ProximalAlgorithms:
         rho_new3, changed3 = get_next_rho!(seq, iter, state3)
         @test changed3
         @test all(rho_new3 .!= rho_init)
+    end
+
+    @testset "SpectralRadiusApproximationPenalty schedule and damping" begin
+        # One-iteration differences whatever the adaptation frequency is, weighted by 2^(-n/eta)
+        for (eta, adp_freq) in ((20, 5), (Inf, 5), (20, 3), (7, 1))
+            seq = SpectralRadiusApproximationPenalty(; rho = [2.0], rho_min = 1.0e-30, eta, adp_freq)
+            seq = reinstantiate_penalty_sequence(seq, Float64, [2.0])
+            iter = create_mock_admm_iteration(1)
+            rho = 2.0
+            for n in 0:16 # completed iterations at the time of the call
+                state = create_mock_admm_state([rand()], [0.5])
+                y = seq.rho[1] * state.u[1]
+                if n >= 2 && mod(n, adp_freq) == 0
+                    estimate = rho * state.rᵏ_norm[1] / norm(state.z[1] - state.z_old[1])
+                    rho *= (estimate / rho)^(2.0^(-n / eta))
+                end
+                get_next_rho!(seq, iter, state)
+                @test seq.rho[1] ≈ rho
+                @test seq.rho[1] * state.u[1] ≈ y
+            end
+        end
+
+        # The default is the damped rule at every fifth iteration
+        seq = reinstantiate_penalty_sequence(SpectralRadiusApproximationPenalty(), Float32, ones(Float32, 2))
+        @test seq.adp_freq == 5
+        @test seq.eta == Float32[20, 20]
+    end
+
+    @testset "Relative residuals" begin
+        # reinstantiation keeps the option
+        for normalized in (true, false)
+            seq = reinstantiate_penalty_sequence(ResidualBalancingPenalty(; normalized), Float32, ones(Float32, 1))
+            @test seq.normalized == normalized
+        end
+
+        # ϵᵖʳⁱ = max(‖Bx‖, ‖z‖) and ϵᵈᵘᵃ = ‖Bᴴy‖, for a B that is not an isometry
+        A, B = randn(8, 5), randn(7, 5)
+        iter = ADMMIteration(; x0 = zeros(5), A, b = randn(8), g = (NormL1(0.1),), B = (B,), rho = 0.7)
+        state = nothing
+        for (n, s) in enumerate(iter)
+            state = s
+            n == 4 && break
+        end
+        @test state.ϵᵈᵘᵃ[1] ≈ 0.7 * norm(B' * state.u[1])
+        @test state.ϵᵖʳⁱ[1] ≈ max(norm(B * state.x), norm(state.z[1])) rtol = 1.0e-6
+
+        # Wohlberg's factor comes from the relative residuals, not from the absolute ones
+        seq = reinstantiate_penalty_sequence(WohlbergPenalty(), Float64, [1.0])
+        mock = create_mock_admm_iteration(1)
+        for _ in 1:2
+            state = create_mock_admm_state([1.0], [1.0])
+            state.ϵᵖʳⁱ[1] = 0.01
+            state.ϵᵈᵘᵃ[1] = 4.0
+            get_next_rho!(seq, mock, state)
+        end
+        @test seq.rho ≈ [sqrt(400)]
+    end
+
+    @testset "Residual balancing stays inside its bounds" begin
+        for T in (Float32, Float64), P in (ResidualBalancingPenalty, WohlbergPenalty)
+            for (r, s, bound) in ((1, 1.0e-3, 1.0e6), (1.0e-3, 1, 1.0e-6))
+                seq = reinstantiate_penalty_sequence(P(), T, ones(T, 1))
+                iter = create_mock_admm_iteration(1)
+                for _ in 1:200
+                    get_next_rho!(seq, iter, create_mock_admm_state([T(r)], [T(s)]))
+                end
+                @test seq.rho[1] ≈ bound
+            end
+            # a start outside the bounds is not moved further out, nor snapped to them
+            seq = reinstantiate_penalty_sequence(P(), T, T[1.0e7])
+            iter = create_mock_admm_iteration(1)
+            for _ in 1:3
+                get_next_rho!(seq, iter, create_mock_admm_state([T(1)], [T(1.0e-3)]))
+            end
+            @test seq.rho == T[1.0e7]
+        end
+    end
+
+    @testset "BarzilaiBorweinSpectralPenalty recovers the curvatures" begin
+        # ½a‖x - b‖² has curvature a and ½c‖z‖² curvature c, so the penalty is √(ac) for each block
+        a, c = 3.0, 0.4
+        seq = BarzilaiBorweinSpectralPenalty()
+        iter = ADMMIteration(;
+            x0 = zeros(6), A = sqrt(a) * I(6), b = randn(6), g = (SqrNormL2(c),), penalty_sequence = seq
+        )
+        rho = Float64[]
+        for (n, _) in enumerate(iter)
+            push!(rho, iter.penalty_sequence.rho[1])
+            n == 6 && break
+        end
+        @test rho[1:3] == ones(3)
+        @test rho[4:6] ≈ fill(sqrt(a * c), 3) rtol = 1.0e-3
+    end
+
+    @testset "Default penalty converges on total variation" begin
+        # Following the spectral estimate undamped at every iteration leaves the iterates wandering.
+        n = 60
+        Random.seed!(1)
+        D = [Float64((j == i + 1) - (j == i)) for i in 1:(n - 1), j in 1:n]
+        x_true = repeat([1.0, -0.5, 0.8], inner = 20)
+        A = randn(40, n)
+        b = A * x_true + 0.1 * randn(40)
+        solve(penalty_sequence, maxit) = ADMM(; maxit, tol = 0, penalty_sequence)(;
+            x0 = zeros(n), A, b, g = (NormL1(1.0),), B = (D,)
+        )[1]
+        x_ref = solve(FixedPenalty(1.0), 20_000)
+        @test norm(solve(nothing, 400) - x_ref) <= 1.0e-4 * norm(x_ref)
     end
 end
