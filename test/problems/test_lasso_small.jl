@@ -589,6 +589,11 @@ LinearAlgebra.mul!(y, ::DoublingOp, x) = (y .= 2 .* x; nothing)
             @test it(penalty_sequence = ProximalAlgorithms.SpectralRadiusBoundPenalty(rho = 0.5), rho_scale = 4).penalty_sequence.rho ==
                 it(penalty_sequence = ProximalAlgorithms.SpectralRadiusBoundPenalty(rho = 2.0)).penalty_sequence.rho
             @test it(rho_scale = 4).penalty_sequence.rho == it().penalty_sequence.rho
+            Rule = ProximalAlgorithms.SpectralRadiusBoundPenalty
+            bounds(seq) = [seq.rho_min; seq.rho_max]
+            default = bounds(it(penalty_sequence = Rule()).penalty_sequence)
+            @test bounds(it(penalty_sequence = Rule(rho = 0.5), rho_scale = 4).penalty_sequence) == 4 .* default
+            @test bounds(it(penalty_sequence = Rule(), rho_scale = 4).penalty_sequence) == default
             x_scaled, _ = ProximalAlgorithms.ADMM(tol = 1e-5, maxit = 500, rho = 0.25, rho_scale = 4)(; x0, A, b, g)
             x_plain, _ = ProximalAlgorithms.ADMM(tol = 1e-5, maxit = 500, rho = 1.0)(; x0, A, b, g)
             @test x_scaled ≈ x_plain

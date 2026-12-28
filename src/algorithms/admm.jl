@@ -68,8 +68,9 @@ See also: [`ADMM`](@ref).
   Note: rho can be specified either as the `rho` parameter or within the penalty sequence constructor, but not both.
 - `rho_scale=1`: factor applied to a given `rho` (the parameter or the penalty sequence's own),
   for a caller that states `rho` relative to a scale of the problem, such as the curvature
-  `‖A‖²` of the data term, and would otherwise have to rebuild the penalty sequence. The
-  default sequence's starting `rho` of 1 is not scaled.
+  `‖A‖²` of the data term, and would otherwise have to rebuild the penalty sequence. The bounds
+  `rho_min` and `rho_max` of the penalty sequence are in the same units and are scaled with it. The
+  starting `rho` of 1 used when none is given is not scaled, nor are the bounds then.
 - `threaded=true`: run the per-regularizer loops (the adjoint accumulation of the x-update and
   the whole z/y-update) over Julia's threads, each block with its share of them
   (`NestedThreading.@budgeted_threads`). Set it to `false` from a caller that is
@@ -167,7 +168,11 @@ function ADMMIteration(;
 		end
 
 		# Convert all non-integer fields to match the precision of x0 and set rho if needed
-		reinstantiate_penalty_sequence(penalty_sequence, R, final_rho)
+		rho_given = !isnothing(rho) || !isnothing(penalty_sequence.rho)
+		scale_rho_bounds!(
+			reinstantiate_penalty_sequence(penalty_sequence, R, final_rho),
+			rho_given ? R(rho_scale) : one(R),
+		)
 	end
 
 	if !isnothing(AHA) && isnothing(A)
@@ -179,6 +184,15 @@ function ADMMIteration(;
 	return ADMMIteration(
 		x0, A, b, AHb, AHA, g, B, P, P_is_inverse, R(cg_tol), cg_maxit, y0, z0, ps, threaded
 	)
+end
+
+# The bounds of an adaptive penalty are in units of ρ, so they follow its scale.
+function scale_rho_bounds!(seq, scale)
+	if hasproperty(seq, :rho_min) && hasproperty(seq, :rho_max)
+		seq.rho_min = seq.rho_min .* scale
+		seq.rho_max = seq.rho_max .* scale
+	end
+	return seq
 end
 
 # zᵢ ← prox_{gᵢ/ρᵢ}(zᵢ + yᵢ) for zᵢ = Bᵢ x0: the z-update of an iteration, applied to the start.

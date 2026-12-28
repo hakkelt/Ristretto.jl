@@ -535,6 +535,11 @@ import ProximalAlgorithms:
         end
     end
 
+    @testset "An adaptation window that ends before it starts" begin
+        @test_throws "adp_end_iter = 5 is before the first adaptation" SpectralRadiusApproximationPenalty(adp_end_iter = 5)
+        @test SpectralRadiusApproximationPenalty(adp_end_iter = 5, adp_start_iter = 3).adp_end_iter == 5
+    end
+
     @testset "BarzilaiBorweinSpectralPenalty recovers the curvatures" begin
         # ½a‖x - b‖² has curvature a and ½c‖z‖² curvature c, so the penalty is √(ac) for each block
         a, c = 3.0, 0.4
