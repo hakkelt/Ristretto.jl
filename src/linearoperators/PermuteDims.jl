@@ -81,6 +81,8 @@ is_full_row_rank(::PermuteDims) = true
 is_full_column_rank(::PermuteDims) = true
 is_orthogonal(::PermuteDims) = true
 is_invertible(::PermuteDims) = true
+is_AcA_diagonal(::PermuteDims) = true
+is_AAc_diagonal(::PermuteDims) = true
 diag_AcA(L::PermuteDims) = one(real(domain_type(L)))
 diag_AAc(L::PermuteDims) = one(real(domain_type(L)))
 

@@ -24,6 +24,7 @@
         @test is_invertible(op)
         @test is_full_row_rank(op)
         @test is_full_column_rank(op)
+        @test is_AcA_diagonal(op) && is_AAc_diagonal(op)
         @test diag_AcA(op) == 1.0
         @test diag_AAc(op) == 1.0
         # a permutation preserves the norm, which is what being orthogonal buys the solvers
