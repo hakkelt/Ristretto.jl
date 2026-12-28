@@ -368,8 +368,7 @@ nothing # hide
 **Other dimensions:** every dimension besides `row_dims` and `column_dim` is a batch dimension. For a
 multi-echo cine with the dimensions `(:x, :y, :echo, :time)`, `LowRank(λ; column_dim = :time)` gives
 one Casorati matrix per echo, and `reconstruct` solves the echoes as separate tasks. A joint model
-across echoes lists the dimension among the rows, `LowRank(λ; row_dims = (:x, :y, :echo), column_dim = :time)`;
-the row dimensions must then come first, followed by `column_dim`.
+across echoes lists the dimension among the rows, `LowRank(λ; row_dims = (:x, :y, :echo), column_dim = :time)`.
 
 #### Locally Low Rank
 

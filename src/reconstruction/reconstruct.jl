@@ -185,7 +185,9 @@ function _reconstruct_dispatch_plain(acq_data, method::ReconstructionMethod, x�
             # first solved with its own scale to size λ correctly (via scale_regularization),
             # then the actual solve and the final image use one shared scale across all
             # slices so the output intensities are consistent slice-to-slice.
-            execute_regularized(task_splitting_plan, acq_data, config, method, x₀)
+            execute_regularized(
+                task_splitting_plan, acq_data, config, _drop_dims(method, task_splitting_plan.variable_batch_dims), x₀,
+            )
         end
         if _has_dimnames(acq_data.kspace_data)
             result = NamedDimsArray{output_dims(method, acq_data)}(unname(result))
@@ -269,7 +271,9 @@ function _reconstruct_dispatch_components(acq_data, method::IterativeReconstruct
         if !isnothing(x₀)
             check_x₀_components_size(x₀, components, task_splitting_plan.variable_size)
         end
-        execute_regularized_components(task_splitting_plan, acq_data, config, method, x₀)
+        execute_regularized_components(
+            task_splitting_plan, acq_data, config, _drop_dims(method, task_splitting_plan.variable_batch_dims), x₀,
+        )
     end
     if _has_dimnames(acq_data.kspace_data) && !(total_image(img) isa NamedDimsArray)
         img_dimnames = output_dims(method, acq_data)

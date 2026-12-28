@@ -49,6 +49,8 @@ function scale_regularization(reg::TemporalTotalVariation, factor::Real)
     return TemporalTotalVariation(reg.λ .* factor; time_dim = reg.time_dim)
 end
 
+_drop_dims(reg::TemporalTotalVariation, dropped) = TemporalTotalVariation(reg.λ; time_dim = _shift_dim(reg.time_dim, dropped))
+
 bind_dimensions(reg::TemporalTotalVariation, image_dims) = TemporalTotalVariation(reg.λ; time_dim = get_time_dim(reg.time_dim, image_dims))
 
 function materialize(reg::TemporalTotalVariation, x::Variable{T}; threaded::Bool) where {T}

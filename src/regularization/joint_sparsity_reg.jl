@@ -26,17 +26,7 @@ struct JointSparsity{T, D} <: Regularization
 end
 
 # Index of the group dimension in an image with the dimensions `dims` (names, or `1:ndims`).
-function _group_dim(reg::JointSparsity, dims)
-    g = reg.group_dim
-    if g isa Symbol
-        @argcheck first(dims) isa Symbol "JointSparsity: group_dim must be given as an index for an unnamed image, got :$g"
-        i = findfirst(==(g), dims)
-        @argcheck i !== nothing "JointSparsity: group_dim :$g is not a dimension of the image $(Tuple(dims))"
-        return i
-    end
-    @argcheck 1 <= g <= length(dims) "JointSparsity: group_dim = $g is out of bounds for an image with $(length(dims)) dimensions"
-    return Int(g)
-end
+_group_dim(reg::JointSparsity, dims) = _resolve_dim(reg.group_dim, dims, "JointSparsity: group_dim")
 
 """
     _joint_sparsity_shape(x, group_dim)
@@ -67,6 +57,8 @@ end
 
 # The ℓ₂,₁ norm is homogeneous of degree 1, so λ scales linearly (see scale_regularization docstring).
 scale_regularization(reg::JointSparsity, factor::Real) = JointSparsity(reg.λ * factor; group_dim = reg.group_dim)
+
+_drop_dims(reg::JointSparsity, dropped) = JointSparsity(reg.λ; group_dim = _shift_dim(reg.group_dim, dropped))
 
 bind_dimensions(reg::JointSparsity, image_dims) = JointSparsity(reg.λ; group_dim = _group_dim(reg, image_dims))
 

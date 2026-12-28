@@ -66,13 +66,6 @@ struct MultiScaleLowRank{T, B, R, D, C, W, RNG} <: Regularization
     end
 end
 
-get_operator(::MultiScaleLowRank, x::AbstractArray; threaded::Bool = true) = identity_operator(x)
-
-function get_affected_dims(reg::MultiScaleLowRank, image_dims)
-    rows, column = _block_casorati_dims(reg, image_dims)
-    return _affected_casorati_dims(rows, column, image_dims)
-end
-
 _with_fields(reg::MultiScaleLowRank; λ = reg.λ, row_dims = reg.row_dims, column_dim = reg.column_dim, coil_dim = reg.coil_dim) =
     MultiScaleLowRank(
     λ; block_sizes = reg.block_sizes, row_dims, column_dim, coil_dim,
@@ -83,9 +76,49 @@ _with_fields(reg::MultiScaleLowRank; λ = reg.λ, row_dims = reg.row_dims, colum
 # (elementwise when λ is a per-scale vector).
 scale_regularization(reg::MultiScaleLowRank, factor::Real) = _with_fields(reg; λ = reg.λ .* factor)
 
-default_spatial_dims(reg::MultiScaleLowRank, n::Int) = reg.row_dims === nothing ? _with_fields(reg; row_dims = n) : reg
+# The Casorati terms share how they find their dimensions; they differ in the coil axis.
+const _BlockLowRank = Union{LocallyLowRank, MultiScaleLowRank}
+const _CasoratiTerm = Union{LowRank, _BlockLowRank}
 
-bind_dimensions(reg::MultiScaleLowRank, image_dims) = _with_fields(reg; _bound_casorati_fields(reg, image_dims)...)
+_row_coil(reg::_BlockLowRank, image_dims) = _resolve_coil_dim(reg.coil_dim, image_dims)
+
+function get_operator(reg::_BlockLowRank, x::AbstractArray; threaded::Bool = true)
+    _, perm = _casorati_layout(reg, dims_of(x))
+    return _permute_operator(x, perm)
+end
+
+function get_affected_dims(reg::_CasoratiTerm, image_dims)
+    rows, column = _casorati_dims(reg, image_dims)
+    return image_dims[sort!([rows; column])]
+end
+
+default_spatial_dims(reg::_CasoratiTerm, n::Int) = reg.row_dims === nothing ? _with_fields(reg; row_dims = n) : reg
+
+function bind_dimensions(reg::LowRank, image_dims)
+    rows, column = _casorati_dims(reg, image_dims)
+    return _with_fields(reg; row_dims = Tuple(rows), column_dim = column)
+end
+
+function bind_dimensions(reg::_BlockLowRank, image_dims)
+    rows, column = _casorati_dims(reg, image_dims)
+    return _with_fields(reg; row_dims = Tuple(rows), column_dim = column, coil_dim = _row_coil(reg, image_dims))
+end
+
+# A number of leading dimensions stays: the rows are never dropped.
+_shift_row_dims(row_dims, dropped) = row_dims isa Tuple ? map(d -> _shift_dim(d, dropped), row_dims) : row_dims
+
+function _drop_dims(reg::LowRank, dropped)
+    return _with_fields(
+        reg; row_dims = _shift_row_dims(reg.row_dims, dropped), column_dim = _shift_dim(reg.column_dim, dropped)
+    )
+end
+
+function _drop_dims(reg::_BlockLowRank, dropped)
+    return _with_fields(
+        reg; row_dims = _shift_row_dims(reg.row_dims, dropped), column_dim = _shift_dim(reg.column_dim, dropped),
+        coil_dim = _shift_dim(reg.coil_dim, dropped),
+    )
+end
 
 function _mslr_weights(reg::MultiScaleLowRank, ::Type{R}) where {R <: Real}
     n = length(reg.block_sizes)
@@ -101,18 +134,12 @@ end
 
 function materialize(reg::MultiScaleLowRank, x::Variable{T}; threaded::Bool) where {T}
     x_val = ~x
-    dims = dims_of(x_val)
-    k = _block_casorati_layout(reg, dims)
-    @argcheck k > 0 "MultiScaleLowRank needs at least one row dimension"
-    time_dim = k + 1
-    spatial_size = NTuple{k, Int}(size(x_val)[1:k])
-    num_batch = prod(size(x_val)[(time_dim + 1):end]; init = 1)
+    spatial_size, coil, num_frames, num_batch = _block_layout(reg, x_val)
     λs = _mslr_lambdas(reg, real(T))
-    coil_dim = _resolve_coil_dim(reg.coil_dim, dims)
     scales = Tuple(
         BlockNuclearNorm(
-            λ_j, _llr_block_size(block_size, spatial_size, coil_dim),
-            spatial_size, size(x_val, time_dim), num_batch;
+            λ_j, _llr_block_size(block_size, spatial_size, coil),
+            spatial_size, num_frames, num_batch;
             threaded, shift = reg.shift, rng = copy(reg.rng)
         ) for (λ_j, block_size) in zip(λs, reg.block_sizes)
     )

@@ -26,9 +26,8 @@ Exactly one of `λ` and `max_rank` is given:
 - `column_dim`: the dimension that forms the columns, an `Integer` index or a `Symbol` name. By
   default the dimension named `:time` of a named image.
 
-The row dimensions must be the leading dimensions of the image the term is applied to, followed
-directly by `column_dim`. Inside `reconstruct` this holds whenever the dimensions in between are
-batch dimensions, because each task is solved without them.
+Rows and column may be any dimensions of the image: when they are not the leading ones in this order,
+the image is permuted for the term.
 """
 struct LowRank{T, R, C} <: Regularization
     λ::T
@@ -66,26 +65,6 @@ function _check_casorati_dims(row_dims, column_dim, name)
     return nothing
 end
 
-# Index of `column_dim` in an image with the dimensions `image_dims` (names, or `1:ndims`).
-function _resolve_column_dim(column_dim, image_dims, name)
-    if column_dim === nothing
-        @argcheck first(image_dims) isa Symbol "$name: an image without dimension names needs `column_dim`"
-        column_dim = :time
-    end
-    return _resolve_dim(column_dim, image_dims, name)
-end
-
-function _resolve_dim(dim, image_dims, name)
-    if dim isa Integer
-        @argcheck dim <= length(image_dims) "$name: dimension $dim is out of bounds for an image with $(length(image_dims)) dimensions"
-        return Int(dim)
-    end
-    @argcheck first(image_dims) isa Symbol "$name: the dimension name :$dim needs an image with dimension names"
-    i = findfirst(==(dim), image_dims)
-    @argcheck i !== nothing "$name: dimension :$dim not found in $(image_dims)"
-    return i
-end
-
 # Sorted indices of the row dimensions. `nothing` stands for every dimension before `column`.
 function _resolve_row_dims(row_dims, image_dims, column::Int, name)
     row_dims === nothing && return collect(1:(column - 1))
@@ -93,53 +72,52 @@ function _resolve_row_dims(row_dims, image_dims, column::Int, name)
         @argcheck row_dims <= length(image_dims) "$name: `row_dims = $row_dims` exceeds the $(length(image_dims)) dimensions of the image"
         return collect(1:Int(row_dims))
     end
-    return sort!([_resolve_dim(d, image_dims, name) for d in row_dims])
+    return sort!([_resolve_dim(d, image_dims, "$name: row_dims entry") for d in row_dims])
 end
 
-# The row and column indices, the rows sorted. `coil`, when it is an index before `column`, joins
-# the rows.
-function _casorati_dims(row_dims, column_dim, image_dims, name; coil = nothing)
-    column = _resolve_column_dim(column_dim, image_dims, name)
-    rows = _resolve_row_dims(row_dims, image_dims, column, name)
+# The row and column indices of a Casorati term, the rows sorted. A coil axis before the column joins
+# the rows of the block-wise terms (`_row_coil`).
+function _casorati_dims(reg, image_dims)
+    name = nameof(typeof(reg))
+    column = get_time_dim(reg.column_dim, image_dims, "$name: column_dim")
+    rows = _resolve_row_dims(reg.row_dims, image_dims, column, name)
+    coil = _row_coil(reg, image_dims)
     if coil isa Integer && coil < column && !(coil in rows)
         rows = sort!(push!(rows, coil))
     end
     return rows, column
 end
 
-# The number of row dimensions, after checking that the rows are the leading dimensions and the
-# column follows them: the unfolding is then a reshape.
-function _casorati_layout(row_dims, column_dim, image_dims, name; coil = nothing)
-    rows, column = _casorati_dims(row_dims, column_dim, image_dims, name; coil)
-    k = length(rows)
-    @argcheck rows == 1:k && column == k + 1 "$name: the row dimensions $(Tuple(image_dims[rows])) must be the leading dimensions of the image, followed by the column dimension $(repr(image_dims[column])); the image has the dimensions $(Tuple(image_dims)). Permute the image, or list the dimensions in between in `row_dims`."
-    return k
+# Index of the coil axis a term stacks into its rows, or `nothing`.
+_row_coil(::LowRank, image_dims) = nothing
+
+# The number `k` of row dimensions, and the permutation of the image dimensions that puts the rows
+# first, then the column, then the batch dimensions.
+function _casorati_layout(reg, image_dims)
+    rows, column = _casorati_dims(reg, image_dims)
+    batch = setdiff(eachindex(image_dims), rows, column)
+    return length(rows), (rows..., column, batch...)
 end
 
-_affected_casorati_dims(rows, column, image_dims) = image_dims[sort!(push!(copy(rows), column))]
+# Permutes the dimensions of `x`; the identity operator when `perm` leaves them in place.
+function _permute_operator(x::AbstractArray, perm::Tuple)
+    issorted(perm) && return identity_operator(x)
+    op = PermuteDims(eltype(x), size(x), perm; array_type = _array_type_of(x))
+    x isa NamedDimsArray || return op
+    return NamedDimsOp{dimnames(x), map(d -> dimnames(x, d), perm)}(op)
+end
 
 function get_operator(reg::LowRank, x::AbstractArray; threaded::Bool = true)
-    dims = dims_of(x)
-    k = _casorati_layout(reg.row_dims, reg.column_dim, dims, "LowRank")
-    batch_dims = (k + 2):ndims(x)
-    if isempty(batch_dims)
-        ℰ = Eye(unname(x))
-    else
-        x_view = @view x[fill(:, k + 1)..., (ones(Int, length(batch_dims))...)]
-        ℰ = Eye(unname(x_view))
+    k, perm = _casorati_layout(reg, dims_of(x))
+    sz = map(d -> size(x, d), perm)
+    ℰ = Eye(eltype(x), sz[1:(k + 1)]; array_type = _array_type_of(x))
+    ℛ = Reshape(ℰ, prod(sz[1:k]), sz[k + 1])
+    if length(sz) > k + 1
+        ℛ = BatchOp(ℛ, sz[(k + 2):end]; threaded)
     end
-    ℛ = Reshape(ℰ, prod(size(x)[1:k]), size(x, k + 1))
-    if !isempty(batch_dims)
-        ℛ = BatchOp(ℛ, size(x)[batch_dims]; threaded)
-    end
-    if x isa NamedDimsArray
-        transformed_dimnames = (:space, dimnames(x, k + 1))
-        if !isempty(batch_dims)
-            transformed_dimnames = (transformed_dimnames..., dimnames(x)[batch_dims]...)
-        end
-        ℛ = NamedDimsOp{dimnames(x), transformed_dimnames}(ℛ)
-    end
-    return ℛ
+    issorted(perm) || (ℛ = ℛ * _permute_operator(unname(x), perm))
+    x isa NamedDimsArray || return ℛ
+    return NamedDimsOp{dimnames(x), (:space, map(d -> dimnames(x, d), perm[(k + 1):end])...)}(ℛ)
 end
 
 function materialize(reg::LowRank, x::Variable{T}; threaded::Bool) where {T}
@@ -171,24 +149,10 @@ function _per_casorati(f, op)
     return ProximalOperators.SlicedSeparableSum(f, slices)
 end
 
-function get_affected_dims(reg::LowRank, image_dims)
-    rows, column = _casorati_dims(reg.row_dims, reg.column_dim, image_dims, "LowRank")
-    return _affected_casorati_dims(rows, column, image_dims)
-end
-
-_with_casorati_dims(reg::LowRank, row_dims, column_dim) =
-    LowRank(reg.λ; max_rank = reg.max_rank, row_dims, column_dim)
+_with_fields(reg::LowRank; λ = reg.λ, row_dims = reg.row_dims, column_dim = reg.column_dim) =
+    LowRank(λ; max_rank = reg.max_rank, row_dims, column_dim)
 
 # Nuclear norm is homogeneous of degree 1, so λ scales linearly (see scale_regularization docstring).
-scale_regularization(reg::LowRank, factor::Real) =
-    LowRank(reg.λ * factor; row_dims = reg.row_dims, column_dim = reg.column_dim)
+scale_regularization(reg::LowRank, factor::Real) = _with_fields(reg; λ = reg.λ * factor)
 # Rank constraints are scale-invariant (rank(factor * X) == rank(X)); no correction needed.
 scale_regularization(reg::_RankConstraint, factor::Real) = reg
-
-default_spatial_dims(reg::LowRank, n::Int) =
-    reg.row_dims === nothing ? _with_casorati_dims(reg, n, reg.column_dim) : reg
-
-function bind_dimensions(reg::LowRank, image_dims)
-    rows, column = _casorati_dims(reg.row_dims, reg.column_dim, image_dims, "LowRank")
-    return _with_casorati_dims(reg, Tuple(rows), column)
-end
