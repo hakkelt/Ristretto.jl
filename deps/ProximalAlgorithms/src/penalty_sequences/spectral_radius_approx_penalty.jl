@@ -58,7 +58,12 @@ Tran-Dinh, Theorem 3.1). `eta = Inf` gives the undamped published rule.
         current_iter::Int
     ) where {R,T,Tmin,Tmax,Teta}
         @assert adp_start_iter >= 2
-        @assert adp_start_iter <= adp_end_iter
+        adp_start_iter <= adp_end_iter || throw(
+            ArgumentError(
+                "adp_end_iter = $adp_end_iter is before the first adaptation at adp_start_iter = $adp_start_iter; " *
+                "lower adp_start_iter or adp_freq, or use FixedPenalty for a constant penalty",
+            ),
+        )
         @assert adp_freq > 0
         @assert current_iter >= 0
         new{R,T,Tmin,Tmax,Teta}(
