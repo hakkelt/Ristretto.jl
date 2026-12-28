@@ -715,12 +715,12 @@ end
 end
 
 @testitem "ADMM's penalty is relative to the curvature of the data term" tags = [:minimizer, :admm, :opnorm] begin
-    using Ristretto: _scale_admm_penalty
+    using Ristretto: _set_admm_penalty
     import Ristretto.ProximalAlgorithms as PA
 
     method = IterativeReconstruction(; regularization = TotalVariation(0.01; dims = 2))
     config = ReconstructionConfig()
-    scaled(alg; m = method) = _scale_admm_penalty(alg, nothing, nothing, 2.0, m, config; eltype_real = Float32)
+    scaled(alg; m = method) = _set_admm_penalty(alg, nothing, nothing, 2.0, m, config; eltype_real = Float32)
 
     # `L = 2`, so every given penalty is multiplied by `L² = 4`, which ADMM applies as `rho_scale`.
     for alg in (ADMM(; rho = 0.05f0), ADMM(; rho = (0.05f0, 1.0f0)), ADMM(; penalty_sequence = PA.FixedPenalty([0.1f0])))
@@ -730,12 +730,82 @@ end
     g = Ristretto.ProximalOperators.NormL1(0.1f0)
     iter = PA.ADMMIteration(; x0 = zeros(Float32, 3), A = randn(Float32, 4, 3), b = randn(Float32, 4), g, rho = kw[:rho], rho_scale = kw[:rho_scale])
     @test iter.penalty_sequence.rho ≈ [0.2f0]
-    # A penalty that was not given -- the default adaptive sequence, or a sequence without an
-    # initial value -- is left to ADMM, and so are other algorithms.
-    @test scaled(ADMM(; maxit = 3)).kwargs == ADMM(; maxit = 3).kwargs
-    alg = scaled(ADMM(; penalty_sequence = PA.ResidualBalancingPenalty()))
-    @test !haskey(alg.kwargs, :rho_scale)
     @test scaled(FISTA(; maxit = 3)).kwargs == FISTA(; maxit = 3).kwargs
+end
+
+@testitem "ADMM's default penalty does not replace a given one" tags = [:minimizer, :admm] begin
+    using Ristretto: _set_admm_penalty
+    import Ristretto.ProximalAlgorithms as PA
+
+    config = ReconstructionConfig()
+    g = Ristretto.ProximalOperators.NormL1(0.1f0)
+    # The penalty sequence ADMM starts with, for `‖𝒜‖² = 4`.
+    function sequence(alg, regs...; blocks = 1)
+        method = IterativeReconstruction(regs...)
+        kw = _set_admm_penalty(alg, nothing, nothing, 2.0, method, config; eltype_real = Float32).kwargs
+        penalty = (; (k => kw[k] for k in (:rho, :rho_scale, :penalty_sequence) if haskey(kw, k))...)
+        gs = ntuple(_ -> g, blocks)
+        return PA.ADMMIteration(; x0 = zeros(Float32, 3), A = ones(Float32, 4, 3), b = ones(Float32, 4), g = gs, penalty...).penalty_sequence
+    end
+    tv = TotalVariation(0.01; dims = 2)
+    slr = StructuredLowRank(0.01; window = (3, 3))
+
+    # Nothing given: the adaptive rule, from the start its terms call for.
+    @test sequence(ADMM(), tv) isa PA.SpectralRadiusApproximationPenalty
+    @test sequence(ADMM(), tv).rho ≈ [0.12f0]
+    @test sequence(ADMM(), tv, L1Image(0.1); blocks = 2).rho ≈ [0.12f0, 0.12f0]
+    @test sequence(ADMM(), slr).rho ≈ [0.04f0]
+    @test sequence(ADMM(), Component(:a, tv), Component(:b, slr); blocks = 2).rho ≈ [0.04f0, 0.04f0]
+    @test sequence(ADMM(; rho = nothing, penalty_sequence = nothing), tv).rho ≈ [0.12f0]
+
+    # A rule without a starting value keeps its type and settings.
+    for rule in (
+            PA.WohlbergPenalty, PA.ResidualBalancingPenalty, PA.SpectralRadiusBoundPenalty,
+            PA.BarzilaiBorweinSpectralPenalty, PA.SpectralRadiusApproximationPenalty,
+        )
+        @test sequence(ADMM(; penalty_sequence = rule()), tv) isa rule
+        @test sequence(ADMM(; penalty_sequence = rule()), tv).rho ≈ [0.12f0]
+        # A starting value of its own is kept, whatever the terms.
+        @test sequence(ADMM(; penalty_sequence = rule(0.5)), slr) isa rule
+        @test sequence(ADMM(; penalty_sequence = rule(0.5)), slr).rho ≈ [2.0f0]
+    end
+    custom = sequence(ADMM(; penalty_sequence = PA.SpectralRadiusApproximationPenalty(; eta = 7.0, adp_freq = 2)), tv)
+    @test custom.eta ≈ [7.0f0]
+    @test custom.adp_freq == 2
+    @test sequence(ADMM(; rho = 0.5, penalty_sequence = PA.WohlbergPenalty()), tv) isa PA.WohlbergPenalty
+    @test sequence(ADMM(; rho = 0.5, penalty_sequence = PA.WohlbergPenalty()), tv).rho ≈ [2.0f0]
+
+    # A `rho` alone stays a fixed penalty, and `FixedPenalty()` stays at its own default of 1.
+    @test sequence(ADMM(; rho = 0.5), tv) isa PA.FixedPenalty
+    @test sequence(ADMM(; rho = 0.5), tv).rho ≈ [2.0f0]
+    @test sequence(ADMM(; rho = (0.5, 1.0)), tv, slr; blocks = 2).rho ≈ [2.0f0, 4.0f0]
+    @test sequence(ADMM(; penalty_sequence = PA.FixedPenalty()), tv) isa PA.FixedPenalty
+    @test sequence(ADMM(; penalty_sequence = PA.FixedPenalty()), tv).rho ≈ [1.0f0]
+
+    # A given `rho_scale` takes the place of `‖𝒜‖²`.
+    @test sequence(ADMM(; rho = 0.5, rho_scale = 10), tv).rho ≈ [5.0f0]
+    @test sequence(ADMM(; rho_scale = 10), tv).rho ≈ [0.3f0]
+end
+
+@testitem "Default ADMM is close to its solution after a few iterations" tags = [:minimizer, :reconstruction, :total_variation, :admm] setup = [SubsampledCartesianCase] begin
+    using LinearAlgebra
+    import Ristretto.ProximalAlgorithms as PA
+
+    cartesian = SubsampledCartesianCase.subsampled_cartesian_data(1)
+    img = unname(reconstruct(cartesian))
+    spokes = radial_trajectory(48, 24)
+    template = AcquisitionInfo(; image_size = size(img), trajectory = spokes, sensitivity_maps = cartesian.sensitivity_maps)
+    radial = simulate_acquisition(img, template; inverse_crime_check = false, keep_sensitivity_maps = true)
+    for acq in (cartesian, radial)
+        rec(alg, maxit) = unname(
+            reconstruct(acq, IterativeReconstruction(TotalVariation(0.3); algorithm = alg, maxit, reltol = 1.0e-12); verbosity = Silent())
+        )
+        reference = rec(ADMM(), 1000)
+        error(alg) = norm(rec(alg, 10) - reference) / norm(reference)
+        @test error(ADMM()) < 0.05
+        # An unscaled start of 1, which is not relative to the encoding.
+        @test error(ADMM()) < error(ADMM(; rho_scale = 1, penalty_sequence = PA.SpectralRadiusApproximationPenalty(1.0)))
+    end
 end
 
 @testitem "An algorithm's own step constant skips the operator-norm estimate" tags = [:minimizer, :opnorm] begin

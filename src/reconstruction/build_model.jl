@@ -81,13 +81,7 @@ function patch_algorithm_with_default_values(
     # the outer stopping tolerance. Pinning any constant would break that coupling and cap the
     # reachable accuracy whenever a caller tightens `tol`.
     #
-    # `rho` is left to ADMM's adaptive `SpectralRadiusApproximationPenalty`: the best penalty
-    # differs by orders of magnitude between regularization terms and with `λ`, and a fixed one
-    # far from it needs many times more iterations. Its adaptation is damped with the iterations,
-    # so it also converges when run long. Terms whose ADMM
-    # behavior is sensitive to the penalty should document a tuned `rho` of their own rather than
-    # have one imposed on every caller here. A `rho` the caller does give is relative to `‖𝒜‖²`
-    # (`_scale_admm_penalty`).
+    # The penalty needs `‖𝒜‖²`, which is not known here; `_set_admm_penalty` sets it.
     :cg_maxit ∈ keys(algorithm.kwargs) && return algorithm
     return ProximalAlgorithms.override_parameters(algorithm; cg_maxit = 10)
 end

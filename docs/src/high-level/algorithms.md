@@ -260,12 +260,21 @@ where:
   - `FixedPenalty(rho)`: fixed penalty sequence with specified rho values
   - `ResidualBalancingPenalty(rho; mu=10.0, tau=2.0, normalized=false)`: adaptive penalty sequence based on residual balancing [2], with `normalized = true` on relative residuals
   - `SpectralRadiusBoundPenalty(rho; tau=10.0, eta=100.0)`: adaptive penalty sequence based on spectral radius bounds [3]
-  - `SpectralRadiusApproximationPenalty(rho; tau=10.0, eta=20.0, adp_freq=5)`: adaptive penalty sequence based on spectral radius approximation [4]; the default, starting from `rho = 1`. It adapts every `adp_freq` iterations with the weight $2^{-n/\mathrm{eta}}$ after $n$ iterations, so the penalty settles, as convergence requires [3]; `eta = Inf` removes this damping
+  - `SpectralRadiusApproximationPenalty(rho; tau=10.0, eta=20.0, adp_freq=5)`: adaptive penalty sequence based on spectral radius approximation [4]; the default. It adapts every `adp_freq` iterations with the weight $2^{-n/\mathrm{eta}}$ after $n$ iterations, so the penalty settles, as convergence requires [3]; `eta = Inf` removes this damping
   Note: rho can be specified either as the `rho` parameter or within the penalty sequence constructor, but not both.
 
 In `reconstruct`, a `rho` given either way is relative to the curvature $\|\mathcal{A}\|^2$ of
 the data term and is multiplied by it before the solve, so the same value means the same thing for
-a Cartesian and a radial encoding; see [Operator norm, step size and λ](@ref).
+a Cartesian and a radial encoding; see [Operator norm, step size and λ](@ref). An adaptive penalty
+without a `rho` starts from 0.03 on the same scale (0.01 with `StructuredLowRank`), `rho` alone gives
+a fixed penalty, and `rho_scale` replaces $\|\mathcal{A}\|^2$ as the multiplier:
+
+| Call | Rule | Penalty, times $\|\mathcal{A}\|^2$ |
+|---|---|---|
+| `ADMM()` | default adaptive | starts from 0.03 or 0.01 |
+| `ADMM(; penalty_sequence = WohlbergPenalty())` | the given one | starts from 0.03 or 0.01 |
+| `ADMM(; penalty_sequence = WohlbergPenalty(0.5))` | the given one | starts from 0.5 |
+| `ADMM(; rho = 0.1)` | fixed | 0.1 |
 
 The adaptive penalty parameter schemes are implemented through the penalty sequence types, 
 following various strategies from the literature. See the individual penalty sequence types 

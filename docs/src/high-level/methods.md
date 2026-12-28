@@ -167,9 +167,14 @@ is seven orders of magnitude too small for radial data: $\rho/\|\mathcal{A}\|^2$
 (measured on radial cine with a low-rank prior: bit-identical images for `λ` from $10^{-4}$ to 1).
 This is the same as solving the normalized problem $\mathcal{A}/L$, $y/L$ with the data scaling
 recomputed — which leaves the effective `λ` unchanged — and measured the same to four digits of
-NRMSE, radial and Cartesian, at every `λ` tried. ADMM's default adaptive penalty, used when no
-`rho` is given, starts from 1 and adapts to the problem's scale by itself; starting it from
-$\|\mathcal{A}\|^2$ measured no better, so it is left alone.
+NRMSE, radial and Cartesian, at every `λ` tried.
+
+Without a `rho`, `reconstruct` starts the adaptive penalty from $0.03\,\|\mathcal{A}\|^2$, or from
+$0.01\,\|\mathcal{A}\|^2$ when a `StructuredLowRank` term is present. The start decides how good the
+image is after the first 5 to 20 iterations; the adaptation removes its influence later. A penalty
+setting you pass is never replaced: a `rho` keeps its value (relative to $\|\mathcal{A}\|^2$), and a
+`penalty_sequence` keeps its rule and settings and gets the default start only if it has no `rho` of
+its own.
 
 #### Signal Models (`ℳ`)
 
