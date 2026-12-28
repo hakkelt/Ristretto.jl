@@ -151,7 +151,9 @@ using TestItems
     end
 
     @testset "a batch dimension before column_dim: split, unsplit, named or not" begin
-        img = rand(ComplexF32, 8, 8, 2, 5)
+        # Of rank 2 per echo, so that the projection onto the rank ball is well conditioned; its
+        # truncated SVD starts from a random vector, hence the tolerance.
+        img = stack(reshape(rand(ComplexF32, 64, 2) * rand(ComplexF32, 2, 5), 8, 8, 5) for _ in 1:2; dims = 3)
         smaps = rand(ComplexF32, 8, 8, 3)
         sim(im, maps) = simulate_acquisition(
             im, AcquisitionInfo(is3D = false, image_size = (8, 8), sensitivity_maps = maps);
@@ -161,7 +163,7 @@ using TestItems
         named = sim(NamedDimsArray{(:x, :y, :echo, :time)}(img), NamedDimsArray{(:x, :y, :coil)}(smaps))
         rec(acq, regs...; kwargs...) = unname(
             reconstruct(
-                acq, IterativeReconstruction(regs...; algorithm = FISTA(), maxit = 40, reltol = 0);
+                acq, IterativeReconstruction(regs...; algorithm = Ristretto.ProximalAlgorithms.ForwardBackward(), maxit = 40, reltol = 0);
                 verbosity = Silent(), scaling = NoScaling(), kwargs...
             )
         )
@@ -172,8 +174,8 @@ using TestItems
                 column_dim -> MultiScaleLowRank(0.5f0; block_sizes = (4, 8), column_dim),
             )
             split = rec(named, term(:time))
-            @test rec(named, term(4)) ≈ split
-            @test rec(plain, term(4)) ≈ split
+            @test rec(named, term(4)) ≈ split rtol = 1.0e-3
+            @test rec(plain, term(4)) ≈ split rtol = 1.0e-3
             @test rec(named, term(:time); disable_task_splitting = true) ≈ split rtol = 1.0e-3
             @test rec(plain, term(4); disable_task_splitting = true) ≈ split rtol = 1.0e-3
         end
