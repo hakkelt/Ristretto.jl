@@ -267,7 +267,9 @@ In `reconstruct`, a `rho` given either way is relative to the curvature $\|\math
 the data term and is multiplied by it before the solve, so the same value means the same thing for
 a Cartesian and a radial encoding; see [Operator norm, step size and λ](@ref). An adaptive penalty
 without a `rho` starts from 0.03 on the same scale (0.01 with `StructuredLowRank`), `rho` alone gives
-a fixed penalty, and `rho_scale` replaces $\|\mathcal{A}\|^2$ as the multiplier:
+a fixed penalty, and `rho_scale` replaces $\|\mathcal{A}\|^2$ as the multiplier. The bounds `rho_min` and
+`rho_max` of a penalty sequence are on the same scale. With `HardConsistency` or `NoFidelity` there is no
+least-squares term to be relative to, and an adaptive penalty without a `rho` starts from 1:
 
 | Call | Rule | Penalty, times $\|\mathcal{A}\|^2$ |
 |---|---|---|

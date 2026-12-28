@@ -234,6 +234,10 @@ function get_affected_dims(reg::StructuredLowRank, image_dims)
     return Tuple(d for d in image_dims if !(d in reg.batch_dims))
 end
 
+# The best penalty for the nuclear norm of a lifted k-space matrix is orders of magnitude smaller
+# than for sparsity terms.
+_admm_start_penalty(::StructuredLowRank) = 0.01
+
 # The nuclear norm is homogeneous of degree 1, so λ scales linearly. A rank constraint is
 # scale-invariant (rank(factor * M) == rank(M)), so it needs no correction.
 function scale_regularization(reg::StructuredLowRank, factor::Real)

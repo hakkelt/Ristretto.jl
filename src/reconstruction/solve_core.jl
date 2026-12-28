@@ -442,22 +442,8 @@ _adjoint_measurement(acq_data) = _measurement(acq_data.kspace_data)
 _adjoint_measurement(acq_data::NonCartesianAcquisitionInfo) =
     isnothing(acq_data.dcf) ? _measurement(acq_data.kspace_data) : nothing
 
-# Starting penalties of ADMM, relative to `‖𝒜‖²`, where the caller gives none.
-const _ADMM_START_PENALTY = 0.03
-# The best penalty for the nuclear norm of a lifted k-space matrix is orders of magnitude smaller
-# than for sparsity terms.
-const _ADMM_START_PENALTY_STRUCTURED_LOW_RANK = 0.01
-
-"""
-    _admm_start_penalty(regularization) -> Float64
-
-Starting penalty of ADMM relative to `‖𝒜‖²`: the smallest of the values the terms call for, since
-the adaptive penalty recovers more slowly from a start that is too large than from one too small.
-"""
-_admm_start_penalty(::Regularization) = _ADMM_START_PENALTY
-_admm_start_penalty(::StructuredLowRank) = _ADMM_START_PENALTY_STRUCTURED_LOW_RANK
 _admm_start_penalty(c::Component) = _admm_start_penalty(c.regularizations)
-_admm_start_penalty(terms::Tuple) = minimum(_admm_start_penalty, terms; init = _ADMM_START_PENALTY)
+_admm_start_penalty(terms::Tuple) = minimum(_admm_start_penalty, terms; init = ADMM_START_PENALTY)
 
 """
     _admm_penalty_defaults(kwargs, regularization) -> NamedTuple
@@ -485,6 +471,9 @@ every encoding. ADMM's `x`-update solves `(𝒜'𝒜 + ρ B'B) x = …`, and `�
 Cartesian encoding and about 2·10⁶ for a radial NFFT one; an absolute `ρ` small next to `‖𝒜‖²`
 falls below `Float32` rounding and makes the result independent of `λ`.
 
+Without a least-squares data term (`HardConsistency`, `NoFidelity`) the `x`-update has no `𝒜'𝒜`,
+and a missing `ρ` stays at `ProximalAlgorithms`' own default.
+
 What the caller gave is never replaced: a `rho`, a `penalty_sequence` with its settings, or a
 `rho_scale`, which then takes the place of `‖𝒜‖²`. `‖𝒜‖²` is `L²` when the norm was estimated,
 else the Rayleigh quotient of `𝒜'𝒜` at `𝒜'y` ([`_warm_start_scale_proxy`](@ref)): the
@@ -497,7 +486,11 @@ function _set_admm_penalty(
         algorithm::ProximalAlgorithms.IterativeAlgorithm{ProximalAlgorithms.ADMMIteration},
         𝒜, acq_data, L, method::IterativeReconstruction, config; eltype_real, curvature = nothing,
     )
-    defaults = _admm_penalty_defaults(algorithm.kwargs, ensure_tuple(method.regularization))
+    defaults = if method.fidelity isa L2Loss
+        _admm_penalty_defaults(algorithm.kwargs, ensure_tuple(method.regularization))
+    else
+        (;) # no 𝒜'𝒜 in the x-update for the start to be relative to
+    end
     haskey(algorithm.kwargs, :rho_scale) &&
         return ProximalAlgorithms.override_parameters(algorithm; defaults...)
     rho_scale = eltype_real(

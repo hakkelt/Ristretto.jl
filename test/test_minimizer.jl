@@ -740,8 +740,8 @@ end
     config = ReconstructionConfig()
     g = Ristretto.ProximalOperators.NormL1(0.1f0)
     # The penalty sequence ADMM starts with, for `‖𝒜‖² = 4`.
-    function sequence(alg, regs...; blocks = 1)
-        method = IterativeReconstruction(regs...)
+    function sequence(alg, regs...; blocks = 1, fidelity = L2Loss())
+        method = IterativeReconstruction(regs...; fidelity)
         kw = _set_admm_penalty(alg, nothing, nothing, 2.0, method, config; eltype_real = Float32).kwargs
         penalty = (; (k => kw[k] for k in (:rho, :rho_scale, :penalty_sequence) if haskey(kw, k))...)
         gs = ntuple(_ -> g, blocks)
@@ -782,13 +782,26 @@ end
     @test sequence(ADMM(; penalty_sequence = PA.FixedPenalty()), tv) isa PA.FixedPenalty
     @test sequence(ADMM(; penalty_sequence = PA.FixedPenalty()), tv).rho ≈ [1.0f0]
 
+    # Without a least-squares term there is no `𝒜'𝒜` for a default start to be relative to.
+    for fidelity in (HardConsistency(), NoFidelity())
+        @test sequence(ADMM(), tv; fidelity) isa PA.SpectralRadiusApproximationPenalty
+        @test sequence(ADMM(), tv; fidelity).rho ≈ [1.0f0]
+        @test sequence(ADMM(; penalty_sequence = PA.WohlbergPenalty()), tv; fidelity).rho ≈ [1.0f0]
+        @test sequence(ADMM(; penalty_sequence = PA.WohlbergPenalty(0.5)), tv; fidelity).rho ==
+            sequence(ADMM(; penalty_sequence = PA.WohlbergPenalty(0.5)), tv).rho
+    end
+
+    # The bounds of a rule are relative to `‖𝒜‖²` as well.
+    bounded = sequence(ADMM(; penalty_sequence = PA.SpectralRadiusApproximationPenalty(; rho_max = 5.0)), tv)
+    @test bounded.rho_max ≈ [20.0f0]
+    @test sequence(ADMM(), tv).rho_max ≈ [4.0f6]
+
     # A given `rho_scale` takes the place of `‖𝒜‖²`.
     @test sequence(ADMM(; rho = 0.5, rho_scale = 10), tv).rho ≈ [5.0f0]
     @test sequence(ADMM(; rho_scale = 10), tv).rho ≈ [0.3f0]
 end
 
-@testitem "Default ADMM is close to its solution after a few iterations" tags = [:minimizer, :reconstruction, :total_variation, :admm] setup = [SubsampledCartesianCase] begin
-    using LinearAlgebra
+@testitem "Default ADMM is close to its solution after a few iterations" tags = [:minimizer, :reconstruction, :total_variation, :admm] setup = [SubsampledCartesianCase, TestHelpers] begin
     import Ristretto.ProximalAlgorithms as PA
 
     cartesian = SubsampledCartesianCase.subsampled_cartesian_data(1)
@@ -801,10 +814,10 @@ end
             reconstruct(acq, IterativeReconstruction(TotalVariation(0.3); algorithm = alg, maxit, reltol = 1.0e-12); verbosity = Silent())
         )
         reference = rec(ADMM(), 1000)
-        error(alg) = norm(rec(alg, 10) - reference) / norm(reference)
-        @test error(ADMM()) < 0.05
+        distance(alg) = TestHelpers.relative_error(rec(alg, 10), reference)
+        @test distance(ADMM()) < 0.05
         # An unscaled start of 1, which is not relative to the encoding.
-        @test error(ADMM()) < error(ADMM(; rho_scale = 1, penalty_sequence = PA.SpectralRadiusApproximationPenalty(1.0)))
+        @test distance(ADMM()) < distance(ADMM(; rho_scale = 1, penalty_sequence = PA.SpectralRadiusApproximationPenalty(1.0)))
     end
 end
 
@@ -859,8 +872,7 @@ end
     @test norm(rec(data, 1.0) - x1) / norm(x1) > 1.0e-2
 end
 
-@testitem "Default ADMM settles on total variation" tags = [:minimizer, :reconstruction, :total_variation, :admm] setup = [SubsampledCartesianCase] begin
-    using LinearAlgebra
+@testitem "Default ADMM settles on total variation" tags = [:minimizer, :reconstruction, :total_variation, :admm] setup = [SubsampledCartesianCase, TestHelpers] begin
     import Ristretto.ProximalAlgorithms as PA
 
     acq = SubsampledCartesianCase.subsampled_cartesian_data(1)
@@ -869,9 +881,9 @@ end
     )
     # More iterations must bring the default closer to the solution, whatever its penalty does.
     reference = rec(ADMM(; penalty_sequence = PA.ResidualBalancingPenalty()), 1500)
-    error(alg, maxit) = norm(rec(alg, maxit) - reference) / norm(reference)
-    @test error(ADMM(), 150) < 1.0e-4
-    @test error(ADMM(), 400) < 1.0e-4
+    distance(alg, maxit) = TestHelpers.relative_error(rec(alg, maxit), reference)
+    @test distance(ADMM(), 150) < 1.0e-4
+    @test distance(ADMM(), 400) < 1.0e-4
 end
 
 @testitem "ADMM's stopping rule does not depend on the scale of the data" tags = [:minimizer, :reconstruction, :admm] begin
