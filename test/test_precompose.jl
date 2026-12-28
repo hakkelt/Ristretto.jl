@@ -28,6 +28,27 @@ prox_test(g, x, 1.0)
 
 end
 
+@testset "nonconvex w/ OM multiple" begin
+# For a unitary mapping the proximal point is unique up to that of f, convex or not
+
+f = NormL0(0.3)
+Q = Matrix(qr(randn(10, 10)).Q)
+g = Precompose(f, 2.0*Q, 4.0)
+x = randn(10)
+y, v = prox(g, x, 0.7)
+z, w = prox(f, 2.0*Q*x, 4.0*0.7)
+@test 2.0*Q*y ≈ z
+@test v ≈ w
+y_naive, _ = ProximalOperators.prox_naive(g, x, 0.7)
+@test y_naive ≈ y
+
+# the shape of the domain does not matter, its number of elements does
+@test ProximalOperators._num_elements(((2, 3), 4)) == 10
+@test_throws "f must be convex unless L is square" Precompose(f, Q[1:4, :], 1.0)
+@test_throws "f must be convex unless L is square" Precompose(f, Q, ones(10))
+
+end
+
 @testset "IndBallL1 w/ OM multiple" begin
 # L1 norm composed with multiple of orthogonal matrix
 
