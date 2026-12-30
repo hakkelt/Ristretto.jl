@@ -1,21 +1,29 @@
 # Sparsifying transforms: K! computes u = K x and Kt! computes x = K' u; u is (voxel, component, frame).
 
-# The db2 wavelet. Computing its filter needs an eigenvalue solver, which cannot run at build time.
-const DB2 = let s = sqrt(3.0)
-    WT.OrthoFilter{WT.PerBoundary}([1 + s, 3 + s, 3 - s, 1 - s] ./ (4 * sqrt(2.0)), "db2")
+struct Filter
+    filter::WT.OrthoFilter{WT.PerBoundary}
+    forward::NTuple{2, Vector{CF}}
+    inverse::NTuple{2, Vector{CF}}
 end
-const DB2_FORWARD = WT.makereverseqmfpair(DB2, true, CF)
-const DB2_INVERSE = WT.makereverseqmfpair(DB2, false, CF)
+has_filter(name::String) = any(f -> f[1] == name, FILTERS)
+function Filter(name::String)
+    i = findfirst(f -> f[1] == name, FILTERS)
+    i === nothing && fail("unknown wavelet " * name)
+    f = WT.OrthoFilter{WT.PerBoundary}(FILTERS[i][2], name)
+    h = CF.(FILTERS[i][2]); g = WT.mirror(h)
+    return Filter(f, (reverse(h), g), (h, reverse(g)))
+end
 
-function wavelet!(y::Array{CF}, x::Array{CF}, levels::Int, forward::Bool)
-    scaling, detail = forward ? DB2_FORWARD : DB2_INVERSE
+function wavelet!(y::Array{CF}, x::Array{CF}, w::Filter, levels::Int, forward::Bool)
+    scaling, detail = forward ? w.forward : w.inverse
     scratch = Vector{CF}(undef, 2 * maximum(size(x)))
-    return Transforms._dwt!(y, x, DB2, levels, forward, detail, scaling, Vector{CF}(undef, length(DB2) - 1), scratch)
+    return Transforms._dwt!(y, x, w.filter, levels, forward, detail, scaling, Vector{CF}(undef, length(w.filter) - 1), scratch)
 end
 
 struct Id end
-struct Wav{D}                # db2 wavelet transform of every frame
+struct Wav{D}                # wavelet transform of every frame
     sz::NTuple{D, Int}
+    filter::Filter
     levels::Int
 end
 struct Diff{D}               # first differences along the D spatial dimensions
@@ -34,28 +42,20 @@ function TFT(n::Int, nf::Int, nt::Int)
     x = zeros(CF, n, nf)
     return TFT(FFTL.plan_pass_runtime(x, 2; sign = -1, threads = nt), FFTL.plan_pass_runtime(x, 2; sign = 1, threads = nt))
 end
-# Upper bounds of the squared norm of K
-knorm2(::Diff{D}) where {D} = 4.0f0 * D
-knorm2(::Diff2{D}) where {D} = 16.0f0 * D^2
-knorm2(::TDiff) = 4.0f0
-ncomp(::Diff{D}) where {D} = D
-ncomp(::Diff2{D}) where {D} = D^2
-ncomp(::Union{Id, Wav, TDiff, TFT}) = 1
-
 K!(u, ::Id, x::Img, nt) = eblocks((_, r) -> copyto!(u, first(r), x.a, first(r), length(r)), length(x.a), nt)
 Kt!(x::Img, ::Id, u, nt) = eblocks((_, r) -> copyto!(x.a, first(r), u, first(r), length(r)), length(x.a), nt)
 frame(u::Array{CF, 3}, f::Int, sz::NTuple{D, Int}) where {D} = unsafe_wrap(Array, pointer(u, (f - 1) * size(u, 1) * size(u, 2) + 1), sz)
 function K!(u, r::Wav, x::Img, nt)
     return GC.@preserve u blocks(length(x.f), nt) do _, fs
         for f in fs
-            wavelet!(frame(u, f, r.sz), x.f[f], r.levels, true)
+            wavelet!(frame(u, f, r.sz), x.f[f], r.filter, r.levels, true)
         end
     end
 end
 function Kt!(x::Img, r::Wav, u, nt)
     return GC.@preserve u blocks(length(x.f), nt) do _, fs
         for f in fs
-            wavelet!(x.f[f], frame(u, f, r.sz), r.levels, false)
+            wavelet!(x.f[f], frame(u, f, r.sz), r.filter, r.levels, false)
         end
     end
 end
@@ -183,7 +183,7 @@ function Kt!(x::Img, r::TFT, u, nt)
     mul!(reshape(x.a, :, nf), r.backward, reshape(u, :, nf))
     return scale!(x.a, 1 / sqrt(Float32(nf)), nt)
 end
-scale!(a, c, nt) = eblocks(length(a), nt) do _, is
+scale!(a, c::Float32, nt) = eblocks(length(a), nt) do _, is
     @inbounds @simd ivdep for i in is
         a[i] *= c
     end

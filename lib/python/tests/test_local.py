@@ -18,10 +18,15 @@ def local():
     rs.L1Wavelet(1.0, wavelet=rs.WT.db2, levels=3),
     rs.TotalVariation(1.0),
     rs.L2Image(0.3),
+    rs.TotalGeneralizedVariation(1.0),
+    rs.L1Wavelet(1.0, wavelet=rs.WT.db4),
+    (rs.L1Wavelet(1.0), rs.TotalVariation(0.5)),
+    (),
 ], ids=repr)
 def test_cartesian(session, local, problem, term):  # noqa: F811
     truth, acq = problem
-    method = rs.IterativeReconstruction(term, maxit=500)
+    terms = term if isinstance(term, tuple) else (term,)
+    method = rs.IterativeReconstruction(*terms, maxit=500)
     a, b = session.reconstruct(acq, method), local.reconstruct(acq, method)
     assert (a.dims, a.data.shape, a.data.dtype) == (b.dims, b.data.shape, b.data.dtype)
     assert error(b, a) < 1e-2
@@ -60,7 +65,7 @@ def test_radial(session, local, problem):  # noqa: F811
 
 def test_unsupported(local, problem):  # noqa: F811
     _, acq = problem
-    for term in (rs.TotalGeneralizedVariation(1.0), rs.L1Wavelet(1.0, wavelet=rs.WT.db4), rs.L1Image(np.ones((64, 64)))):
+    for term in (rs.LowRank(1.0), rs.L1Wavelet(1.0, wavelet=rs.WT.cdf97), rs.L1Image(np.ones((64, 64)))):
         with pytest.raises(rs.UnsupportedError, match="server session"):
             local.reconstruct(acq, rs.IterativeReconstruction(term))
     with pytest.raises(rs.UnsupportedError, match="reltol"):
@@ -75,5 +80,5 @@ def test_unsupported(local, problem):  # noqa: F811
         local.reconstruct(rs.AcquisitionInfo(acq.args[0].data, **acq.kwargs), rs.IterativeReconstruction(rs.L1Image(1.0)))
     with pytest.raises(AttributeError, match="server session"):
         local.espirit
-    with pytest.raises(rs.RistrettoError, match="divisible"):
-        local.reconstruct(acq, rs.IterativeReconstruction(rs.L1Wavelet(1.0, levels=7)))
+    with pytest.raises(rs.RistrettoError, match="complex_handling"):
+        local.reconstruct(acq, rs.IterativeReconstruction(rs.NonNegative()))

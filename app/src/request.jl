@@ -60,32 +60,43 @@ function integers(x::Node, arrays::Vector{MessageArray}, what::String)::Vector{I
 end
 
 const TERMS = [
-    ("L2Image", "l2"), ("Tikhonov", "l2"), ("L1Image", "l1"), ("NonNegative", "nonneg"),
-    ("JointSparsity", "joint"), ("LocallyLowRank", "llr"), ("L1Wavelet", "wavelet"),
+    ("L2Image", "l2"), ("Tikhonov", "l2"), ("L1Image", "l1"), ("NonNegative", "nonneg"), ("BoxConstraint", "nonneg"),
+    ("JointSparsity", "joint"), ("LocallyLowRank", "llr"), ("LLR", "llr"), ("L1Wavelet", "wavelet"),
     ("TotalVariation", "tv"), ("AnisotropicTotalVariation", "atv"), ("SecondOrderTotalVariation", "tv2"),
-    ("TemporalTotalVariation", "ttv"), ("L1TemporalFourier", "tfourier"),
+    ("TotalGeneralizedVariation", "tgv"), ("TemporalTotalVariation", "ttv"), ("L1TemporalFourier", "tfourier"),
 ]
 
-function read_term(x::Node, arrays::Vector{MessageArray})::Term
+# The name of a symbol, or the text after the prefix of a name such as WT.db2
+symbol(x::Node) = kind(x) == "symbol" ? entry(x, "name").text : ""
+
+# `D` is the number of dimensions of the image.
+function read_term(x::Node, arrays::Vector{MessageArray}, D::Int)::Term
     call = entry(x, "name").text
     i = is_call(x) ? findfirst(t -> t[1] == call, TERMS) : nothing
     i === nothing && unsupported("the regularizer " * (isempty(call) ? "given" : call))
     name = TERMS[i][2]
     args = arguments(x); keywords = Keywords(x)
-    if name == "nonneg"
-        isempty(args) || unsupported(call * " with arguments")
-        weight = 0.0
-    else
-        length(args) == 1 || unsupported(call * " with other than one number as its weight")
-        weight = number(args[1], arrays, "the weight of " * call)
-    end
-    levels = 2; block = 8
+    call in ("NonNegative", "BoxConstraint") && return read_constraint(call, args, keywords, arrays)
+    length(args) == 1 || unsupported(call * " with other than one number as its weight")
+    weight = number(args[1], arrays, "the weight of " * call)
+    levels = 2; wavelet = "db2"; free_margin = true; block = 8; ratio = 2.0
     if name == "wavelet"
         value = take_keyword!(keywords, "levels")
         value.kind == NULL || (levels = integer_value(value, arrays, "levels"))
         value = take_keyword!(keywords, "wavelet")
-        value.kind == NULL || (kind(value) == "name" && entry(value, "name").text == "WT.db2") ||
-            unsupported("L1Wavelet with another wavelet than WT.db2")
+        if value.kind != NULL
+            text = kind(value) == "name" ? entry(value, "name").text : ""
+            startswith(text, "WT.") && (wavelet = String(SubString(text, 4)))
+            (startswith(text, "WT.") && has_filter(wavelet)) || unsupported("L1Wavelet with the wavelet " * (isempty(text) ? "given" : text))
+        end
+        value = take_keyword!(keywords, "padding")
+        if value.kind != NULL
+            symbol(value) in ("free", "zero") || fail("L1Wavelet: padding must be free or zero")
+            free_margin = symbol(value) == "free"
+        end
+    elseif name == "tgv"
+        value = take_keyword!(keywords, "ratio")
+        value.kind == NULL || (ratio = number(value, arrays, "ratio"))
     elseif name == "llr"
         value = take_keyword!(keywords, "block_size")
         value.kind == NULL && fail("LocallyLowRank needs block_size")
@@ -93,22 +104,48 @@ function read_term(x::Node, arrays::Vector{MessageArray})::Term
     elseif name in ("joint", "ttv", "tfourier")
         keyword = name == "joint" ? "group_dim" : "time_dim"
         value = take_keyword!(keywords, keyword)
-        value.kind == NULL || (kind(value) == "symbol" && entry(value, "name").text == "time") ||
-            unsupported(call * " with another " * keyword * " than time")
+        value.kind == NULL || symbol(value) == "time" || unsupported(call * " with another " * keyword * " than time")
+    end
+    if name in ("wavelet", "tv", "atv", "tv2", "tgv")
+        value = take_keyword!(keywords, "dims")
+        value.kind == NULL || (value.kind == NUMBER && value.number == D) ||
+            unsupported(call * " over other dimensions than those of the image")
     end
     check_empty(keywords)
-    return Term(name, weight, levels, block)
+    return Term(name, weight; levels, wavelet, free_margin, block, ratio)
 end
 
-function read_settings(x::Node, arrays::Vector{MessageArray})::Settings
+function read_constraint(call::String, args::Vector{Node}, keywords::Keywords, arrays::Vector{MessageArray})::Term
+    lower = 0.0; upper = Inf
+    if call == "BoxConstraint"
+        length(args) == 2 || fail("BoxConstraint needs a lower and an upper bound")
+        lower = bound(args[1], arrays); upper = bound(args[2], arrays)
+    else
+        isempty(args) || fail("NonNegative has no arguments")
+    end
+    symbol(take_keyword!(keywords, "complex_handling")) == "real" || fail(
+        call * " is only defined for real-valued images; pass complex_handling = :real to discard the imaginary part"
+    )
+    check_empty(keywords)
+    return Term("nonneg", 0.0; lower, upper)
+end
+function bound(x::Node, arrays::Vector{MessageArray})::Float64
+    if kind(x) == "float"
+        text = entry(x, "value").text
+        endswith(text, "Inf") || endswith(text, "inf") || fail("a bound must be a number")
+        return startswith(text, "-") ? -Inf : Inf
+    end
+    return number(x, arrays, "a bound of BoxConstraint")
+end
+
+function read_settings(x::Node, arrays::Vector{MessageArray}, D::Int)::Settings
     (is_call(x) && entry(x, "name").text == "IterativeReconstruction") ||
         unsupported("a reconstruction without IterativeReconstruction(regularizer)")
     keywords = Keywords(x)
     value = take_keyword!(keywords, "maxit")
     maxit = value.kind == NULL ? 100 : integer_value(value, arrays, "maxit")
     check_empty(keywords)
-    length(arguments(x)) == 1 || unsupported("a reconstruction with more or fewer than one regularizer")
-    return Settings(read_term(arguments(x)[1], arrays), maxit, true, false)
+    return Settings([read_term(term, arrays, D) for term in arguments(x)], maxit, true, false)
 end
 
 const IMAGE_DIMS = ["x", "y", "z"]
@@ -233,8 +270,8 @@ function evaluate_message(body::Vector{UInt8}, nt::Int)::Vector{UInt8}
         check_empty(Keywords(content))
         args = arguments(content)
         length(args) == 2 || unsupported("a reconstruction without IterativeReconstruction(regularizer)")
-        settings = read_settings(args[2], arrays)
         problem, timed, header = read_problem(args[1], arrays)
+        settings = read_settings(args[2], arrays, length(problem.size))
         has_array(header) && unsupported("a header with arrays")
         x = reconstruct(problem, settings, nt)
         shape = copy(problem.size); names = IMAGE_DIMS[1:length(shape)]

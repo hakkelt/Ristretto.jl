@@ -1,17 +1,14 @@
-# Penalties: prox!(u, p, t, nt) is the proximal map of t p, dual!(u, p, nt) that of its conjugate.
+# Penalties: prox!(u, p, t, nt) is the proximal map of t p, project!(u, ...) that of the conjugate of a norm.
 struct L1
-    λ::Float32
-end
-struct L2
-    λ::Float32
-end
-struct Iso
     λ::Float32
 end
 struct Joint
     λ::Float32
 end
-struct NonNeg end
+struct Box                  # of the real part; the imaginary part is discarded
+    lower::Float32
+    upper::Float32
+end
 struct LLR{D}
     λ::Float32; sz::NTuple{D, Int}; block::Int
 end
@@ -23,10 +20,9 @@ function prox!(u, p::L1, t::Float32, nt)
         end
     end
 end
-prox!(u, p::L2, t::Float32, nt) = scale!(u, 1 / (1 + t * p.λ), nt)
-prox!(u, ::NonNeg, t::Float32, nt) = eblocks(length(u), nt) do _, is
+prox!(u, p::Box, t::Float32, nt) = eblocks(length(u), nt) do _, is
     @inbounds @simd ivdep for i in is
-        u[i] = max(real(u[i]), 0.0f0)
+        u[i] = min(max(real(u[i]), p.lower), p.upper)
     end
 end
 # joint over frames
@@ -74,20 +70,21 @@ function prox!(u, p::LLR{D}, t::Float32, nt) where {D}
         end
     end
 end
-dual!(u, p::L1, nt) = eblocks(length(u), nt) do _, is
-    λ = p.λ
+# Projection of every element onto the disk of radius λ
+project!(u, λ::Float32, nt) = eblocks(length(u), nt) do _, is
     @inbounds @simd ivdep for i in is
         a2 = abs2(u[i]); u[i] *= ifelse(a2 > λ * λ, λ / sqrt(a2), 1.0f0)
     end
 end
-function dual!(u, p::Iso, nt)                 # joint over components
-    n = size(u, 1); nc = size(u, 2); λ = p.λ; nb = cld(n, 1024)
+# Projection of the vectors formed by the given components onto the ball of radius λ
+function project!(u, components::UnitRange{Int}, λ::Float32, nt)
+    n = size(u, 1); nb = cld(n, 1024)
     return blocks(nb * size(u, 3), nt) do _, bs
         s = Vector{Float32}(undef, 1024)
         for b in bs
             f = (b - 1) ÷ nb + 1; o = ((b - 1) % nb) * 1024; m = min(1024, n - o)
             fill!(s, 0)
-            for d in 1:nc
+            for d in components
                 @inbounds @simd ivdep for i in 1:m
                     s[i] += abs2(u[o + i, d, f])
                 end
@@ -95,7 +92,7 @@ function dual!(u, p::Iso, nt)                 # joint over components
             @inbounds @simd ivdep for i in 1:m
                 s[i] = ifelse(s[i] > λ * λ, λ / sqrt(s[i]), 1.0f0)
             end
-            for d in 1:nc
+            for d in components
                 @inbounds @simd ivdep for i in 1:m
                     u[o + i, d, f] *= s[i]
                 end

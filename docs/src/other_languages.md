@@ -4,9 +4,10 @@ Ristretto can be used without writing Julia, in two ways:
 
 | | Command-line application | Container |
 |---|---|---|
+| Status | experimental: options and file formats may change between versions | |
 | Contents | one compiled program, about 50 MB compressed | Julia with all of Ristretto, about 560 MB |
 | Needs | nothing | Apptainer, Docker or Podman |
-| Regularizers | the list below, one at a time | all, and their combinations |
+| Regularizers | the list below, and their sums | all, and their sums |
 | Other functions | none | all that Ristretto exports |
 | First result | at once | after 10 to 20 s for the start; a kind of problem the image was not prepared for adds up to a minute of compilation, once per session |
 | Used from | a shell, Python, MATLAB | Python, MATLAB |
@@ -30,12 +31,17 @@ BART.
 
 | `--regularizer` | Term |
 |---|---|
-| `wavelet` | [`L1Wavelet`](@ref) with `WT.db2` and `--levels` (default 2); the image size must be divisible by 2^levels |
+| `wavelet` | [`L1Wavelet`](@ref) with `--wavelet` (any orthogonal wavelet, default `db2`), `--levels` (default 2) and `--padding` |
 | `tv`, `atv`, `tv2` | [`TotalVariation`](@ref), [`AnisotropicTotalVariation`](@ref), [`SecondOrderTotalVariation`](@ref) |
+| `tgv` | [`TotalGeneralizedVariation`](@ref) |
 | `l1`, `l2`, `nonneg` | [`L1Image`](@ref), [`L2Image`](@ref), non-negative real image |
 | `llr` | [`LocallyLowRank`](@ref) over the frames with `--block` (default 8) |
 | `ttv`, `tfourier` | [`TemporalTotalVariation`](@ref), [`L1TemporalFourier`](@ref) |
 | `joint`, `jointwavelet` | [`JointSparsity`](@ref) over the frames, of the image or of its wavelet coefficients |
+| `none` | least squares without regularization |
+
+Several terms are separated by commas, with one weight for all or one for each:
+`--regularizer wavelet,tv --lambda 1,0.5`.
 
 `--lambda` has the meaning it has in [`reconstruct`](@ref): it counts in units of the image noise,
 unless `--scaling none` is given. The environment variable `JULIA_NUM_THREADS` sets the number of
@@ -59,7 +65,7 @@ with rs.local("/path/to/ristretto") as session:      # the command-line applicat
     image = session.reconstruct(acq, method)
 
 with rs.start("ristretto.sif") as session:           # the container
-    image = session.reconstruct(acq, rs.IterativeReconstruction(rs.TotalGeneralizedVariation(1.0)))
+    image = session.reconstruct(acq, rs.IterativeReconstruction(rs.LowRank(1.0)))
     maps = session.espirit(calibration)
 
 np.abs(image.data)

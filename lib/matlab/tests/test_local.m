@@ -23,8 +23,8 @@ end
 
 function testCartesian(t)
     import ristretto.expr
-    for term = {expr('L1Wavelet', 1, ristretto.kw('levels', 3, 'wavelet', ristretto.name('WT.db2'))), ...
-                expr('TotalVariation', 1), expr('L2Image', 0.3)}
+    for term = {expr('L1Wavelet', 1, ristretto.kw('levels', 3, 'wavelet', ristretto.name('WT.db4'))), ...
+                expr('TotalVariation', 1), expr('L2Image', 0.3), expr('TotalGeneralizedVariation', 1)}
         verifySame(t, t.TestData.acq, term{1}, 1e-2);
     end
 end
@@ -67,9 +67,9 @@ end
 function testUnsupported(t)
     s = t.TestData.local;
     run = @(term) s.run('reconstruct', t.TestData.acq, ristretto.expr('IterativeReconstruction', term));
-    verifyError(t, @() run(ristretto.expr('TotalGeneralizedVariation', 1)), 'ristretto:unsupported');
-    verifyError(t, @() run(ristretto.expr('L1Wavelet', 1, ristretto.kw('wavelet', ristretto.name('WT.db4')))), 'ristretto:unsupported');
+    verifyError(t, @() run(ristretto.expr('LowRank', 1)), 'ristretto:unsupported');
+    verifyError(t, @() run(ristretto.expr('L1Wavelet', 1, ristretto.kw('wavelet', ristretto.name('WT.cdf97')))), 'ristretto:unsupported');
     verifyError(t, @() s.run('reconstruct', t.TestData.acq), 'ristretto:unsupported');
     verifyError(t, @() s.run('espirit', t.TestData.acq), 'ristretto:unsupported');
-    verifyError(t, @() run(ristretto.expr('L1Wavelet', 1, ristretto.kw('levels', 7))), 'ristretto:ArgumentError');
+    verifyError(t, @() run(ristretto.expr('NonNegative')), 'ristretto:ArgumentError');
 end

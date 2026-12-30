@@ -37,6 +37,8 @@ function cli(dir, sz, nf, ksp, kdims, maps, args; traj = nothing)
     return load(out, nf == 1 ? sz : (sz..., nf))
 end
 
+as_tuple(x) = x isa Tuple ? x : (x,)
+
 function compare(sz, nf, terms; radial = false)
     nc = 4
     rng = Xoshiro(1)
@@ -69,8 +71,8 @@ function compare(sz, nf, terms; radial = false)
     kfile = kfile ./ Float32(sqrt(prod(sz)))        # the unitary transform of BART files
     return mktempdir() do dir
         for (name, λ, term, args, tol) in terms
-            x = unname(reconstruct(acq, IterativeReconstruction(term(λ); maxit = 3000, reltol = 1.0e-7)))
-            y = cli(dir, sz, nf, kfile, kdims, maps, String["-R", name, "-r", string(λ), "-i", "3000", args...]; traj)
+            x = unname(reconstruct(acq, IterativeReconstruction(as_tuple(term(λ))...; maxit = 3000, reltol = 1.0e-7)))
+            y = cli(dir, sz, nf, kfile, kdims, maps, String["-R", name, "-r", join(λ, ','), "-i", "3000", args...]; traj)
             # The l1 objective is nearly flat in the frequencies radial data leave out, so there only the
             # predicted data are comparable.
             A = radial && name == "l1" ? v -> unname(Ristretto.get_encoding_operator(acq) * NamedDimsArray{(:x, :y)}(v)) : identity
@@ -90,11 +92,27 @@ spatial(tol; l2 = 0.3, l1 = 0.5) = [
     ("tv2", 1.0, λ -> SecondOrderTotalVariation(λ), [], tol),
     ("l2", l2, λ -> L2Image(λ), [], tol),
     ("l1", l1, λ -> L1Image(λ), [], tol),
+    ("tgv", 1.0, λ -> TotalGeneralizedVariation(λ), [], tol),
+    ("wavelet,tv", (0.5, 0.5), λ -> (L1Wavelet(λ[1]), TotalVariation(λ[2])), [], tol),
 ]
 @testset "agreement with reconstruct" begin
     compare((64, 48), 1, spatial(5.0e-3))
     compare((64, 64), 1, spatial(1.0e-2; l2 = 20.0, l1 = 10.0); radial = true)
-    compare((32, 32, 16), 1, spatial(5.0e-3)[1:2])
+    compare(
+        (64, 48), 1, [
+            ("wavelet", 1.0, λ -> L1Wavelet(λ; wavelet = WT.db4, levels = 3), ["--wavelet", "db4", "--levels", "3"], 5.0e-3),
+            ("wavelet", 1.0, λ -> L1Wavelet(λ; wavelet = WT.haar), ["--wavelet", "haar"], 5.0e-3),
+            ("nonneg", 0.0, λ -> NonNegative(; complex_handling = :real), [], 5.0e-3),
+            ("nonneg,tv,l2", (0.0, 1.0, 0.3), λ -> (NonNegative(; complex_handling = :real), TotalVariation(λ[2]), L2Image(λ[3])), [], 5.0e-3),
+        ]
+    )
+    compare(
+        (62, 45), 1, [
+            ("wavelet", 1.0, λ -> L1Wavelet(λ), [], 5.0e-3),
+            ("wavelet", 1.0, λ -> L1Wavelet(λ; padding = :zero), ["--padding", "zero"], 5.0e-3),
+        ]
+    )
+    compare((32, 32, 16), 1, [spatial(5.0e-3)[1:2]; spatial(5.0e-3)[7]])
     compare(
         (32, 32), 6, [
             ("ttv", 1.0, λ -> TemporalTotalVariation(λ), [], 5.0e-3),
@@ -102,6 +120,7 @@ spatial(tol; l2 = 0.3, l1 = 0.5) = [
             ("joint", 1.0, λ -> JointSparsity(λ; group_dim = :time), [], 5.0e-3),
             ("llr", 2.0, λ -> LocallyLowRank(λ; block_size = 8), [], 5.0e-3),
             ("wavelet", 1.0, λ -> L1Wavelet(λ), [], 5.0e-3),
+            ("llr,ttv", (1.0, 0.5), λ -> (LocallyLowRank(λ[1]; block_size = 8), TemporalTotalVariation(λ[2])), [], 5.0e-3),
         ]
     )
 end

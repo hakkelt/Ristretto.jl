@@ -4,7 +4,7 @@
 # fields in another level of the same type, which Julia cannot trim.
 
 const REGULARIZERS = [
-    "l2", "l1", "nonneg", "joint", "llr", "wavelet", "jointwavelet", "tv", "atv", "tv2", "ttv", "tfourier",
+    "none", "l2", "l1", "nonneg", "joint", "llr", "wavelet", "jointwavelet", "tv", "atv", "tv2", "tgv", "ttv", "tfourier",
 ]
 
 @parser struct ReconOptions
@@ -14,16 +14,20 @@ const REGULARIZERS = [
     maps = arg(str("MAPS"))
     "Output image, BART file"
     output = arg(str("OUTPUT"))
-    "Regularizer"
-    regularizer = default(option("-R", "--regularizer", choice("NAME", REGULARIZERS)), "wavelet")
-    "Regularization weight as in reconstruct: in units of the image noise unless --scaling is none (l2: squared, never scaled)"
-    lambda = default(option("-r", "--lambda", flt("WEIGHT")), 1.0)
+    "Regularizers, separated by commas: l2, l1, nonneg, joint, llr, wavelet, jointwavelet, tv, atv, tv2, tgv, ttv, tfourier; or none"
+    regularizer = default(option("-R", "--regularizer", str("NAMES")), "wavelet")
+    "Weight of each regularizer, separated by commas, as in reconstruct: in units of the image noise unless --scaling is none (l2: squared, never scaled)"
+    lambda = default(option("-r", "--lambda", str("WEIGHTS")), "1")
     "Number of iterations"
     maxit = default(option("-i", "--maxit", integer("N"; min = 1)), 100)
     "Trajectory for non-Cartesian data, BART file: 3 coordinates (in units of 1/FOV), samples, spokes"
     trajectory = optional(option("-t", "--trajectory", str("TRAJ")))
     "Scaling of the weight: noise (as reconstruct does) or none"
     scaling = default(option("--scaling", choice("RULE", ["noise", "none"])), "noise")
+    "Orthogonal wavelet: haar, db1 to db10, sym4 to sym10, coif2 to coif8, batt2 to batt6, beyl or vaid"
+    wavelet = default(option("--wavelet", str("NAME")), "db2")
+    "Extension of an image whose size is not a multiple of 2^levels for the wavelet transform: free (unknown voxels) or zero"
+    padding = default(option("--padding", choice("KIND", ["free", "zero"])), "free")
     "Wavelet decomposition levels"
     levels = default(option("--levels", integer("N"; min = 1)), 2)
     "Block size of the locally low-rank regularizer"

@@ -12,13 +12,28 @@ function run_command(o::ReconOptions)
     end
     o.verbose && println(Core.stderr, "threads ", nt, "\nload ", ms(t))
     problem = Problem(sz, kd[11], k, reshape(s, :, sd[4]), trajectory)
-    settings = Settings(Term(o.regularizer, o.lambda, o.levels, o.block), o.maxit, o.scaling == "noise", o.verbose)
+    settings = Settings(read_terms(o), o.maxit, o.scaling == "noise", o.verbose)
     x = reconstruct(problem, settings, nt)
     od = copy(sd); od[4] = 1; od[11] = kd[11]
     write_cfl(o.output, x, od)
     o.verbose && println(Core.stderr, "total ", ms(t))
     return 0
 end
+
+function read_terms(o::ReconOptions)
+    o.regularizer == "none" && return Term[]
+    names = split_list(o.regularizer); weights = split_list(o.lambda)
+    length(weights) in (1, length(names)) || fail("--lambda needs one weight, or one for each regularizer")
+    terms = Term[]
+    for i in eachindex(names)
+        names[i] in REGULARIZERS || fail("unknown regularizer: " * names[i])
+        weight = tryparse(Float64, weights[length(weights) == 1 ? 1 : i])
+        weight === nothing && fail("--lambda must be a number or numbers separated by commas")
+        push!(terms, Term(names[i], weight; levels = o.levels, wavelet = o.wavelet, free_margin = o.padding == "free", block = o.block))
+    end
+    return terms
+end
+split_list(s::String) = [String(part) for part in split(s, ',')]
 
 # BART has the coordinates in units of 1/FOV.
 function read_bart_trajectory(name::String, sz::Vector{Int}, kd::Vector{Int})
@@ -38,14 +53,18 @@ end
 
 const VERSION_TEXT = string(pkgversion(Ristretto))
 function run_command(::Val{:info})
-    println(Core.stdout, "ristretto ", VERSION_TEXT, " (Julia ", string(VERSION), ", ", Threads.nthreads(), " threads)")
+    println(Core.stdout, "ristretto ", VERSION_TEXT, ", experimental command-line application (Julia ", string(VERSION), ", ", Threads.nthreads(), " threads)")
     return 0
 end
 
 function main(args::Vector{String})::Cint
     try
         options = runparse(COMMANDS, args; progname = "ristretto", help_flags = ["--help", "-h"])
-        options isa OptParse.Status && return Cint(options)
+        if options isa OptParse.Status
+            code = Cint(options)
+            code == 0 && println(Core.stdout, "This program is experimental: options and file formats may change between versions.")
+            return code
+        end
         return Cint(run_command(options))
     catch e
         println(Core.stderr, "error: ", error_text(e))
