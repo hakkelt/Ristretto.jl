@@ -863,3 +863,34 @@ end
     @test_throws "RejectsEverything rejects every acquisition" reconstruct(acq, RejectsEverything())
     @test_throws "Implement `Ristretto.lower(method::NotLowered, acq::AcquisitionInfo)`" reconstruct(acq, NotLowered())
 end
+
+@testitem "ADMM with L2Image next to a non-smooth term" tags = [:reconstruction, :regularization, :admm, :chambolle_pock] begin
+    using Ristretto
+    using Ristretto: NonCartesianAcquisitionInfo
+    using LinearAlgebra
+
+    n = 32
+    img = zeros(ComplexF32, n, n)
+    img[8:25, 8:25] .= 1
+    img[13:18, 13:18] .= 0.5f0 + 0.5f0im
+    smaps = coil_sensitivities((n, n), 3)
+    mask = falses(n)
+    mask[1:2:n] .= true
+    mask[13:20] .= true
+    cartesian = AcquisitionInfo(; is3D = false, image_size = (n, n), sensitivity_maps = smaps, subsampling = (:, mask))
+    radial = NonCartesianAcquisitionInfo(;
+        trajectory = Float32.(parent(radial_trajectory(2n, 24))), image_size = (n, n), sensitivity_maps = smaps,
+    )
+    @testset "$label" for (label, info, λ, μ) in (("Cartesian", cartesian, 0.05, 0.3), ("radial", radial, 20.0, 20.0))
+        acq = simulate_acquisition(img, info; inverse_crime_check = false, keep_sensitivity_maps = true)
+        solution(algorithm; maxit = 1000) = parent(
+            reconstruct(
+                acq, IterativeReconstruction(TotalVariation(λ), L2Image(μ); algorithm, maxit, reltol = 1.0e-7);
+                verbosity = Silent(),
+            )
+        )
+        expected = solution(ChambollePock(); maxit = 10_000)
+        @test norm(expected) < 0.95 * norm(img) # the ridge term shrinks the image
+        @test solution(ADMM()) ≈ expected rtol = 5.0e-3
+    end
+end

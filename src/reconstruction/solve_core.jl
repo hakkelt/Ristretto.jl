@@ -51,7 +51,7 @@ function _iterative_reconstruct_core(
             eltype_real = R_type, curvature = prior.curvature,
         )
         algorithm = _hand_over_normal_rhs(
-            algorithm, x₀_or_x₀s, prior.warm_start_divisor, vars, auxiliaries, method
+            algorithm, x₀_or_x₀s, prior.warm_start_divisor, model, vars, auxiliaries, method
         )
         # Only add `hook` to the keyword set when a callback was actually supplied: leaving it out
         # keeps the algorithm's `hook` field `Nothing`-typed, and `ProximalAlgorithms._run_hook`
@@ -509,7 +509,7 @@ function _set_admm_penalty(
 end
 
 """
-    _hand_over_normal_rhs(algorithm, x₀, divisor, vars, auxiliaries, method) -> algorithm
+    _hand_over_normal_rhs(algorithm, x₀, divisor, model, vars, auxiliaries, method) -> algorithm
 
 Give CGNR, PCGNR or ADMM the right-hand side `𝒜'y` of its normal equations, which forming the
 default warm start already computed, instead of letting the algorithm apply `𝒜'` to the
@@ -519,17 +519,23 @@ right-hand side is `x₀ · divisor`.
 
 Only for the plain least-squares data term (`L2Loss`) over the image alone: an auxiliary variable
 (total generalized variation) or a component tuple makes the data term's operator act on more than
-the image, and its right-hand side is then not `𝒜'y`.
+the image, and its right-hand side is then not `𝒜'y`. ADMM also gets nothing when the model has a
+second quadratic term, such as [`L2Image`](@ref): either one may become the least-squares term of
+the `x`-update, whose right-hand side is `𝒜'y` only for the data term.
 """
-_hand_over_normal_rhs(algorithm, x₀, divisor, vars, auxiliaries, method) = algorithm
+_hand_over_normal_rhs(algorithm, x₀, divisor, model, vars, auxiliaries, method) = algorithm
 
 function _hand_over_normal_rhs(
         algorithm::ProximalAlgorithms.IterativeAlgorithm{
             <:Union{ProximalAlgorithms.CGNRIteration, ProximalAlgorithms.PCGNRIteration, ProximalAlgorithms.ADMMIteration},
         },
-        x₀::AbstractArray, divisor::Real, vars::Variable, auxiliaries, method::IterativeReconstruction,
+        x₀::AbstractArray, divisor::Real, model, vars::Variable, auxiliaries, method::IterativeReconstruction,
     )
     (method.fidelity isa L2Loss && isempty(auxiliaries)) || return algorithm
+    if algorithm isa ProximalAlgorithms.IterativeAlgorithm{ProximalAlgorithms.ADMMIteration} &&
+            count(term -> term.f isa SqrNormL2, model) > 1
+        return algorithm
+    end
     haskey(algorithm.kwargs, :AHb) && return algorithm
     AHb = unname(x₀) .* real(eltype(x₀))(divisor)
     return ProximalAlgorithms.override_parameters(algorithm; AHb)
