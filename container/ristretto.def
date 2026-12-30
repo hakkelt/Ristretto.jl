@@ -1,0 +1,25 @@
+# Build from the root of the repository:
+#   apptainer build ristretto.sif container/ristretto.def
+# On a machine that limits the number of threads, add --mksquashfs-args "-processors 8".
+Bootstrap: docker
+From: julia:1.13.4
+
+%files
+    Project.toml /opt/ristretto/Project.toml
+    LICENSE.txt /opt/ristretto/LICENSE.txt
+    src /opt/ristretto/src
+    ext /opt/ristretto/ext
+    deps /opt/ristretto/deps
+    server /opt/ristretto/server
+    container/install.sh /opt/ristretto/container/install.sh
+    container/run.sh /opt/ristretto/container/run.sh
+
+%post
+    sh /opt/ristretto/container/install.sh
+
+%runscript
+    exec sh /opt/ristretto/container/run.sh
+
+%labels
+    org.opencontainers.image.source https://github.com/hakkelt/Ristretto.jl
+    org.opencontainers.image.licenses MIT

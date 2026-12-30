@@ -1,0 +1,18 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ristretto-mri"
+version = "0.1.0"
+description = "Python client for the MRI reconstruction package Ristretto"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.9"
+dependencies = ["numpy>=1.20"]
+
+[project.urls]
+Homepage = "https://github.com/hakkelt/Ristretto.jl"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ristretto_mri"]

@@ -50,3 +50,7 @@ Manifest-v*.toml
 /benchmark/comparison/gpu_env/
 /test/gpu_env/
 __pycache__/
+# Output of app/build.jl
+/app/build/
+# Output of server/trace_requests.jl
+/server/precompile_statements.jl

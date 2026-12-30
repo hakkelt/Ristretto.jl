@@ -1,0 +1,15 @@
+# Build from the root of the repository:
+#   docker build -f container/Dockerfile -t ristretto .
+FROM julia:1.13.4
+
+COPY Project.toml LICENSE.txt /opt/ristretto/
+COPY src /opt/ristretto/src
+COPY ext /opt/ristretto/ext
+COPY deps /opt/ristretto/deps
+COPY server /opt/ristretto/server
+COPY container/install.sh container/run.sh /opt/ristretto/container/
+
+RUN sh /opt/ristretto/container/install.sh
+
+EXPOSE 8642
+ENTRYPOINT ["sh", "/opt/ristretto/container/run.sh"]

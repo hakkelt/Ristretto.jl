@@ -1,0 +1,9 @@
+.git
+**/Manifest*.toml
+!server/Manifest.toml
+deps/vendor.local.toml
+benchmark
+docs
+examples
+review
+test

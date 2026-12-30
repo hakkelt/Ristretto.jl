@@ -1,0 +1,29 @@
+name = "RistrettoApp"
+uuid = "3e0a5c1c-6d0f-4c8e-8a43-9f3f0c5b7d61"
+version = "0.1.0"
+authors = ["Tamas Hakkel <hakkelt@gmail.com>"]
+
+[deps]
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+OptParse = "1244ff17-1aa7-4121-9347-f4ead108e58f"
+Polyester = "f517fe37-dbe3-4b94-8317-1923a5111588"
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
+Ristretto = "5999b5f3-4ffc-4695-817d-461c6e99e3c0"
+
+[sources]
+Ristretto = {path = ".."}
+
+[compat]
+LinearAlgebra = "1"
+OptParse = "0.5.1"
+Polyester = "0.7.18"
+Random = "1"
+julia = "1.13"
+
+# Makes OptParse use the implementation that supports trimming.
+[preferences.OptParse]
+juliac = true
+
+# The workload compiles all of Ristretto; the executable contains only what it calls.
+[preferences.Ristretto]
+precompile_workload = false

@@ -1,0 +1,33 @@
+name = "RistrettoServer"
+uuid = "0b1f6a0e-5c0b-4f0e-9a57-3d5c8f1e7a42"
+version = "0.1.0"
+authors = ["Tamas Hakkel <hakkelt@gmail.com>"]
+
+[deps]
+FileIO = "5789e2e9-d7fb-5bc7-8068-2c6fae9b9549"
+HDF5 = "f67ccb44-e63f-5c2f-98bd-6dc0ccc4ba2f"
+HTTP = "cd3eb016-35fb-5094-929b-558a96fad6f3"
+JSON = "682c06a0-de6a-54ab-a142-c8b1cf79cde6"
+MRIBase = "f7771a9a-6e57-4e71-863b-6e4b6a2f17df"
+MRIFiles = "5a6f062f-bf45-497d-b654-ad17aae2a530"
+NIfTI = "a3a9e032-41b5-5fc4-967a-a6b7a19844d3"
+PrecompileTools = "aea7be01-6a6a-4083-8856-8a6e6704d82a"
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
+Ristretto = "5999b5f3-4ffc-4695-817d-461c6e99e3c0"
+Sockets = "6462fe0b-24de-5631-8697-dd941f90decc"
+
+[sources]
+Ristretto = {path = ".."}
+
+[compat]
+FileIO = "1"
+HDF5 = "0.17"
+HTTP = "1"
+JSON = "1"
+MRIBase = "0.4"
+MRIFiles = "0.3"
+NIfTI = "0.6"
+PrecompileTools = "1"
+Random = "1"
+Sockets = "1"
+julia = "1.12"
