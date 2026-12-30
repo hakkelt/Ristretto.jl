@@ -117,9 +117,13 @@ using TestItems
         @test Ristretto.default_spatial_dims(joint, 2) === joint
         @test Ristretto.get_affected_dims(joint, (:x, :y, :echo, :time)) == (:x, :y, :echo, :time)
 
-        # Applied to an image directly, the dimension in between must be a row or be moved.
+        # A dimension between the rows and the column is moved behind them.
         x = NamedDimsArray{(:x, :y, :echo, :time)}(rand(ComplexF32, 4, 4, 2, 3))
-        @test_throws "must be the leading dimensions of the image" get_operator(reg, x; threaded = false)
+        op = get_operator(reg, x; threaded = false)
+        @test size(op, 1) == (16, 3, 2)
+        @test dimnames(op * x) == (:space, :time, :echo)
+        @test (op * x)[:, :, 2] == reshape(parent(x)[:, :, 2, :], 16, 3)
+        @test op' * (op * x) ≈ x
         op = get_operator(joint, x; threaded = false)
         @test size(op, 1) == (32, 3)
         @test Ristretto.bind_dimensions(joint, dimnames(x)).row_dims == (1, 2, 3)
@@ -144,6 +148,67 @@ using TestItems
         rec_outer = reconstruct(outer, method; verbosity = Silent())
         @test dimnames(rec_inner) == (:x, :y, :echo, :time)
         @test parent(rec_inner) ≈ permutedims(parent(rec_outer), (1, 2, 4, 3)) rtol = 1.0e-3
+    end
+
+    @testset "a batch dimension before column_dim: split, unsplit, named or not" begin
+        # Of rank 2 per echo, so that the projection onto the rank ball is well conditioned; its
+        # truncated SVD starts from a random vector, hence the tolerance.
+        img = stack(reshape(rand(ComplexF32, 64, 2) * rand(ComplexF32, 2, 5), 8, 8, 5) for _ in 1:2; dims = 3)
+        smaps = rand(ComplexF32, 8, 8, 3)
+        sim(im, maps) = simulate_acquisition(
+            im, AcquisitionInfo(is3D = false, image_size = (8, 8), sensitivity_maps = maps);
+            inverse_crime_check = false, keep_sensitivity_maps = true
+        )
+        plain = sim(img, smaps)
+        named = sim(NamedDimsArray{(:x, :y, :echo, :time)}(img), NamedDimsArray{(:x, :y, :coil)}(smaps))
+        rec(acq, regs...; kwargs...) = unname(
+            reconstruct(
+                acq, IterativeReconstruction(regs...; algorithm = Ristretto.ProximalAlgorithms.ForwardBackward(), maxit = 40, reltol = 0);
+                verbosity = Silent(), scaling = NoScaling(), kwargs...
+            )
+        )
+        for term in (
+                column_dim -> LowRank(0.5f0; column_dim),
+                column_dim -> LowRank(; max_rank = 2, column_dim),
+                column_dim -> LocallyLowRank(0.5f0; block_size = 4, column_dim),
+                column_dim -> MultiScaleLowRank(0.5f0; block_sizes = (4, 8), column_dim),
+            )
+            split = rec(named, term(:time))
+            @test rec(named, term(4)) ≈ split rtol = 1.0e-3
+            @test rec(plain, term(4)) ≈ split rtol = 1.0e-3
+            @test rec(named, term(:time); disable_task_splitting = true) ≈ split rtol = 1.0e-3
+            @test rec(plain, term(4); disable_task_splitting = true) ≈ split rtol = 1.0e-3
+        end
+        for (term, by_name) in (
+                (TemporalTotalVariation(0.1f0; time_dim = 4), TemporalTotalVariation(0.1f0)),
+                (L1TemporalFourier(0.1f0; time_dim = 4), L1TemporalFourier(0.1f0)),
+                (JointSparsity(0.1f0; group_dim = 4), JointSparsity(0.1f0; group_dim = :time)),
+            )
+            method(t) = IterativeReconstruction(t; algorithm = ADMM(), maxit = 5)
+            @test unname(reconstruct(plain, method(term); verbosity = Silent())) ≈
+                unname(reconstruct(named, method(by_name); verbosity = Silent()))
+        end
+        # Components and a temporal subspace carry dimension indices of their own.
+        components(d) = (Component(:l, LowRank(0.5f0; column_dim = d)), Component(:s, L1TemporalFourier(0.1f0; time_dim = d)))
+        @test rec(plain, components(4)...) ≈ rec(named, components(:time)...)
+        basis = ComplexF32.(Matrix(qr(rand(5, 2)).Q)[:, 1:2])
+        subspace(acq, d) = unname(
+            reconstruct(
+                acq, IterativeReconstruction(L2Image(0.01f0); signal_model = TemporalBasis(basis; time_dim = d), maxit = 5);
+                verbosity = Silent()
+            )
+        )
+        @test subspace(plain, 4) ≈ subspace(named, :time)
+    end
+
+    @testset "row_dims and coil_dim given as indices follow a split" begin
+        # Dimension 3 is dropped.
+        reg = Ristretto._drop_dims(LowRank(0.1; row_dims = (1, 2, 4), column_dim = 5), (3,))
+        @test reg.row_dims == (1, 2, 3) && reg.column_dim == 4
+        block = LocallyLowRank(0.1; block_size = 4, row_dims = 2, column_dim = 4, coil_dim = 3)
+        @test Ristretto._drop_dims(block, (3,)).coil_dim === nothing
+        @test Ristretto._drop_dims(block, (3,)).row_dims == 2
+        @test Ristretto._drop_dims(LowRank(0.1; column_dim = :time), (3,)).column_dim == :time
     end
 
     @testset "LowRank prevents task splitting across time" begin

@@ -226,6 +226,16 @@ returns `reg`: weights are defined relative to the scaled data and need no conve
 _to_solver_units(reg::Regularization, scale) = reg
 _to_solver_units(regs::Tuple, scale) = map(r -> _to_solver_units(r, scale), regs)
 
+"""
+    _drop_dims(reg, dropped)
+
+Return `reg` for an image without the dimensions `dropped` (indices), which a task of a split
+reconstruction holds one element of: a dimension `reg` names by index is renumbered. The term must
+not act on a dropped dimension. The fallback returns `reg`.
+"""
+_drop_dims(reg::Regularization, dropped) = reg
+_drop_dims(regs::Tuple, dropped) = map(r -> _drop_dims(r, dropped), regs)
+
 # An array `λ` weights the term element by element and has the size of the whole image (or of the
 # whole transform), which a task holding one batch element does not: such a term acts on every
 # image dimension, so the reconstruction is not split into tasks. A scalar `λ` acts element-wise

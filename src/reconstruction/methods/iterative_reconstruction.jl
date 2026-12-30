@@ -207,12 +207,12 @@ end
 # Rebuild `method` with a different regularization tuple, every other field carried over. The
 # task-splitting path needs this per slice (λ is scale-compensated there); going through the
 # keyword constructor keeps that call site from having to be edited every time a field is added.
-function _with_regularization(method::IterativeReconstruction, regs::Tuple)
+function _with_regularization(method::IterativeReconstruction, regs::Tuple; signal_model = method.signal_model)
     return IterativeReconstruction(
         regs,
         method.algorithm,
         method.fidelity,
-        method.signal_model,
+        signal_model,
         method.exact_opnorm;
         maxit = method.maxit,
         reltol = method.reltol,

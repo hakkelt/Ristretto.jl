@@ -18,24 +18,13 @@
     end
 end
 
-@testitem "using Ristretto loads neither DSP nor FFTW" tags = [:extension, :quality] begin
-    code = """
-    using Ristretto
-    ids = (
-        Base.PkgId(Base.UUID("717857b8-e6f2-59f4-9121-6e50c889abd2"), "DSP"),
-        Base.PkgId(Base.UUID("7a1cc6ca-52ef-59f5-83cd-3a7055c09341"), "FFTW"),
-    )
-    print(join((id.name for id in ids if haskey(Base.loaded_modules, id)), ","))
-    """
-    cmd = `$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project()) -e $code`
-    @test read(cmd, String) == ""
-end
-
-@testitem "using Ristretto loads neither SparseArrays nor SuiteSparse" tags = [:extension, :quality] begin
+@testitem "using Ristretto loads neither DSP, FFTW, SparseArrays nor SuiteSparse" tags = [:extension, :quality] begin
     code = """
     using Ristretto
     using Libdl: dllist
     ids = (
+        Base.PkgId(Base.UUID("717857b8-e6f2-59f4-9121-6e50c889abd2"), "DSP"),
+        Base.PkgId(Base.UUID("7a1cc6ca-52ef-59f5-83cd-3a7055c09341"), "FFTW"),
         Base.PkgId(Base.UUID("2f01184e-e22b-5df5-ae63-d93ebab69eaf"), "SparseArrays"),
         Base.PkgId(Base.UUID("bea87d4a-7f5b-5778-9afe-8cc45184846c"), "SuiteSparse_jll"),
     )

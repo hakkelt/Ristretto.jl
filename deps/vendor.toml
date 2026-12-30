@@ -900,8 +900,6 @@ branch = "feat/smooth-normal-op"
 parent = "master"
 pr = "hakkelt/StructuredOptimization.jl#3"
 
-# Docs only (pruned from the vendored copy): the fork deploys its `integration` docs to its own
-# GitHub Pages, which Ristretto's documentation links to.
 # DSP and FFTW are weak dependencies: their bindings for expressions (conv, xcorr, filt; dct,
 # idct) are package extensions, which Ristretto's RistrettoDSPExt and RistrettoFFTWExt include.
 [[StructuredOptimization.stack]]
@@ -909,6 +907,8 @@ branch = "feat/weak-dsp-fftw"
 parent = "master"
 pr = "hakkelt/StructuredOptimization.jl#9"
 
+# Docs only (pruned from the vendored copy): the fork deploys its `integration` docs to its own
+# GitHub Pages, which Ristretto's documentation links to.
 [[StructuredOptimization.stack]]
 branch = "docs/fork-pages"
 parent = "master"

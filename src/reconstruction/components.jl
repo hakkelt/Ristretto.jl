@@ -64,6 +64,8 @@ end
 default_spatial_dims(c::Component, n::Int) =
     Component(c.name, map(reg -> default_spatial_dims(reg, n), c.regularizations)...)
 
+_drop_dims(c::Component, dropped) = Component(c.name, _drop_dims(c.regularizations, dropped)...)
+
 function bind_dimensions(c::Component, image_dims)
     return Component(c.name, map(reg -> bind_dimensions(reg, image_dims), c.regularizations)...)
 end
