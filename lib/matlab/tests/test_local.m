@@ -71,5 +71,5 @@ function testUnsupported(t)
     verifyError(t, @() run(ristretto.expr('L1Wavelet', 1, ristretto.kw('wavelet', ristretto.name('WT.db4')))), 'ristretto:unsupported');
     verifyError(t, @() s.run('reconstruct', t.TestData.acq), 'ristretto:unsupported');
     verifyError(t, @() s.run('espirit', t.TestData.acq), 'ristretto:unsupported');
-    verifyError(t, @() run(ristretto.expr('L1Wavelet', 1, ristretto.kw('levels', 7))), 'ristretto:CommandLineError');
+    verifyError(t, @() run(ristretto.expr('L1Wavelet', 1, ristretto.kw('levels', 7))), 'ristretto:ArgumentError');
 end

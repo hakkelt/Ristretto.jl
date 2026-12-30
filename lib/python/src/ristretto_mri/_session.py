@@ -115,7 +115,7 @@ class Session:
     def _request(self, content, arrays):
         body = self._http("POST", "/v1/evaluate", write_message(content, arrays))
         content, arrays = read_message(body)
-        return self._decode(content, arrays)
+        return decode(content, arrays, self)
 
     def _http(self, method, path, parts=()):
         scheme, host, port = self._address
@@ -144,35 +144,37 @@ class Session:
         except (OSError, http.client.HTTPException, RistrettoError):
             pass  # The server is gone, and the object with it.
 
-    def _decode(self, x, arrays):
-        if isinstance(x, list):
-            return [self._decode(v, arrays) for v in x]
-        if not isinstance(x, dict):
-            return x
-        kind = x["kind"]
-        if kind == "array":
-            array = arrays[x["index"]]
-            return array if array.dims else array.data
-        if kind == "tuple":
-            return tuple(self._decode(v, arrays) for v in x["items"])
-        if kind == "namedtuple":
-            return {k: self._decode(v, arrays) for k, v in x["items"].items()}
-        if kind == "image":
-            components = x["components"] and {
-                k: arrays[v["index"]] for k, v in x["components"]["items"].items()
-            }
-            return Image(arrays[x["data"]["index"]], self._decode(x["header"], arrays), components)
-        if kind == "object":
-            return RemoteObject(self, x)
-        if kind == "symbol":
-            return x["name"]
-        if kind == "complex":
-            return complex(x["re"], x["im"])
-        if kind == "float":
-            return float(x["value"].replace("Inf", "inf"))
-        if kind == "colon":
-            return slice(None)
-        raise ValueError(f"unknown kind of value in the response: {kind}")
+
+def decode(x, arrays, session):
+    """Python value of the content of a response; objects kept on the server belong to `session`."""
+    if isinstance(x, list):
+        return [decode(v, arrays, session) for v in x]
+    if not isinstance(x, dict):
+        return x
+    kind = x["kind"]
+    if kind == "array":
+        array = arrays[x["index"]]
+        return array if array.dims else array.data
+    if kind == "tuple":
+        return tuple(decode(v, arrays, session) for v in x["items"])
+    if kind == "namedtuple":
+        return {k: decode(v, arrays, session) for k, v in x["items"].items()}
+    if kind == "image":
+        components = x["components"] and {
+            k: arrays[v["index"]] for k, v in x["components"]["items"].items()
+        }
+        return Image(arrays[x["data"]["index"]], decode(x["header"], arrays, session), components)
+    if kind == "object":
+        return RemoteObject(session, x)
+    if kind == "symbol":
+        return x["name"]
+    if kind == "complex":
+        return complex(x["re"], x["im"])
+    if kind == "float":
+        return float(x["value"].replace("Inf", "inf"))
+    if kind == "colon":
+        return slice(None)
+    raise ValueError(f"unknown kind of value in the response: {kind}")
 
 
 def connect(url, token):

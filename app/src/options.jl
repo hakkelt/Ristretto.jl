@@ -32,7 +32,15 @@ const REGULARIZERS = [
     verbose = flag("-v", "--verbose")
 end
 
+@parser struct EvaluateOptions
+    "File with a request in the message format of the server"
+    request = arg(str("REQUEST"))
+    "File for the response"
+    response = arg(str("RESPONSE"))
+end
+
 const COMMANDS = or(
     command("recon", lift(ReconOptions)),
+    command("evaluate", lift(EvaluateOptions)),
     command("info", @constant(:info)),
 )

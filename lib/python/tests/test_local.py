@@ -67,6 +67,12 @@ def test_unsupported(local, problem):  # noqa: F811
         local.reconstruct(acq, rs.IterativeReconstruction(rs.L1Image(1.0), reltol=1e-3))
     with pytest.raises(rs.UnsupportedError, match="without IterativeReconstruction"):
         local.reconstruct(acq)
+    with pytest.raises(rs.UnsupportedError, match="keyword density_compensation"):
+        local.reconstruct(rs.AcquisitionInfo(*acq.args, **acq.kwargs, density_compensation=1), rs.IterativeReconstruction(rs.L1Image(1.0)))
+    with pytest.raises(rs.UnsupportedError, match="keyword verbose"):
+        local.reconstruct(acq, rs.IterativeReconstruction(rs.L1Image(1.0)), verbose=True)
+    with pytest.raises(rs.RistrettoError, match="dimension names"):
+        local.reconstruct(rs.AcquisitionInfo(acq.args[0].data, **acq.kwargs), rs.IterativeReconstruction(rs.L1Image(1.0)))
     with pytest.raises(AttributeError, match="server session"):
         local.espirit
     with pytest.raises(rs.RistrettoError, match="divisible"):

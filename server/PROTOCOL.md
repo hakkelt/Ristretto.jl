@@ -60,6 +60,15 @@ A result that is a reconstructed image has the kind `image` with the entries `da
 form in this table stays on the server and is answered as an `object`, with `type`, `text` and
 `properties` next to its `handle`.
 
+## Without a server
+
+The command-line application answers the same messages: `ristretto evaluate REQUEST RESPONSE` reads one
+from a file and writes the other. It knows the call
+`reconstruct(AcquisitionInfo(...), IterativeReconstruction(...))` with a part of the regularizers.
+`app/wasm.jl` offers the same as a WebAssembly module. Since there is no HTTP status, an error is a
+message with the content `{"kind": "error", "error": "<type>", "message": "<text>"}`. The type
+`UnsupportedError` marks what only the server can do.
+
 ## Settings
 
 | Environment variable | Meaning |

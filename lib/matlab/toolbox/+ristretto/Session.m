@@ -67,7 +67,7 @@ classdef Session < handle
         function result = evaluateContent(obj, content, arrays)
             body = obj.request('POST', '/v1/evaluate', ristretto.Session.writeMessage(content, arrays));
             [content, arrays] = ristretto.Session.readMessage(body);
-            result = obj.decode(content, arrays);
+            result = ristretto.Session.decode(obj, content, arrays);
         end
 
         function releaseObject(obj, id)
@@ -103,11 +103,14 @@ classdef Session < handle
                 error(['ristretto:', matlab.lang.makeValidName(e.error)], '%s: %s', e.error, e.message);
             end
         end
+    end
 
-        function value = decode(obj, x, arrays)
+    methods (Static, Access = {?ristretto.LocalSession})
+        % MATLAB value of the content of a response; objects kept on the server belong to session.
+        function value = decode(session, x, arrays)
             if iscell(x) || (isstruct(x) && ~isscalar(x))
                 x = ristretto.Session.items(x);
-                value = cellfun(@(v) obj.decode(v, arrays), x, 'UniformOutput', false);
+                value = cellfun(@(v) ristretto.Session.decode(session, v, arrays), x, 'UniformOutput', false);
             elseif ~isstruct(x)
                 value = x;
             else
@@ -118,18 +121,18 @@ classdef Session < handle
                             value = value.data;
                         end
                     case 'tuple'
-                        value = cellfun(@(v) obj.decode(v, arrays), ristretto.Session.items(x.items), 'UniformOutput', false);
+                        value = cellfun(@(v) ristretto.Session.decode(session, v, arrays), ristretto.Session.items(x.items), 'UniformOutput', false);
                     case 'namedtuple'
-                        value = structfun(@(v) obj.decode(v, arrays), x.items, 'UniformOutput', false);
+                        value = structfun(@(v) ristretto.Session.decode(session, v, arrays), x.items, 'UniformOutput', false);
                     case 'image'
                         image = arrays{x.data.index + 1};
                         components = struct();
                         if ~isempty(x.components)
                             components = structfun(@(v) arrays{v.index + 1}.data, x.components.items, 'UniformOutput', false);
                         end
-                        value = ristretto.Image(image.data, image.dims, obj.decode(x.header, arrays), components);
+                        value = ristretto.Image(image.data, image.dims, ristretto.Session.decode(session, x.header, arrays), components);
                     case 'object'
-                        value = ristretto.RemoteObject(obj, x);
+                        value = ristretto.RemoteObject(session, x);
                     case 'symbol'
                         value = x.name;
                     case 'complex'
@@ -143,9 +146,7 @@ classdef Session < handle
                 end
             end
         end
-    end
 
-    methods (Static, Access = private)
         % Content of the message for a MATLAB value. The arrays in it are appended to arrays.
         % Text inside a struct (a header) is a string and not a name.
         function [c, arrays] = encode(x, arrays, in_struct)
