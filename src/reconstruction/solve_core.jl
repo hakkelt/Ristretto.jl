@@ -453,13 +453,17 @@ sequence it starts unless the caller chose one (`rho` alone would mean a fixed p
 the caller gave a `rho`, by itself or in the penalty sequence, or chose `FixedPenalty`.
 """
 function _admm_penalty_defaults(kwargs, regularization)
-    isnothing(get(kwargs, :rho, nothing)) || return (;)
     rho = _admm_start_penalty(regularization)
     sequence = get(kwargs, :penalty_sequence, nothing)
-    isnothing(sequence) &&
+    if !isnothing(get(kwargs, :rho, nothing))
+        return (;)
+    elseif isnothing(sequence)
         return (; rho, penalty_sequence = ProximalAlgorithms.SpectralRadiusApproximationPenalty())
-    (sequence isa ProximalAlgorithms.FixedPenalty || !isnothing(sequence.rho)) && return (;)
-    return (; rho)
+    elseif sequence isa ProximalAlgorithms.FixedPenalty || !isnothing(sequence.rho)
+        return (;)
+    else
+        return (; rho)
+    end
 end
 
 """
@@ -486,17 +490,21 @@ function _set_admm_penalty(
         algorithm::ProximalAlgorithms.IterativeAlgorithm{ProximalAlgorithms.ADMMIteration},
         𝒜, acq_data, L, method::IterativeReconstruction, config; eltype_real, curvature = nothing,
     )
+    kwargs = algorithm.kwargs
     defaults = if method.fidelity isa L2Loss
-        _admm_penalty_defaults(algorithm.kwargs, ensure_tuple(method.regularization))
+        _admm_penalty_defaults(kwargs, ensure_tuple(method.regularization))
     else
         (;) # no 𝒜'𝒜 in the x-update for the start to be relative to
     end
-    haskey(algorithm.kwargs, :rho_scale) &&
-        return ProximalAlgorithms.override_parameters(algorithm; defaults...)
-    rho_scale = eltype_real(
-        !isnothing(L) ? L^2 :
-            !isnothing(curvature) ? curvature : _admm_curvature(𝒜, acq_data, config)
-    )
+    rho_scale = if haskey(kwargs, :rho_scale)
+        kwargs[:rho_scale]
+    elseif !isnothing(L)
+        eltype_real(L^2)
+    elseif !isnothing(curvature)
+        eltype_real(curvature)
+    else
+        eltype_real(_admm_curvature(𝒜, acq_data, config))
+    end
     return ProximalAlgorithms.override_parameters(algorithm; defaults..., rho_scale)
 end
 
