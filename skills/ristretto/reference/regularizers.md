@@ -94,10 +94,9 @@ same λ means the same thing whether or not the reconstruction is split.
 
 ## Low-rank details
 
-- `row_dims` must be the leading dimensions of the image the term sees, followed by `column_dim`.
-  In `reconstruct` the other dimensions are split into tasks first, so `(:x, :y, :echo, :time)` works
-  with the default `row_dims`; list `:echo` in `row_dims` for one joint matrix across echoes (it must
-  then come before `:time`).
+- Every dimension besides `row_dims` and `column_dim` is a batch dimension with Casorati matrices of its own,
+  wherever it stands: `(:x, :y, :echo, :time)` works with the default `row_dims`, split into tasks or not.
+  List `:echo` in `row_dims` for one joint matrix across echoes.
 - `block_size` of `LocallyLowRank` is an Integer or a tuple over the row dimensions. An
   Integer is expanded to every row dimension except the coil axis named by `coil_dim`
   (default `:coil`, ignored when there is none). The coil axis of a maps-less image is one full-extent

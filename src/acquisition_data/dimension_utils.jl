@@ -12,23 +12,29 @@ function get_image_size(info::AcquisitionInfo)
     return (info.image_size..., batch_dims...)
 end
 
-function get_time_dim(time_dim, image_dims)
-    if isnothing(time_dim)
-        if image_dims[1] isa Symbol
-            time_dim = findfirst(==(:time), image_dims)
-            @argcheck !isnothing(time_dim) "Dimension :time not found in image_dims ($(image_dims))"
-        else
-            throw(ArgumentError("time_dim must be specified if kspace data is not a NamedDimsArray"))
-        end
-    elseif time_dim isa Symbol
-        @argcheck image_dims[1] isa Symbol "when time_dim is a Symbol, kspace data must be a NamedDimsArray"
-        time_dim_name = time_dim
-        time_dim = findfirst(==(time_dim_name), image_dims)
-        @argcheck !isnothing(time_dim) "Dimension $(time_dim_name) not found in image_dims ($(image_dims))"
+# Index of the dimension `dim`, a name or an index, in an image with the dimensions `image_dims` (names,
+# or `1:ndims`). `what` names the argument in the error messages.
+function _resolve_dim(dim, image_dims, what)
+    if dim isa Symbol
+        @argcheck first(image_dims) isa Symbol "$what must be given as an index for an unnamed image, got :$dim"
+        i = findfirst(==(dim), image_dims)
+        @argcheck i !== nothing "$what :$dim is not a dimension of the image $(Tuple(image_dims))"
+        return i
     end
-    @argcheck 1 <= time_dim <= length(image_dims) "time_dim = $time_dim is out of bounds for an image with $(length(image_dims)) dimensions"
-    return time_dim
+    @argcheck 1 <= dim <= length(image_dims) "$what = $dim is out of bounds for an image with $(length(image_dims)) dimensions"
+    return Int(dim)
 end
+
+# Index of the time dimension; `nothing` stands for the one named `:time`.
+function get_time_dim(time_dim, image_dims, what = "time_dim")
+    @argcheck time_dim !== nothing || first(image_dims) isa Symbol "$what must be given for an image without dimension names"
+    return _resolve_dim(something(time_dim, :time), image_dims, what)
+end
+
+# `dim` in an image without the dimensions `dropped`: an index moves down by the dropped ones before
+# it and becomes `nothing` when it is dropped itself, a name stays.
+_shift_dim(dim, dropped) = dim
+_shift_dim(dim::Integer, dropped) = dim in dropped ? nothing : dim - count(<(dim), dropped)
 
 function get_fourier_kspace_dims(acq_info::AcquisitionInfo)
     @argcheck !isnothing(acq_info.kspace_data) "kspace_data must be provided in AcquisitionInfo to determine Fourier transformed dimensions"

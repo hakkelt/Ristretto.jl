@@ -107,6 +107,14 @@ end
 
 # Dimension queries for signal models and methods
 
+# The method a task of a split reconstruction runs, whose image lacks the dimensions `dropped`.
+_drop_dims(method::ReconstructionMethod, dropped) = method
+_drop_dims(method::IterativeReconstruction, dropped) = _with_regularization(
+    method, _drop_dims(method.regularization, dropped); signal_model = _drop_dims(method.signal_model, dropped)
+)
+_drop_dims(model::Union{Nothing, SignalModel}, dropped) = model
+_drop_dims(model::TemporalBasis, dropped) = TemporalBasis(model.Φ; time_dim = _shift_dim(model.time_dim, dropped))
+
 get_affected_dims(::Nothing, image_dims) = ()
 get_affected_dims(model::TemporalBasis, image_dims) = (image_dims[get_time_dim(model.time_dim, image_dims)],)
 get_affected_dims(::KSpaceToImage, image_dims) = image_dims

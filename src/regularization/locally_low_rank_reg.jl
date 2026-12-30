@@ -281,45 +281,11 @@ end
 "Alias for [`LocallyLowRank`](@ref)."
 const LLR = LocallyLowRank
 
-get_operator(::LocallyLowRank, x::AbstractArray; threaded::Bool = true) = identity_operator(x)
-
-# The row and column indices of a block-wise low-rank term, a coil axis before the column among
-# the rows.
-function _block_casorati_dims(reg, image_dims)
-    coil = _resolve_coil_dim(reg.coil_dim, image_dims)
-    return _casorati_dims(reg.row_dims, reg.column_dim, image_dims, nameof(typeof(reg)); coil)
-end
-
-function _block_casorati_layout(reg, image_dims)
-    coil = _resolve_coil_dim(reg.coil_dim, image_dims)
-    return _casorati_layout(reg.row_dims, reg.column_dim, image_dims, nameof(typeof(reg)); coil)
-end
-
-function get_affected_dims(reg::LocallyLowRank, image_dims)
-    rows, column = _block_casorati_dims(reg, image_dims)
-    return _affected_casorati_dims(rows, column, image_dims)
-end
-
 _with_fields(reg::LocallyLowRank; λ = reg.λ, row_dims = reg.row_dims, column_dim = reg.column_dim, coil_dim = reg.coil_dim) =
     LocallyLowRank(λ; block_size = reg.block_size, row_dims, column_dim, coil_dim, shift = reg.shift, rng = reg.rng)
 
 # The nuclear norm is homogeneous of degree 1, so λ scales linearly (see scale_regularization docstring).
 scale_regularization(reg::LocallyLowRank, factor::Real) = _with_fields(reg; λ = reg.λ * factor)
-
-default_spatial_dims(reg::LocallyLowRank, n::Int) = reg.row_dims === nothing ? _with_fields(reg; row_dims = n) : reg
-
-# The resolved dimension fields of a block-wise low-rank term. The coil axis stays a field of its
-# own, so the rows keep only the dimensions `row_dims` names.
-function _bound_casorati_fields(reg, image_dims)
-    name = nameof(typeof(reg))
-    column = _resolve_column_dim(reg.column_dim, image_dims, name)
-    rows = _resolve_row_dims(reg.row_dims, image_dims, column, name)
-    coil = _resolve_coil_dim(reg.coil_dim, image_dims)
-    reg.row_dims === nothing && coil isa Integer && filter!(!=(coil), rows)
-    return (row_dims = Tuple(rows), column_dim = column, coil_dim = coil)
-end
-
-bind_dimensions(reg::LocallyLowRank, image_dims) = _with_fields(reg; _bound_casorati_fields(reg, image_dims)...)
 
 # Index of the coil axis, or `nothing` when the image has none. Unlike `column_dim` a coil axis is optional,
 # so a name that is not found (or a name on an unnamed image) means "no coil axis" instead of an error.
@@ -349,19 +315,25 @@ function _llr_block_size(requested, spatial_size::NTuple{N, Int}, coil_dim = not
     return NTuple{N, Int}(block_size)
 end
 
+# How a block-wise term reads the image: the size of the row dimensions, the coil axis among them (or
+# `nothing`), the number of frames, and the number of batch elements.
+function _block_layout(reg, x::AbstractArray)
+    dims = dims_of(x)
+    k, perm = _casorati_layout(reg, dims)
+    @argcheck k > 0 "$(nameof(typeof(reg))) needs at least one row dimension"
+    sz = map(d -> size(x, d), perm)
+    coil = findfirst(==(_row_coil(reg, dims)), perm[1:k])
+    return NTuple{k, Int}(sz[1:k]), coil, sz[k + 1], prod(sz[(k + 2):end]; init = 1)
+end
+
 function materialize(reg::LocallyLowRank, x::Variable{T}; threaded::Bool) where {T}
     x_val = ~x
-    dims = dims_of(x_val)
-    k = _block_casorati_layout(reg, dims)
-    @argcheck k > 0 "LocallyLowRank needs at least one row dimension"
-    time_dim = k + 1
-    spatial_size = NTuple{k, Int}(size(x_val)[1:k])
-    block_size = _llr_block_size(reg.block_size, spatial_size, _resolve_coil_dim(reg.coil_dim, dims))
-    num_batch = prod(size(x_val)[(time_dim + 1):end]; init = 1)
+    spatial_size, coil, num_frames, num_batch = _block_layout(reg, x_val)
+    block_size = _llr_block_size(reg.block_size, spatial_size, coil)
     # The term draws its grid origins from a copy of `rng`: the slices of a split reconstruction
     # materialize their terms concurrently, and an RNG is not safe to share between threads.
     f = BlockNuclearNorm(
-        real(T)(reg.λ), block_size, spatial_size, size(x_val, time_dim), num_batch;
+        real(T)(reg.λ), block_size, spatial_size, num_frames, num_batch;
         threaded, shift = reg.shift, rng = copy(reg.rng)
     )
     op = get_operator(reg, x_val; threaded)

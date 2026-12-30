@@ -224,15 +224,15 @@ get_max_transform_levels(dim_in::Tuple) = minimum(maxtransformlevels.(dim_in))
 # Wavelets.jl runs serially. The threaded path (`threaded_dwt.jl`) exists for the 2-D and 3-D
 # filter-bank transforms; 1-D transforms and lifting schemes always run in Wavelets.jl.
 #
-# Each element costs a filter's length in multiply-adds per level, so threading pays far below
-# the memory-bound default. Swept forward 2-D transforms, ComplexF32, db2, 3 levels (EPYC 7763,
-# one NUMA domain), threaded against serial: 32² 0.79x / 0.33x, 64² 1.86x / 1.10x,
-# 128² 3.0x / 3.3x, 512² 4.9x / 8.3x at 8 / 16 threads. Inside an iterative solve the crossover
-# is higher: a 128² L1-wavelet FISTA solve ran 1.35x faster threaded at 8 threads but 1.4x
-# slower at 2, while 256² ran faster at both (1.23x at 2, 2.2x at 8). The threshold sits between.
+# Each element costs a filter's length in multiply-adds per level, so threading pays below the
+# memory-bound default. Swept with Wavelets.jl's SIMD filter kernels: forward plus adjoint,
+# ComplexF32, db2, 3 levels (EPYC 7763), threaded against serial at 2 / 4 / 8 / 16 threads:
+# 128² 0.5x / 0.6x / 0.6x / 0.4x, 192² 0.7x / 0.9x / 0.9x / 0.7x, 256² 0.8x / 1.1x / 1.3x / 1.2x,
+# 512² 1.0x / 1.5x / 2.5x / 2.7x. In L1-wavelet FISTA solves 192² and smaller lose or break even,
+# and 256² breaks even at 2 threads and runs 1.1x (8 coils) to 1.3x (1 coil) faster at 8.
 _has_threaded_path(N::Int, wavelet) = N in (2, 3) && wavelet isa Wavelets.WT.OrthoFilter
 
-AbstractOperators.threading_threshold(::Type{<:WaveletOp}) = 2^15
+AbstractOperators.threading_threshold(::Type{<:WaveletOp}) = 2^16
 
 function _wavelet_threaded(threaded::Bool, ::Type{T}, wavelet, dim_in::NTuple{N, Int}, ::Type{S}) where {T, N, S}
     _has_threaded_path(N, wavelet) || return false

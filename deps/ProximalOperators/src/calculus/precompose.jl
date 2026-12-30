@@ -10,7 +10,8 @@ Return the function
 g(x) = f(Lx + b)
 ```
 where ``f`` is a convex function and ``L`` is a linear mapping: this must
-satisfy ``LL^* = μI`` for ``μ > 0``. Furthermore, either ``f`` is separable or
+satisfy ``LL^* = μI`` for ``μ > 0``. A square ``L`` with a scalar ``μ`` is then a multiple of a unitary
+mapping, and ``f`` need not be convex. Furthermore, either ``f`` is separable or
 parameter `μ` is a scalar, for the `prox` of ``g`` to be computable.
 
 Parameter `L` defines ``L`` through the `mul!` method. Therefore `L` can be an
@@ -28,8 +29,8 @@ struct Precompose{T, M, U, V, B}
     b::V
     buf::B
     function Precompose{T, M, U, V, B}(f::T, L::M, mu::U, b::V, buf::B) where {T, M, U, V, B}
-        if !is_convex(f)
-            error("f must be convex")
+        if !is_convex(f) && !(mu isa Number && _num_elements(size(L, 1)) == _num_elements(size(L, 2)))
+            error("f must be convex unless L is square and μ a scalar")
         end
         if any(mu .<= 0)
             error("elements of μ must be positive")
@@ -37,6 +38,12 @@ struct Precompose{T, M, U, V, B}
         new(f, L, mu, b, buf)
     end
 end
+
+# Number of elements of a dimension of a mapping: a length, the size of an array, or the sizes of
+# the blocks of a partitioned array.
+_num_elements(n::Integer) = n
+_num_elements(sz::Tuple{Vararg{Integer}}) = prod(sz)
+_num_elements(blocks::Tuple) = sum(_num_elements, blocks)
 
 is_proximable(::Type{<:Precompose{T}}) where T = is_proximable(T)
 is_convex(::Type{<:Precompose{T}}) where T = is_convex(T)
