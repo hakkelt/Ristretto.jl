@@ -227,9 +227,10 @@ get_max_transform_levels(dim_in::Tuple) = minimum(maxtransformlevels.(dim_in))
 # Each element costs a filter's length in multiply-adds per level, so threading pays below the
 # memory-bound default. Swept with Wavelets.jl's SIMD filter kernels: forward plus adjoint,
 # ComplexF32, db2, 3 levels (EPYC 7763), threaded against serial at 2 / 4 / 8 / 16 threads:
-# 128² 0.5x / 0.6x / 0.6x / 0.4x, 192² 0.7x / 0.9x / 0.9x / 0.7x, 256² 0.8x / 1.1x / 1.3x / 1.2x,
-# 512² 1.0x / 1.5x / 2.5x / 2.7x. In L1-wavelet FISTA solves 192² and smaller lose or break even,
-# and 256² breaks even at 2 threads and runs 1.1x (8 coils) to 1.3x (1 coil) faster at 8.
+# 128² 0.7x / 0.8x / 0.9x / 0.8x, 192² 0.8x / 0.9x / 1.0x / 0.9x, 256² 0.9x / 1.3x / 1.6x / 1.3x,
+# 512² 1.1x / 1.8x / 2.6x / 2.4x, 32³ 0.9x / 1.2x / 1.3x / 1.3x, 64³ 1.1x / 1.9x / 2.9x / 3.5x. In
+# L1-wavelet FISTA solves 128² loses, 192² loses or breaks even, 256² is within 0.9x to 1.15x, and
+# 64³ runs 1.2x to 1.3x faster from 4 threads up.
 _has_threaded_path(N::Int, wavelet) = N in (2, 3) && wavelet isa Wavelets.WT.OrthoFilter
 
 AbstractOperators.threading_threshold(::Type{<:WaveletOp}) = 2^16

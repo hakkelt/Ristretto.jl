@@ -344,6 +344,13 @@ branch = "perf/wavelet-threads"
 parent = "unified-threading"
 pr = "hakkelt/AbstractOperators.jl#51"
 
+# A stage of the threaded wavelet transform gives each thread a minimum number of elements, so the
+# coarse levels run on fewer threads.
+[[AbstractOperators.stack]]
+branch = "perf/wavelet-min-block"
+parent = "perf/wavelet-threads"
+pr = "hakkelt/AbstractOperators.jl#71"
+
 # The Toeplitz normal operator of an `NFFTOp` plans its FFT with the NFFT plan's own planner rigor
 # instead of always `ESTIMATE`. `unified-threading` owns the code and is frozen.
 [[AbstractOperators.stack]]
