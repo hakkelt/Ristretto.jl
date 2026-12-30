@@ -10,13 +10,14 @@ this function.
 """
 function reinstantiate_penalty_sequence end
 
+# `new_value`, or `old_value` where that is `nothing`, as one value of type `R` per block. A single
+# value stands for every block, and only a per-block `old_value` gives their number.
 function ensure_correct_value(old_value, ::Type{R}, new_value) where {R}
-	final_rho, other = isnothing(new_value) ? (old_value, new_value) : (new_value, old_value)
-	if final_rho isa Number
-		# one value for every block: the other argument has the number of blocks
-		final_rho = fill(final_rho, length(other))
-	end
-	return R.(final_rho)  # Ensure correct type conversion
+	value = isnothing(new_value) ? old_value : new_value
+	value isa Number || return R.(value)
+	old_value isa Union{Nothing,Number} &&
+		throw(ArgumentError("the number of blocks is not known: give one value per block instead of $value"))
+	return fill(R(value), length(old_value))
 end
 
 """

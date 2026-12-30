@@ -273,6 +273,12 @@ import ProximalAlgorithms:
             @test eltype(seq4_converted.rho) == T
             @test typeof(seq4_converted.eps_cor) == T
         end
+
+        # The number of blocks comes from a per-block value; two single values do not give it.
+        @test reinstantiate_penalty_sequence(FixedPenalty([1.0, 2.0]), Float32, 3.0).rho == Float32[3, 3]
+        for (own, given) in ((1.5, nothing), (nothing, 1.5), (1.5, 2.5))
+            @test_throws "number of blocks" reinstantiate_penalty_sequence(FixedPenalty(own), Float32, given)
+        end
     end
 
     @testset "Edge Cases" begin
