@@ -194,7 +194,8 @@ end
         threaded = get_operator(reg, x; threaded = true)
         @test !AbstractOperators.is_threaded(serial)
         @test AbstractOperators.is_threaded(threaded) == (Threads.nthreads() > 1)
-        @test threaded * x == serial * x
+        # The blocks of lines differ with threading, and with them the rounding.
+        @test threaded * x ≈ serial * x rtol = 1.0e-6
     end
 end
 
