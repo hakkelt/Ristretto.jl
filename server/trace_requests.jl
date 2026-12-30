@@ -1,6 +1,5 @@
-# Writes the signatures compiled for the requests of the precompile workload to
-# precompile_statements.jl. Run by container/install.sh with several threads:
-#   julia --threads 8 --project=server --trace-compile=server/precompile_statements.jl server/trace_requests.jl
+# Sends the requests of the precompile workload to a server. install.jl runs it with several threads and
+# with --trace-compile, to record the signatures that are compiled for them.
 using RistrettoServer
 using RistrettoServer: HTTP
 

@@ -34,12 +34,12 @@ _REGULARIZERS = {
 
 
 class UnsupportedError(RuntimeError):
-    """The command-line application cannot do this, but a session with a container can."""
+    """The command-line application cannot do this, but a session with a server can."""
 
     def __init__(self, what):
         super().__init__(
-            f"{what} is not available in the local session. Use a container session, "
-            "ristretto_mri.start(image), which has every function of Ristretto."
+            f"{what} is not available in the local session. Use a server session, "
+            "ristretto_mri.start(), which has every function of Ristretto."
         )
 
 

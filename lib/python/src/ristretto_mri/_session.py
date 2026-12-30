@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 import numpy as np
 
 from ._expressions import Call, encode
+from ._install import environment, installation
 from ._messages import read_message, write_message
 
 CONTENT_TYPE = "application/x-ristretto"
@@ -182,11 +183,11 @@ def connect(url, token):
 def start(image=None, *, runtime=None, data_dir=None, threads=None, command=None):
     """Start a server on this computer and return a session, which ends the server when closed.
 
-    ``image`` is an Apptainer image file or the name of a Docker image, by default the value of the
-    environment variable RISTRETTO_IMAGE. ``runtime`` is "apptainer", "singularity", "docker" or
+    Without arguments it runs what :func:`install` installed. To run a container instead, ``image`` is an
+    Apptainer image file or the name of a Docker image; the environment variable RISTRETTO_IMAGE sets
+    a default. ``runtime`` is "apptainer", "singularity", "docker" or
     "podman", by default the first one installed that fits the image. ``data_dir`` is the directory
-    whose files ``load_mrd`` and ``save_image`` reach. ``command``, a list, runs a server without a
-    container.
+    whose files ``load_mrd`` and ``save_image`` reach. ``command``, a list, runs a server in another way.
     """
     token = secrets.token_hex(32)
     settings = {"RISTRETTO_TOKEN": token, "RISTRETTO_EXIT_WITH_STDIN": "1"}
@@ -195,10 +196,18 @@ def start(image=None, *, runtime=None, data_dir=None, threads=None, command=None
     data_dir = data_dir and os.path.realpath(data_dir)
     env = dict(os.environ)
     published = False
+    image = image or os.environ.get("RISTRETTO_IMAGE")
+    if command is None and not image:
+        installed = installation()
+        if installed is None:
+            raise RuntimeError(
+                "Ristretto is not installed. Run ristretto_mri.install() once, or pass a container image."
+            )
+        server = os.path.join(installed["source"], "server")
+        env = environment(installed["depot"])
+        command = [installed["julia"], "--startup-file=no", f"--threads={threads or 'auto'},1"]
+        command += [f"--project={server}", os.path.join(server, "main.jl")]
     if command is None:
-        image = image or os.environ.get("RISTRETTO_IMAGE")
-        if not image:
-            raise ValueError("no container image given; pass image or set RISTRETTO_IMAGE")
         runtime = runtime or _find_runtime(image)
         published = os.path.basename(runtime) in ("docker", "podman")
         if data_dir:

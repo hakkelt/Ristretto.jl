@@ -5,7 +5,8 @@ describe an argument and compute nothing. Functions are methods of a session and
 
     import ristretto_mri as rs
 
-    with rs.start("ristretto.sif") as session:
+    rs.install()                    # once: downloads Julia and Ristretto
+    with rs.start() as session:
         acq = rs.AcquisitionInfo(
             rs.named(kspace, "kx", "ky", "coil"),
             sensitivity_maps=rs.named(maps, "x", "y", "coil"),
@@ -16,13 +17,14 @@ describe an argument and compute nothing. Functions are methods of a session and
 """
 
 from ._expressions import WT, Call, Name, Text, named
+from ._install import install
 from ._local import LocalSession, UnsupportedError, local
 from ._messages import NamedArray
 from ._session import Image, RemoteObject, RistrettoError, Session, connect, start
 
 __all__ = [
     "WT", "Call", "Image", "LocalSession", "Name", "NamedArray", "RemoteObject", "RistrettoError",
-    "Session", "Text", "UnsupportedError", "connect", "local", "named", "start",
+    "Session", "Text", "UnsupportedError", "connect", "install", "local", "named", "start",
 ]
 
 

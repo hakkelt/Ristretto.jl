@@ -61,13 +61,13 @@ def test_radial(session, local, problem):  # noqa: F811
 def test_unsupported(local, problem):  # noqa: F811
     _, acq = problem
     for term in (rs.TotalGeneralizedVariation(1.0), rs.L1Wavelet(1.0, wavelet=rs.WT.db4), rs.L1Image(np.ones((64, 64)))):
-        with pytest.raises(rs.UnsupportedError, match="container"):
+        with pytest.raises(rs.UnsupportedError, match="server session"):
             local.reconstruct(acq, rs.IterativeReconstruction(term))
     with pytest.raises(rs.UnsupportedError, match="reltol"):
         local.reconstruct(acq, rs.IterativeReconstruction(rs.L1Image(1.0), reltol=1e-3))
     with pytest.raises(rs.UnsupportedError, match="without IterativeReconstruction"):
         local.reconstruct(acq)
-    with pytest.raises(AttributeError, match="container"):
+    with pytest.raises(AttributeError, match="server session"):
         local.espirit
     with pytest.raises(rs.RistrettoError, match="divisible"):
         local.reconstruct(acq, rs.IterativeReconstruction(rs.L1Wavelet(1.0, levels=7)))

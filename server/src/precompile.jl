@@ -2,7 +2,7 @@
 #
 # Julia precompiles with one thread, but the types of the operators differ with several, and with the
 # size of the image, because small problems are not split over threads. The
-# installation therefore runs `trace_requests.jl` with several threads, which writes the signatures
+# installation (install.jl) therefore runs `trace_requests.jl` with several threads, which writes the signatures
 # compiled there to `TRACE`, and precompiles this package again.
 
 const TRACE = joinpath(@__DIR__, "..", "precompile_statements.jl")
