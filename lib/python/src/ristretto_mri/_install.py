@@ -51,16 +51,15 @@ def install(version="master", *, source=None, julia=None):
 
     Everything goes to one directory, :func:`home`, which can be deleted to uninstall it; the MATLAB
     client uses it too. ``version`` is a tag, branch or commit of Ristretto. ``source`` uses a copy of the
-    repository on this computer instead, and ``julia`` an installed Julia, given by the path of its
-    executable. Calling it again updates Ristretto.
+    repository on this computer instead, and ``julia`` an installed Julia of version 1.12 or later, given
+    by its command or path, e.g. ``julia="julia"``. Calling it again updates Ristretto.
     """
     directory = home()
     os.makedirs(directory, exist_ok=True)
     settings_file = os.path.join(directory, "install.json")
     if os.path.exists(settings_file):
         os.remove(settings_file)
-    if julia is None:
-        julia = _install_julia(directory)
+    julia = _install_julia(directory) if julia is None else _resolve_julia(julia)
     if source is None:
         source = os.path.join(directory, "Ristretto")
         print(f"Downloading Ristretto {version}", flush=True)
@@ -74,6 +73,19 @@ def install(version="master", *, source=None, julia=None):
     subprocess.run([julia, "--startup-file=no", script], env=environment(depot), check=True)
     with open(settings_file, "w", encoding="utf-8") as f:
         json.dump({"julia": os.path.abspath(julia), "source": os.path.abspath(source), "depot": depot}, f)
+
+
+def _resolve_julia(command):
+    """Path of the executable behind a command, which may be a launcher that selects a version."""
+    script = 'print(VERSION, "\\n", joinpath(Sys.BINDIR, Base.julia_exename()))'
+    try:
+        done = subprocess.run([command, "--startup-file=no", "-e", script], capture_output=True, text=True, check=True)
+    except (OSError, subprocess.CalledProcessError) as e:
+        raise ValueError(f"cannot run Julia as {command!r}") from e
+    version, executable = (line.strip() for line in done.stdout.strip().splitlines())
+    if tuple(int(n) for n in version.split("-")[0].split(".")[:2]) < (1, 12):
+        raise ValueError(f"Ristretto's server needs Julia 1.12 or later, and {command!r} is {version}")
+    return executable
 
 
 def _install_julia(directory):
