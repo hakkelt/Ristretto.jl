@@ -46,7 +46,7 @@ function _iterative_reconstruct_core(
         algorithm = _algorithm_with_step_size(
             selected_algorithm, 𝒜, method, model, vars, L, preconditioner; eltype_real = R_type,
         )
-        algorithm = _scale_admm_penalty(
+        algorithm = _set_admm_penalty(
             algorithm, 𝒜, acq_data, isnothing(L) ? prior.L : L, method, config;
             eltype_real = R_type, curvature = prior.curvature,
         )
@@ -442,35 +442,70 @@ _adjoint_measurement(acq_data) = _measurement(acq_data.kspace_data)
 _adjoint_measurement(acq_data::NonCartesianAcquisitionInfo) =
     isnothing(acq_data.dcf) ? _measurement(acq_data.kspace_data) : nothing
 
+_admm_start_penalty(c::Component) = _admm_start_penalty(c.regularizations)
+_admm_start_penalty(terms::Tuple) = minimum(_admm_start_penalty, terms; init = ADMM_START_PENALTY)
+
 """
-    _scale_admm_penalty(algorithm, 𝒜, acq_data, L, method, config; eltype_real, curvature = nothing) -> algorithm
+    _admm_penalty_defaults(kwargs, regularization) -> NamedTuple
 
-Multiply a penalty `ρ` given to ADMM by the curvature `‖𝒜‖²` of the data term, so that a given
-`rho` means the same for every encoding. ADMM's `x`-update solves `(𝒜'𝒜 + ρ B'B) x = …`, and
-`‖𝒜‖²` is about 1 for a Cartesian encoding and about 2·10⁶ for a radial NFFT one; an absolute
-`ρ` small next to `‖𝒜‖²` falls below `Float32` rounding and makes the result independent of `λ`.
-
-A fixed `rho` and the initial `rho` of a `penalty_sequence` are scaled; ADMM's default adaptive
-sequence starts from 1 and adapts by itself. `‖𝒜‖²` is `L²` when the norm was estimated, else the
-Rayleigh quotient of `𝒜'𝒜` at `𝒜'y` ([`_warm_start_scale_proxy`](@ref)): the `curvature` the
-default warm start computed, or one computed here. A warm start supplied by the caller is not
-used for it, since the penalty would then depend on the initial guess.
+The penalty keywords to add to those the caller gave ADMM: a starting `rho`, and the adaptive
+sequence it starts unless the caller chose one (`rho` alone would mean a fixed penalty). Empty when
+the caller gave a `rho`, by itself or in the penalty sequence, or chose `FixedPenalty`.
 """
-_scale_admm_penalty(algorithm, 𝒜, acq_data, L, method, config; eltype_real, curvature = nothing) = algorithm
+function _admm_penalty_defaults(kwargs, regularization)
+    rho = _admm_start_penalty(regularization)
+    sequence = get(kwargs, :penalty_sequence, nothing)
+    if !isnothing(get(kwargs, :rho, nothing))
+        return (;)
+    elseif isnothing(sequence)
+        return (; rho, penalty_sequence = ProximalAlgorithms.SpectralRadiusApproximationPenalty())
+    elseif sequence isa ProximalAlgorithms.FixedPenalty || !isnothing(sequence.rho)
+        return (;)
+    else
+        return (; rho)
+    end
+end
 
-function _scale_admm_penalty(
+"""
+    _set_admm_penalty(algorithm, 𝒜, acq_data, L, method, config; eltype_real, curvature = nothing) -> algorithm
+
+Give ADMM a starting penalty `ρ` where the caller set none ([`_admm_penalty_defaults`](@ref)), and
+multiply `ρ`, given or not, by the curvature `‖𝒜‖²` of the data term, so that it means the same for
+every encoding. ADMM's `x`-update solves `(𝒜'𝒜 + ρ B'B) x = …`, and `‖𝒜‖²` is about 1 for a
+Cartesian encoding and about 2·10⁶ for a radial NFFT one; an absolute `ρ` small next to `‖𝒜‖²`
+falls below `Float32` rounding and makes the result independent of `λ`.
+
+Without a least-squares data term (`HardConsistency`, `NoFidelity`) the `x`-update has no `𝒜'𝒜`,
+and a missing `ρ` stays at `ProximalAlgorithms`' own default.
+
+What the caller gave is never replaced: a `rho`, a `penalty_sequence` with its settings, or a
+`rho_scale`, which then takes the place of `‖𝒜‖²`. `‖𝒜‖²` is `L²` when the norm was estimated,
+else the Rayleigh quotient of `𝒜'𝒜` at `𝒜'y` ([`_warm_start_scale_proxy`](@ref)): the
+`curvature` the default warm start computed, or one computed here. A warm start supplied by the
+caller is not used for it, since the penalty would then depend on the initial guess.
+"""
+_set_admm_penalty(algorithm, 𝒜, acq_data, L, method, config; eltype_real, curvature = nothing) = algorithm
+
+function _set_admm_penalty(
         algorithm::ProximalAlgorithms.IterativeAlgorithm{ProximalAlgorithms.ADMMIteration},
         𝒜, acq_data, L, method::IterativeReconstruction, config; eltype_real, curvature = nothing,
     )
     kwargs = algorithm.kwargs
-    given = haskey(kwargs, :rho) ||
-        (haskey(kwargs, :penalty_sequence) && !isnothing(kwargs[:penalty_sequence].rho))
-    given || return algorithm
-    s = eltype_real(
-        !isnothing(L) ? L^2 :
-            !isnothing(curvature) ? curvature : _admm_curvature(𝒜, acq_data, config)
-    )
-    return ProximalAlgorithms.override_parameters(algorithm; rho_scale = s)
+    defaults = if method.fidelity isa L2Loss
+        _admm_penalty_defaults(kwargs, ensure_tuple(method.regularization))
+    else
+        (;) # no 𝒜'𝒜 in the x-update for the start to be relative to
+    end
+    rho_scale = if haskey(kwargs, :rho_scale)
+        kwargs[:rho_scale]
+    elseif !isnothing(L)
+        eltype_real(L^2)
+    elseif !isnothing(curvature)
+        eltype_real(curvature)
+    else
+        eltype_real(_admm_curvature(𝒜, acq_data, config))
+    end
+    return ProximalAlgorithms.override_parameters(algorithm; defaults..., rho_scale)
 end
 
 """

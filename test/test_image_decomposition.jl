@@ -237,8 +237,8 @@ end
     @test all(isfinite, ~vars3[1]) && all(isfinite, ~vars3[2])
     @test norm(~vars3[1]) < 1.0e3
 
-    # ADMM only gets `cg_maxit`. Pinning `rho` would override ADMM's adaptive penalty, which
-    # converges much faster here, and pinning `cg_tol` would break its coupling to the outer `tol`.
+    # ADMM only gets `cg_maxit`. A `rho` alone would replace its adaptive penalty by a fixed one, and
+    # pinning `cg_tol` would break its coupling to the outer `tol`.
     admm_alg = Ristretto.patch_algorithm_with_default_values(ADMM(), 2)
     @test admm_alg.kwargs[:cg_maxit] == 10
     @test :rho ∉ keys(admm_alg.kwargs)

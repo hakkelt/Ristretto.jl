@@ -226,6 +226,18 @@ returns `reg`: weights are defined relative to the scaled data and need no conve
 _to_solver_units(reg::Regularization, scale) = reg
 _to_solver_units(regs::Tuple, scale) = map(r -> _to_solver_units(r, scale), regs)
 
+# Starting penalty of ADMM relative to `‖𝒜‖²`, for a term without a method of its own.
+const ADMM_START_PENALTY = 0.03
+
+"""
+    _admm_start_penalty(regularization) -> Float64
+
+Starting penalty of ADMM relative to `‖𝒜‖²` where the caller gives none. A tuple of terms or a
+component starts from the smallest of the values its terms call for, since the adaptive penalty
+recovers more slowly from a start that is too large than from one too small.
+"""
+_admm_start_penalty(::Regularization) = ADMM_START_PENALTY
+
 """
     _drop_dims(reg, dropped)
 

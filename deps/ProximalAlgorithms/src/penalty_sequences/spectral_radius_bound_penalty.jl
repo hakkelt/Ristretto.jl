@@ -23,32 +23,32 @@ Adaptive penalty parameter strategy based on spectral radius bound. Updates pena
    Penalty Selection Method for Multiconstraint and Multiblock ADMM (No. arXiv:2502.21202).
    arXiv. https://doi.org/10.48550/arXiv.2502.21202
 """
-@kwdef mutable struct SpectralRadiusBoundPenalty{R,T,T2} <: PenaltySequence
+@kwdef mutable struct SpectralRadiusBoundPenalty{R,T,T2,Tmin,Tmax} <: PenaltySequence
     rho::R = nothing
     tau::T = nothing
     eta::T2 = nothing
-    rho_min::T = nothing
-    rho_max::T = nothing
+    rho_min::Tmin = nothing
+    rho_max::Tmax = nothing
     adp_freq::Int = 1
     adp_start_iter::Int = 2
     adp_end_iter::Int = typemax(Int)
     current_iter::Int = 0
-    function SpectralRadiusBoundPenalty{R,T,T2}(
+    function SpectralRadiusBoundPenalty{R,T,T2,Tmin,Tmax}(
         rho::R,
         tau::T,
         eta::T2,
-        rho_min::T,
-        rho_max::T,
+        rho_min::Tmin,
+        rho_max::Tmax,
         adp_freq::Int,
         adp_start_iter::Int,
         adp_end_iter::Int,
         current_iter::Int
-    ) where {R,T,T2}
+    ) where {R,T,T2,Tmin,Tmax}
         @assert adp_start_iter >= 2
         @assert adp_start_iter <= adp_end_iter
         @assert adp_freq > 0
         @assert current_iter >= 0
-        new{R,T,T2}(
+        new{R,T,T2,Tmin,Tmax}(
             isnothing(rho) ? nothing : copy(rho),
             isnothing(tau) ? nothing : copy(tau),
             isnothing(eta) ? nothing : copy(eta),
@@ -63,8 +63,10 @@ Adaptive penalty parameter strategy based on spectral radius bound. Updates pena
 end
 
 # Constructors
-function SpectralRadiusBoundPenalty(rho::R, tau::T, eta::T2, rho_min::T, rho_max::T, args...) where {R,T,T2}
-    SpectralRadiusBoundPenalty{R,T,T2}(rho, tau, eta, rho_min, rho_max, args...)
+function SpectralRadiusBoundPenalty(
+    rho::R, tau::T, eta::T2, rho_min::Tmin, rho_max::Tmax, args...
+) where {R,T,T2,Tmin,Tmax}
+    SpectralRadiusBoundPenalty{R,T,T2,Tmin,Tmax}(rho, tau, eta, rho_min, rho_max, args...)
 end
 function SpectralRadiusBoundPenalty(rho::Union{AbstractVector,Number}; kwargs...)
     SpectralRadiusBoundPenalty(; rho=rho, kwargs...)
@@ -84,7 +86,7 @@ function reinstantiate_penalty_sequence(
     default_rho_max = fill(R(1e6), n_blocks)
     rho_max_vec = ensure_correct_value(default_rho_max, R, seq.rho_max)
     T = typeof(final_rho)
-    SpectralRadiusBoundPenalty{T,T,T}(;
+    SpectralRadiusBoundPenalty{T,T,T,T,T}(;
         rho=final_rho,
         tau=tau_vec,
         eta=eta_vec,
@@ -128,11 +130,7 @@ function get_next_rho!(
                 ρ = (1 - ω) * ρ + ω * ratio
             end # if y_norm ≈ 0 && z_norm ≈ 0 -> ρ remains unchanged
 
-            if ρ != seq.rho[i]
-                state.u[i] .*= seq.rho[i] / ρ
-                seq.rho[i] = ρ
-                changed = true
-            end
+            changed |= update_rho!(seq, state, i, ρ)
         end
         return seq.rho, changed
     end
