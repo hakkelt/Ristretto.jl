@@ -14,6 +14,8 @@ mutable struct CGState{Tx,Tb,R<:Real} <: AbstractCGState
 	α::R          # step size
 	β::R          # conjugate direction parameter
 	r²::R         # squared norm of residual
+	p²::R         # squared norm of p
+	curvature::R  # largest p'Ap / p² so far
 end
 
 function CGState(x0, b)
@@ -25,6 +27,8 @@ function CGState(x0, b)
 		0, # α
 		0, # β
 		0, # r²
+		0, # p²
+		0, # curvature
 	)
 end
 
@@ -38,6 +42,8 @@ mutable struct PCGState{Tx,Tb,R<:Real} <: AbstractCGState
 	β::R          # conjugate direction parameter
 	rz::R         # (r'z)
 	r²::R         # squared norm of residual
+	p²::R         # squared norm of p in the inner product of the preconditioner
+	curvature::R  # largest p'Ap / p² so far
 end
 
 function PCGState(x0, b)
@@ -51,6 +57,8 @@ function PCGState(x0, b)
 		0, # β
 		0, # rz
 		0, # r²
+		0, # p²
+		0, # curvature
 	)
 end
 
@@ -68,6 +76,10 @@ and `λ` is the L2 regularization parameter. `λ` might be scalar or an array of
 as `x`. If `λ` is zero, the problem reduces to a least-squares problem:
 
 	argminₓ ‖Ax - b‖₂²
+
+The iteration ends early, keeping the current iterate, when the curvature `p'Ap` along a search
+direction `p` is not positive to working precision: at an exact solution, or when the matrix of
+the linear system is not numerically positive definite.
 
 # Arguments
 - `x0`: initial point
@@ -109,6 +121,10 @@ as `x`. If `λ` is zero, the problem reduces to a least-squares problem:
 The CGNR algorithm applies the CG method to the normal equations:
 
 	(A'A + λI)x = A'b
+
+The iteration ends early, keeping the current iterate, when the curvature `p'Ap` along a search
+direction `p` is not positive to working precision: at an exact solution, or when the matrix of
+the linear system is not numerically positive definite.
 
 # Arguments
 - `x0`: initial point
@@ -159,6 +175,10 @@ as `x`. If `λ` is zero, the problem reduces to a least-squares problem:
 
 A preconditioner `P` is used to accelerate convergence.
 
+The iteration ends early, keeping the current iterate, when the curvature `p'Ap` along a search
+direction `p` is not positive to working precision: at an exact solution, or when the matrix of
+the linear system is not numerically positive definite.
+
 # Arguments
 - `x0`: initial point
 - `A`: symmetric positive definite linear operator
@@ -204,6 +224,10 @@ The PCGNR algorithm applies the PCG method to the normal equations:
 	(A'A + λI)x = A'b
 
 A preconditioner `P` is used to accelerate convergence.
+
+The iteration ends early, keeping the current iterate, when the curvature `p'Ap` along a search
+direction `p` is not positive to working precision: at an exact solution, or when the matrix of
+the linear system is not numerically positive definite.
 
 # Arguments
 - `x0`: initial point
@@ -277,6 +301,8 @@ function Base.iterate(iter::AbstractCGIteration)
 	copyto!(state.p, state.r)
 
 	state.r² = real(dot(vec(state.r), vec(state.r)))
+	state.p² = state.r²
+	state.curvature = 0
 
 	return state, state
 end
@@ -315,6 +341,8 @@ function Base.iterate(iter::AbstractPCGIteration)
 
 	state.rz = real(dot(vec(state.r), vec(state.z)))
 	state.r² = real(dot(vec(state.r), vec(state.r)))
+	state.p² = state.rz
+	state.curvature = 0
 
 	return state, state
 end
@@ -358,11 +386,24 @@ function _with_level1_threads(f::F, x) where {F}
 	return NestedThreading.with_thread_grant(f, typemax(Int); only = (:blas, :mkl))
 end
 
+# Whether `pAp = p'Ap`, the curvature along the search direction `p`, is distinguishable from zero.
+# Rounding perturbs `A` by about `eps` times its largest eigenvalue, of which the largest
+# `p'Ap / p'p` met so far is an estimate (of `P⁻¹A`, with a preconditioner `P`). Below that a step
+# `r'r / p'Ap` is noise and as large as it is wrong. `A` may also be an approximation with negative
+# eigenvalues, such as a normal operator applied as a convolution. `p = 0`, an exact solution, has no
+# curvature either.
+function _has_curvature!(state::AbstractCGState, pAp)
+	curvature = pAp / state.p²
+	state.curvature = max(state.curvature, curvature)
+	return curvature > eps(typeof(curvature)) * state.curvature
+end
+
+# Ends the iteration, leaving `x` as it is, when `p` has no curvature.
 function Base.iterate(iter::AbstractCGIteration, state::CGState)
 	# Ap = A*p
 	mul!(state.Ap, iter.A, state.p) # compute A*p
 
-	_with_level1_threads(state.x) do
+	advanced = _with_level1_threads(state.x) do
 		# Add regularization term if λ > 0
 		if _has_λ(iter.λ)
 			@. state.Ap += iter.λ * state.p # add regularization term λp
@@ -370,6 +411,7 @@ function Base.iterate(iter::AbstractCGIteration, state::CGState)
 
 		# α = (r'r)/(p'Ap)
 		pAp = real(dot(vec(state.p), vec(state.Ap))) # compute p'Ap
+		_has_curvature!(state, pAp) || return false
 		state.α = state.r² / pAp # compute step size α
 
 		# x = x + αp
@@ -382,12 +424,14 @@ function Base.iterate(iter::AbstractCGIteration, state::CGState)
 		r²_new = real(dot(vec(state.r), vec(state.r))) # compute new squared norm of residual
 		state.β = r²_new / state.r² # compute conjugate direction parameter β
 		state.r² = r²_new # update squared norm of residual
+		state.p² = r²_new + state.β^2 * state.p² # r is orthogonal to the previous p
 
 		# p = r + βp
 		@. state.p = state.r + state.β * state.p # update search direction p
+		return true
 	end
 
-	return state, state
+	return advanced ? (state, state) : nothing
 end
 
 function Base.iterate(iter::AbstractPCGIteration, state::PCGState)
@@ -396,13 +440,16 @@ function Base.iterate(iter::AbstractPCGIteration, state::PCGState)
 		@. state.Ap += iter.λ * state.p # add regularization term λp
 	end
 
-	_with_level1_threads(state.x) do
+	advanced = _with_level1_threads(state.x) do
 		pAp = real(dot(vec(state.p), vec(state.Ap)))
+		_has_curvature!(state, pAp) || return false
 		state.α = state.rz / pAp # α = (r'z)/(p'Ap)
 
 		axpy!(state.α, state.p, state.x) # x = x + αp
 		axpy!(-state.α, state.Ap, state.r) # r = r - αAp
+		return true
 	end
+	advanced || return nothing
 
 	# z = P\r or z = P*r depending on P_is_inverse
 	if iter.P_is_inverse
@@ -414,6 +461,7 @@ function Base.iterate(iter::AbstractPCGIteration, state::PCGState)
 	rz_new = real(dot(vec(state.r), vec(state.z)))
 	state.β = rz_new / state.rz # β = (r'z)/(r_old'z_old)
 	state.rz = rz_new
+	state.p² = rz_new + state.β^2 * state.p² # r is orthogonal to the previous p
 	state.r² = real(dot(vec(state.r), vec(state.r))) # r² = r'r
 
 	@. state.p = state.z + state.β * state.p # p = z + βp

@@ -160,6 +160,38 @@ using Random
         @test x ≈ (B'B + Diagonal(λ)) \ (B'c) rtol = 1.0e-6
     end
 
+    @testset "Directions without positive curvature" begin
+        PA = ProximalAlgorithms
+        never = (iter, state) -> false
+        for P in (nothing, Diagonal([1.0, 2.0, 1.0])), T in (Float64, ComplexF64)
+            # b lies in the span of the first two eigenvectors up to a small part along the
+            # third, whose eigenvalue is negative or zero to working precision: the solve must
+            # not run off along it.
+            for λ₃ in (-1.0e-3, 0.0, 1.0e-17)
+                A = Diagonal([4.0, 1.0, λ₃])
+                b = T[4, 1, 1.0e-6]
+                x, it = PA.CG(; x0 = zeros(T, 3), A, b, P, maxit = 1000, stop = never)()
+                @test it < 10
+                @test norm(x - [1, 1, 0]) < 0.1
+            end
+
+            # An ill-conditioned but definite system is still solved.
+            A = Diagonal([1.0, 1.0e-6, 1.0e-12])
+            b = T[1, 1.0e-6, 1.0e-12]
+            x, _ = PA.CG(; x0 = zeros(T, 3), A, b, P, maxit = 1000, stop = never)()
+            @test x ≈ ones(3) rtol = 1.0e-3
+
+            # The first direction already has negative curvature: the initial point is returned.
+            x, it = PA.CG(; x0 = ones(T, 3), A = -Diagonal(ones(3)), b = zeros(T, 3), P, stop = never)()
+            @test x == ones(T, 3)
+            @test it == 1
+
+            # Starting at the solution, with a stopping rule that never holds.
+            x, _ = PA.CG(; x0 = T[1, 2, 3], A = Diagonal(ones(3)), b = T[1, 2, 3], P, stop = never)()
+            @test x == [1, 2, 3]
+        end
+    end
+
     @testset "Level-1 BLAS grant" begin
         NT = ProximalAlgorithms.NestedThreading
         PA = ProximalAlgorithms
