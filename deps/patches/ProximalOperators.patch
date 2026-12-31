@@ -58,17 +58,15 @@ diff --git a/deps/ProximalOperators/ext/ProximalOperatorsSparseArraysExt.jl b/de
 index ed31f7a..4530596 100644
 --- a/deps/ProximalOperators/ext/ProximalOperatorsSparseArraysExt.jl
 +++ b/deps/ProximalOperators/ext/ProximalOperatorsSparseArraysExt.jl
-@@ -6,10 +6,10 @@ module ProximalOperatorsSparseArraysExt
+@@ -6,8 +6,8 @@ module ProximalOperatorsSparseArraysExt
  using LinearAlgebra
  using SparseArrays
  
 -using ProximalOperators
--using ProximalOperators:
+-import ProximalOperators:
 +using ..ProximalOperators
-+using ..ProximalOperators:
-     QuadraticDirect, LeastSquaresDirect, IndAffineDirect, IndGraphSparse, EpicomposeQuadratic
--import ProximalOperators: IndGraph, factor_step!
-+import ..ProximalOperators: IndGraph, factor_step!
++import ..ProximalOperators:
+     QuadraticDirect, LeastSquaresDirect, IndAffineDirect, IndGraph, IndGraphSparse, EpicomposeQuadratic, factor_step!
  import ProximalCore: prox!
  
  # Quadratic
