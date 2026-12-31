@@ -29,8 +29,12 @@ def port():
     process = subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env={"RISTRETTO_PORT": "0", **os.environ})
     line = process.stdout.readline()
     assert "listening for MRD streams on port" in line
-    yield int(line.split("port ")[1].split(",")[0])
+    port = int(line.split("port ")[1].split(",")[0])
+    yield port
     process.terminate()
+    process.wait(timeout=60)
+    with pytest.raises(ConnectionRefusedError):  # nothing of the server is left
+        socket.create_connection(("127.0.0.1", port))
 
 
 def scan_header(trajectory="cartesian"):

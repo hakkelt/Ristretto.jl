@@ -1,6 +1,7 @@
 """``python -m ristretto_mri`` installs Ristretto, and runs its server for MRD streams."""
 
 import argparse
+import os
 import subprocess
 import sys
 
@@ -10,6 +11,9 @@ from ._install import install, server_command
 def serve_mrd(host, port, threads, gpu):
     command, env = server_command("mrd.jl", threads=threads, gpu=gpu)
     env.update(RISTRETTO_HOST=host, RISTRETTO_PORT=str(port))
+    if sys.platform != "win32":
+        # The server takes the place of this process, so whoever ends the process ends the server.
+        os.execve(command[0], command, env)
     try:
         sys.exit(subprocess.run(command, env=env).returncode)
     except KeyboardInterrupt:
