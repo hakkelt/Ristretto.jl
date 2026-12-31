@@ -55,7 +55,7 @@ index f864744..556884a 100644
  using GPUArrays: AbstractGPUArray
  
 diff --git a/deps/ProximalOperators/ext/ProximalOperatorsSparseArraysExt.jl b/deps/ProximalOperators/ext/ProximalOperatorsSparseArraysExt.jl
-index ed31f7a..4530596 100644
+index 1b4fffd..9da1900 100644
 --- a/deps/ProximalOperators/ext/ProximalOperatorsSparseArraysExt.jl
 +++ b/deps/ProximalOperators/ext/ProximalOperatorsSparseArraysExt.jl
 @@ -6,8 +6,8 @@ module ProximalOperatorsSparseArraysExt
@@ -69,7 +69,6 @@ index ed31f7a..4530596 100644
      QuadraticDirect, LeastSquaresDirect, IndAffineDirect, IndGraph, IndGraphSparse, EpicomposeQuadratic, factor_step!
  import ProximalCore: prox!
  
- # Quadratic
 diff --git a/deps/ProximalOperators/src/ProximalOperators.jl b/deps/ProximalOperators/src/ProximalOperators.jl
 index fa95f0a..1f8554f 100644
 --- a/deps/ProximalOperators/src/ProximalOperators.jl
