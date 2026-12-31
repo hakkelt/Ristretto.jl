@@ -1,0 +1,144 @@
+# The command-line application, the server and the clients in other languages. The weekly run finds
+# changes of Ristretto and its dependencies that break them.
+name: Clients
+
+on:
+  push:
+    branches: [master]
+    paths: &paths
+      - 'app/**'
+      - 'container/**'
+      - 'lib/**'
+      - 'server/**'
+      - '.github/workflows/clients.yml'
+  pull_request:
+    paths: *paths
+  schedule:
+    - cron: '20 3 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
+permissions:
+  contents: read
+  actions: write # julia-actions/cache deletes the depot caches this branch saved before
+
+env:
+  JULIA_VERSION: '1.13'
+
+jobs:
+  application:
+    name: Application - ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: haswell }
+          - { os: windows-latest, target: haswell }
+          - { os: macos-latest, target: '' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: ${{ env.JULIA_VERSION }}
+      - uses: julia-actions/cache@v2
+      - run: julia --project=app -e 'using Pkg; Pkg.instantiate()'
+      - name: Compile
+        shell: bash
+        run: |
+          if [ -n "${{ matrix.target }}" ]; then export JULIA_CPU_TARGET="${{ matrix.target }}"; fi
+          julia --project=app app/build.jl
+      - name: Compare with reconstruct
+        shell: bash
+        run: |
+          "$RISTRETTO_CLI" info
+          JULIA_NUM_THREADS=4 julia --project=app app/test/compare.jl
+        env:
+          RISTRETTO_CLI: ${{ github.workspace }}/app/build/bin/ristretto${{ runner.os == 'Windows' && '.exe' || '' }}
+      # tar keeps the permissions, which the artifact does not
+      - run: tar -czf ristretto-${{ runner.os }}.tar.gz -C app/build .
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ristretto-${{ runner.os }}
+          path: ristretto-${{ runner.os }}.tar.gz
+
+  python-matlab:
+    name: Installation, Python and MATLAB
+    needs: application
+    runs-on: ubuntu-latest
+    env:
+      RISTRETTO_HOME: ${{ github.workspace }}/../ristretto-home
+      RISTRETTO_CLI: ${{ github.workspace }}/../application/bin/ristretto
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ristretto-Linux
+      - run: mkdir ../application && tar -xzf ristretto-Linux.tar.gz -C ../application
+      - run: pip install -e lib/python pytest
+      - name: Install Julia and Ristretto
+        run: python -m ristretto_mri install --source .
+      - name: Test the server
+        run: |
+          export JULIA_DEPOT_PATH="$RISTRETTO_HOME/depot:"
+          "$RISTRETTO_HOME"/julia-*/bin/julia --project=server server/test/runtests.jl
+      - run: pytest lib/python/tests
+      - uses: matlab-actions/setup-matlab@v2
+      - uses: matlab-actions/run-command@v2
+        with:
+          command: >-
+            addpath('lib/matlab/toolbox'); cd('lib/matlab/tests');
+            assertSuccess(runtests({'test_ristretto', 'test_local'}))
+
+  browser:
+    name: Browser
+    needs: application
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: ${{ env.JULIA_VERSION }}
+      - uses: julia-actions/cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: ristretto-Linux
+      - run: mkdir ../application && tar -xzf ristretto-Linux.tar.gz -C ../application
+      - name: Compile
+        run: |
+          julia --project=app/wasm -e 'using Pkg; Pkg.instantiate()'
+          julia --project=app/wasm app/wasm/build.jl
+      - run: npm install && npm test
+        working-directory: lib/javascript
+        env:
+          CHROME_ARGS: --no-sandbox
+          CHROME_PATH: /usr/bin/google-chrome
+          RISTRETTO_CLI: ${{ github.workspace }}/../application/bin/ristretto
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demo
+          path: lib/javascript/dist/demo.html
+
+  container:
+    name: Container
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: docker build -f container/Dockerfile -t ristretto .
+      - run: pip install -e lib/python pytest
+      - run: pytest lib/python/tests/test_client.py
+        env:
+          RISTRETTO_IMAGE: ristretto
