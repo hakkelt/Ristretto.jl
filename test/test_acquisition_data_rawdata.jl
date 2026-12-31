@@ -260,6 +260,114 @@ end
     end
 end
 
+@testitem "AcquisitionInfo(::MRIBase.RawAcquisitionData) — lines differing between batches" tags = [:extension, :acquisition, :sensitivity_maps, :reconstruction] setup = [RawAcqHelpers, SyntheticCoils] begin
+    using Ristretto
+    using Ristretto: is_partitioned, parts, get_subsampling_operator
+    using MRIBase: MRIBase, Limit
+    using LinearAlgebra: norm
+    using NamedDims: dimnames, unname
+
+    # A bright square in an image, through smooth coils, and its k-space without the first two
+    # readout samples: `(kx, ky, coil)` in 2D, `(kx, ky, kz, coil)` in 3D.
+    nx, ny, nz, ncoil = 32, 32, 24, 4
+    square = zeros(ComplexF32, nx, ny)
+    square[10:24, 8:22] .= 1
+    maps = synthetic_sensitivities(ComplexF32, nx, ny, ncoil)
+    image2 = NamedDimsArray{(:x, :y)}(square)
+    template2 = AcquisitionInfo(nothing; is3D = false, image_size = (nx, ny), sensitivity_maps = NamedDimsArray{(:x, :y, :coil)}(maps))
+    ksp2 = unname(simulate_acquisition(image2, template2; inverse_crime_check = false).kspace_data)[3:end, :, :]
+    limit(n) = Limit(0, n - 1, n ÷ 2)
+    profile(line; counters...) = make_profile(ComplexF32.(line); center_sample = nx ÷ 2 - 2, counters...)
+    raw2(profiles) = make_raw(profiles; encoded_size = (nx, ny, 1), lim1 = limit(ny))
+
+    # The k-space on the full grid, zeros where nothing was acquired.
+    function full_grid(acq)
+        ksp = acq.kspace_data
+        measured = is_partitioned(ksp) ? Ristretto.to_array_partition(ksp) : ksp
+        return unname(get_subsampling_operator(acq)' * measured)
+    end
+
+    # Every frame has a different quarter of the lines, no frame a calibration region.
+    quarter(t) = [k for k in 0:(ny - 1) if k % 4 == t]
+    same_count = AcquisitionInfo(raw2([profile(ksp2[:, k + 1, :]; step1 = k, phase = t) for t in 0:3 for k in quarter(t)]))
+    @test dimnames(same_count.kspace_data) == (:kx, :ky, :coil, :time)
+    @test size(same_count.kspace_data) == (nx - 2, ny ÷ 4, ncoil, 4)
+    @test [findall(last(s)) .- 1 for s in same_count.subsampling] == quarter.(0:3)
+    @test all(s -> first(s) == 3:nx, same_count.subsampling)
+    @test all(unname(same_count.kspace_data)[:, :, :, t + 1] == ksp2[:, quarter(t) .+ 1, :] for t in 0:3)
+
+    # The frames share the maps, which only all frames together determine.
+    with_maps = estimate_sensitivities(same_count)
+    full = AcquisitionInfo(raw2([profile(ksp2[:, k + 1, :]; step1 = k) for k in 0:(ny - 1)]))
+    @test with_maps.sensitivity_maps ≈ estimate_sensitivities(full).sensitivity_maps
+    relative_error(x) = norm(abs.(unname(x)) .- abs.(square)) / norm(repeat(square, 1, 1, size(x, 3)))
+    @test relative_error(reconstruct(with_maps)) > 0.5
+    @test relative_error(reconstruct(with_maps, IterativeReconstruction(TemporalTotalVariation(1.0f-2); maxit = 100))) < 0.15
+
+    # Frames with different numbers of lines are held one array per frame.
+    lines(t) = [k for k in 0:(ny - 1) if k in 12:20 || k % (t + 2) == 0]
+    ragged = AcquisitionInfo(raw2([profile(ksp2[:, k + 1, :]; step1 = k, phase = t) for t in 0:2 for k in lines(t)]))
+    @test is_partitioned(ragged.kspace_data)
+    @test [size(p, 2) for p in parts(ragged.kspace_data)] == length.(lines.(0:2))
+    @test all(unname(parts(ragged.kspace_data)[t + 1]) == ksp2[:, lines(t) .+ 1, :] for t in 0:2)
+    @test size(estimate_sensitivities(ragged).sensitivity_maps) == (nx, ny, ncoil)
+
+    # Lines that depend on the slice and the frame; maps stay separate for every slice.
+    pattern(z, t) = [k for k in 0:(ny - 1) if (k + z) % 4 == t]
+    slices = AcquisitionInfo(raw2([profile((z + 1) .* ksp2[:, k + 1, :]; step1 = k, slice = z, phase = t) for t in 0:3 for z in 0:1 for k in pattern(z, t)]))
+    @test dimnames(slices.kspace_data) == (:kx, :ky, :coil, :z, :time)
+    @test size(slices.subsampling) == (2, 4)
+    @test all(
+        full_grid(slices)[3:end, pattern(z, t) .+ 1, :, z + 1, t + 1] ≈ (z + 1) .* ksp2[:, pattern(z, t) .+ 1, :] for z in 0:1, t in 0:3
+    )
+    slice_maps = estimate_sensitivities(slices).sensitivity_maps
+    @test dimnames(slice_maps) == (:x, :y, :coil, :z)
+    @test all(unname(slice_maps)[:, :, :, z] ≈ unname(with_maps.sensitivity_maps) for z in 1:2)
+
+    # Slices whose frames have different numbers of lines, on lines that differ between the slices too.
+    shifted(z, t) = sort(mod.(lines(t) .+ 2z, ny))
+    ragged_slices = AcquisitionInfo(raw2([profile((z + 1) .* ksp2[:, k + 1, :]; step1 = k, slice = z, phase = t) for t in 0:2 for z in 0:1 for k in shifted(z, t)]))
+    @test is_partitioned(ragged_slices.kspace_data)
+    @test all(
+        full_grid(ragged_slices)[3:end, shifted(z, t) .+ 1, :, z + 1, t + 1] ≈ (z + 1) .* ksp2[:, shifted(z, t) .+ 1, :] for z in 0:1, t in 0:2
+    )
+    @test count(!iszero, full_grid(ragged_slices)[nx ÷ 2, :, 1, :, :]) <= 2 * sum(length, lines.(0:2))
+    ragged_slices = estimate_sensitivities(ragged_slices)
+    @test dimnames(ragged_slices.sensitivity_maps) == (:x, :y, :coil, :z)
+    for method in (IterativeReconstruction(L2Image(1.0f-2); maxit = 60), IterativeReconstruction(TemporalTotalVariation(1.0f-2); maxit = 100))
+        x = unname(reconstruct(ragged_slices, method))
+        @test all(relative_error(x[:, :, z, :] ./ z) < 0.2 for z in 1:2)
+    end
+
+    # Calibration profiles are matched to the slices of partitioned k-space too.
+    calibration = [profile(ksp2[:, k + 1, :]; step1 = k, slice = z) for z in 0:1 for k in 4:27]
+    foreach(p -> MRIBase.flag_set!(p, "ACQ_IS_PARALLEL_CALIBRATION"), calibration)
+    imaging = [profile(ksp2[:, k + 1, :]; step1 = k, slice = z, phase = t) for t in 0:2 for z in 0:1 for k in shifted(z, t)]
+    calibrated = estimate_sensitivities(AcquisitionInfo(raw2([calibration; imaging])); calibration = :extra_profiles)
+    @test dimnames(calibrated.sensitivity_maps) == (:x, :y, :coil, :z)
+
+    # The number of lines may vary along the last batch axis only.
+    uneven = [profile(ksp2[:, k + 1, :]; step1 = k, slice = z, phase = t) for t in 0:1 for z in 0:1 for k in lines(z)]
+    @test_throws "only the last batch axis, :time, may hold a different number per frame" AcquisitionInfo(raw2(uneven))
+
+    # A 3D acquisition that skips the corners of the ky-kz plane.
+    ksp3 = randn(ComplexF32, nx - 2, ny, nz, ncoil)
+    ellipse = [((ky - ny ÷ 2) / (ny ÷ 2))^2 + ((kz - nz ÷ 2) / (nz ÷ 2))^2 <= 1 for ky in 0:(ny - 1), kz in 0:(nz - 1)]
+    raw3(frames) = make_raw(
+        [profile(ksp3[:, I, :]; step1 = I[1] - 1, step2 = I[2] - 1, phase = t) for t in frames for I in findall(ellipse)];
+        encoded_size = (nx, ny, nz), lim1 = limit(ny), lim2 = limit(nz),
+    )
+    corners = AcquisitionInfo(raw3(0:0))
+    @test dimnames(corners.kspace_data) == (:kx, :kyz, :coil)
+    @test corners.subsampling == (3:nx, ellipse)
+    @test unname(corners.kspace_data) == ksp3[:, ellipse, :]
+    @test size(estimate_sensitivities(corners).sensitivity_maps) == (nx, ny, nz, ncoil)
+    # Frames with the same lines share one pattern.
+    frames = AcquisitionInfo(raw3(0:1))
+    @test dimnames(frames.kspace_data) == (:kx, :kyz, :coil, :time)
+    @test frames.subsampling == (3:nx, ellipse)
+end
+
 @testitem "AcquisitionInfo(::MRIBase.RawAcquisitionData) — extra profiles" tags = [:extension, :acquisition] setup = [RawAcqHelpers] begin
     using MRIBase
     using MRIBase: Profile, Limit

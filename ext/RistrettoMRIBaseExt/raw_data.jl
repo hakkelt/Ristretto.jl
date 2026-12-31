@@ -108,7 +108,11 @@ Build an acquisition from ISMRMRD raw data (as read by `MRIFiles.RawAcquisitionD
   `kspace_encode_step_2` varies; a multi-slice 2D acquisition stays 2D with a `:z` batch axis.
 - **Subsampling:** the samples present along the readout, phase- and partition-encode axes, each as
   `:` (all of `encodedSize`), a range (one contiguous block, as for an asymmetric echo) or a
-  `Bool` mask. `kspace_data` holds only the acquired samples.
+  `Bool` mask. `kspace_data` holds only the acquired samples. Phase-encode lines that differ
+  between batches (other lines in every frame) give one pattern per batch, and a
+  [`PartitionedArray`](@ref) when the last batch axis has frames with different numbers of lines; a
+  number that varies along any other batch axis throws. A 3D acquisition that does not cover every
+  combination of its phase and partition encodes has a `:kyz` axis and a ky-kz mask.
 - **Axes:** `:coil` from `active_channels`; then, for each of `slice`, `contrast`, `phase`,
   `repetition`, `set` and `average` that takes more than one value, a batch axis named `:z`,
   `:contrast`, `:time`, `:repetition`, `:set` or `:average`, `:z` first. A non-Cartesian
@@ -342,31 +346,85 @@ function _encode_axis(ids, lim::Limit, n, msg)
     map, uids = _compact_index_map(ids)
     positions = sort(uids .- lim.center .+ (n ÷ 2) .+ 1)
     @argcheck first(positions) >= 1 && last(positions) <= n msg
-    return map, uids, _positions_to_subsampling(n, positions)
+    return map, _positions_to_subsampling(n, positions)
 end
 
-# Copies the trimmed readout of every profile into its k-space line of `ksp` (`kz_map` is
-# `nothing` for 2D). Two profiles on one line would leave only the last one in the array, so
-# that is an error rather than a silent overwrite.
-function _fill_cartesian_kspace!(ksp, profiles, rows, ky_map, kz_map, batch)
-    is3D = !isnothing(kz_map)
-    # The profile that filled each k-space line.
-    owner = zeros(Int, length(ky_map), is3D ? length(kz_map) : 1, batch.sizes...)
+# The number of the profile on every k-space line, `(ky, kz, batch...)` with one kz for 2D
+# (`kz_map` is `nothing`), 0 where no profile was acquired. Two profiles on one line are an error:
+# only one of them would fit in the k-space.
+function _line_owners(profiles, ky_map, kz_map, batch)
+    owner = zeros(Int, length(ky_map), isnothing(kz_map) ? 1 : length(kz_map), batch.sizes...)
     for (n, p) in pairs(profiles)
         ky_idx = ky_map[Int(p.head.idx.kspace_encode_step_1)]
-        kz_idx = is3D ? kz_map[Int(p.head.idx.kspace_encode_step_2)] : 1
-        batch_idx = _batch_index(batch, p)
-        previous = owner[ky_idx, kz_idx, batch_idx...]
+        kz_idx = isnothing(kz_map) ? 1 : kz_map[Int(p.head.idx.kspace_encode_step_2)]
+        line = (ky_idx, kz_idx, _batch_index(batch, p)...)
+        previous = owner[line...]
         previous == 0 || _duplicate_line_error(profiles[previous], previous, p, n, batch.names)
-        owner[ky_idx, kz_idx, batch_idx...] = n
-        data = @view p.data[rows, :]
-        if is3D
-            @views ksp[:, ky_idx, kz_idx, :, batch_idx...] .= data
-        else
-            @views ksp[:, ky_idx, :, batch_idx...] .= data
-        end
+        owner[line...] = n
+    end
+    return owner
+end
+
+# K-space holding the profiles `owner` (of any shape, without zeros) numbers, one line each:
+# `(kx, first axes of owner..., coil, remaining axes of owner...)`, `nline` axes before the coils.
+function _gather_lines(profiles, rows, ncoil, owner, nline)
+    T = eltype(first(profiles).data)
+    lines, batches = CartesianIndices(size(owner)[1:nline]), CartesianIndices(size(owner)[(nline + 1):end])
+    ksp = Array{T}(undef, length(rows), size(lines)..., ncoil, size(batches)...)
+    for b in batches, l in lines
+        @views ksp[:, l, :, b] .= profiles[owner[l, b]].data[rows, :]
     end
     return ksp
+end
+
+# K-space and subsampling when every batch has the same lines, each combination of the ky and kz the
+# specs `subs` select.
+function _regular_cartesian_data(profiles, rows, ncoil, owner, subs, image_size, batch)
+    lines = length(image_size) == 3 ? owner : dropdims(owner; dims = 2)
+    ksp = _gather_lines(profiles, rows, ncoil, lines, length(image_size) - 1)
+    names = ((:kx, :ky, :kz)[1:length(image_size)]..., :coil, batch.names...)
+    return NamedDimsArray{names}(ksp), all(s -> s isa Colon, subs) ? nothing : subs
+end
+
+# K-space and subsampling when some batch lacks lines another one has, or when a 3D acquisition
+# skips some of the ky-kz combinations (an elliptical or random pattern). Lines that were not
+# acquired are left out rather than stored as zeros, which would count as measurements. The lines
+# form one axis (`:ky`, or `:kyz` in 3D), and the subsampling is one pattern per batch, or a
+# single one when all batches have the same lines. K-space is dense when every batch has equally
+# many lines, and a `PartitionedArray` along the last batch axis otherwise.
+function _irregular_cartesian_data(profiles, rows, ncoil, owner, subs, image_size, batch)
+    grid = image_size[2:end]
+    batches = CartesianIndices(Tuple(batch.sizes))
+    lines = reshape(owner, :, size(batches)...)
+    patterns = map(batches) do b
+        mask = falses(grid)
+        mask[subs[2:end]...] = owner[:, :, b] .> 0
+        (first(subs), mask)
+    end
+    subsampling = allequal(patterns) ? first(patterns) : patterns
+    names = (:kx, length(grid) == 2 ? :kyz : :ky, :coil, batch.names...)
+
+    counts = dropdims(sum(>(0), lines; dims = 1); dims = 1)
+    gather(bs) = _gather_lines(profiles, rows, ncoil, stack(b -> filter(>(0), lines[:, b]), bs), 1)
+    allequal(counts) && return NamedDimsArray{names}(gather(batches)), subsampling
+
+    _check_ragged_batches(counts, batch.names)
+    parts = map(gather, eachslice(batches; dims = ndims(batches)))
+    return PartitionedArray(parts; ragged_dim = 2, dimnames = names), subsampling
+end
+
+# The number of profiles per batch, `counts`, may vary along the last batch axis only, the one a
+# `PartitionedArray` is partitioned along.
+function _check_ragged_batches(counts, batch_names)
+    for j in 1:(ndims(counts) - 1)
+        varies = any(i -> selectdim(counts, j, i) != selectdim(counts, j, 1), 2:size(counts, j))
+        varies && throw(
+            ArgumentError(
+                "the batches over $(batch_names) hold differing numbers of profiles along $(repr(batch_names[j])) (between $(minimum(counts)) and $(maximum(counts))); only the last batch axis, $(repr(batch_names[end])), may hold a different number per frame. Assemble manually"
+            )
+        )
+    end
+    return nothing
 end
 
 function _cartesian_acquisition_info(raw::RawAcquisitionData; sensitivity_maps = nothing)
@@ -381,35 +439,27 @@ function _cartesian_acquisition_info(raw::RawAcquisitionData; sensitivity_maps =
 
     layout = _cartesian_readout_layout(profiles)
     rows, kx_sub = _readout_placement(nkx, layout)
-    ky_map, ky_uids, ky_sub = _encode_axis(
+    ky_map, ky_sub = _encode_axis(
         [Int(p.head.idx.kspace_encode_step_1) for p in profiles], lim1, nky,
         "phase-encode centering places samples outside the encoded matrix; check enc_lim_kspace_encoding_step_1",
     )
-    kz_map, kz_uids, kz_sub = if is3D
+    kz_map, kz_sub = if is3D
         _encode_axis(
             [Int(p.head.idx.kspace_encode_step_2) for p in profiles], lim2, nkz,
             "kz centering places samples outside the encoded matrix; check enc_lim_kspace_encoding_step_2",
         )
     else
-        (nothing, nothing, nothing)
+        (nothing, nothing)
     end
     batch = _batch_axes(profiles)
     @argcheck !is3D || !(:z in batch.names) "3D k-space with more than one slice (multi-slab 3D) is not supported; filter raw.profiles and construct CartesianAcquisitionInfo slab-by-slab"
 
-    T = eltype(first(profiles).data)
-    fourier_size = is3D ? (length(rows), length(ky_uids), length(kz_uids)) : (length(rows), length(ky_uids))
-    ksp = zeros(T, fourier_size..., layout.ncoil, batch.sizes...)
-    _fill_cartesian_kspace!(ksp, profiles, rows, ky_map, kz_map, batch)
-
-    fourier_names = is3D ? (:kx, :ky, :kz) : (:kx, :ky)
-    kspace_data = NamedDimsArray{(fourier_names..., :coil, batch.names...)}(ksp)
-
-    subsampling = is3D ? (kx_sub, ky_sub, kz_sub) : (kx_sub, ky_sub)
-    if all(s -> s isa Colon, subsampling)
-        subsampling = nothing
-    end
-
     image_size = is3D ? (nkx, nky, nkz) : (nkx, nky)
+    subs = is3D ? (kx_sub, ky_sub, kz_sub) : (kx_sub, ky_sub)
+    owner = _line_owners(profiles, ky_map, kz_map, batch)
+    assemble = all(>(0), owner) ? _regular_cartesian_data : _irregular_cartesian_data
+    kspace_data, subsampling = assemble(profiles, rows, layout.ncoil, owner, subs, image_size, batch)
+
     return CartesianAcquisitionInfo(
         kspace_data;
         is3D,
@@ -551,14 +601,7 @@ function _ragged_noncartesian_data(profiles, counts, batch, readout)
     (; rows, ncoil, D, dcf_row) = readout
     batch_names = batch.names
     nb = length(batch_names)
-    for j in 1:(nb - 1)
-        varies = any(i -> selectdim(counts, j, i) != selectdim(counts, j, 1), 2:size(counts, j))
-        varies && throw(
-            ArgumentError(
-                "the batches over $(batch_names) hold differing numbers of profiles along $(repr(batch_names[j])) (between $(minimum(counts)) and $(maximum(counts))); only the last batch axis, $(repr(batch_names[end])), may hold a different number per frame. Assemble manually"
-            )
-        )
-    end
+    _check_ragged_batches(counts, batch_names)
     frame_counts = vec(counts[ntuple(_ -> 1, nb - 1)..., :])
     middle = size(counts)[1:(nb - 1)]
 

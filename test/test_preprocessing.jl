@@ -417,6 +417,32 @@ end
     acq_out = estimate_sensitivities(acq_measured; method = ESPIRiT(calib_size = 24, kernel_size = 6))
     @test size(acq_out.sensitivity_maps) == (Nx, Ny, Nc)
 
+    # The maps do not depend on the scale of the k-space. A power of two scales without rounding.
+    kspace = unname(acq_sim.kspace_data)
+    @test estimate_sensitivities(2.0f0^-20 .* kspace) == estimate_sensitivities(kspace)
+
+    # Lines are placed where `subsampling` puts them: a block off the center gives the maps of the full
+    # k-space with zeros elsewhere.
+    off_center = CartesianAcquisitionInfo(
+        NamedDimsArray{(:kx, :ky, :coil)}(unname(acq_sim.kspace_data)[:, 20:Ny, :]); is3D = false,
+        image_size = (Nx, Ny), subsampling = (:, 20:Ny),
+    )
+    zero_filled = copy(unname(acq_sim.kspace_data))
+    zero_filled[:, 1:19, :] .= 0
+    @test unname(estimate_sensitivities(off_center).sensitivity_maps) ≈ estimate_sensitivities(zero_filled)
+
+    # Frames are averaged; any other batch axis than the slices has to be named, because contrasts of
+    # opposite sign cancel.
+    series(name, scales) = CartesianAcquisitionInfo(
+        NamedDimsArray{(:kx, :ky, :coil, name)}(stack(s .* kspace for s in scales)); is3D = false, image_size = (Nx, Ny),
+    )
+    maps = estimate_sensitivities(kspace)
+    @test unname(estimate_sensitivities(series(:time, (0, 2))).sensitivity_maps) ≈ maps
+    @test unname(estimate_sensitivities(series(:z, (1, -1))).sensitivity_maps)[:, :, :, 1] ≈ maps
+    @test_throws "average_dims" estimate_sensitivities(series(:contrast, (1, -1)))
+    @test_throws "average_dims" estimate_sensitivities(series(:slice, (1, 1)))
+    @test unname(estimate_sensitivities(series(:contrast, (0, 2)); average_dims = :contrast).sensitivity_maps) ≈ maps
+
     # The raw-array method accepts the same `image_size` keyword directly, and is a no-op without it.
     padded = estimate_sensitivities(
         ksp_measured; method = ESPIRiT(calib_size = 24, kernel_size = 6), image_size = (Nx, Ny)

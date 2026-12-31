@@ -81,20 +81,27 @@ struct ESPIRiT{T1, T2, T3, T4} <: SensitivityEstimation
 end
 
 """
-    estimate_sensitivities(acq::CartesianAcquisitionInfo; method = SelfCalibrating(), calibration = nothing)
+    estimate_sensitivities(acq::CartesianAcquisitionInfo; method = SelfCalibrating(), average_dims = (:time,), calibration = nothing)
     estimate_sensitivities(acq::NonCartesianAcquisitionInfo; method = SelfCalibrating(), dcf = isnothing(acq.dcf) ? :auto : acq.dcf, average_dims = (:time,), threaded = true, calibration = nothing)
     estimate_sensitivities(kspace::AbstractArray; method = SelfCalibrating(), is3D = false, coil_dim = nothing, image_size = nothing)
 
 Estimate coil sensitivity maps from multi-coil k-space with `method` ([`SelfCalibrating`](@ref),
 [`AdaptiveCombine`](@ref) or [`ESPIRiT`](@ref)). The acquisition methods return a copy of `acq` with
-`sensitivity_maps` set, sized to `acq.image_size` (k-space that covers only the measured extent of a
-subsampled acquisition is zero-padded, centered); the array method returns the maps, padded the same
-way to `image_size` when it is given.
+`sensitivity_maps` set, sized to `acq.image_size` (subsampled k-space is put on the full grid, with
+zeros in the samples not acquired); the array method returns the maps, the k-space zero-padded about
+its center to `image_size` when it is given.
 
 The maps are centered in the field of view, like the images Ristretto reconstructs; maps stored in
-FFT order must be `fftshift`ed before they are attached to an acquisition. K-space with batch axes
-after the coil axis (`:z` slices, `:time` frames, `:contrast`) gets one set of maps per slab, in the
-k-space's own layout, e.g. `(:x, :y, :coil, :z)` for multislice data.
+FFT order must be `fftshift`ed before they are attached to an acquisition.
+
+The batch axes named in `average_dims` are averaged before calibration, each sample over the batches that
+acquired it, because a single frame of a dynamic series is usually too undersampled to calibrate from while
+the coils do not move between frames. Every other batch axis, such as the slices (`:z`), gets separate maps,
+`(:x, :y, :coil, :z)`. A Cartesian acquisition takes maps that differ between slices only, so its other batch
+axes must be averaged: add `:contrast` or `:set` to `average_dims` when the image has the same sign and phase
+in all of them, because opposite signals cancel in the average. Integers indexing the image array
+`(:x, :y, :coil, batch...)` work in place of names and are the only form for unnamed k-space. The array method
+estimates one set of maps for every slab after the coil axis, in the layout of `kspace`.
 
 `calibration` chooses the source when the acquisition carries `:calibration`
 [`extra_profiles`](@ref): `:kspace` for the k-space, `:extra_profiles` for the calibration
@@ -103,10 +110,7 @@ profiles, placed on the encoded grid with repeated lines averaged, one set of ma
 
 A non-Cartesian acquisition is gridded first: a density-compensated NFFT adjoint gives one image per
 coil, which an FFT puts back on a Cartesian grid of `acq.image_size` for the estimator. `dcf` weights
-the gridding; `nothing` throws. Batch axes named in `average_dims` are averaged before calibration,
-because a single frame of a dynamic series is usually too undersampled to calibrate from while the
-coils do not move between frames; `average_dims = ()` gives one set of maps per frame. Integers
-indexing the gridded image array work in place of names and are the only form for unnamed k-space.
+the gridding; `nothing` throws. `average_dims = ()` gives one set of maps per frame.
 
 # Examples
 ```julia
@@ -123,16 +127,16 @@ acq = estimate_sensitivities(acq; calibration = :extra_profiles)
 function estimate_sensitivities(
         acq::CartesianAcquisitionInfo;
         method::SensitivityEstimation = SelfCalibrating(),
+        average_dims = (:time,),
         calibration::Union{Nothing, Symbol} = nothing,
     )
-    _is_device(acq) && return _to_storage_of(acq, estimate_sensitivities(Adapt.adapt(Array, acq); method, calibration))
+    _is_device(acq) && return _to_storage_of(acq, estimate_sensitivities(Adapt.adapt(Array, acq); method, average_dims, calibration))
     source = _calibration_source(acq, calibration)
     is3D = acq.is3D
     sens = if source === :extra_profiles
         estimate_sensitivities(_calibration_kspace(acq); method, is3D, image_size = acq.image_size)
     else
-        _reject_partitioned(acq.kspace_data, "sensitivity estimation")
-        estimate_sensitivities(acq.kspace_data; method, is3D, image_size = acq.image_size)
+        estimate_sensitivities(_averaged_full_kspace(acq, average_dims); method, is3D, image_size = acq.image_size)
     end
     return AcquisitionInfo(acq; sensitivity_maps = sens)
 end
@@ -158,6 +162,38 @@ function _calibration_source(acq::AcquisitionInfo, calibration, use = "estimate 
     @argcheck calibration === :kspace || !isempty(groups) "calibration = :extra_profiles, but this acquisition carries no :calibration profiles"
     return calibration
 end
+
+# The k-space of a Cartesian acquisition on its full encoded grid, samples that were not acquired
+# being zero, averaged over the batch axes in `average_dims`, each sample over the batches that
+# acquired it.
+function _averaged_full_kspace(acq::CartesianAcquisitionInfo, average_dims)
+    ksp, subsampling, image_size = acq.kspace_data, acq.subsampling, acq.image_size
+    @argcheck !isnothing(ksp) "sensitivity estimation needs k-space data, and this CartesianAcquisitionInfo carries none"
+    nsample, nspatial = _get_sample_dims_count(acq), acq.is3D ? 3 : 2
+    averaged = _calibration_average_indices(ksp, average_dims, nsample, nspatial)
+    if _has_dimnames(ksp)
+        kept = [name for (i, name) in pairs(dimnames(ksp)) if i > nsample + 1 && i ∉ averaged && name !== _SLICE_AXIS]
+        @argcheck isempty(kept) "the sensitivity maps of a Cartesian acquisition can differ between slices (:z) only, and the k-space has the batch axes $(join(repr.(kept), ", ")): add them to average_dims to estimate from their mean, or name an axis of slices :z"
+    end
+    if subsampling isa Union{Nothing, _2D_subsampling_type, _3D_subsampling_type}
+        # All batches have the same samples: averaging first puts one batch on the full grid, not all.
+        mean_ksp = _drop_mean(ksp, averaged)
+        isnothing(subsampling) && return mean_ksp
+        return get_subsampling_operator(mean_ksp, image_size, subsampling)' * mean_ksp
+    end
+    grid = get_subsampling_operator(acq)' * _measurement(ksp)
+    isempty(averaged) && return grid
+    grid_dims = averaged .- nsample .+ nspatial
+    # The pattern is the same for all coils, so one coil tells which batches acquired a sample.
+    ones_ksp = _one_coil_of_ones(ksp, nsample + 1)
+    acquired = real.(get_subsampling_operator(ones_ksp, image_size, subsampling)' * _measurement(ones_ksp))
+    fraction = _drop_mean(acquired, grid_dims)
+    return _drop_mean(grid, grid_dims) ./ ifelse.(iszero.(fraction), one(eltype(fraction)), fraction)
+end
+
+_one_coil_of_ones(ksp, coil_dim) = one.(selectdim(ksp, coil_dim, 1:1))
+_one_coil_of_ones(ksp::PartitionedArray, coil_dim) =
+    PartitionedArray(map(part -> _one_coil_of_ones(part, coil_dim), parts(ksp)), ragged_dim(ksp), ksp.dimnames)
 
 # The calibration profiles of a Cartesian acquisition placed on its encoded k-space grid,
 # `(:kx, :ky, :coil)`, `(:kx, :ky, :coil, :z)` for several slices, or `(:kx, :ky, :kz, :coil)`.
@@ -190,14 +226,14 @@ function _calibration_grid(acq::CartesianAcquisitionInfo)
     return NamedDimsArray{names}(grid), hits .> 0
 end
 
-_has_slice_axis(ksp) = ksp isa NamedDimsArray && _SLICE_AXIS in dimnames(ksp)
+_has_slice_axis(ksp) = !isnothing(ksp) && _has_dimnames(ksp) && _SLICE_AXIS in dimnames(ksp)
 
 # The calibration profiles span `nz` slices; the k-space must hold as many.
 function _check_calibration_slices(nz::Int, ksp, is3D::Bool)
     if is3D
         @argcheck nz == 1 "the calibration profiles of a 3D acquisition belong to $nz slices (slabs); one is supported"
     elseif _has_slice_axis(ksp)
-        @argcheck nz == size(ksp, _SLICE_AXIS) "the calibration profiles belong to $nz slices, the k-space has $(size(ksp, _SLICE_AXIS))"
+        @argcheck nz == size(ksp, findfirst(==(_SLICE_AXIS), dimnames(ksp))) "the calibration profiles belong to $nz slices, the k-space has $(size(ksp, findfirst(==(_SLICE_AXIS), dimnames(ksp))))"
     else
         @argcheck nz == 1 "the calibration profiles belong to $nz slices, and the k-space has no :z axis"
     end
@@ -530,7 +566,8 @@ function estimate_sensitivities(
     end
 
     rss = sqrt.(sum(abs2.(lowres_img), dims = N))
-    sens_trailing = lowres_img ./ (rss .+ eps(real(T)))
+    # `floatmin` only keeps 0 / 0 from giving NaN: the maps must not depend on the scale of the data.
+    sens_trailing = lowres_img ./ (rss .+ floatmin(real(T)))
     return permutedims(sens_trailing, inv_perm)
 end
 

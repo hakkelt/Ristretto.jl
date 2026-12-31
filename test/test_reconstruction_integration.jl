@@ -1017,11 +1017,21 @@ end
         @test unname(pr.g_factor)[:, :, t] ≈ unname(pr.std)[:, :, t] ./ (σ_ref * sqrt(N / (nkx * counts[t]))) rtol = 1.0e-5
     end
 
+    # Sensitivity maps come from the frames on the full grid, every sample averaged over the frames that
+    # acquired it.
+    total, hits = zeros(ComplexF32, nkx, nky, size(ksp, 3)), zeros(Int, 1, nky, 1)
+    for t in 1:nframes
+        lines = last(acq.subsampling[t])
+        total[:, lines, :] .+= unname(parts(ksp)[t])
+        hits[1, lines, 1] .+= 1
+    end
+    averaged = NamedDimsArray{(:kx, :ky, :coil)}(total ./ max.(hits, 1))
+    @test estimate_sensitivities(acq).sensitivity_maps ≈ estimate_sensitivities(averaged)
+
     # The paths that need a dense grid say so instead of returning a plausible wrong answer: the
     # `_reject_partitioned` guards, so that dropping one fails here rather than returning an image
     # built from the wrong samples. Every entry point that indexes k-space as a rectangle belongs in
     # this list.
-    @test_throws ArgumentError estimate_sensitivities(acq)
     @test_throws ArgumentError partial_fourier_band(acq)
     @test_throws ArgumentError reconstruct(
         acq,

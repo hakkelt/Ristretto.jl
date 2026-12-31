@@ -72,11 +72,20 @@ estimate_sensitivities
 
 ### Batch dimensions
 
-K-space that carries batch dimensions past the coil axis — `:z` for multi-slice, `:time` for a
-cine, `:contrast` for a mapping series — gets **one set of maps per slab**, returned in the same
-layout as the k-space (`(:x, :y, :coil, :z)` for the multi-slice case, which is exactly the
-per-slice map layout [`AcquisitionInfo`](@ref) accepts). Coil sensitivities differ from slice to
-slice, so estimating them jointly would be wrong; they are estimated independently and stacked.
+Coil sensitivities differ from slice to slice but not between the frames, contrasts or repetitions
+of one slice. The batch axes named in `average_dims`, by default `(:time,)`, are averaged before
+calibration, each k-space sample over the batches that acquired it. A cine whose frames each have too
+few lines for calibration can therefore still be calibrated from all of them together. Every slice
+(`:z`) gets maps of its own, `(:x, :y, :coil, :z)`, the per-slice layout [`AcquisitionInfo`](@ref)
+accepts.
+
+A Cartesian acquisition with any other batch axis needs a decision, and `estimate_sensitivities` throws
+until `average_dims` names the axis. Averaging is right for repetitions, but signals of opposite sign or
+phase cancel in the mean, as between inversion times or the velocity encodings of a phase-contrast scan;
+estimate the maps from one of these batches instead.
+
+An array of k-space carries no such meaning: every slab past the coil axis gets one set of maps, in
+the layout of the k-space.
 
 ### Non-Cartesian acquisitions
 
@@ -95,7 +104,7 @@ centered image grid the non-Cartesian reconstruction itself uses.
   linearity of gridding make equivalent to averaging the gridded images, at one gridding pass
   instead of one per frame. One frame of a real-time or cine non-Cartesian series is usually
   far too undersampled to calibrate from, while the coils do not move between frames. Batch
-  dimensions not named here are estimated slab by slab, as for Cartesian data; pass
+  dimensions not named here are estimated slab by slab; pass
   `average_dims = ()` for one set of maps per frame.
 
 A slab whose calibration region holds no signal yields all-zero maps, and Ristretto warns rather than
