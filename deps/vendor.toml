@@ -858,7 +858,7 @@ pr = ""
 [[ProximalAlgorithms.stack]]
 branch = "fix/cg-breakdown"
 parent = "perf/cg-blas-grant"
-pr = ""
+pr = "hakkelt/ProximalAlgorithms.jl#25"
 
 # `pogm-algorithm` is deliberately absent: it added POGM as a `pogm::Bool` variant of
 # `FastForwardBackward`, and `master` (#100) supersedes it with a `src/algorithms/pogm.jl` of its
