@@ -90,7 +90,7 @@ jobs:
           export JULIA_DEPOT_PATH="$RISTRETTO_HOME/depot:"
           "$RISTRETTO_HOME"/julia-*/bin/julia --project=server server/test/runtests.jl
       - name: Start Gadgetron, which passes scans on to the server for MRD streams
-        run: docker run -d --network host ghcr.io/gadgetron/gadgetron/gadgetron_ubuntu_rt_nocuda:latest -p 19002
+        run: docker run -d --network host ghcr.io/gadgetron/gadgetron/gadgetron_ubuntu_rt_nocuda@sha256:6631f7ca6d1739efe6592fb5d5d297968c562ce1010ff9a4767996e5ecfbdc78 -p 19002
       - run: pytest lib/python/tests
         env:
           GADGETRON_PORT: 19002
@@ -146,4 +146,4 @@ jobs:
       - run: pytest lib/python/tests/test_client.py lib/python/tests/test_mrd.py
         env:
           RISTRETTO_IMAGE: ristretto
-          RISTRETTO_MRD_COMMAND: docker run --rm --network host ristretto mrd
+          RISTRETTO_MRD_COMMAND: docker run --rm --init --network host ristretto mrd
