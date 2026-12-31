@@ -1,6 +1,6 @@
 # Entry points of the WebAssembly module: memory for a request, and its evaluation. The request and the
 # response are messages in the format of the server.
-include("src/RistrettoApp.jl")
+include("../src/RistrettoApp.jl")
 
 const REQUEST = Ref(UInt8[])
 const RESPONSE = Ref(UInt8[])

@@ -65,7 +65,7 @@ form in this table stays on the server and is answered as an `object`, with `typ
 The command-line application answers the same messages: `ristretto evaluate REQUEST RESPONSE` reads one
 from a file and writes the other. It knows the call
 `reconstruct(AcquisitionInfo(...), IterativeReconstruction(...))` with a part of the regularizers.
-`app/wasm.jl` offers the same as a WebAssembly module. Since there is no HTTP status, an error is a
+`app/wasm/ristretto.jl` offers the same as a WebAssembly module. Since there is no HTTP status, an error is a
 message with the content `{"kind": "error", "error": "<type>", "message": "<text>"}`. The type
 `UnsupportedError` marks what only the server can do.
 

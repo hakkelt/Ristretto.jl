@@ -96,6 +96,14 @@ imagesc(abs(image.data));
 `help ristretto.expr` lists how MATLAB values are passed. MATLAB does not keep trailing dimensions of
 size 1; `ristretto.array` sets them.
 
+## JavaScript
+
+`lib/javascript` compiles the solvers of the command-line application to WebAssembly and runs them in a
+web page, on one thread. It is experimental, not published as a package, and needs Chrome or Edge, version
+137 or newer. Its README shows how to use it and how to build `demo.html`: a single page for lectures and
+talks that simulates an undersampled scan and reconstructs it on the computer of the viewer, also without a
+network.
+
 ## Container
 
 The files in `container/` build the image:

@@ -1,0 +1,25 @@
+{
+  "name": "ristretto-mri",
+  "version": "0.1.0",
+  "description": "MRI reconstruction in the browser with Ristretto.jl, compiled to WebAssembly (experimental)",
+  "license": "MIT",
+  "type": "module",
+  "private": true,
+  "exports": "./src/index.js",
+  "files": [
+    "src",
+    "dist"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hakkelt/Ristretto.jl.git",
+    "directory": "lib/javascript"
+  },
+  "scripts": {
+    "demo": "node demo/build.mjs",
+    "test": "node demo/build.mjs && node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^26.3.0"
+  }
+}

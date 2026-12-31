@@ -52,5 +52,7 @@ Manifest-v*.toml
 __pycache__/
 # Output of app/build.jl
 /app/build/
+# Output of app/wasm/build.jl and lib/javascript/demo/build.mjs
+/lib/javascript/dist/
 # Output of server/trace_requests.jl
 /server/precompile_statements.jl
