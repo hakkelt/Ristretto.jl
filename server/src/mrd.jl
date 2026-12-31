@@ -206,11 +206,11 @@ calibration_source(acq) = isempty(extra_profiles(acq, :calibration)) ? nothing :
 
 # One set of maps per slice serves all frames, contrasts, repetitions, sets and averages, and is estimated
 # from their mean, because one frame alone can have too few lines.
-function scan_sensitivities(acq::Ristretto.NonCartesianAcquisitionInfo)
-    average_dims = filter(!in((:sample, :readout, :coil, :z)), dimnames(acq.kspace_data))
+function scan_sensitivities(acq)
+    names = dimnames(acq.kspace_data)
+    average_dims = filter(!=(:z), names[(findfirst(==(:coil), names) + 1):end])
     return estimate_sensitivities(acq; calibration = calibration_source(acq), average_dims)
 end
-scan_sensitivities(acq) = estimate_sensitivities(acq; calibration = calibration_source(acq))
 
 function crop_to_header(image, params)
     encoded, wanted = get(params, "encodedFOV", nothing), get(params, "reconFOV", nothing)

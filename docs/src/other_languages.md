@@ -192,7 +192,9 @@ The configuration is named `ristretto`. Its parameters come as JSON, by themselv
 Noise measurements in the scan are used to decorrelate the channels, sensitivity maps are estimated from the
 scan, and the image is cropped to the field of view the header asks for. Any other parameter or value is an
 error, which the client receives as a text. `sense` applies the adjoint of the encoding, so undersampled
-scans need `grappa` or `iterative`. Images keep the size they were encoded with: they are not interpolated to
+scans need `grappa` or `iterative`. The maps come from the mean over all frames, contrasts and sets, so they
+are wrong where the signal changes sign between these, as after an inversion pulse; use `rss` or `grappa` for
+such scans. Images keep the size they were encoded with: they are not interpolated to
 the matrix size of the header.
 
 In Gadgetron the server is an `external` node of a stream, with the parameters as elements of its
