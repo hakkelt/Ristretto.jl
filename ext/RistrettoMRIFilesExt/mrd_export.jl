@@ -17,9 +17,38 @@ including its XML header; only a group of the same name is replaced. Returns the
 """
 function FileIO.save(f::ISMRMRDFile, img::ReconImage; group::AbstractString = "image_0")
     path = f.filename
+    (; headers, attributes, images, fov, nslices) = mrd_images(img)
+
+    # An existing file keeps what it holds, its raw data and XML header among it; only an image
+    # group of the same name is replaced.
+    HDF5.h5open(path, "cw") do file
+        haskey(file, "dataset") || HDF5.create_group(file, "dataset")
+        dataset = file["dataset"]
+        haskey(dataset, "xml") || write(dataset, "xml", [_xml_header(header(img), size(images)[1:3], fov, nslices)])
+        haskey(dataset, group) && HDF5.delete_object(dataset, group)
+        g = HDF5.create_group(dataset, group)
+        _write_headers(g, "header", headers)
+        _write_data(g, "data", images)
+        write(g, "attributes", attributes)
+    end
+    return path
+end
+
+# The MRD counter of each batch axis that has one.
+const _AXIS_COUNTERS = (
+    time = "phase", contrast = "contrast", repetition = "repetition", set = "set", average = "average",
+)
+
+"""
+    mrd_images(img::ReconImage) -> (; headers, attributes, images, fov, nslices)
+
+`img` as MRD images: the bytes of each image's header, the XML text of its attributes, and the data with
+the axes x, y, z, channel and image. `fov` is the field of view of one image, and `nslices` the number
+of images that make up a 2D volume.
+"""
+function mrd_images(img::ReconImage)
     (; vol, extra_names, nd, orientation, spacing, thickness, affine) = _export_geometry(img)
     A = affine
-    h = header(img)
     nx, ny, nz = size(vol, 1), size(vol, 2), size(vol, 3)
     extra_size = size(vol)[4:end]
     nextra = prod(extra_size; init = 1)
@@ -33,8 +62,8 @@ function FileIO.save(f::ISMRMRDFile, img::ReconImage; group::AbstractString = "i
     images = reshape(convert(Array{T}, vol), nx, ny, per_image_z, 1, nslices * nextra)
     headers = Vector{NTuple{_IMAGE_HEADER_SIZE, UInt8}}(undef, nslices * nextra)
     attributes = Vector{String}(undef, nslices * nextra)
-    time_axis = findfirst(==(:time), extra_names)
-    meta = _meta_xml(h.tags)
+    counter_axes = [(axis, _AXIS_COUNTERS[name]) for (axis, name) in pairs(extra_names) if haskey(_AXIS_COUNTERS, name)]
+    meta = _meta_xml(header(img).tags)
     # The field of view of one image: a slice of a 2D image is as thick as its excitation.
     fov = Float32.((spacing[1] * nx, spacing[2] * ny, nd == 3 ? spacing[3] * nz : thickness))
     n = 0
@@ -42,28 +71,16 @@ function FileIO.save(f::ISMRMRDFile, img::ReconImage; group::AbstractString = "i
         n += 1
         # MRD positions an image by its center.
         center = _center_from_offset((A * [0, 0, s - 1, 1])[1:3], A[1:3, 1:3], (nx, ny, per_image_z))
-        phase = isnothing(time_axis) ? 0 : CartesianIndices(extra_size)[e][time_axis] - 1
+        position = CartesianIndices(extra_size)[e]
+        counters = Dict{String, Any}(counter => position[axis] - 1 for (axis, counter) in counter_axes)
         headers[n] = _image_header(;
             data_type = _mrd_data_type(T), matrix_size = (nx, ny, per_image_z), fov,
-            position = center, dirs, slice = nd == 3 ? 0 : s - 1, phase,
+            position = center, dirs, slice = nd == 3 ? 0 : s - 1, counters,
             image_index = n, attribute_string_len = ncodeunits(meta),
         )
         attributes[n] = meta
     end
-
-    # An existing file keeps what it holds, its raw data and XML header among it; only an image
-    # group of the same name is replaced.
-    HDF5.h5open(path, "cw") do file
-        haskey(file, "dataset") || HDF5.create_group(file, "dataset")
-        dataset = file["dataset"]
-        haskey(dataset, "xml") || write(dataset, "xml", [_xml_header(h, (nx, ny, per_image_z), fov, nslices)])
-        haskey(dataset, group) && HDF5.delete_object(dataset, group)
-        g = HDF5.create_group(dataset, group)
-        _write_headers(g, "header", headers)
-        _write_data(g, "data", images)
-        write(g, "attributes", attributes)
-    end
-    return path
+    return (; headers, attributes, images, fov, nslices)
 end
 
 # ---------------------------------------------------------------- ISMRMRD image header
@@ -83,14 +100,14 @@ const _IMAGE_HEADER_FIELDS = (
     ("attribute_string_len", UInt32, 1),
 )
 
-function _image_header(; data_type, matrix_size, fov, position, dirs, slice, phase, image_index, attribute_string_len)
+function _image_header(; data_type, matrix_size, fov, position, dirs, slice, counters, image_index, attribute_string_len)
     values = Dict{String, Any}(
         "version" => 1, "data_type" => data_type, "matrix_size" => matrix_size,
         "field_of_view" => fov, "channels" => 1, "position" => position,
         "read_dir" => dirs[1], "phase_dir" => dirs[2], "slice_dir" => dirs[3],
-        "slice" => slice, "phase" => phase,
+        "slice" => slice,
         "image_type" => data_type in (7, 8) ? 5 : 1, "image_index" => image_index,
-        "attribute_string_len" => attribute_string_len,
+        "attribute_string_len" => attribute_string_len, counters...,
     )
     io = IOBuffer()
     for (name, T, count) in _IMAGE_HEADER_FIELDS

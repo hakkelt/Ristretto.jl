@@ -246,6 +246,7 @@ makedocs(;
             "ProximalOperators.jl" => "low-level/proximal_operators.md",
         ],
         "Theoretical Background" => "theory.md",
+        "Command Line, Python and MATLAB" => "other_languages.md",
         "Related packages" => "related_packages.md",
     ],
     checkdocs = :none,

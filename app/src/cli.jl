@@ -1,0 +1,73 @@
+function run_command(o::ReconOptions)
+    nt = Threads.nthreads(); t = time_ns()
+    k, kd = read_cfl(o.kspace); s, sd = read_cfl(o.maps)
+    check_dims(kd, (1, 2, 3, 4, 11), "k-space"); check_dims(sd, (1, 2, 3, 4), "coil maps")
+    kd[4] == sd[4] || fail("k-space and coil maps differ in the number of coils")
+    sz = sd[3] == 1 ? sd[1:2] : sd[1:3]
+    if o.trajectory === nothing
+        kd[1:3] == sd[1:3] || fail("k-space and coil maps differ in size")
+        trajectory = zeros(Float32, 0, 0, 0)
+    else
+        trajectory = read_bart_trajectory(o.trajectory, sz, kd)
+    end
+    o.verbose && println(Core.stderr, "threads ", nt, "\nload ", ms(t))
+    problem = Problem(sz, kd[11], k, reshape(s, :, sd[4]), trajectory)
+    settings = Settings(read_terms(o), o.maxit, o.scaling == "noise", o.verbose)
+    x = reconstruct(problem, settings, nt)
+    od = copy(sd); od[4] = 1; od[11] = kd[11]
+    write_cfl(o.output, x, od)
+    o.verbose && println(Core.stderr, "total ", ms(t))
+    return 0
+end
+
+function read_terms(o::ReconOptions)
+    o.regularizer == "none" && return Term[]
+    names = split_list(o.regularizer); weights = split_list(o.lambda)
+    length(weights) in (1, length(names)) || fail("--lambda needs one weight, or one for each regularizer")
+    terms = Term[]
+    for i in eachindex(names)
+        names[i] in REGULARIZERS || fail("unknown regularizer: " * names[i])
+        weight = tryparse(Float64, weights[length(weights) == 1 ? 1 : i])
+        weight === nothing && fail("--lambda must be a number or numbers separated by commas")
+        push!(terms, Term(names[i], weight; levels = o.levels, wavelet = o.wavelet, free_margin = o.padding == "free", block = o.block))
+    end
+    return terms
+end
+split_list(s::String) = [String(part) for part in split(s, ',')]
+
+# BART has the coordinates in units of 1/FOV.
+function read_bart_trajectory(name::String, sz::Vector{Int}, kd::Vector{Int})
+    T, td = read_cfl(name); check_dims(td, (1, 2, 3, 11), "trajectory")
+    m = td[2] * td[3]; D = length(sz)
+    (td[1] == 3 && kd[1] == 1 && kd[2] * kd[3] == m && td[11] in (1, kd[11])) || fail("trajectory does not match k-space")
+    return [real(T[d + 3 * (j - 1 + m * (f - 1))]) / sz[d] for d in 1:D, j in 1:m, f in 1:td[11]]
+end
+
+function run_command(o::EvaluateOptions)
+    response = evaluate_message(read(o.request), Threads.nthreads())
+    open(o.response, "w") do io
+        write(io, response)
+    end
+    return 0
+end
+
+const VERSION_TEXT = string(pkgversion(Ristretto))
+function run_command(::Val{:info})
+    println(Core.stdout, "ristretto ", VERSION_TEXT, ", experimental command-line application (Julia ", string(VERSION), ", ", Threads.nthreads(), " threads)")
+    return 0
+end
+
+function main(args::Vector{String})::Cint
+    try
+        options = runparse(COMMANDS, args; progname = "ristretto", help_flags = ["--help", "-h"])
+        if options isa OptParse.Status
+            code = Cint(options)
+            code == 0 && println(Core.stdout, "This program is experimental: options and file formats may change between versions.")
+            return code
+        end
+        return Cint(run_command(options))
+    catch e
+        println(Core.stderr, "error: ", error_text(e))
+        return 1
+    end
+end

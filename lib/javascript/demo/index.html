@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Undersampled MRI, reconstructed in your browser</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<header>
+  <h1>Undersampled MRI, reconstructed in your browser</h1>
+  <p>An MRI scanner measures the Fourier transform of an object, its k-space, line by line. Measuring fewer
+  lines makes the scan shorter, but the image is no longer determined by the data alone. Regularization adds
+  what is known about images. <a href="https://github.com/hakkelt/Ristretto.jl">Ristretto.jl</a>, compiled to
+  WebAssembly, computes everything on this device. No data leave it.</p>
+</header>
+<main>
+  <form id="controls">
+    <fieldset>
+      <legend>Object</legend>
+      <label>Image <select id="source"><option value="phantom">Shepp–Logan phantom</option><option value="file">Your own picture…</option></select></label>
+      <input id="file" type="file" accept="image/*" hidden>
+      <label>Size <select id="size"><option>128</option><option>256</option></select></label>
+    </fieldset>
+    <fieldset>
+      <legend>Scan</legend>
+      <label>Sampling <select id="pattern">
+        <option value="random">Random lines</option><option value="regular">Regular lines</option><option value="radial">Radial spokes</option>
+      </select></label>
+      <label>Acceleration <output for="acceleration"></output><input id="acceleration" type="range" min="1" max="10" step="0.5" value="4"></label>
+      <label>Receive coils <select id="coils"><option>1</option><option>4</option><option selected>8</option></select></label>
+      <label>Noise <output for="noise"></output><input id="noise" type="range" min="-2.5" max="-0.5" step="0.1" value="-1.7"></label>
+    </fieldset>
+    <fieldset>
+      <legend>Reconstruction</legend>
+      <label>Regularizer <select id="regularizer">
+        <option value="none">None (least squares)</option><option value="tv" selected>Total variation</option>
+        <option value="tgv">Total generalized variation</option><option value="wavelet">Wavelets</option>
+        <option value="both">Wavelets + total variation</option>
+      </select></label>
+      <label>Weight λ <output for="weight"></output><input id="weight" type="range" min="-1.5" max="1.5" step="0.1" value="0"></label>
+      <label>Iterations <output for="iterations"></output><input id="iterations" type="range" min="1" max="200" value="50"></label>
+      <button id="play" type="button">Show the iterations</button>
+    </fieldset>
+  </form>
+  <div>
+  <p id="status" role="status">Starting…</p>
+  <div id="views">
+    <figure><canvas id="reference"></canvas><figcaption><b>Complete data</b><span>without noise</span></figcaption></figure>
+    <figure><canvas id="kspace"></canvas><figcaption><b>Measured k-space</b><span id="kspace-text"></span></figcaption></figure>
+    <figure><canvas id="adjoint"></canvas><figcaption><b>First iteration</b><span id="adjoint-text"></span></figcaption></figure>
+    <figure><canvas id="result"></canvas><figcaption><b>Reconstruction</b><span id="result-text"></span></figcaption></figure>
+    <figure><canvas id="error"></canvas><figcaption><b>Error × 4</b><span>of the reconstruction</span></figcaption></figure>
+    <section id="code"><b>The same in Julia</b><pre></pre></section>
+  </div>
+  </div>
+</main>
+<footer>
+  <p>The first iteration of least squares shows the measured data before the solver has removed the aliasing. The error is the root-mean-square difference to the image from complete data, relative to that image. λ counts in units of the image noise.
+  This page is experimental and not for medical use.</p>
+  <details><summary>Licenses</summary><pre><!--LICENSES--></pre></details>
+</footer>
+<script type="text/plain" id="wasm"><!--WASM--></script>
+<script type="text/plain" id="worker"><!--WORKER--></script>
+<script type="module">/*SCRIPT*/</script>
+</body>
+</html>

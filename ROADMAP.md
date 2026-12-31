@@ -187,8 +187,8 @@ already cover the regularization side.
   KernelAbstractions than Ristretto's FFT backend). It labels every trajectory as custom, so
   Cartesian simulations would be read as non-Cartesian. It simulates from a sequence rather than a trajectory, so it complements
   `simulate` rather than replacing it.
-- **Non-Julia users.** A Python wrapper through juliacall; a container image with a sysimage
-  (Apptainer on HPC, Docker elsewhere); a CLI that hands jobs to a persistent server, since startup
-  would otherwise dwarf a reconstruction; MATLAB through Python or the CLI.
-- **Reconstruction pipelines.** Integration with OpenRecon and Gadgetron, e.g. Ristretto as an MRD
-  streaming reconstruction server.
+- **Non-Julia users.** Published container images and command-line binaries for Linux, macOS and
+  Windows, the Python client on PyPI, the MATLAB toolbox on File Exchange and the WebAssembly solvers
+  on npm.
+- **Reconstruction pipelines.** An OpenRecon package of the MRD streaming server, tested on a scanner,
+  and interpolation to the matrix size the protocol asks for.

@@ -61,7 +61,8 @@ Ristretto.set_serial_blas_threshold_bytes!(Ristretto.DEFAULT_SERIAL_BLAS_THRESHO
 ```
 """
 function set_serial_blas_threshold_bytes!(bytes::Integer)
-    @argcheck bytes >= 0 "the threshold is a byte count"
+    # Runs while the package loads, also in a trimmed executable, which `@argcheck` cannot be part of.
+    bytes >= 0 || throw(ArgumentError("the threshold is a byte count"))
     return _SERIAL_BLAS_THRESHOLD_BYTES[] = Int(bytes)
 end
 
