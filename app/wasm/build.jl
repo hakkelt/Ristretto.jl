@@ -1,6 +1,8 @@
 # Compiles the WebAssembly module of the JavaScript client into lib/javascript/dist, on Linux x86-64:
 #   julia --project=app/wasm -e 'using Pkg; Pkg.instantiate()'
 #   julia --project=app/wasm app/wasm/build.jl
+#
+# The Julia release must be one that Whisk has a WebAssembly runtime for, such as 1.13.4 or 1.13.5.
 using Whisk
 
 const DIST = joinpath(@__DIR__, "..", "..", "lib", "javascript", "dist")

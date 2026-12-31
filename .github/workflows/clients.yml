@@ -109,7 +109,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: julia-actions/setup-julia@v2
         with:
-          version: ${{ env.JULIA_VERSION }}
+          # Whisk has a WebAssembly runtime for some Julia releases only, and the newest can lack one.
+          version: '1.13.4'
       - uses: julia-actions/cache@v2
       - uses: actions/setup-node@v4
         with:
