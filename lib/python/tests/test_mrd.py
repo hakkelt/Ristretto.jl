@@ -40,16 +40,21 @@ def port():
 def scan_header(trajectory="cartesian"):
     def space(nx, fov_x):
         return xsd.encodingSpaceType(
-            matrixSize=xsd.matrixSizeType(nx, N, 1), fieldOfView_mm=xsd.fieldOfViewMm(fov_x, 200.0, 5.0)
+            matrixSize=xsd.matrixSizeType(x=nx, y=N, z=1), fieldOfView_mm=xsd.fieldOfViewMm(x=fov_x, y=200.0, z=5.0)
         )
 
-    def limit(n):
-        return xsd.limitType(0, n - 1, n // 2)
+    def limit(n, center):
+        return xsd.limitType(minimum=0, maximum=n - 1, center=center)
 
     limits = xsd.encodingLimitsType(
-        kspace_encoding_step_1=limit(N), kspace_encoding_step_2=xsd.limitType(0, 0, 0), slice=xsd.limitType(0, SLICES - 1, 0)
+        kspace_encoding_step_1=limit(N, N // 2), kspace_encoding_step_2=limit(1, 0), slice=limit(SLICES, 0)
     )
-    encoding = xsd.encodingType(space(2 * N, 400.0), space(N, 200.0), limits, xsd.trajectoryType(trajectory))
+    encoding = xsd.encodingType(
+        encodedSpace=space(2 * N, 400.0),
+        reconSpace=space(N, 200.0),
+        encodingLimits=limits,
+        trajectory=xsd.trajectoryType(trajectory),
+    )
     return xsd.ismrmrdHeader(
         experimentalConditions=xsd.experimentalConditionsType(H1resonanceFrequency_Hz=127_000_000), encoding=[encoding]
     )
