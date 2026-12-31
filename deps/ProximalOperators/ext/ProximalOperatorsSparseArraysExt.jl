@@ -7,9 +7,8 @@ using LinearAlgebra
 using SparseArrays
 
 using ..ProximalOperators
-using ..ProximalOperators:
-    QuadraticDirect, LeastSquaresDirect, IndAffineDirect, IndGraphSparse, EpicomposeQuadratic
-import ..ProximalOperators: IndGraph, factor_step!
+import ..ProximalOperators:
+    QuadraticDirect, LeastSquaresDirect, IndAffineDirect, IndGraph, IndGraphSparse, EpicomposeQuadratic, factor_step!
 import ProximalCore: prox!
 
 # Quadratic
