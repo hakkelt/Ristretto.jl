@@ -11,6 +11,8 @@ Create the ℓ₂ image-domain (Tikhonov) regularization `λ²‖x‖₂²`, or 
 
 # Notes
 - `λ` enters squared. This is BART's `-R Q` penalty.
+- For non-Cartesian data, a `λ` far below `10⁻³‖𝒜‖`, the accuracy of the NFFT, hardly stabilizes the
+  solution: it changes with the iteration count, which then does the regularizing (`maxit`).
 """
 struct L2Image{T} <: Regularization
     λ::T
