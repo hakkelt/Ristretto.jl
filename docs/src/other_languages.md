@@ -73,6 +73,8 @@ Several terms are separated by commas, with one weight for all or one for each:
 unless `--scaling none` is given. The environment variable `JULIA_NUM_THREADS` sets the number of
 threads, by default one.
 
+The licenses of the libraries and packages in the application are in its directory `share/licenses`.
+
 ## Python
 
 ```python
@@ -145,7 +147,7 @@ docker build -f container/Dockerfile -t ristretto .
 
 `rs.start("ristretto.sif")` and `ristretto.start('ristretto.sif')` run it on the same computer and stop it
 with the session; a Docker image is given by its name. For NVIDIA GPUs, build with
-`apptainer build --build-arg GPU=cuda …` or `docker build --build-arg GPU=cuda …`. Files are
+`apptainer build --build-arg GPU=cuda …` or `docker build --build-arg GPU=cuda …`; that image has about 2.7 GB. Files are
 exchanged through the directory given as `data_dir` (`'DataDir'` in MATLAB), which `load_mrd` and
 `save_image` see as their working directory.
 

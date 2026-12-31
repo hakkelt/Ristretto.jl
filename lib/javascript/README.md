@@ -29,6 +29,12 @@ The module needs 64-bit WebAssembly memory: Chrome or Edge, version 137 or newer
 of your own and reconstructs it while you change the sampling, the noise, the regularizer and its weight.
 It is a single file of 4 MB that needs neither a server nor a network.
 
+## Licenses
+
+Ristretto is under the MIT license. The module also contains Julia packages, the runtime of Julia and libraries,
+among them GMP and MPFR under the LGPL; the files `LICENSE-*` and `THIRD_PARTY.md` in `dist` have their terms.
+The build below links the module again, also with other versions of these libraries.
+
 ## Build and test
 
 On Linux x86-64 with Julia 1.13 and Node 22 or newer, from the root of the repository:

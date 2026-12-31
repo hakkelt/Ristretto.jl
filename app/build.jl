@@ -6,6 +6,8 @@
 # its complex-number instructions, which a generic ARM target lacks.
 using JuliaC
 
+include("package_licenses.jl")
+
 cd(@__DIR__)
 rm("build"; recursive = true, force = true)
 
@@ -29,3 +31,11 @@ bun = BundleRecipe(link_recipe = link, output_dir = "build")
 compile_products(img)
 link_products(link)
 bundle_products(bun)
+# The bundle includes the artifacts of all packages in the project, also of this tool that only JuliaC uses.
+if JuliaC.LIEF_Patchelf_jll.is_available()
+    rm(joinpath("build", "share", "julia", "artifacts", basename(JuliaC.LIEF_Patchelf_jll.artifact_dir)); recursive = true, force = true)
+end
+
+licenses = joinpath("build", "share", "licenses")
+cp("licenses", licenses)
+write(joinpath(licenses, "PACKAGES.txt"), package_licenses(without = ["JuliaC"]))
