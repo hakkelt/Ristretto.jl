@@ -54,8 +54,8 @@ def server_command(script, *, threads=None, gpu=False):
     server = os.path.join(installed["source"], "server")
     if gpu:
         if not installed.get("gpu"):
-            raise RuntimeError('Ristretto was installed without support for GPUs. Run ristretto_mri.install(gpu="cuda").')
-        server = os.path.join(server, installed["gpu"])
+            raise RuntimeError('Ristretto was installed without support for GPUs. Run ristretto_mri.install(gpu="auto").')
+        server = os.path.join(server, "gpu-installed")
     command = [installed["julia"], "--startup-file=no", f"--threads={threads or 'auto'},1"]
     command += [f"--project={server}", os.path.join(server, script)]
     return command, environment(installed["depot"])
@@ -67,11 +67,14 @@ def install(version="master", *, source=None, julia=None, gpu=None):
     Everything goes to one directory, :func:`home`, which can be deleted to uninstall it; the MATLAB
     client uses it too. ``version`` is a tag, branch or commit of Ristretto. ``source`` uses a copy of the
     repository on this computer instead, and ``julia`` an installed Julia of version 1.12 or later, given
-    by its command or path, e.g. ``julia="julia"``. ``gpu="cuda"`` adds support for NVIDIA GPUs, which takes
-    about 2 GB more and ten minutes longer. Calling it again updates Ristretto.
+    by its command or path, e.g. ``julia="julia"``. ``gpu`` adds support for a GPU: ``"cuda"`` for NVIDIA,
+    ``"amdgpu"`` for AMD, ``"metal"`` for Apple, ``"oneapi"`` for Intel, or ``"auto"`` for the one of this
+    computer. Only CUDA is tested; it takes about 2 GB more and ten minutes longer. Calling it again
+    updates Ristretto.
     """
-    if gpu not in (None, "cuda"):
-        raise ValueError(f'gpu must be None or "cuda", not {gpu!r}')
+    kind, *architecture = (gpu or "").split(":", 1)
+    if gpu and (kind not in ("cuda", "amdgpu", "metal", "oneapi", "auto") or (architecture and kind != "amdgpu")):
+        raise ValueError(f'gpu must be "cuda", "amdgpu", "amdgpu:ARCHITECTURE", "metal", "oneapi" or "auto", not {gpu!r}')
     directory = home()
     os.makedirs(directory, exist_ok=True)
     settings_file = os.path.join(directory, "install.json")

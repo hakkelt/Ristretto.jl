@@ -6,7 +6,7 @@ function session = start(varargin)
 %   Options:
 %     'DataDir'   directory whose files load_mrd and save_image reach
 %     'Threads'   number of threads (default: all)
-%     'GPU'       true runs every reconstruction on an NVIDIA GPU; the installation or the image must
+%     'GPU'       true runs every reconstruction on the GPU; the installation or the image must
 %                 have been made with support for it (default: false)
 %     'Runtime'   'apptainer', 'singularity', 'docker' or 'podman' (default: the first one found)
 %     'Command'   cell array with a command that runs a server without a container
@@ -66,15 +66,21 @@ function session = start(varargin)
             if ~isempty(data_dir)
                 command = [command, {'-v', [data_dir, ':/data']}];
             end
-            if o.GPU && strcmp(runtime_name, 'podman')
+            devices = deviceFiles();
+            if o.GPU && ~isempty(devices)
+                for d = devices
+                    command = [command, {'--device', d{1}}]; %#ok<AGROW>
+                end
+            elseif o.GPU && strcmp(runtime_name, 'podman')
                 command = [command, {'--device', 'nvidia.com/gpu=all'}];
             elseif o.GPU
                 command = [command, {'--gpus', 'all'}];
             end
         else
-            % --cleanenv: Julia settings of the host must not reach the server.
+            % --cleanenv: Julia settings of the host must not reach the server. The devices of AMD and
+            % Intel GPUs are visible in the container, and the image has their libraries.
             command = {runtime, 'run', '--cleanenv', '--no-home'};
-            if o.GPU
+            if o.GPU && isempty(deviceFiles())
                 command{end + 1} = '--nv';
             end
             if ~isempty(data_dir)
@@ -127,9 +133,9 @@ function [command, depot] = installedServer(options)
     server = fullfile(installed.source, 'server');
     if options.GPU
         if ~isfield(installed, 'gpu') || isempty(installed.gpu)
-            error('ristretto:start', 'Ristretto was installed without support for GPUs. Run ristretto.install(''GPU'', ''cuda'').');
+            error('ristretto:start', 'Ristretto was installed without support for GPUs. Run ristretto.install(''GPU'', ''auto'').');
         end
-        server = fullfile(server, installed.gpu);
+        server = fullfile(server, 'gpu-installed');
     end
     threads = 'auto';
     if ~isempty(options.Threads)
@@ -138,6 +144,16 @@ function [command, depot] = installedServer(options)
     command = {installed.julia, '--startup-file=no', ['--threads=', threads, ',1'], ...
                ['--project=', server], fullfile(server, 'main.jl')};
     depot = installed.depot;
+end
+
+function devices = deviceFiles()
+% Device files of an AMD or Intel GPU; none where there is an NVIDIA GPU, which has its own options
+    exists = @(file) java.io.File(file).exists();
+    devices = {};
+    if ~exists('/dev/nvidiactl')
+        devices = {'/dev/kfd', '/dev/dri'};
+        devices = devices(cellfun(exists, devices));
+    end
 end
 
 function runtime = findRuntime(image)

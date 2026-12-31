@@ -9,7 +9,7 @@ Ristretto can be used without writing Julia, in two ways:
 | Setup | none | one command, about ten minutes; or a container image of about 600 MB |
 | Regularizers | the list below, and their sums | all, and their sums |
 | Other functions | none | all that Ristretto exports |
-| Computes on | the processor | the processor or an NVIDIA GPU |
+| Computes on | the processor | the processor or a GPU |
 | First result | at once | after 10 to 20 s for the start; a kind of problem that was not prepared for adds up to a minute of compilation, once per session |
 | Used from | a shell, Python, MATLAB | Python, MATLAB, [reconstruction pipelines](@ref "Gadgetron and other MRD clients") |
 
@@ -23,24 +23,35 @@ From Python, or from MATLAB:
 
 ```python
 import ristretto_mri as rs
-rs.install()                 # rs.install(gpu="cuda") for NVIDIA GPUs
+rs.install()                 # rs.install(gpu="auto") to support the GPU of this computer
 ```
 
 ```matlab
 addpath('lib/matlab/toolbox');
-ristretto.install()          % ristretto.install('GPU', 'cuda') for NVIDIA GPUs
+ristretto.install()          % ristretto.install('GPU', 'auto') to support the GPU of this computer
 ```
 
 This downloads Julia and Ristretto to one directory, compiles them there and changes nothing else on the
 computer. Both clients share the directory, which is named by the environment variable `RISTRETTO_HOME` and
-is otherwise in the user's application data; deleting it uninstalls the server. Support for GPUs takes about
-2 GB more and ten minutes longer. An installed Julia of version 1.12 or later is used with
+is otherwise in the user's application data; deleting it uninstalls the server. An installed Julia of version 1.12 or later is used with
 `rs.install(julia="julia")` or `ristretto.install('Julia', 'julia')`.
 
 The code is compiled for the processor and the GPU of the computer that installs it. On another model,
 as on the nodes of some clusters, the first start compiles again, which can take several minutes.
 
 A [container](@ref Container) does without the installation.
+
+### GPUs
+
+`gpu="auto"` (`'GPU', 'auto'` in MATLAB) detects the kind of GPU, which can also be named. A session or a server
+then uses the GPU when it is started with `rs.start(gpu=True)` or `ristretto.start('GPU', true)`.
+
+| Name | GPUs | Status |
+|---|---|---|
+| `cuda` | NVIDIA | tested; about 2 GB more and ten minutes longer to install |
+| `amdgpu` | AMD, on Linux; `amdgpu:gfx942` installs for GPUs of this architecture on a computer without one | not tested; about 4 GB more to download, and over 10 GB on the disk |
+| `metal` | Apple, not in a container | not tested |
+| `oneapi` | Intel, on Linux | not tested |
 
 ## Command-line application
 
@@ -146,9 +157,10 @@ docker build -f container/Dockerfile -t ristretto .
 ```
 
 `rs.start("ristretto.sif")` and `ristretto.start('ristretto.sif')` run it on the same computer and stop it
-with the session; a Docker image is given by its name. For NVIDIA GPUs, build with
-`apptainer build --build-arg GPU=cuda …` or `docker build --build-arg GPU=cuda …`; that image has about 2.7 GB. Files are
-exchanged through the directory given as `data_dir` (`'DataDir'` in MATLAB), which `load_mrd` and
+with the session; a Docker image is given by its name. An image supports one
+kind of [GPU](@ref GPUs), given when it is built: `apptainer build --build-arg GPU=cuda …` or
+`docker build --build-arg GPU=cuda …` for NVIDIA, which makes it about 2.7 GB large, and `GPU=amdgpu:gfx942` for AMD GPUs
+of this architecture. Files are exchanged through the directory given as `data_dir` (`'DataDir'` in MATLAB), which `load_mrd` and
 `save_image` see as their working directory.
 
 For a server on another computer, start the container there with a token of your own, forward the port,
@@ -175,7 +187,7 @@ and the clients of
 do scanners with OpenRecon or FIRE.
 
 ```sh
-python -m ristretto_mri mrd --port 9002              # --gpu for an NVIDIA GPU
+python -m ristretto_mri mrd --port 9002              # --gpu to use the GPU
 docker run -p 127.0.0.1:9002:9002 -e RISTRETTO_HOST=0.0.0.0 ristretto mrd
 ```
 

@@ -1,6 +1,6 @@
 # Build from the root of the repository:
 #   docker build -f container/Dockerfile -t ristretto .
-# Add --build-arg GPU=cuda to support NVIDIA GPUs.
+# Add --build-arg GPU=cuda to support NVIDIA GPUs, or GPU=amdgpu:gfx942 for AMD GPUs of this architecture.
 FROM julia:1.13.4
 
 COPY Project.toml LICENSE.txt /opt/ristretto/

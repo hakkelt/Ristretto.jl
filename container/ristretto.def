@@ -1,6 +1,6 @@
 # Build from the root of the repository:
 #   apptainer build ristretto.sif container/ristretto.def
-# Add --build-arg GPU=cuda to support NVIDIA GPUs.
+# Add --build-arg GPU=cuda to support NVIDIA GPUs, or GPU=amdgpu:gfx942 for AMD GPUs of this architecture.
 # On a machine that limits the number of threads, add --mksquashfs-args "-processors 8".
 Bootstrap: docker
 From: julia:1.13.4
