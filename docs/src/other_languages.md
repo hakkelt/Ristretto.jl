@@ -2,19 +2,45 @@
 
 Ristretto can be used without writing Julia, in two ways:
 
-| | Command-line application | Container |
+| | Command-line application | Server |
 |---|---|---|
 | Status | experimental: options and file formats may change between versions | |
-| Contents | one compiled program, about 50 MB compressed | Julia with all of Ristretto, about 560 MB |
-| Needs | nothing | Apptainer, Docker or Podman |
+| Contents | one compiled program, about 50 MB compressed | Julia with all of Ristretto |
+| Setup | none | one command, about ten minutes; or a container image of about 600 MB |
 | Regularizers | the list below, and their sums | all, and their sums |
 | Other functions | none | all that Ristretto exports |
-| First result | at once | after 10 to 20 s for the start; a kind of problem the image was not prepared for adds up to a minute of compilation, once per session |
-| Used from | a shell, Python, MATLAB | Python, MATLAB |
+| Computes on | the processor | the processor or an NVIDIA GPU |
+| First result | at once | after 10 to 20 s for the start; a kind of problem that was not prepared for adds up to a minute of compilation, once per session |
+| Used from | a shell, Python, MATLAB | Python, MATLAB, [reconstruction pipelines](@ref "Gadgetron and other MRD clients") |
 
 The Python and MATLAB clients take the same description of a reconstruction for both, so moving from
 one to the other changes only the line that opens the session. The local session refuses what the
 application lacks with an error; it never computes something else.
+
+## Installation of the server
+
+From Python, or from MATLAB:
+
+```python
+import ristretto_mri as rs
+rs.install()                 # rs.install(gpu="cuda") for NVIDIA GPUs
+```
+
+```matlab
+addpath('lib/matlab/toolbox');
+ristretto.install()          % ristretto.install('GPU', 'cuda') for NVIDIA GPUs
+```
+
+This downloads Julia and Ristretto to one directory, compiles them there and changes nothing else on the
+computer. Both clients share the directory, which is named by the environment variable `RISTRETTO_HOME` and
+is otherwise in the user's application data; deleting it uninstalls the server. Support for GPUs takes about
+2 GB more and ten minutes longer. An installed Julia of version 1.12 or later is used with
+`rs.install(julia="julia")` or `ristretto.install('Julia', 'julia')`.
+
+The code is compiled for the processor and the GPU of the computer that installs it. On another model,
+as on the nodes of some clusters, the first start compiles again, which can take several minutes.
+
+A [container](@ref Container) does without the installation.
 
 ## Command-line application
 
@@ -64,7 +90,7 @@ method = rs.IterativeReconstruction(rs.TotalVariation(1.0), maxit=100)
 with rs.local("/path/to/ristretto") as session:      # the command-line application
     image = session.reconstruct(acq, method)
 
-with rs.start("ristretto.sif") as session:           # the container
+with rs.start() as session:                          # the server; rs.start(gpu=True) computes on a GPU
     image = session.reconstruct(acq, rs.IterativeReconstruction(rs.LowRank(1.0)))
     maps = session.espirit(calibration)
 
@@ -77,7 +103,11 @@ is a Julia string, for file names. Keywords such as `x₀` are written `x0`. **D
 indices count from 1**, as in Julia.
 
 A result without a Python counterpart, such as an acquisition from `load_mrd` or `compress_coils`, stays
-in the container; it can be passed to further calls, and its properties read.
+in the server; it can be passed to further calls, and its properties read.
+
+A trajectory needs its dimensions named, as in
+`trajectory=rs.named(points, "coord", "sample", "readout")` with k-space named
+`"sample", "readout", "coil"`; what the session's `radial_trajectory` and its relatives return has names.
 
 ## MATLAB
 
@@ -88,7 +118,7 @@ acq = ristretto.expr('AcquisitionInfo', ristretto.array(kspace, {'kx', 'ky', 'co
                  'subsampling', {':', mask}, 'image_size', {256, 256}));
 method = ristretto.expr('IterativeReconstruction', ristretto.expr('TotalVariation', 1), ristretto.kw('maxit', 100));
 
-session = ristretto.local('/path/to/ristretto');     % or ristretto.start('ristretto.sif')
+session = ristretto.local('/path/to/ristretto');     % or ristretto.start(), ristretto.start('GPU', true)
 image = session.run('reconstruct', acq, method);
 imagesc(abs(image.data));
 ```
@@ -113,7 +143,9 @@ apptainer build ristretto.sif container/ristretto.def
 docker build -f container/Dockerfile -t ristretto .
 ```
 
-`rs.start` and `ristretto.start` run it on the same computer and stop it with the session. Files are
+`rs.start("ristretto.sif")` and `ristretto.start('ristretto.sif')` run it on the same computer and stop it
+with the session; a Docker image is given by its name. For NVIDIA GPUs, build with
+`apptainer build --build-arg GPU=cuda …` or `docker build --build-arg GPU=cuda …`. Files are
 exchanged through the directory given as `data_dir` (`'DataDir'` in MATLAB), which `load_mrd` and
 `save_image` see as their working directory.
 
@@ -132,9 +164,58 @@ session = rs.connect("http://127.0.0.1:8642", token)
 Whoever has the token can use the server and read and write its data directory. The connection itself is
 not encrypted, hence the SSH tunnel.
 
+## Gadgetron and other MRD clients
+
+A second server takes the profiles of a scan over the streaming protocol of
+[MRD](https://ismrmrd.readthedocs.io) (ISMRMRD) and sends back the images. [Gadgetron](https://gadgetron.github.io)
+and the clients of
+[python-ismrmrd-server](https://github.com/kspaceKelvin/python-ismrmrd-server) speak this protocol, and so
+do scanners with OpenRecon or FIRE.
+
+```sh
+python -m ristretto_mri mrd --port 9002              # --gpu for an NVIDIA GPU
+docker run -p 127.0.0.1:9002:9002 -e RISTRETTO_HOST=0.0.0.0 ristretto mrd
+```
+
+The configuration is named `ristretto`. Its parameters come as JSON, by themselves or under
+`"parameters"`:
+
+| Parameter | Values |
+|---|---|
+| `method` | `rss` (root sum of squares of the coil images, default), `sense`, `grappa` or `iterative` |
+| `regularizer` | for `iterative`: `L1Wavelet` (default), `TotalVariation`, `TotalGeneralizedVariation`, `L2Image`, `L1TemporalFourier`, `TemporalTotalVariation`, `LocallyLowRank` or `LowRank` |
+| `lambda` | weight of the regularizer; by default a starting value for it |
+| `iterations` | default 30 |
+| `coils` | number of virtual coils to compress to; default 0, which keeps all coils |
+| `output` | `magnitude` (default) or `complex` |
+
+Noise measurements in the scan are used to decorrelate the channels, sensitivity maps are estimated from the
+scan, and the image is cropped to the field of view the header asks for. Any other parameter or value is an
+error, which the client receives as a text. `sense` applies the adjoint of the encoding, so undersampled
+scans need `grappa` or `iterative`. Images keep the size they were encoded with: they are not interpolated to
+the matrix size of the header.
+
+In Gadgetron the server is an `external` node of a stream, with the parameters as elements of its
+`configuration`:
+
+```xml
+<external>
+    <connect address="127.0.0.1" port="9002"/>
+    <configuration>
+        <method>iterative</method>
+        <regularizer>TotalVariation</regularizer>
+    </configuration>
+</external>
+```
+
+The address is a number because Gadgetron tries only the first address a name such as `localhost` stands for.
+
+The server is tested with Gadgetron and with recorded scans sent by an MRD client, but not on a scanner. It is
+for research and not a medical device. **It has no authentication:** it listens to the same computer only unless
+`--host` or `RISTRETTO_HOST` says otherwise, and should then be reachable from trusted computers only.
+
 ## Limits
 
 - Functions cannot be sent, so a `PlugAndPlay` denoiser written in Python or MATLAB, and `on_iteration`,
   are not available.
-- Computation is on the CPU.
 - The application needs a processor with AVX2 and FMA (Intel Haswell or AMD Zen, or later).

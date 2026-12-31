@@ -46,6 +46,21 @@ def environment(depot):
     return env
 
 
+def server_command(script, *, threads=None, gpu=False):
+    """The command that runs a script of the installed server, and its environment variables."""
+    installed = installation()
+    if installed is None:
+        raise RuntimeError("Ristretto is not installed. Run ristretto_mri.install() once, or pass a container image.")
+    server = os.path.join(installed["source"], "server")
+    if gpu:
+        if not installed.get("gpu"):
+            raise RuntimeError('Ristretto was installed without support for GPUs. Run ristretto_mri.install(gpu="cuda").')
+        server = os.path.join(server, installed["gpu"])
+    command = [installed["julia"], "--startup-file=no", f"--threads={threads or 'auto'},1"]
+    command += [f"--project={server}", os.path.join(server, script)]
+    return command, environment(installed["depot"])
+
+
 def install(version="master", *, source=None, julia=None, gpu=None):
     """Download Julia and Ristretto, and compile them. Takes about ten minutes, once.
 

@@ -22,7 +22,7 @@ From: julia:1.13.4
     sh /opt/ristretto/container/install.sh {{ GPU }}
 
 %runscript
-    exec sh /opt/ristretto/container/run.sh
+    exec sh /opt/ristretto/container/run.sh "$@"
 
 %labels
     org.opencontainers.image.source https://github.com/hakkelt/Ristretto.jl

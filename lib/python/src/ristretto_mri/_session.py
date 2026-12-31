@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 import numpy as np
 
 from ._expressions import Call, encode
-from ._install import environment, installation
+from ._install import server_command
 from ._messages import read_message, write_message
 
 CONTENT_TYPE = "application/x-ristretto"
@@ -204,19 +204,7 @@ def start(image=None, *, runtime=None, data_dir=None, threads=None, gpu=False, c
     published = False
     image = image or os.environ.get("RISTRETTO_IMAGE")
     if command is None and not image:
-        installed = installation()
-        if installed is None:
-            raise RuntimeError(
-                "Ristretto is not installed. Run ristretto_mri.install() once, or pass a container image."
-            )
-        server = os.path.join(installed["source"], "server")
-        if gpu:
-            if not installed.get("gpu"):
-                raise RuntimeError('Ristretto was installed without support for GPUs. Run ristretto_mri.install(gpu="cuda").')
-            server = os.path.join(server, installed["gpu"])
-        env = environment(installed["depot"])
-        command = [installed["julia"], "--startup-file=no", f"--threads={threads or 'auto'},1"]
-        command += [f"--project={server}", os.path.join(server, "main.jl")]
+        command, env = server_command("main.jl", threads=threads, gpu=gpu)
     if command is None:
         runtime = runtime or _find_runtime(image)
         published = os.path.basename(runtime) in ("docker", "podman")

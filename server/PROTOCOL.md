@@ -1,7 +1,8 @@
 # Protocol of the Ristretto server, version 1
 
 The server evaluates calls of Ristretto's exported functions, sent over HTTP. The Python and MATLAB
-clients in `lib/` use it.
+clients in `lib/` use it. The server for MRD streams, `mrd.jl`, is separate and follows the ISMRMRD
+streaming protocol.
 
 ## Requests
 

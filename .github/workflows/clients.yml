@@ -82,14 +82,18 @@ jobs:
         with:
           name: ristretto-Linux
       - run: mkdir ../application && tar -xzf ristretto-Linux.tar.gz -C ../application
-      - run: pip install -e lib/python pytest
+      - run: pip install -e lib/python pytest ismrmrd
       - name: Install Julia and Ristretto
         run: python -m ristretto_mri install --source .
       - name: Test the server
         run: |
           export JULIA_DEPOT_PATH="$RISTRETTO_HOME/depot:"
           "$RISTRETTO_HOME"/julia-*/bin/julia --project=server server/test/runtests.jl
+      - name: Start Gadgetron, which passes scans on to the server for MRD streams
+        run: docker run -d --network host ghcr.io/gadgetron/gadgetron/gadgetron_ubuntu_rt_nocuda:latest -p 19002
       - run: pytest lib/python/tests
+        env:
+          GADGETRON_PORT: 19002
       - uses: matlab-actions/setup-matlab@v2
       - uses: matlab-actions/run-command@v2
         with:
@@ -138,7 +142,8 @@ jobs:
         with:
           python-version: '3.12'
       - run: docker build -f container/Dockerfile -t ristretto .
-      - run: pip install -e lib/python pytest
-      - run: pytest lib/python/tests/test_client.py
+      - run: pip install -e lib/python pytest ismrmrd
+      - run: pytest lib/python/tests/test_client.py lib/python/tests/test_mrd.py
         env:
           RISTRETTO_IMAGE: ristretto
+          RISTRETTO_MRD_COMMAND: docker run --rm --network host ristretto mrd

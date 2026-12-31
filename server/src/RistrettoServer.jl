@@ -11,6 +11,7 @@ using FileIO: FileIO, File, @format_str
 using HDF5: HDF5
 using HTTP: HTTP
 using JSON: JSON
+using LightXML: LightXML
 using MRIBase: MRIBase
 using MRIFiles: MRIFiles, ISMRMRDFile
 using NIfTI: NIfTI
@@ -25,6 +26,7 @@ include("files.jl")
 include("evaluate.jl")
 include("encode.jl")
 include("server.jl")
+include("mrd.jl")
 include("precompile.jl")
 
 end

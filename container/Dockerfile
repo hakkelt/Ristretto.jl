@@ -13,5 +13,5 @@ COPY container/install.sh container/run.sh /opt/ristretto/container/
 ARG GPU=
 RUN sh /opt/ristretto/container/install.sh $GPU
 
-EXPOSE 8642
+EXPOSE 8642 9002
 ENTRYPOINT ["sh", "/opt/ristretto/container/run.sh"]

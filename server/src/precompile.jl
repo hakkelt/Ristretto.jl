@@ -46,9 +46,67 @@ function exercise(send, n, coils)
     return
 end
 
+"""
+    example_scan(n, coils; settings...)
+
+The bytes an MRD client sends for a scan of noise with two slices of `n` × `n` voxels: a noise measurement
+and every second line outside the center, with twofold oversampling of the readout.
+"""
+function example_scan(n, coils; settings...)
+    rng = Xoshiro(1)
+    io = IOBuffer()
+    write_text(id, text) = write(io, htol(UInt16(id)), htol(UInt32(ncodeunits(text))), text)
+    write_text(MRD_CONFIG_TEXT, JSON.json(settings))
+    limit(m) = MRIBase.Limit(0, m - 1, m ÷ 2)
+    parameters = Dict{String, Any}(
+        "trajectory" => "cartesian", "encodedSize" => [2n, n, 1], "reconSize" => [n, n, 1],
+        "encodedFOV" => [400.0, 200.0, 5.0], "reconFOV" => [200.0, 200.0, 5.0], "H1resonanceFrequency_Hz" => 127_000_000,
+        "enc_lim_kspace_encoding_step_1" => limit(n), "enc_lim_kspace_encoding_step_2" => MRIBase.Limit(0, 0, 0),
+        "enc_lim_slice" => MRIBase.Limit(0, 1, 0),
+    )
+    write_text(MRD_HEADER, string(MRIFiles.GeneralParametersToXML(parameters)))
+    function write_profile(samples; flags = 0, line = 0, slice = 0)
+        head = MRIBase.AcquisitionHeader(;
+            flags, number_of_samples = samples, active_channels = coils, available_channels = coils, center_sample = n,
+            read_dir = (1, 0, 0), phase_dir = (0, 1, 0), slice_dir = (0, 0, 1), position = (0, 0, 10slice),
+            idx = MRIBase.EncodingCounters(; kspace_encode_step_1 = line, slice),
+        )
+        write(io, htol(UInt16(MRD_ACQUISITION)))
+        write(io, head)
+        return write(io, randn(rng, ComplexF32, samples, coils))
+    end
+    write_profile(256; flags = 1 << 18)     # ACQ_IS_NOISE_MEASUREMENT
+    for slice in 0:1, line in 0:(n - 1)
+        (iseven(line) || abs(line - n ÷ 2) < 12) && write_profile(2n; line, slice)
+    end
+    write(io, htol(UInt16(MRD_CLOSE)))
+    return take!(io)
+end
+
+"""
+    exercise_mrd(send, n, coils)
+
+Send scans with each way of reconstruction with `send`, which maps the bytes of a scan to those of the answer.
+"""
+function exercise_mrd(send, n, coils)
+    settings = ((; method = "rss"), (; method = "sense", coils = coils ÷ 2), (; method = "grappa"), (; method = "iterative", iterations = 2))
+    for s in settings
+        answer = IOBuffer(send(example_scan(n, coils; s...)))
+        read_integer(answer, UInt16) == UInt16(MRD_IMAGE) || error("no image: ", String(read(answer)))
+    end
+    return
+end
+
+function serve_scan_bytes(bytes; kwargs...)
+    output = IOBuffer()
+    serve_scan(IOBuffer(bytes), output; kwargs...)
+    return take!(output)
+end
+
 PrecompileTools.@compile_workload begin
     app = App("")
     exercise(message -> evaluate_request(app, HTTP.Request("POST", "/v1/evaluate", [], message)), 32, 2)
+    exercise_mrd(serve_scan_bytes, 32, 4)
 end
 
 """
