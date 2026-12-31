@@ -2,11 +2,13 @@
 
 import os
 import shlex
+import shutil
 
 import numpy as np
 import pytest
 
 import ristretto_mri as rs
+from ristretto_mri._install import installation
 
 
 @pytest.fixture(scope="module")
@@ -91,3 +93,20 @@ def test_files(session):
     image = rs.ReconImage(np.ones((8, 8), np.float32), {"fov": (200.0, 200.0)})
     session.save_image(rs.Text("out.nii"), image)
     assert (session.test_dir / "out.nii").stat().st_size > 64 * 4
+
+
+def test_gpu(session, problem):
+    """The images of a GPU session, with an installation made for it."""
+    installed = installation()
+    if os.environ.get("RISTRETTO_IMAGE") or not (installed and installed.get("gpu") and shutil.which("nvidia-smi")):
+        pytest.skip("no installation with support for GPUs, or no GPU")
+    truth, acq = problem
+    with rs.start(gpu=True, threads=4) as device:
+        assert device.gpu and session.gpu is None
+        for method in ((), (rs.IterativeReconstruction(rs.TotalVariation(1e-3), maxit=50),)):
+            image = device.reconstruct(acq, *method, **({"x0": truth} if method else {}))
+            reference = session.reconstruct(acq, *method, **({"x0": truth} if method else {}))
+            assert image.dims == ("x", "y")
+            assert error(image, np.asarray(reference)) < 1e-4
+        remote = device.compress_coils(device.evaluate(acq), 3)
+        assert error(device.reconstruct(remote, rs.IterativeReconstruction(rs.L2Image(1e-3))), truth) < 0.4

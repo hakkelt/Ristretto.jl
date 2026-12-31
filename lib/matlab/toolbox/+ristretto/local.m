@@ -1,5 +1,5 @@
 function session = local(varargin)
-%LOCAL  Session without a server or Julia, limited to one regularizer from a fixed list.
+%LOCAL  Session without a server or Julia, limited to a part of the regularizers and to their sums.
 %   SESSION = ristretto.local(EXECUTABLE) runs the command-line application, by default the one named
 %   by the environment variable RISTRETTO_CLI, or else ristretto on the PATH.
 %   Option: 'Threads', the number of threads (default: all).

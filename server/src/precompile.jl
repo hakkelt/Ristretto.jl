@@ -47,23 +47,30 @@ function exercise(send, n, coils)
 end
 
 PrecompileTools.@compile_workload begin
-    app = App("", Store(), ReentrantLock())
+    app = App("")
     exercise(message -> evaluate_request(app, HTTP.Request("POST", "/v1/evaluate", [], message)), 32, 2)
 end
 
-# The names in the traced signatures are those of the loaded packages.
-module Traced end
-if isfile(TRACE)
-    for m in values(Base.loaded_modules)
-        isdefined(Traced, nameof(m)) || Core.eval(Traced, :(const $(nameof(m)) = $m))
+"""
+    precompile_traced(file, traced, mod)
+
+Compile the signatures in `file` for the package `mod` that is being precompiled. They are evaluated
+in the empty module `traced`, which receives the names of the loaded packages.
+"""
+function precompile_traced(file, traced, mod)
+    for m in (values(Base.loaded_modules)..., mod)
+        isdefined(traced, nameof(m)) || Core.eval(traced, :(const $(nameof(m)) = $m))
     end
-    isdefined(Traced, :RistrettoServer) || Core.eval(Traced, :(const RistrettoServer = $(@__MODULE__)))
-    for line in eachline(TRACE)
+    for line in eachline(file)
         try
-            Core.eval(Traced, Meta.parse(line))
+            Core.eval(traced, Meta.parse(line))
         catch e
             # A signature may name a type that exists only in the traced process.
             e isa UndefVarError || rethrow()
         end
     end
+    return
 end
+
+module Traced end
+isfile(TRACE) && precompile_traced(TRACE, Traced, @__MODULE__)

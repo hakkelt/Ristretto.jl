@@ -52,6 +52,7 @@ end
 struct Context
     arrays::Vector{Any}
     store::Store
+    device::Any     # array type of the device that reconstructs, or nothing for the processor
 end
 
 evaluate(x::Union{Nothing, Bool, Real, AbstractString}, ::Context) = x
@@ -72,8 +73,22 @@ evaluate(::Val{:tuple}, x, c::Context) = Tuple(evaluate(v, c) for v in x["items"
 evaluate(::Val{:namedtuple}, x, c::Context) = keywords(x["items"], c)
 evaluate(::Val{:name}, x, ::Context) = lookup(x["name"])
 evaluate(::Val{:object}, x, c::Context) = fetch(c.store, x["handle"])
-evaluate(::Val{:call}, x, c::Context) =
-    lookup(x["name"])(Any[evaluate(v, c) for v in get(x, "args", [])]...; keywords(get(x, "kwargs", Dict()), c)...)
+function evaluate(::Val{:call}, x, c::Context)
+    f = lookup(x["name"])
+    args = Any[evaluate(v, c) for v in get(x, "args", [])]
+    kwargs = keywords(get(x, "kwargs", Dict()), c)
+    f === reconstruct && !isnothing(c.device) && return reconstruct_on(c.device, args, kwargs)
+    return f(args...; kwargs...)
+end
+
+# Only reconstructions run on the device: clients exchange host arrays, and the other functions are
+# written for the processor.
+function reconstruct_on(device, args, kwargs)
+    args = map(arg -> arg isa AcquisitionInfo ? Adapt.adapt(device, arg) : arg, args)
+    haskey(kwargs, :x₀) && (kwargs = merge(kwargs, (; x₀ = Ristretto._adapt_any(device, kwargs.x₀))))
+    return Adapt.adapt(Array, reconstruct(args...; kwargs...))
+end
+
 function evaluate(::Val{:property}, x, c::Context)
     object = evaluate(x["of"], c)
     name = Symbol(x["name"])

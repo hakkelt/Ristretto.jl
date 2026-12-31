@@ -82,6 +82,7 @@ class Session:
         self._token, self._process = token, process
         info = json.loads(self._http("GET", "/v1/info"))
         self.version, self.threads, self._names = info["version"], info["threads"], info["names"]
+        self.gpu = info["gpu"]  # name of the device that reconstructs, or None
 
     def evaluate(self, expression):
         """Run a call and return its result. An object without a Python counterpart stays on the server."""
@@ -110,7 +111,7 @@ class Session:
         self.close()
 
     def __repr__(self):
-        return f"<Ristretto {self.version} session, {self.threads} threads>"
+        return f"<Ristretto {self.version} session, {self.threads} threads{', ' + self.gpu if self.gpu else ''}>"
 
     def _request(self, content, arrays):
         body = self._http("POST", "/v1/evaluate", write_message(content, arrays))
@@ -182,19 +183,22 @@ def connect(url, token):
     return Session(url, token)
 
 
-def start(image=None, *, runtime=None, data_dir=None, threads=None, command=None):
+def start(image=None, *, runtime=None, data_dir=None, threads=None, gpu=False, command=None):
     """Start a server on this computer and return a session, which ends the server when closed.
 
     Without arguments it runs what :func:`install` installed. To run a container instead, ``image`` is an
     Apptainer image file or the name of a Docker image; the environment variable RISTRETTO_IMAGE sets
     a default. ``runtime`` is "apptainer", "singularity", "docker" or
     "podman", by default the first one installed that fits the image. ``data_dir`` is the directory
-    whose files ``load_mrd`` and ``save_image`` reach. ``command``, a list, runs a server in another way.
+    whose files ``load_mrd`` and ``save_image`` reach. ``gpu=True`` runs every reconstruction on an NVIDIA
+    GPU; the installation or the image must have been made with support for it. ``command``, a list, runs a server in another way.
     """
     token = secrets.token_hex(32)
     settings = {"RISTRETTO_TOKEN": token, "RISTRETTO_EXIT_WITH_STDIN": "1"}
     if threads is not None:
         settings["RISTRETTO_THREADS"] = str(int(threads))
+    if gpu:
+        settings["RISTRETTO_GPU"] = "1"
     data_dir = data_dir and os.path.realpath(data_dir)
     env = dict(os.environ)
     published = False
@@ -206,6 +210,10 @@ def start(image=None, *, runtime=None, data_dir=None, threads=None, command=None
                 "Ristretto is not installed. Run ristretto_mri.install() once, or pass a container image."
             )
         server = os.path.join(installed["source"], "server")
+        if gpu:
+            if not installed.get("gpu"):
+                raise RuntimeError('Ristretto was installed without support for GPUs. Run ristretto_mri.install(gpu="cuda").')
+            server = os.path.join(server, installed["gpu"])
         env = environment(installed["depot"])
         command = [installed["julia"], "--startup-file=no", f"--threads={threads or 'auto'},1"]
         command += [f"--project={server}", os.path.join(server, "main.jl")]
@@ -220,10 +228,12 @@ def start(image=None, *, runtime=None, data_dir=None, threads=None, command=None
             command = [runtime, "run", "--rm", "-i", "--name", name, "-p", f"127.0.0.1::{CONTAINER_PORT}"]
             command += [a for key in settings for a in ("-e", key)]  # the values come from env
             command += ["-v", f"{data_dir}:/data"] if data_dir else []
+            if gpu:
+                command += ["--device", "nvidia.com/gpu=all"] if os.path.basename(runtime) == "podman" else ["--gpus", "all"]
             command += [image]
         else:
             # --cleanenv: Julia settings of the host must not reach the server.
-            command = [runtime, "run", "--cleanenv", "--no-home"]
+            command = [runtime, "run", "--cleanenv", "--no-home", *(["--nv"] if gpu else [])]
             command += ["--bind", f"{data_dir}:/data"] if data_dir else []
             command += [image]
             prefixes = ("APPTAINERENV_", "SINGULARITYENV_")

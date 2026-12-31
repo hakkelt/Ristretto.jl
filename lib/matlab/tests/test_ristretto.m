@@ -1,5 +1,5 @@
 function tests = test_ristretto
-% Runs with a server from RISTRETTO_IMAGE, or from the command in RISTRETTO_SERVER_COMMAND.
+% Runs with the installed server, the image in RISTRETTO_IMAGE or the command in RISTRETTO_SERVER_COMMAND.
     tests = functiontests(localfunctions);
 end
 
@@ -71,4 +71,17 @@ function testFiles(t)
     image = ristretto.expr('ReconImage', ones(8, 8, 'single'), struct('fov', {{200, 200}}));
     t.TestData.s.run('save_image', "out.nii", image);
     verifyTrue(t, isfile(fullfile(t.TestData.dir, 'out.nii')));
+end
+
+function testGPU(t)
+    settings = fullfile(getenv('RISTRETTO_HOME'), 'install.json');
+    assumeTrue(t, isempty(getenv('RISTRETTO_IMAGE')) && isfile(settings) && contains(fileread(settings), '"cuda"') && system('nvidia-smi -L') == 0, ...
+        'needs an installation with support for GPUs');
+    s = ristretto.start('GPU', true);
+    cleanup = onCleanup(@() s.close());
+    verifyNotEmpty(t, s.gpu);
+    method = ristretto.expr('IterativeReconstruction', ristretto.expr('TotalVariation', 1e-3), ristretto.kw('maxit', 50));
+    on_gpu = s.run('reconstruct', t.TestData.acq, method);
+    on_cpu = t.TestData.s.run('reconstruct', t.TestData.acq, method);
+    verifyLessThan(t, relativeError(on_gpu.data, on_cpu.data), 1e-3);
 end

@@ -46,14 +46,17 @@ def environment(depot):
     return env
 
 
-def install(version="master", *, source=None, julia=None):
+def install(version="master", *, source=None, julia=None, gpu=None):
     """Download Julia and Ristretto, and compile them. Takes about ten minutes, once.
 
     Everything goes to one directory, :func:`home`, which can be deleted to uninstall it; the MATLAB
     client uses it too. ``version`` is a tag, branch or commit of Ristretto. ``source`` uses a copy of the
     repository on this computer instead, and ``julia`` an installed Julia of version 1.12 or later, given
-    by its command or path, e.g. ``julia="julia"``. Calling it again updates Ristretto.
+    by its command or path, e.g. ``julia="julia"``. ``gpu="cuda"`` adds support for NVIDIA GPUs, which takes
+    about 2 GB more and ten minutes longer. Calling it again updates Ristretto.
     """
+    if gpu not in (None, "cuda"):
+        raise ValueError(f'gpu must be None or "cuda", not {gpu!r}')
     directory = home()
     os.makedirs(directory, exist_ok=True)
     settings_file = os.path.join(directory, "install.json")
@@ -70,9 +73,10 @@ def install(version="master", *, source=None, julia=None):
     depot = os.path.join(directory, "depot")
     print("Installing and compiling the packages; this takes about ten minutes", flush=True)
     script = os.path.join(source, "server", "install.jl")
-    subprocess.run([julia, "--startup-file=no", script], env=environment(depot), check=True)
+    subprocess.run([julia, "--startup-file=no", script, *([gpu] if gpu else [])], env=environment(depot), check=True)
+    settings = {"julia": os.path.abspath(julia), "source": os.path.abspath(source), "depot": depot, "gpu": gpu or ""}
     with open(settings_file, "w", encoding="utf-8") as f:
-        json.dump({"julia": os.path.abspath(julia), "source": os.path.abspath(source), "depot": depot}, f)
+        json.dump(settings, f)
 
 
 def _resolve_julia(command):

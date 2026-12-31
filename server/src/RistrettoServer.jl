@@ -6,6 +6,7 @@ response carries the result. `server/PROTOCOL.md` describes the message format.
 """
 module RistrettoServer
 
+using Adapt: Adapt
 using FileIO: FileIO, File, @format_str
 using HDF5: HDF5
 using HTTP: HTTP

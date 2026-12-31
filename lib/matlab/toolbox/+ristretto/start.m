@@ -1,15 +1,19 @@
 function session = start(varargin)
 %START  Start a Ristretto server on this computer and return a session with it.
-%   SESSION = ristretto.start(IMAGE) runs an Apptainer image file or a Docker image, by default the
-%   one named by the environment variable RISTRETTO_IMAGE. The server ends with the session.
+%   SESSION = ristretto.start() runs what ristretto.install installed. ristretto.start(IMAGE) runs an
+%   Apptainer image file or a Docker image instead; the environment variable RISTRETTO_IMAGE sets a
+%   default. The server ends with the session.
 %   Options:
 %     'DataDir'   directory whose files load_mrd and save_image reach
 %     'Threads'   number of threads (default: all)
+%     'GPU'       true runs every reconstruction on an NVIDIA GPU; the installation or the image must
+%                 have been made with support for it (default: false)
 %     'Runtime'   'apptainer', 'singularity', 'docker' or 'podman' (default: the first one found)
 %     'Command'   cell array with a command that runs a server without a container
     p = inputParser;
     p.addParameter('DataDir', '');
     p.addParameter('Threads', []);
+    p.addParameter('GPU', false);
     p.addParameter('Runtime', '');
     p.addParameter('Command', {});
     image = getenv('RISTRETTO_IMAGE');
@@ -27,16 +31,21 @@ function session = start(varargin)
     if ~isempty(o.Threads)
         settings(end + 1, :) = {'RISTRETTO_THREADS', sprintf('%d', o.Threads)};
     end
+    if o.GPU
+        settings(end + 1, :) = {'RISTRETTO_GPU', '1'};
+    end
     published = false;
-    if ~isempty(o.Command)
-        command = cellstr(o.Command);
+    depot = '';
+    if ~isempty(o.Command) || isempty(image)
+        if isempty(o.Command)
+            [command, depot] = installedServer(o);
+        else
+            command = cellstr(o.Command);
+        end
         if ~isempty(data_dir)
             settings(end + 1, :) = {'RISTRETTO_DATA_DIR', data_dir};
         end
     else
-        if isempty(image)
-            error('ristretto:start', 'No container image given; pass one or set RISTRETTO_IMAGE.');
-        end
         runtime = char(o.Runtime);
         if isempty(runtime)
             runtime = findRuntime(image);
@@ -57,9 +66,17 @@ function session = start(varargin)
             if ~isempty(data_dir)
                 command = [command, {'-v', [data_dir, ':/data']}];
             end
+            if o.GPU && strcmp(runtime_name, 'podman')
+                command = [command, {'--device', 'nvidia.com/gpu=all'}];
+            elseif o.GPU
+                command = [command, {'--gpus', 'all'}];
+            end
         else
             % --cleanenv: Julia settings of the host must not reach the server.
             command = {runtime, 'run', '--cleanenv', '--no-home'};
+            if o.GPU
+                command{end + 1} = '--nv';
+            end
             if ~isempty(data_dir)
                 command = [command, {'--bind', [data_dir, ':/data']}];
             end
@@ -74,12 +91,10 @@ function session = start(varargin)
 
     builder = java.lang.ProcessBuilder(command);
     environment = builder.environment();
+    juliaEnvironment(environment, depot);
     for i = 1:size(settings, 1)
         environment.put(settings{i, 1}, settings{i, 2});
     end
-    % Libraries of MATLAB on this path would replace those of the server.
-    environment.remove('LD_LIBRARY_PATH');
-    environment.remove('LD_PRELOAD');
     log_file = [tempname, '.log'];
     builder.redirectError(java.io.File(log_file));
     process = builder.start();
@@ -100,6 +115,29 @@ function session = start(varargin)
         port = regexp(mapping, '(?<=:)\d+', 'match', 'once');
     end
     session = ristretto.Session(['http://127.0.0.1:', port], token, process);
+end
+
+function [command, depot] = installedServer(options)
+% Command that runs the server ristretto.install installed
+    file = fullfile(homeDirectory(), 'install.json');
+    if ~isfile(file)
+        error('ristretto:start', 'Ristretto is not installed. Run ristretto.install() once, or pass a container image.');
+    end
+    installed = jsondecode(fileread(file));
+    server = fullfile(installed.source, 'server');
+    if options.GPU
+        if ~isfield(installed, 'gpu') || isempty(installed.gpu)
+            error('ristretto:start', 'Ristretto was installed without support for GPUs. Run ristretto.install(''GPU'', ''cuda'').');
+        end
+        server = fullfile(server, installed.gpu);
+    end
+    threads = 'auto';
+    if ~isempty(options.Threads)
+        threads = sprintf('%d', options.Threads);
+    end
+    command = {installed.julia, '--startup-file=no', ['--threads=', threads, ',1'], ...
+               ['--project=', server], fullfile(server, 'main.jl')};
+    depot = installed.depot;
 end
 
 function runtime = findRuntime(image)

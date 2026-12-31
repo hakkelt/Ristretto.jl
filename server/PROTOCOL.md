@@ -8,7 +8,7 @@ clients in `lib/` use it.
 | Request | Purpose |
 |---|---|
 | `GET /health` | Answers 200 when the server is up. The only request without a token. |
-| `GET /v1/info` | JSON object with `version`, `threads` and `names` (the names that can be called). |
+| `GET /v1/info` | JSON object with `version`, `threads`, `gpu` (name of the device reconstructions run on, or null) and `names` (the names that can be called). |
 | `POST /v1/evaluate` | Evaluates the message in the body and answers with a message. |
 | `DELETE /v1/objects/<handle>` | Releases an object kept on the server. |
 

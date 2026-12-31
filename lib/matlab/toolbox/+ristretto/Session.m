@@ -15,6 +15,7 @@ classdef Session < handle
     properties (SetAccess = private)
         version
         threads
+        gpu         % name of the device that reconstructs, or empty for the processor
         names
     end
     properties (Access = private)
@@ -37,6 +38,7 @@ classdef Session < handle
             info = jsondecode(native2unicode(obj.request('GET', '/v1/info', []), 'UTF-8'));
             obj.version = info.version;
             obj.threads = info.threads;
+            obj.gpu = info.gpu;
             obj.names = info.names;
         end
 
