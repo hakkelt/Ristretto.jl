@@ -87,14 +87,17 @@ end
 
 Estimate coil sensitivity maps from multi-coil k-space with `method` ([`SelfCalibrating`](@ref),
 [`AdaptiveCombine`](@ref) or [`ESPIRiT`](@ref)). The acquisition methods return a copy of `acq` with
-`sensitivity_maps` set, sized to `acq.image_size` (k-space that covers only the measured extent of a
-subsampled acquisition is zero-padded, centered); the array method returns the maps, padded the same
-way to `image_size` when it is given.
+`sensitivity_maps` set, sized to `acq.image_size` (subsampled k-space is put on the full grid, with
+zeros in the samples not acquired); the array method returns the maps, the k-space zero-padded about
+its center to `image_size` when it is given.
 
 The maps are centered in the field of view, like the images Ristretto reconstructs; maps stored in
-FFT order must be `fftshift`ed before they are attached to an acquisition. K-space with batch axes
-after the coil axis (`:z` slices, `:time` frames, `:contrast`) gets one set of maps per slab, in the
-k-space's own layout, e.g. `(:x, :y, :coil, :z)` for multislice data.
+FFT order must be `fftshift`ed before they are attached to an acquisition.
+
+Slices (`:z`) get separate maps, `(:x, :y, :coil, :z)`. The other batch axes of a Cartesian acquisition
+with named k-space (`:time`, `:contrast`, ...) are averaged before calibration, each sample over the
+batches that acquired it. The array method estimates one set of maps for every slab after the coil
+axis, in the layout of `kspace`.
 
 `calibration` chooses the source when the acquisition carries `:calibration`
 [`extra_profiles`](@ref): `:kspace` for the k-space, `:extra_profiles` for the calibration
@@ -131,8 +134,7 @@ function estimate_sensitivities(
     sens = if source === :extra_profiles
         estimate_sensitivities(_calibration_kspace(acq); method, is3D, image_size = acq.image_size)
     else
-        _reject_partitioned(acq.kspace_data, "sensitivity estimation")
-        estimate_sensitivities(acq.kspace_data; method, is3D, image_size = acq.image_size)
+        estimate_sensitivities(_calibration_region(acq); method, is3D, image_size = acq.image_size)
     end
     return AcquisitionInfo(acq; sensitivity_maps = sens)
 end
@@ -158,6 +160,38 @@ function _calibration_source(acq::AcquisitionInfo, calibration, use = "estimate 
     @argcheck calibration === :kspace || !isempty(groups) "calibration = :extra_profiles, but this acquisition carries no :calibration profiles"
     return calibration
 end
+
+# The k-space of a Cartesian acquisition on its full encoded grid, samples that were not acquired
+# being zero. Maps may differ between slices only, so named k-space is averaged over its other batch
+# axes, each sample over the batches that acquired it.
+function _calibration_region(acq::CartesianAcquisitionInfo)
+    ksp = acq.kspace_data
+    @argcheck !isnothing(ksp) "sensitivity estimation needs k-space data, and this CartesianAcquisitionInfo carries none"
+    𝒫 = isnothing(acq.subsampling) ? nothing : get_subsampling_operator(acq)
+    grid = isnothing(𝒫) ? ksp : _to_full_grid(𝒫, ksp, acq)
+    grid isa NamedDimsArray || return grid
+    nfourier = acq.is3D ? 3 : 2
+    averaged = [i for i in (nfourier + 2):ndims(grid) if dimnames(grid, i) !== _SLICE_AXIS]
+    isempty(averaged) && return grid
+    average = _drop_mean(grid, averaged)
+    # With one pattern for all batches, the plain mean is the mean over the acquired samples.
+    acq.subsampling isa AbstractArray || return average
+    acquired = _drop_mean(real.(_to_full_grid(𝒫, _ones_like(ksp), acq)), averaged)
+    return average ./ ifelse.(iszero.(acquired), one(eltype(acquired)), acquired)
+end
+
+# The adjoint of the sampling operator `𝒫`: `ksp` with zeros in the samples not acquired.
+function _to_full_grid(𝒫, ksp, acq)
+    ksp isa PartitionedArray || return 𝒫' * ksp
+    grid = unname(𝒫' * to_array_partition(ksp))
+    _has_dimnames(ksp) || return grid
+    nsample = _get_sample_dims_count(acq)
+    fourier_names = acq.is3D ? (:kx, :ky, :kz) : (:kx, :ky)
+    return NamedDimsArray{(fourier_names..., dimnames(ksp)[(nsample + 1):end]...)}(grid)
+end
+
+_ones_like(ksp) = fill!(similar(ksp), one(eltype(ksp)))
+_ones_like(ksp::PartitionedArray) = PartitionedArray(map(_ones_like, parts(ksp)), ragged_dim(ksp), ksp.dimnames)
 
 # The calibration profiles of a Cartesian acquisition placed on its encoded k-space grid,
 # `(:kx, :ky, :coil)`, `(:kx, :ky, :coil, :z)` for several slices, or `(:kx, :ky, :kz, :coil)`.
@@ -530,7 +564,8 @@ function estimate_sensitivities(
     end
 
     rss = sqrt.(sum(abs2.(lowres_img), dims = N))
-    sens_trailing = lowres_img ./ (rss .+ eps(real(T)))
+    # `floatmin` only keeps 0 / 0 from giving NaN: the maps must not depend on the scale of the data.
+    sens_trailing = lowres_img ./ (rss .+ floatmin(real(T)))
     return permutedims(sens_trailing, inv_perm)
 end
 

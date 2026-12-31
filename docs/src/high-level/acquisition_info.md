@@ -100,9 +100,10 @@ size, and `size(ksp)` says so rather than inventing a number. Ask for `size(ksp,
 non-ragged dimension, or reach the frames through `parts(ksp)`. `add_noise`, `prewhiten` and
 `compress_coils` work frame by frame, with one matrix for all frames (coil compression computes it
 from the frames concatenated along their ragged axis), and `pseudo_replica` counts the
-acceleration of its g-factor per frame. What needs a rectangle — Cartesian sensitivity
-estimation, partial-Fourier band detection, GRAPPA/SPIRiT, the `KSpaceToImage` signal model —
-throws a clear error for a partitioned acquisition instead of quietly reading the wrong samples.
+acceleration of its g-factor per frame. `estimate_sensitivities` averages the frames, each k-space
+sample over the frames that acquired it. What needs a rectangle — partial-Fourier band detection,
+GRAPPA/SPIRiT, the `KSpaceToImage` signal model — throws a clear error for a partitioned acquisition
+instead of quietly reading the wrong samples.
 
 A non-Cartesian series whose frames hold different numbers of profiles (5 spokes in one frame, 7
 in the next) is partitioned the same way, with its trajectory and density compensation as
@@ -218,8 +219,8 @@ using Ristretto
 info = AcquisitionInfo(raw)  # raw::MRIBase.RawAcquisitionData
 ```
 
-- **`kspace_data`** is a `NamedDimsArray` with `:kx`, `:ky` (and `:kz` for a true 3D acquisition —
-  see below), `:coil`, and one batch dimension per ISMRMRD counter that actually varies across
+- **`kspace_data`** is a `NamedDimsArray` with `:kx`, `:ky` (and `:kz` for a true 3D acquisition,
+  or `:kyz` in place of both when some ky-kz combinations are missing; see below), `:coil`, and one batch dimension per ISMRMRD counter that actually varies across
   profiles: `:z` (slices), `:contrast`, `:time` (cardiac/dynamic phase), `:repetition`, `:set`,
   `:average`, in that order. A counter that never varies contributes no dimension.
 - **`is3D`** is true only when `kspace_encode_step_2` actually varies (`encodedSize[3] > 1` alone
@@ -228,7 +229,11 @@ info = AcquisitionInfo(raw)  # raw::MRIBase.RawAcquisitionData
 - **`subsampling`** reflects exactly the samples present in `raw.profiles` — `kspace_data` is *not*
   zero-padded to `encodedSize` — reduced to `Colon()` (fully sampled), a range (one contiguous
   block, e.g. an asymmetric-echo/partial-Fourier readout), or a boolean mask (e.g. an accelerated
-  ky pattern), same as any other `AcquisitionInfo`.
+  ky pattern), same as any other `AcquisitionInfo`. When the lines differ between batches, as in a
+  cine whose frames acquire different lines, there is one pattern per batch, and frames with different
+  numbers of lines are held in a [`PartitionedArray`](@ref) along the last batch axis. A 3D acquisition
+  that skips part of the ky-kz plane (its corners, or a random pattern) has a ky-kz mask,
+  `(kx, mask)`, and k-space `(:kx, :kyz, :coil, ...)`.
 - **`sensitivity_maps`** is not derivable from raw k-space and must be passed as a keyword if
   needed: `AcquisitionInfo(raw; sensitivity_maps)`.
 - **Profiles that are not image k-space** are kept next to it, as the acquisition's

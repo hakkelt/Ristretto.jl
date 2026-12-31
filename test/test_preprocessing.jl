@@ -417,6 +417,20 @@ end
     acq_out = estimate_sensitivities(acq_measured; method = ESPIRiT(calib_size = 24, kernel_size = 6))
     @test size(acq_out.sensitivity_maps) == (Nx, Ny, Nc)
 
+    # The maps do not depend on the scale of the k-space. A power of two scales without rounding.
+    kspace = unname(acq_sim.kspace_data)
+    @test estimate_sensitivities(2.0f0^-20 .* kspace) == estimate_sensitivities(kspace)
+
+    # Lines are placed where `subsampling` puts them: a block off the center gives the maps of the full
+    # k-space with zeros elsewhere.
+    off_center = CartesianAcquisitionInfo(
+        NamedDimsArray{(:kx, :ky, :coil)}(unname(acq_sim.kspace_data)[:, 20:Ny, :]); is3D = false,
+        image_size = (Nx, Ny), subsampling = (:, 20:Ny),
+    )
+    zero_filled = copy(unname(acq_sim.kspace_data))
+    zero_filled[:, 1:19, :] .= 0
+    @test unname(estimate_sensitivities(off_center).sensitivity_maps) ≈ estimate_sensitivities(zero_filled)
+
     # The raw-array method accepts the same `image_size` keyword directly, and is a no-op without it.
     padded = estimate_sensitivities(
         ksp_measured; method = ESPIRiT(calib_size = 24, kernel_size = 6), image_size = (Nx, Ny)

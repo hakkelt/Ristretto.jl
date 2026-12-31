@@ -41,7 +41,7 @@ new arrays unless `frame_dims` is passed too.
 - Ragged frames (a different number of samples per frame) use `PartitionedArray`, which is not an
   `AbstractArray`: use `parts` and `size(ksp, d)` away from the ragged dimension. `add_noise`,
   prewhitening, coil compression (one matrix from all frames) and pseudo-replica (per-frame
-  acceleration) accept it; Cartesian sensitivity estimation, the partial-Fourier band, GRAPPA, SPIRiT
+  acceleration) and sensitivity estimation accept it; the partial-Fourier band, GRAPPA, SPIRiT
   and `KSpaceToImage` reject it. A non-Cartesian series with different spoke
   counts per frame holds its `trajectory` and `dcf` as `PartitionedArray`s too (one part per frame,
   ragged along the same sample axis); `AcquisitionInfo(raw)` builds it when the last batch axis has
@@ -67,7 +67,9 @@ other non-image profiles as `extra_profiles(acq)` (`ProfileGroup`s by kind and r
 `:calibration`, `:phase_correction`, ...; a line flagged only `ACQ_IS_PARALLEL_CALIBRATION` goes to
 `:calibration` and not into the k-space, while `_AND_IMAGING` calibration lines stay in the k-space and are
 copied into `:calibration`), throws when two
-Cartesian image profiles fill one k-space line, and keeps a non-Cartesian trajectory that changes between batches as
+Cartesian image profiles fill one k-space line, gives an array of patterns when the lines differ between
+batches (a `PartitionedArray` when their number does too) and `(:kx, :kyz, ...)` k-space when a 3D scan
+skips ky-kz combinations, and keeps a non-Cartesian trajectory that changes between batches as
 `(:coord, :sample, :readout, frame axes...)`. `estimate_sensitivities` returns
 centered maps (also the bare-array method).
 Centered k-space has its DC at `N ÷ 2 + 1` for odd and even N, as `fftshift`, numpy and BART place it.

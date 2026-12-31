@@ -12,10 +12,8 @@
 # genuinely undersampled, the temporal-Fourier sparsity of `L1TemporalFourier` is the
 # regularizer that suits it: cardiac motion is periodic, so the x-f representation is sparse.
 #
-# One limitation to know about: `estimate_sensitivities` does return one map set per slab of a
-# batched acquisition, but `AcquisitionInfo` only accepts a per-slab map array when the batch
-# dimension is `:z` (the multi-slice layout `(:x, :y, :coil, :z)`). A cine therefore gets a
-# single map set for the whole series, which is the right answer here anyway — see below.
+# Every frame acquires other phase-encode lines, so `acq.subsampling` holds one pattern per frame. One
+# frame alone has too few lines for coil sensitivity maps; all frames together have enough.
 #
 # Run: julia --project=examples examples/ocmr/heart_cine_undersampled.jl
 
@@ -49,16 +47,14 @@ end
 # 24 channels are more than this matrix needs; compress before the iterative solve.
 acq = compress_coils(acq, 8; method = SVDCompression())
 
-# Maps come from one frame and are used for the whole series. That is what a cine wants — the
-# coils do not move, and one map set keeps every frame on the same intensity scale, which
-# matters as soon as the frames are compared to each other. Note that the frame is cut out of
-# the *compressed* acquisition: virtual coils from a separate `compress_coils` call would be a
-# different basis, and maps from one basis do not describe k-space in another.
-frame = AcquisitionInfo(acq; kspace_data = NamedDimsArray{(:kx, :ky, :coil)}(unname(acq.kspace_data)[:, :, :, 1]))
-maps = estimate_sensitivities(frame).sensitivity_maps
+# The coils do not move, so one set of maps serves the whole series and keeps every frame on the same
+# intensity scale. `estimate_sensitivities` averages the frames, each k-space sample over the frames
+# that acquired it. It has to follow `compress_coils`, or be compressed with it: maps from one set of
+# virtual coils do not describe k-space in another.
+acq = estimate_sensitivities(acq)
+maps = acq.sensitivity_maps
 println("  maps: $(dimnames(maps)) $(size(maps)), shared by all $(size(acq.kspace_data, :time)) frames")
 
-acq = AcquisitionInfo(acq; sensitivity_maps = maps)
 xs = reconstruct(acq)
 report("SENSE (all frames)", xs)
 save_image("ocmr_cine_undersampled_sense", xs)

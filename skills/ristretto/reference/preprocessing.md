@@ -74,11 +74,11 @@ acq  = normalize_sensitivity_maps(acq; threshold = 1e-4)
 - An acquisition carrying `:calibration` extra profiles throws unless `calibration = :kspace` or
   `calibration = :extra_profiles` is passed. GRAPPA, SPIRiT and `spirit_kernel` follow the same rule
   (`solvers-and-config.md`).
-- It returns a new acquisition with maps of size `acq.image_size` (the k-space is zero-padded if it covers
-  less).
-- Every batch axis (`:z`, `:time`, …) gets its own set of maps, except the axes named in `average_dims`
-  (non-Cartesian only), which are averaged on the samples before calibration. `average_dims = ()` gives maps
-  per frame.
+- It returns a new acquisition with maps of size `acq.image_size` (subsampled k-space is put on the
+  full grid first).
+- Cartesian: every slice (`:z`) gets its own maps; the other named batch axes are averaged first, each sample
+  over the batches that acquired it. Non-Cartesian: every batch axis gets its own maps except those named in
+  `average_dims`; `average_dims = ()` gives maps per frame. A bare array gets maps for every slab.
 - Non-Cartesian estimation grids with a density-compensated adjoint (`dcf` defaults to `acq.dcf`, or to
   `:auto`, which lets NFFTOperators estimate one, when the acquisition has none); `dcf = nothing` is
   rejected.
