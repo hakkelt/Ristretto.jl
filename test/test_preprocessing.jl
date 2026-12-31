@@ -431,6 +431,18 @@ end
     zero_filled[:, 1:19, :] .= 0
     @test unname(estimate_sensitivities(off_center).sensitivity_maps) ≈ estimate_sensitivities(zero_filled)
 
+    # Frames are averaged; any other batch axis than the slices has to be named, because contrasts of
+    # opposite sign cancel.
+    series(name, scales) = CartesianAcquisitionInfo(
+        NamedDimsArray{(:kx, :ky, :coil, name)}(stack(s .* kspace for s in scales)); is3D = false, image_size = (Nx, Ny),
+    )
+    maps = estimate_sensitivities(kspace)
+    @test unname(estimate_sensitivities(series(:time, (0, 2))).sensitivity_maps) ≈ maps
+    @test unname(estimate_sensitivities(series(:z, (1, -1))).sensitivity_maps)[:, :, :, 1] ≈ maps
+    @test_throws "average_dims" estimate_sensitivities(series(:contrast, (1, -1)))
+    @test_throws "average_dims" estimate_sensitivities(series(:slice, (1, 1)))
+    @test unname(estimate_sensitivities(series(:contrast, (0, 2)); average_dims = :contrast).sensitivity_maps) ≈ maps
+
     # The raw-array method accepts the same `image_size` keyword directly, and is a no-op without it.
     padded = estimate_sensitivities(
         ksp_measured; method = ESPIRiT(calib_size = 24, kernel_size = 6), image_size = (Nx, Ny)

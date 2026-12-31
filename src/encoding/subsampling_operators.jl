@@ -238,10 +238,15 @@ per element gives, with the same samples in the same order. The indices are work
 host, one `Int` per sample, and moved to the device once; the `BatchOp` would launch a gather
 per element on every apply, and a fill and a scatter per element on every adjoint.
 """
-function _device_spreading_getindex(ksp, img_size, subsampling::AbstractArray, prefix_batch_dims::Int)
+_device_spreading_getindex(ksp, img_size, subsampling::AbstractArray, prefix_batch_dims::Int) =
+    _linear_getindex(ksp, img_size, subsampling, CartesianIndices(subsampling), prefix_batch_dims)
+
+# The samples that the specs `subsampling[I]`, `I in elements`, select from `ksp`, as one `GetIndex` of
+# linear indices reshaped to `(samples of one element..., size(elements)...)`.
+function _linear_getindex(ksp, img_size, subsampling::AbstractArray, elements, prefix_batch_dims::Int)
     linear = LinearIndices(size(ksp))
     prefix = ntuple(_ -> Colon(), prefix_batch_dims)
-    indices = stack(CartesianIndices(subsampling)) do I
+    indices = stack(elements) do I
         spec = _normalize_subsampling(subsampling[I])
         linear[_fourier_index(img_size, spec)..., prefix..., Tuple(I)...]
     end
@@ -400,13 +405,20 @@ end
 # picking both that frame's slab and its own mask, stacked by a `VCAT`. Its codomain is an
 # `ArrayPartition` — one array per frame, each with its own sample count — which is exactly the
 # storage `PartitionedArray` holds. No new operator type is needed, and `BatchOp`'s equal-size
-# assertions stay in place, because this case never reaches `BatchOp`.
+# assertions stay in place, because this case never reaches `BatchOp`. An array of specs with more
+# axes, such as slices and frames, gives one block per element of its last axis.
 function _get_partitioned_subsampling_operator(ksp, img_size, subsampling)
-    @argcheck subsampling isa AbstractVector "unequal per-frame sample counts are supported only for a Vector of subsampling specs, one per frame (got a $(ndims(subsampling))-dimensional spec array)"
     fourier_dims = length(img_size)
     nonspatial = size(ksp)[(fourier_dims + 1):end]
-    @argcheck !isempty(nonspatial) && nonspatial[end] == length(subsampling) "a Vector of subsampling specs with unequal sample counts must span the last k-space dimension (k-space non-Fourier dimensions $(nonspatial), $(length(subsampling)) specs)"
-    prefix_batch_dims = length(nonspatial) - 1
+    prefix_batch_dims = length(nonspatial) - ndims(subsampling)
+    @argcheck prefix_batch_dims >= 0 && nonspatial[(prefix_batch_dims + 1):end] == size(subsampling) "subsampling specs with unequal sample counts must span the last k-space dimensions (k-space non-Fourier dimensions $(nonspatial), specs $(size(subsampling)))"
+    if !(subsampling isa AbstractVector)
+        operators = map(eachslice(CartesianIndices(subsampling); dims = ndims(subsampling))) do elements
+            @argcheck !_has_unequal_sample_counts(ksp, img_size, subsampling[elements]) "the number of samples may vary along the last axis of the subsampling specs only"
+            _linear_getindex(ksp, img_size, subsampling, elements, prefix_batch_dims)
+        end
+        return VCAT(operators...)
+    end
     operators = map(enumerate(subsampling)) do (frame, spec)
         idx = (
             _normalize_subsampling(spec)...,

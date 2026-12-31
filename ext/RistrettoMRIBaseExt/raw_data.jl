@@ -244,9 +244,6 @@ function _positions_to_subsampling(n::Integer, positions::AbstractVector{<:Integ
     return mask
 end
 
-# The positions a spec from `_positions_to_subsampling` selects.
-_axis_positions(spec, n::Integer) = (1:n)[spec]
-
 function _duplicate_line_error(p, m, q, n, batch_names)
     idx = q.head.idx
     counters = join(
@@ -372,11 +369,10 @@ end
 # `(kx, first axes of owner..., coil, remaining axes of owner...)`, `nline` axes before the coils.
 function _gather_lines(profiles, rows, ncoil, owner, nline)
     T = eltype(first(profiles).data)
-    line_sizes, batch_sizes = size(owner)[1:nline], size(owner)[(nline + 1):end]
-    ksp = zeros(T, length(rows), line_sizes..., ncoil, batch_sizes...)
-    for I in CartesianIndices(owner)
-        line, b = Tuple(I)[1:nline], Tuple(I)[(nline + 1):end]
-        @views ksp[:, line..., :, b...] .= profiles[owner[I]].data[rows, :]
+    lines, batches = CartesianIndices(size(owner)[1:nline]), CartesianIndices(size(owner)[(nline + 1):end])
+    ksp = Array{T}(undef, length(rows), size(lines)..., ncoil, size(batches)...)
+    for b in batches, l in lines
+        @views ksp[:, l, :, b] .= profiles[owner[l, b]].data[rows, :]
     end
     return ksp
 end
@@ -397,38 +393,23 @@ end
 # single one when all batches have the same lines. K-space is dense when every batch has equally
 # many lines, and a `PartitionedArray` along the last batch axis otherwise.
 function _irregular_cartesian_data(profiles, rows, ncoil, owner, subs, image_size, batch)
-    kx_sub, grid = first(subs), image_size[2:end]
-    positions = map(_axis_positions, subs[2:end], grid)
-    batch_sizes = Tuple(batch.sizes)
-    lines = reshape(owner, :, batch_sizes...)
-    patterns = map(CartesianIndices(batch_sizes)) do b
+    grid = image_size[2:end]
+    batches = CartesianIndices(Tuple(batch.sizes))
+    lines = reshape(owner, :, size(batches)...)
+    patterns = map(batches) do b
         mask = falses(grid)
-        acquired = reshape(owner[:, :, b] .> 0, length.(positions))
-        mask[positions...] .= acquired
-        (kx_sub, mask)
+        mask[subs[2:end]...] = owner[:, :, b] .> 0
+        (first(subs), mask)
     end
     subsampling = allequal(patterns) ? first(patterns) : patterns
     names = (:kx, length(grid) == 2 ? :kyz : :ky, :coil, batch.names...)
 
     counts = dropdims(sum(>(0), lines; dims = 1); dims = 1)
-    acquired_lines(I) = filter(>(0), lines[:, I])
-    if allequal(counts)
-        compact = zeros(Int, first(counts), batch_sizes...)
-        for b in CartesianIndices(batch_sizes)
-            compact[:, b] = acquired_lines(b)
-        end
-        return NamedDimsArray{names}(_gather_lines(profiles, rows, ncoil, compact, 1)), subsampling
-    end
+    gather(bs) = _gather_lines(profiles, rows, ncoil, stack(b -> filter(>(0), lines[:, b]), bs), 1)
+    allequal(counts) && return NamedDimsArray{names}(gather(batches)), subsampling
 
     _check_ragged_batches(counts, batch.names)
-    middle = CartesianIndices(batch_sizes[1:(end - 1)])
-    parts = map(1:last(batch_sizes)) do t
-        compact = zeros(Int, counts[first(middle), t], size(middle)...)
-        for m in middle
-            compact[:, m] = acquired_lines(CartesianIndex(m, t))
-        end
-        _gather_lines(profiles, rows, ncoil, compact, 1)
-    end
+    parts = map(gather, eachslice(batches; dims = ndims(batches)))
     return PartitionedArray(parts; ragged_dim = 2, dimnames = names), subsampling
 end
 

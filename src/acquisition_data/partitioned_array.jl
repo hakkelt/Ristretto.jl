@@ -128,13 +128,17 @@ _ksp_plan_size(ksp) = size(ksp)
 _ksp_plan_size(p::PartitionedArray) = _partition_shape(p)
 
 # The task-splitting slices of a k-space, in the order `CartesianIndices` over the batch dimensions
-# visits them (first dimension fastest). For a partitioned k-space the partition dimension *is* one
-# of the batch dimensions — that is what makes the unequal-count case decompose at all — so each
-# slice is an ordinary dense array again.
+# visits them (first dimension fastest). Split over the partition dimension, a partitioned k-space gives
+# ordinary dense arrays; split over other batch dimensions only, every slice is partitioned again.
 _ksp_eachslice(ksp, dims::Tuple) = eachslice(ksp; dims)
 function _ksp_eachslice(p::PartitionedArray, dims::Tuple)
     N = ndims(p)
-    @argcheck N ∈ dims "a partitioned k-space can only be split over its partition dimension ($N); task splitting asked for $dims"
+    if N ∉ dims
+        names = isnothing(p.dimnames) ? nothing : Tuple(n for (d, n) in pairs(p.dimnames) if d ∉ dims)
+        slices = map(part -> collect(eachslice(part; dims)), parts(p))
+        # Copied, one slice at a time: the operators on an `ArrayPartition` do not take views.
+        return (PartitionedArray([copy(s[I]) for s in slices], ragged_dim(p), names) for I in eachindex(first(slices)))
+    end
     inner = filter(!=(N), dims)
     isempty(inner) && return parts(p)
     return [slice for part in parts(p) for slice in eachslice(part; dims = inner)]

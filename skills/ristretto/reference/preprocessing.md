@@ -65,7 +65,7 @@ acq  = estimate_sensitivities(acq; method = SelfCalibrating(; calib_size = 24)) 
 acq  = estimate_sensitivities(acq; method = ESPIRiT(; calib_size = 24, kernel_size = 6,
            eigenvalue_threshold = 0.8, subspace_threshold = 0.05))     # the defaults; 0 keeps every pixel
 acq  = estimate_sensitivities(acq_nc; method = AdaptiveCombine(; kernel_size = 5),
-           average_dims = (:time,), threaded = true)    # non-Cartesian
+           dcf = :auto, average_dims = (:time,), threaded = true)    # non-Cartesian
 maps = estimate_sensitivities(kspace; method, is3D = false, coil_dim = nothing, image_size = nothing)
 acq  = estimate_sensitivities(acq; calibration = :extra_profiles)   # maps from :calibration extra profiles (Cartesian)
 acq  = normalize_sensitivity_maps(acq; threshold = 1e-4)
@@ -76,9 +76,10 @@ acq  = normalize_sensitivity_maps(acq; threshold = 1e-4)
   (`solvers-and-config.md`).
 - It returns a new acquisition with maps of size `acq.image_size` (subsampled k-space is put on the
   full grid first).
-- Cartesian: every slice (`:z`) gets its own maps; the other named batch axes are averaged first, each sample
-  over the batches that acquired it. Non-Cartesian: every batch axis gets its own maps except those named in
-  `average_dims`; `average_dims = ()` gives maps per frame. A bare array gets maps for every slab.
+- Batch axes named in `average_dims` (default `(:time,)`) are averaged first, each sample over the batches that
+  acquired it; every other one gets its own maps. Cartesian maps can differ between slices (`:z`) only, so a
+  `:contrast`, `:set` or `:repetition` axis throws until `average_dims` names it; do not average contrasts of
+  opposite sign. Non-Cartesian `average_dims = ()` gives maps per frame. A bare array gets maps for every slab.
 - Non-Cartesian estimation grids with a density-compensated adjoint (`dcf` defaults to `acq.dcf`, or to
   `:auto`, which lets NFFTOperators estimate one, when the acquisition has none); `dcf = nothing` is
   rejected.

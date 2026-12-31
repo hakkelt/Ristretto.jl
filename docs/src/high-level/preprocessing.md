@@ -73,11 +73,16 @@ estimate_sensitivities
 ### Batch dimensions
 
 Coil sensitivities differ from slice to slice but not between the frames, contrasts or repetitions
-of one slice. For an acquisition with named k-space, every slice (`:z`) gets maps of its own,
-`(:x, :y, :coil, :z)`, the per-slice layout [`AcquisitionInfo`](@ref) accepts, and the other batch
-axes are averaged before calibration, each k-space sample over the batches that acquired it. A cine
-whose frames each have too few lines for calibration can therefore still be calibrated from all of
-them together.
+of one slice. The batch axes named in `average_dims`, by default `(:time,)`, are averaged before
+calibration, each k-space sample over the batches that acquired it. A cine whose frames each have too
+few lines for calibration can therefore still be calibrated from all of them together. Every slice
+(`:z`) gets maps of its own, `(:x, :y, :coil, :z)`, the per-slice layout [`AcquisitionInfo`](@ref)
+accepts.
+
+A Cartesian acquisition with any other batch axis needs a decision, and `estimate_sensitivities` throws
+until `average_dims` names the axis. Averaging is right for repetitions, but signals of opposite sign or
+phase cancel in the mean, as between inversion times or the velocity encodings of a phase-contrast scan;
+estimate the maps from one of these batches instead.
 
 An array of k-space carries no such meaning: every slab past the coil axis gets one set of maps, in
 the layout of the k-space.

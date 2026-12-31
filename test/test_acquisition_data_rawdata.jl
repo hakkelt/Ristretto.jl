@@ -263,7 +263,7 @@ end
 @testitem "AcquisitionInfo(::MRIBase.RawAcquisitionData) — lines differing between batches" tags = [:extension, :acquisition, :sensitivity_maps, :reconstruction] setup = [RawAcqHelpers, SyntheticCoils] begin
     using Ristretto
     using Ristretto: is_partitioned, parts, get_subsampling_operator
-    using MRIBase: Limit
+    using MRIBase: MRIBase, Limit
     using LinearAlgebra: norm
     using NamedDims: dimnames, unname
 
@@ -323,6 +323,28 @@ end
     slice_maps = estimate_sensitivities(slices).sensitivity_maps
     @test dimnames(slice_maps) == (:x, :y, :coil, :z)
     @test all(unname(slice_maps)[:, :, :, z] ≈ unname(with_maps.sensitivity_maps) for z in 1:2)
+
+    # Slices whose frames have different numbers of lines, on lines that differ between the slices too.
+    shifted(z, t) = sort(mod.(lines(t) .+ 2z, ny))
+    ragged_slices = AcquisitionInfo(raw2([profile((z + 1) .* ksp2[:, k + 1, :]; step1 = k, slice = z, phase = t) for t in 0:2 for z in 0:1 for k in shifted(z, t)]))
+    @test is_partitioned(ragged_slices.kspace_data)
+    @test all(
+        full_grid(ragged_slices)[3:end, shifted(z, t) .+ 1, :, z + 1, t + 1] ≈ (z + 1) .* ksp2[:, shifted(z, t) .+ 1, :] for z in 0:1, t in 0:2
+    )
+    @test count(!iszero, full_grid(ragged_slices)[nx ÷ 2, :, 1, :, :]) <= 2 * sum(length, lines.(0:2))
+    ragged_slices = estimate_sensitivities(ragged_slices)
+    @test dimnames(ragged_slices.sensitivity_maps) == (:x, :y, :coil, :z)
+    for method in (IterativeReconstruction(L2Image(1.0f-2); maxit = 60), IterativeReconstruction(TemporalTotalVariation(1.0f-2); maxit = 100))
+        x = unname(reconstruct(ragged_slices, method))
+        @test all(relative_error(x[:, :, z, :] ./ z) < 0.2 for z in 1:2)
+    end
+
+    # Calibration profiles are matched to the slices of partitioned k-space too.
+    calibration = [profile(ksp2[:, k + 1, :]; step1 = k, slice = z) for z in 0:1 for k in 4:27]
+    foreach(p -> MRIBase.flag_set!(p, "ACQ_IS_PARALLEL_CALIBRATION"), calibration)
+    imaging = [profile(ksp2[:, k + 1, :]; step1 = k, slice = z, phase = t) for t in 0:2 for z in 0:1 for k in shifted(z, t)]
+    calibrated = estimate_sensitivities(AcquisitionInfo(raw2([calibration; imaging])); calibration = :extra_profiles)
+    @test dimnames(calibrated.sensitivity_maps) == (:x, :y, :coil, :z)
 
     # The number of lines may vary along the last batch axis only.
     uneven = [profile(ksp2[:, k + 1, :]; step1 = k, slice = z, phase = t) for t in 0:1 for z in 0:1 for k in lines(z)]
