@@ -1,6 +1,7 @@
-# Compiles the command-line application into app/build. Run with JuliaC in the environment:
-#   JULIA_CPU_TARGET=haswell julia --project=<environment with JuliaC and the packages of app> app/build.jl
-# Without FMA in the processor target (as in x86-64-v3) the Fourier transforms are 1.7 times slower.
+# Compiles the command-line application into app/build, with Julia 1.13:
+#   julia --project=app -e 'using Pkg; Pkg.instantiate()'
+#   JULIA_CPU_TARGET=haswell julia --project=app app/build.jl
+# The processor target is for x86-64; leave it out on other processors. Without FMA in the processor target (as in x86-64-v3) the Fourier transforms are 1.7 times slower.
 using JuliaC
 
 cd(@__DIR__)

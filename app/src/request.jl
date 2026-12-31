@@ -198,7 +198,7 @@ function read_problem(x::Node, arrays::Vector{MessageArray})
         data = fill_grid(data, samples, sz, sampled_indices(subsampling, arrays, sz))
     else
         subsampling.kind == NULL || fail("subsampling is for Cartesian k-space only")
-        trajectory = read_trajectory(array(trajectory_node, arrays, "trajectory"), D, samples, frames)
+        trajectory = read_trajectory(array(trajectory_node, arrays, "trajectory"), D, samples, spatial, frames)
     end
     data .*= 1 / sqrt(Float32(n))       # the transform of Ristretto has no scaling
     return Problem(sz, frames, data, maps, trajectory), "time" in batch, header
@@ -247,8 +247,10 @@ function fill_grid(data::Vector{CF}, samples::Vector{Int}, sz::Vector{Int}, inde
     return full
 end
 
-function read_trajectory(a::MessageArray, D::Int, samples::Vector{Int}, frames::Int)
+function read_trajectory(a::MessageArray, D::Int, samples::Vector{Int}, spatial::Vector{String}, frames::Int)
     timed = !isempty(a.names) && a.names[end] == "time"
+    coordinate = !isempty(a.names) && a.names[1] == "dim" ? "dim" : "coord"
+    check_names(a, "the trajectory", timed ? [coordinate; spatial; "time"] : [coordinate; spatial])
     a.shape == [D; samples; timed ? [frames] : Int[]] || fail("a trajectory of size " * join(a.shape, "x") * " does not fit the k-space and the image size")
     return reshape(real_elements(Float32, a, "the trajectory"), D, prod(samples), timed ? frames : 1)
 end
