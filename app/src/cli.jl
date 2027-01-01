@@ -58,6 +58,9 @@ function run_command(::Val{:info})
 end
 
 function main(args::Vector{String})::Cint
+    # Transforms that FFTL cached when the application was compiled point to tables at the addresses of then.
+    # FFTL renews the pointers on first use without synchronization, which several threads must not reach.
+    FFTL.clear_cache!()
     try
         options = runparse(COMMANDS, args; progname = "ristretto", help_flags = ["--help", "-h"])
         if options isa OptParse.Status
