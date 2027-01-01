@@ -13,7 +13,7 @@ NFFT, ProximalOperators, ProximalAlgorithms and StructuredOptimization under `de
 them as submodules. Reach them as `Ristretto.AbstractOperators`, `Ristretto.StructuredOptimization`,
 `Ristretto.NFFT` and so on; never `Pkg.add` the upstream packages.
 
-This skill describes version 0.2.0. Check the `version` line of the checkout's `Project.toml` before
+This skill describes version 0.3.0. Check the `version` line of the checkout's `Project.toml` before
 relying on a name or signature from it.
 
 **Where to read.** `pkgdir(Ristretto)` is the source of the version in use (a `Pkg.develop`ed
