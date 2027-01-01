@@ -104,8 +104,10 @@ Build an acquisition from ISMRMRD raw data (as read by `MRIFiles.RawAcquisitionD
   between batches keeps those batch axes as frame axes (`(:coord, :sample, :readout, :time)`);
   frames with different numbers of profiles give [`PartitionedArray`](@ref)s, and a count that
   varies along any other batch axis throws.
-- **Grid:** `image_size` from `encodedSize`. The acquisition is 3D only when
-  `kspace_encode_step_2` varies; a multi-slice 2D acquisition stays 2D with a `:z` batch axis.
+- **Grid:** `image_size` from `encodedSize`. The acquisition is 3D when the encoding limits of
+  `kspace_encode_step_2` span more than one step; a multi-slice 2D acquisition stays 2D with a `:z`
+  batch axis. Without such limits, a non-Cartesian acquisition is 3D when the counter varies between
+  the image profiles, and a Cartesian one then throws, since the limits give the k = 0 partition.
 - **Subsampling:** the samples present along the readout, phase- and partition-encode axes, each as
   `:` (all of `encodedSize`), a range (one contiguous block, as for an asymmetric echo) or a
   `Bool` mask. `kspace_data` holds only the acquired samples. Phase-encode lines that differ
@@ -427,6 +429,9 @@ function _check_ragged_batches(counts, batch_names)
     return nothing
 end
 
+# Whether `kspace_encode_step_2` takes more than one value among the image profiles.
+_partitions_vary(profiles) = !allequal(p.head.idx.kspace_encode_step_2 for p in profiles)
+
 function _cartesian_acquisition_info(raw::RawAcquisitionData; sensitivity_maps = nothing)
     profiles, extra = _split_profiles(raw)
 
@@ -435,6 +440,12 @@ function _cartesian_acquisition_info(raw::RawAcquisitionData; sensitivity_maps =
     lim1 = raw.params["enc_lim_kspace_encoding_step_1"]::Limit
     lim2 = get(raw.params, "enc_lim_kspace_encoding_step_2", Limit(0, 0, 0))::Limit
     is3D = lim2.maximum > lim2.minimum
+    is3D || !_partitions_vary(profiles) || throw(
+        ArgumentError(
+            "kspace_encode_step_2 varies between the image profiles, but the encoding limits in the header do not span more than one step. " *
+                "Set raw.params[\"enc_lim_kspace_encoding_step_2\"] to Limit(minimum, maximum, center), with the step of the k = 0 partition as the center."
+        )
+    )
     nkz = is3D ? nkz_full : 1
 
     layout = _cartesian_readout_layout(profiles)
@@ -498,7 +509,10 @@ function _noncartesian_acquisition_info(raw::RawAcquisitionData; sensitivity_map
     enc = Int.(raw.params["encodedSize"])
     lim1 = get(raw.params, "enc_lim_kspace_encoding_step_1", Limit(0, 0, 0))::Limit
     lim2 = get(raw.params, "enc_lim_kspace_encoding_step_2", Limit(0, 0, 0))::Limit
-    is3D = lim2.maximum > lim2.minimum
+    # Some exporters leave the limits out. The trajectory holds the k-space positions, so the counter
+    # alone is enough here.
+    is3D = lim2.maximum > lim2.minimum || _partitions_vary(profiles)
+    @argcheck lim2.maximum > lim2.minimum || !is3D || enc[3] > 1 "kspace_encode_step_2 varies between the image profiles, but encodedSize has a single partition; correct raw.params[\"encodedSize\"] or the counters"
     D = is3D ? 3 : 2
     image_size = is3D ? (enc[1], enc[2], enc[3]) : (enc[1], enc[2])
 

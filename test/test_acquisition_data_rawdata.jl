@@ -37,7 +37,7 @@
     # a nonzero `sample_time_us` (it divides by it) and `trajectory_dimensions` set from `traj`.
     function make_traj_profile(
             data::Matrix{ComplexF32}, traj::Matrix{Float32}; slice = 0, contrast = 0, phase = 0,
-            repetition = 0,
+            repetition = 0, step2 = 0,
         )
         ncoil = size(data, 2)
         head = AcquisitionHeader(;
@@ -48,7 +48,7 @@
             sample_time_us = 5.0f0,
             idx = EncodingCounters(;
                 slice = UInt16(slice), contrast = UInt16(contrast), phase = UInt16(phase),
-                repetition = UInt16(repetition),
+                repetition = UInt16(repetition), kspace_encode_step_2 = UInt16(step2),
             ),
         )
         return Profile(head, traj, data)
@@ -237,6 +237,19 @@ end
             vec(profiles); encoded_size = (4, 4, 3), lim1 = Limit(0, 3, 2), lim2 = Limit(0, 2, 1)
         )
         @test_throws ArgumentError AcquisitionInfo(raw)
+    end
+
+    @testset "partitions without encoding limits are rejected" begin
+        # One kz for each ky: as a 2D acquisition, no two profiles would share a line.
+        profiles = Profile[
+            make_profile(ones(ComplexF32, 4, 1); step1, step2 = step1 % 2, center_sample = 2) for step1 in 0:3
+        ]
+        raw = make_raw(profiles; encoded_size = (4, 4, 2), lim1 = Limit(0, 3, 2))
+        @test_throws "encoding limits in the header do not span more than one step" AcquisitionInfo(raw)
+        delete!(raw.params, "enc_lim_kspace_encoding_step_2")
+        @test_throws ArgumentError AcquisitionInfo(raw)
+        raw.params["enc_lim_kspace_encoding_step_2"] = Limit(0, 1, 1)
+        @test AcquisitionInfo(raw).image_size == (4, 4, 2)
     end
 
     @testset "two image profiles on one k-space line are rejected, naming both" begin
@@ -568,6 +581,48 @@ end
         @test unname(info.kspace_data)[:, i, :] == p.data
         @test unname(info.trajectory)[:, :, i] == p.traj
     end
+end
+
+@testitem "AcquisitionInfo(::MRIBase.RawAcquisitionData) — stack of stars" tags = [:extension, :acquisition, :nfft] setup = [RawAcqHelpers] begin
+    using Ristretto
+    using MRIBase: Profile, Limit
+    using NamedDims: unname
+
+    nsamp, nspoke, nz = 8, 3, 4
+    # `rows` leaves kz out (2) or adds density compensation weights (4).
+    function stack_of_stars(rows; encoded_size = (8, 8, nz), lim2 = Limit(0, 0, 0))
+        profiles = Profile[]
+        for z in 0:(nz - 1), k in 0:(nspoke - 1)
+            r = ((0:(nsamp - 1)) .- nsamp ÷ 2) ./ nsamp
+            angle = π * k / nspoke
+            traj = Float32.([r .* cos(angle) r .* sin(angle) fill((z - nz ÷ 2) / nz, nsamp) abs.(r)]')
+            push!(profiles, make_traj_profile(fill(ComplexF32(z * nspoke + k), nsamp, 1), traj[1:rows, :]; step2 = z))
+        end
+        return make_raw(profiles; encoded_size, lim1 = Limit(0, nspoke - 1, 0), lim2, trajectory = "radial")
+    end
+    without_limits(raw) = (delete!(raw.params, "enc_lim_kspace_encoding_step_2"); raw)
+
+    reference = AcquisitionInfo(stack_of_stars(3; lim2 = Limit(0, nz - 1, nz ÷ 2)))
+    @test reference.is3D
+    @test reference.image_size == (8, 8, nz)
+    @test isnothing(reference.dcf)
+
+    # The third row is kz also when the header has no limits for the partitions, or constant ones.
+    for raw in (stack_of_stars(3), without_limits(stack_of_stars(3)))
+        info = AcquisitionInfo(raw)
+        @test info.is3D
+        @test info.image_size == reference.image_size
+        @test isnothing(info.dcf)
+        @test unname(info.trajectory) == unname(reference.trajectory)
+        @test unname(info.kspace_data) == unname(reference.kspace_data)
+    end
+
+    info = AcquisitionInfo(without_limits(stack_of_stars(4)))
+    @test unname(info.trajectory) == unname(reference.trajectory)
+    @test unname(info.dcf)[:, 1] == Float32.(abs.((0:(nsamp - 1)) .- nsamp ÷ 2) ./ nsamp)
+
+    @test_throws "fewer than the 3 encoding dimensions" AcquisitionInfo(without_limits(stack_of_stars(2)))
+    @test_throws "encodedSize has a single partition" AcquisitionInfo(stack_of_stars(3; encoded_size = (8, 8, 1)))
 end
 
 @testitem "AcquisitionInfo(::MRIBase.RawAcquisitionData) — non-Cartesian density compensation and batches" tags = [:extension, :acquisition, :nfft, :density_compensation] setup = [RawAcqHelpers] begin
