@@ -1,6 +1,5 @@
-# The command-line application, the server and the clients in other languages. The weekly run finds
-# changes of Ristretto and its dependencies that break them. For the tag of a version, the application
-# is added to the release on GitHub.
+# The command-line application, the server and the clients in other languages. For the tag of a version,
+# the application is added to the release on GitHub.
 name: Clients
 
 on:
@@ -10,13 +9,15 @@ on:
     paths: &paths
       - 'app/**'
       - 'container/**'
+      - 'deps/**'
+      - 'ext/**'
       - 'lib/**'
       - 'server/**'
+      - 'src/**'
+      - 'Project.toml'
       - '.github/workflows/clients.yml'
   pull_request:
     paths: *paths
-  schedule:
-    - cron: '20 3 * * 1'
   workflow_dispatch:
 
 concurrency:
