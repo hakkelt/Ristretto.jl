@@ -7,8 +7,8 @@ description: >-
 # Ristretto.jl
 
 Ristretto (GitHub `hakkelt/Ristretto.jl`, MIT license) is an MRI reconstruction
-package for Julia ≥ 1.11. It is not registered, so a project uses it by `Pkg.develop(path = …)` or a
-`[sources] Ristretto = {path = "…"}` entry. The package vendors its author's forks of OperatorCore, AbstractOperators,
+package for Julia ≥ 1.11. It is registered in General: `Pkg.add("Ristretto")`. To use a local checkout, use
+`Pkg.develop(path = …)` or a `[sources] Ristretto = {path = "…"}` entry. The package vendors its author's forks of OperatorCore, AbstractOperators,
 NFFT, ProximalOperators, ProximalAlgorithms and StructuredOptimization under `deps/` and includes
 them as submodules. Reach them as `Ristretto.AbstractOperators`, `Ristretto.StructuredOptimization`,
 `Ristretto.NFFT` and so on; never `Pkg.add` the upstream packages.

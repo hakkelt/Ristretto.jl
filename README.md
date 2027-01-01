@@ -25,7 +25,7 @@ Install Julia with [juliaup](https://github.com/JuliaLang/juliaup)
 
 ```julia
 using Pkg
-Pkg.add(url = "https://github.com/hakkelt/Ristretto.jl")
+Pkg.add("Ristretto")
 ```
 
 ## Examples
