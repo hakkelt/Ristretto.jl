@@ -57,6 +57,8 @@ jobs:
           julia --project=app app/build.jl
         env:
           MACOSX_DEPLOYMENT_TARGET: '11.0' # as Julia's libraries; the default is the system of the runner
+      - run: bash .github/scripts/check_system_requirements.sh app/build
+        shell: bash
       - name: Compare with reconstruct
         shell: bash
         run: |
