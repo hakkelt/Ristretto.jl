@@ -219,7 +219,7 @@ makedocs(;
     authors = "Tamás Hakkel <hakkelt@gmail.com>",
     sitename = "Ristretto.jl",
     format = Documenter.HTML(
-        assets = [asset("assets/favicon.svg", class = :ico, islocal = true)]
+        assets = [asset("assets/favicon.ico", class = :ico, islocal = true)]
     ),
     pages = [
         "Home" => "index.md",

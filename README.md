@@ -1,3 +1,5 @@
+<img src="docs/src/assets/logo.png" alt="Ristretto.jl logo" width="200" align="right">
+
 # Ristretto.jl
 
 [![CI](https://github.com/hakkelt/Ristretto.jl/actions/workflows/CI.yml/badge.svg)](https://github.com/hakkelt/Ristretto.jl/actions/workflows/CI.yml)
@@ -23,7 +25,7 @@ Install Julia with [juliaup](https://github.com/JuliaLang/juliaup)
 
 ```julia
 using Pkg
-Pkg.add(url = "https://github.com/hakkelt/Ristretto.jl")
+Pkg.add("Ristretto")
 ```
 
 ## Examples

@@ -16,14 +16,15 @@ curl -fsSL https://install.julialang.org | sh    # Linux and macOS
 winget install --name Julia --id 9NJNWW8PVKMN -e # Windows
 ```
 
-The package is not registered yet. The versions of AbstractOperators, OperatorCore,
-ProximalOperators, ProximalAlgorithms and StructuredOptimization it needs are still under review
-upstream, so they ship inside the package. Install it from GitHub:
+Then add the package from Julia's General registry:
 
 ```julia
 using Pkg
-Pkg.add(url = "https://github.com/hakkelt/Ristretto.jl")
+Pkg.add("Ristretto")
 ```
+
+The versions of AbstractOperators, OperatorCore, ProximalOperators, ProximalAlgorithms and
+StructuredOptimization it needs are still under review upstream, so they ship inside the package.
 
 ```@setup index
 using Ristretto
