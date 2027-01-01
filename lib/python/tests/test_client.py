@@ -95,6 +95,15 @@ def test_files(session):
     assert (session.test_dir / "out.nii").stat().st_size > 64 * 4
 
 
+@pytest.mark.parametrize("gpu", ["nvidia", "cuda:gfx942", "auto:"])
+def test_unknown_gpu_keeps_the_installation(gpu, tmp_path, monkeypatch):
+    monkeypatch.setenv("RISTRETTO_HOME", str(tmp_path))
+    (tmp_path / "install.json").write_text("{}")
+    with pytest.raises(ValueError, match="gpu must be"):
+        rs.install(gpu=gpu)
+    assert (tmp_path / "install.json").exists()
+
+
 def test_gpu(session, problem):
     """The images of a GPU session, with an installation made for it."""
     installed = installation()

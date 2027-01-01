@@ -190,7 +190,7 @@ def start(image=None, *, runtime=None, data_dir=None, threads=None, gpu=False, c
     Apptainer image file or the name of a Docker image; the environment variable RISTRETTO_IMAGE sets
     a default. ``runtime`` is "apptainer", "singularity", "docker" or
     "podman", by default the first one installed that fits the image. ``data_dir`` is the directory
-    whose files ``load_mrd`` and ``save_image`` reach. ``gpu=True`` runs every reconstruction on an NVIDIA
+    whose files ``load_mrd`` and ``save_image`` reach. ``gpu=True`` runs every reconstruction on the
     GPU; the installation or the image must have been made with support for it. ``command``, a list, runs a server in another way.
     """
     token = secrets.token_hex(32)
@@ -216,12 +216,16 @@ def start(image=None, *, runtime=None, data_dir=None, threads=None, gpu=False, c
             command = [runtime, "run", "--rm", "-i", "--name", name, "-p", f"127.0.0.1::{CONTAINER_PORT}"]
             command += [a for key in settings for a in ("-e", key)]  # the values come from env
             command += ["-v", f"{data_dir}:/data"] if data_dir else []
-            if gpu:
+            devices = _gpu_devices()
+            if gpu and devices:
+                command += [a for device in devices for a in ("--device", device)]
+            elif gpu:
                 command += ["--device", "nvidia.com/gpu=all"] if os.path.basename(runtime) == "podman" else ["--gpus", "all"]
             command += [image]
         else:
-            # --cleanenv: Julia settings of the host must not reach the server.
-            command = [runtime, "run", "--cleanenv", "--no-home", *(["--nv"] if gpu else [])]
+            # --cleanenv: Julia settings of the host must not reach the server. The devices of AMD and
+            # Intel GPUs are visible in the container, and the image has their libraries.
+            command = [runtime, "run", "--cleanenv", "--no-home", *(["--nv"] if gpu and not _gpu_devices() else [])]
             command += ["--bind", f"{data_dir}:/data"] if data_dir else []
             command += [image]
             prefixes = ("APPTAINERENV_", "SINGULARITYENV_")
@@ -254,6 +258,13 @@ def start(image=None, *, runtime=None, data_dir=None, threads=None, gpu=False, c
         raise
     weakref.finalize(session, _stop, process)
     return session
+
+
+def _gpu_devices():
+    """Device files of an AMD or Intel GPU; none where there is an NVIDIA GPU, which has its own options."""
+    if os.path.exists("/dev/nvidiactl"):
+        return []
+    return [device for device in ("/dev/kfd", "/dev/dri") if os.path.exists(device)]
 
 
 def _find_runtime(image):

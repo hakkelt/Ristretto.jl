@@ -56,3 +56,5 @@ __pycache__/
 /lib/javascript/dist/
 # Output of server/trace_requests.jl
 /server/precompile_statements.jl
+# Copy of server/gpu that server/install.jl makes
+/server/gpu-installed/

@@ -7,7 +7,9 @@ function install(varargin)
 %   Options:
 %     'Source'  a copy of the repository on this computer, instead of a download
 %     'Julia'   command or path of an installed Julia of version 1.12 or later, instead of a download
-%     'GPU'     'cuda' adds support for NVIDIA GPUs: about 2 GB more, and ten minutes longer
+%     'GPU'     adds support for a GPU: 'cuda' for NVIDIA, 'amdgpu' for AMD, 'metal' for Apple, 'oneapi' for
+%               Intel, or 'auto' for the one of this computer. Only CUDA is tested: about 2 GB more, and
+%               ten minutes longer
     julia_version = '1.13.4';
     version = 'master';
     if mod(nargin, 2) == 1
@@ -17,7 +19,7 @@ function install(varargin)
     p = inputParser;
     p.addParameter('Source', '');
     p.addParameter('Julia', '');
-    p.addParameter('GPU', '', @(x) any(strcmp(x, {'', 'cuda'})));
+    p.addParameter('GPU', '', @(x) isempty(x) || ~isempty(regexp(x, '^(cuda|amdgpu(:.+)?|metal|oneapi|auto)$', 'once')));
     p.parse(varargin{:});
     o = p.Results;
 

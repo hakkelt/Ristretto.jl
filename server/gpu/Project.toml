@@ -1,10 +1,9 @@
-name = "RistrettoServerCUDA"
-uuid = "c2f0a4de-7a3b-4b1e-9d53-61f4b7f0a9e8"
+name = "RistrettoServerGPU"
+uuid = "8cb1e8d7-2fe8-4cc2-96a7-6454ddba884d"
 version = "0.1.0"
 authors = ["Tamas Hakkel <hakkelt@gmail.com>"]
 
 [deps]
-CUDA = "052768ef-5323-5732-b1bb-66c8b64840ba"
 PrecompileTools = "aea7be01-6a6a-4083-8856-8a6e6704d82a"
 Ristretto = "5999b5f3-4ffc-4695-817d-461c6e99e3c0"
 RistrettoServer = "0b1f6a0e-5c0b-4f0e-9a57-3d5c8f1e7a42"
@@ -13,7 +12,16 @@ RistrettoServer = "0b1f6a0e-5c0b-4f0e-9a57-3d5c8f1e7a42"
 Ristretto = {path = "../.."}
 RistrettoServer = {path = ".."}
 
+[extras]
+AMDGPU = "21141c5a-9bdb-4563-92ae-f87d6854732e"
+CUDA = "052768ef-5323-5732-b1bb-66c8b64840ba"
+Metal = "dde4c033-4e86-420c-a63e-0dd931031962"
+oneAPI = "8f75cd03-7ff8-4ecb-9b8f-daf728133b1b"
+
 [compat]
+AMDGPU = "2"
 CUDA = "5, 6"
+Metal = "1.10"
 PrecompileTools = "1"
 julia = "1.12"
+oneAPI = "2.12"

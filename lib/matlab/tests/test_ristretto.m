@@ -75,7 +75,7 @@ end
 
 function testGPU(t)
     settings = fullfile(getenv('RISTRETTO_HOME'), 'install.json');
-    assumeTrue(t, isempty(getenv('RISTRETTO_IMAGE')) && isfile(settings) && contains(fileread(settings), '"cuda"') && system('nvidia-smi -L') == 0, ...
+    assumeTrue(t, isempty(getenv('RISTRETTO_IMAGE')) && isfile(settings) && ~isempty(getfield(jsondecode(fileread(settings)), 'gpu')) && system('nvidia-smi -L') == 0, ...
         'needs an installation with support for GPUs');
     s = ristretto.start('GPU', true);
     cleanup = onCleanup(@() s.close());

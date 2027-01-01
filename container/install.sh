@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs the server and its packages into an image; both container recipes run it.
-# Expects the repository in /opt/ristretto and Julia on the PATH. The argument cuda adds support for
-# NVIDIA GPUs.
+# Expects the repository in /opt/ristretto and Julia on the PATH. The argument adds support for
+# a kind of GPU; see server/install.jl.
 set -eu
 
 # Code for several processor generations, so that the image starts without compiling on all of them.
