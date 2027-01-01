@@ -7,9 +7,10 @@ using Test
 const EXECUTABLE = get(ENV, "RISTRETTO_CLI", "")
 if isempty(EXECUTABLE)
     include("../src/RistrettoApp.jl")
-    run_cli(args) = RistrettoApp.main(args)
+    run_cli(args) = RistrettoApp.main(args) == 0
 else
-    run_cli(args) = run(ignorestatus(`$EXECUTABLE $args`)).exitcode
+    # The exit code of a process that a signal ended is 0.
+    run_cli(args) = success(run(ignorestatus(`$EXECUTABLE $args`)))
 end
 
 function save(path, a::AbstractArray, dims)
@@ -33,7 +34,7 @@ function cli(dir, sz, nf, ksp, kdims, maps, args; traj = nothing)
         save(joinpath(dir, "t"), [d <= length(sz) ? traj[d, i, j] * sz[d] : 0.0f0 for d in 1:3, i in axes(traj, 2), j in axes(traj, 3)], (3, size(traj, 2), size(traj, 3)))
         args = [args; "-t"; joinpath(dir, "t")]
     end
-    run_cli(String["recon"; args; files]) == 0 || return nothing
+    run_cli(String["recon"; args; files]) || return nothing
     return load(out, nf == 1 ? sz : (sz..., nf))
 end
 
