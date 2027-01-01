@@ -223,9 +223,11 @@ info = AcquisitionInfo(raw)  # raw::MRIBase.RawAcquisitionData
   or `:kyz` in place of both when some ky-kz combinations are missing; see below), `:coil`, and one batch dimension per ISMRMRD counter that actually varies across
   profiles: `:z` (slices), `:contrast`, `:time` (cardiac/dynamic phase), `:repetition`, `:set`,
   `:average`, in that order. A counter that never varies contributes no dimension.
-- **`is3D`** is true only when `kspace_encode_step_2` actually varies (`encodedSize[3] > 1` alone
-  is not enough — a 2D multi-slice acquisition also has `encodedSize[3] > 1`, but its slices come
-  back as the `:z` batch dimension instead).
+- **`is3D`** is true when the encoding limits of `kspace_encode_step_2` span more than one step
+  (`encodedSize[3] > 1` alone is not enough — a 2D multi-slice acquisition also has
+  `encodedSize[3] > 1`, but its slices come back as the `:z` batch dimension instead). If the header
+  lacks these limits and the counter varies between the image profiles, non-Cartesian data is 3D as
+  well, and Cartesian data throws an `ArgumentError`, because the limits give the k = 0 partition.
 - **`subsampling`** reflects exactly the samples present in `raw.profiles` — `kspace_data` is *not*
   zero-padded to `encodedSize` — reduced to `Colon()` (fully sampled), a range (one contiguous
   block, e.g. an asymmetric-echo/partial-Fourier readout), or a boolean mask (e.g. an accelerated
@@ -247,7 +249,8 @@ info = AcquisitionInfo(raw)  # raw::MRIBase.RawAcquisitionData
   `ArgumentError` naming both and their flags, since only one could be stored.
 - **Non-Cartesian data** comes back as `(:sample, :readout, :coil, batch...)` k-space, one
   `:readout` per profile of a batch in acquisition order, with the trajectory
-  `(:coord, :sample, :readout)`. A trajectory row beyond the encoding dimensions is read as the
+  `(:coord, :sample, :readout)`. A 3D acquisition such as a stack of stars needs kz as the third
+  trajectory row. A trajectory row beyond the encoding dimensions is read as the
   density compensation. When the trajectory differs between batches (a golden-angle cine), the
   batch axes it changes along stay on it as frame axes, `(:coord, :sample, :readout, :time)`. A
   `repetition` counter that is distinct in every profile counts profiles rather than
