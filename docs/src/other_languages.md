@@ -55,6 +55,11 @@ then uses the GPU when it is started with `rs.start(gpu=True)` or `ristretto.sta
 
 ## Command-line application
 
+Each [release](https://github.com/hakkelt/Ristretto.jl/releases) has the application for Linux (glibc 2.28 or
+later) and Windows on x86-64 processors from 2013 on, and for Macs with Apple processors. Unpack the archive
+anywhere and run `bin/ristretto`. It is not signed: on a Mac,
+`xattr -dr com.apple.quarantine <directory>` lets a downloaded copy start.
+
 ```sh
 ristretto recon --regularizer tv --lambda 1 --maxit 100 kspace maps image
 ```
