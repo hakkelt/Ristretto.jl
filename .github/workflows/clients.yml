@@ -1,20 +1,23 @@
-# The command-line application, the server and the clients in other languages. The weekly run finds
-# changes of Ristretto and its dependencies that break them.
+# The command-line application, the server and the clients in other languages. For the tag of a version,
+# the application is added to the release on GitHub.
 name: Clients
 
 on:
   push:
     branches: [master]
+    tags: ['v*'] # whatever the paths are
     paths: &paths
       - 'app/**'
       - 'container/**'
+      - 'deps/**'
+      - 'ext/**'
       - 'lib/**'
       - 'server/**'
+      - 'src/**'
+      - 'Project.toml'
       - '.github/workflows/clients.yml'
   pull_request:
     paths: *paths
-  schedule:
-    - cron: '20 3 * * 1'
   workflow_dispatch:
 
 concurrency:
@@ -32,11 +35,13 @@ jobs:
   application:
     name: Application - ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, target: haswell }
+          # The application runs on systems whose C library is at least as new as the one it is linked with: here 2.28.
+          - { os: ubuntu-latest, target: haswell, container: quay.io/pypa/manylinux_2_28_x86_64 }
           - { os: windows-latest, target: haswell }
           - { os: macos-latest, target: '' }
     steps:
@@ -51,13 +56,17 @@ jobs:
         run: |
           if [ -n "${{ matrix.target }}" ]; then export JULIA_CPU_TARGET="${{ matrix.target }}"; fi
           julia --project=app app/build.jl
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '11.0' # as Julia's libraries; the default is the system of the runner
+      - run: bash .github/scripts/check_system_requirements.sh app/build
+        shell: bash
       - name: Compare with reconstruct
         shell: bash
         run: |
+          # github.workspace is the path outside of the container
+          export RISTRETTO_CLI="$GITHUB_WORKSPACE/app/build/bin/ristretto${{ runner.os == 'Windows' && '.exe' || '' }}"
           "$RISTRETTO_CLI" info
           JULIA_NUM_THREADS=4 julia --project=app app/test/compare.jl
-        env:
-          RISTRETTO_CLI: ${{ github.workspace }}/app/build/bin/ristretto${{ runner.os == 'Windows' && '.exe' || '' }}
       # tar keeps the permissions, which the artifact does not
       - run: tar -czf ristretto-${{ runner.os }}.tar.gz -C app/build .
         shell: bash
@@ -148,3 +157,37 @@ jobs:
         env:
           RISTRETTO_IMAGE: ristretto
           RISTRETTO_MRD_COMMAND: docker run --rm --init --network host ristretto mrd
+
+  publish:
+    name: Publish the application
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [application, python-matlab, browser, container]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ristretto-*
+          merge-multiple: true
+      - name: Pack each system's files into one directory
+        run: |
+          mkdir release
+          for system in Linux:linux-x86_64 macOS:macos-arm64 Windows:windows-x86_64; do
+            name="ristretto-${TAG#v}-${system#*:}"
+            mkdir "$name"
+            tar -xzf "ristretto-${system%%:*}.tar.gz" -C "$name"
+            case "$name" in
+              *windows*) zip -qr "release/$name.zip" "$name" ;;
+              *) tar -czf "release/$name.tar.gz" "$name" ;;
+            esac
+          done
+      - name: Add them to the release
+        run: |
+          # TagBot creates the release, with its notes, right after the tag.
+          gh release view "$TAG" > /dev/null || gh release create "$TAG" --verify-tag --generate-notes
+          gh release upload "$TAG" release/* --clobber
