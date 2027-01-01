@@ -1,3 +1,5 @@
+<img src="docs/src/assets/logo.png" alt="Ristretto.jl logo" width="200" align="right">
+
 # Ristretto.jl
 
 [![CI](https://github.com/hakkelt/Ristretto.jl/actions/workflows/CI.yml/badge.svg)](https://github.com/hakkelt/Ristretto.jl/actions/workflows/CI.yml)
