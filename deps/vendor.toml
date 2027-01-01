@@ -852,6 +852,14 @@ branch = "perf/admm-budgeted-blocks"
 parent = "perf/cg-blas-grant"
 pr = ""
 
+# CG ends when the curvature along a direction is zero to working precision or negative, and
+# `IterativeAlgorithm` returns the last state of an iterator that ends by itself. Stacked on
+# `perf/cg-blas-grant`, which last touched the CG step.
+[[ProximalAlgorithms.stack]]
+branch = "fix/cg-breakdown"
+parent = "perf/cg-blas-grant"
+pr = "hakkelt/ProximalAlgorithms.jl#25"
+
 # `pogm-algorithm` is deliberately absent: it added POGM as a `pogm::Bool` variant of
 # `FastForwardBackward`, and `master` (#100) supersedes it with a `src/algorithms/pogm.jl` of its
 # own. Merging it would only re-add the old path. The branch is still on the fork, unmerged.

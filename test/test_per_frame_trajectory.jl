@@ -316,7 +316,8 @@ end
     x_adj = reconstruct(acq; verbosity = Silent())
     @test dimnames(x_adj) == (:x, :y, :time)
     @test unname(x_adj) isa Array{ComplexF32, 3}
-    method = IterativeReconstruction(L2Image(1.0f-2); maxit = 300, reltol = 1.0f-12)
+    # λ² = 9 bounds the condition number by about 600, so both solves converge to working precision.
+    method = IterativeReconstruction(L2Image(3.0f0); maxit = 300, reltol = 1.0f-12)
     x_l2 = reconstruct(acq, method; verbosity = Silent(), scaling = NoScaling())
     for t in 1:nt
         @test unname(x_adj)[:, :, t] ≈ unname(reconstruct(frame_acq(acq, t); verbosity = Silent())) rtol = 1.0e-5

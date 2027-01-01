@@ -293,7 +293,9 @@ end
 
 function (alg::IterativeAlgorithm{IteratorType})(; kwargs...) where {IteratorType}
     iter = IteratorType(; alg.kwargs..., kwargs...)
+    local last_k, last_state
     for (k, state) in enumerate(iter)
+        last_k, last_state = k, state
         if k == 1 && alg.verbose && alg.freq > 0
             alg.display(0, alg, iter, state)
         end
@@ -304,6 +306,9 @@ function (alg::IterativeAlgorithm{IteratorType})(; kwargs...) where {IteratorTyp
         end
         alg.verbose && alg.freq > 0 && mod(k, alg.freq) == 0 && alg.display(k, alg, iter, state)
     end
+    # The iterator ended by itself, as conjugate gradients do when they cannot improve the iterate.
+    alg.verbose && alg.display(last_k, alg, iter, last_state)
+    return (alg.solution(iter, last_state), last_k)
 end
 
 include("utilities/get_assumptions.jl")
