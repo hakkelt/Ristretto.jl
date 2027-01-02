@@ -26,7 +26,7 @@ struct Problem
     size::Vector{Int}           # 2 or 3 numbers
     frames::Int
     kspace::Vector{CF}          # scaled as by the unitary transform; Cartesian: the full grid, zero where not sampled
-    maps::Matrix{CF}            # voxels, coils
+    maps::Matrix{CF}            # voxels, coils; without voxels when there are no maps
     trajectory::Array{Float32, 3}   # cycles per voxel; dimension, sample, frame. Empty for Cartesian data.
 end
 
@@ -70,6 +70,27 @@ function reconstruct(p::Problem, o::Settings, sz::NTuple{D, Int}, nt::Int) where
     return reconstruct!(x, NonCart(p.kspace, p.maps, p.trajectory, sz, p.frames, nt), sz, o, p.trajectory, nt)
 end
 
+function check(p::Problem)
+    (length(p.size) in (2, 3) && all(>=(1), p.size)) || fail("the image size must have 2 or 3 positive numbers")
+    (p.size[1] > 2 && p.size[2] > 2) || fail("the image needs at least 3 voxels in x and y")
+    n = prod(p.size); nc = size(p.maps, 2)
+    (p.frames >= 1 && nc >= 1) || fail("the k-space is empty")
+    samples = isempty(p.trajectory) ? n : size(p.trajectory, 2)
+    length(p.kspace) == samples * nc * p.frames || fail("the k-space does not fit the image, the coil maps or the trajectory")
+    if !isempty(p.trajectory)
+        (size(p.trajectory, 1) == length(p.size) && size(p.trajectory, 3) in (1, p.frames)) || fail("the trajectory does not fit the k-space")
+        all(v -> abs(v) <= 0.5f0, p.trajectory) || fail("the trajectory leaves the k-space of the image size")
+    end
+    # The matrix factorizations are small or run in parallel on several threads.
+    BLAS.set_num_threads(1)
+    return
+end
+function check_maps(p::Problem)
+    isempty(p.maps) && fail("k-space with coils needs sensitivity_maps")
+    size(p.maps, 1) == prod(p.size) || fail("the coil maps do not fit the image size")
+    return
+end
+
 "Reconstructed image as a vector: the voxels of all frames."
 function reconstruct(p::Problem, o::Settings, nt::Int)
     o.maxit >= 1 || fail("the number of iterations must be positive")
@@ -79,18 +100,7 @@ function reconstruct(p::Problem, o::Settings, nt::Int)
         term.ratio > 0 || fail("the ratio of the weights must be positive")
         term.lower <= term.upper || fail("the lower bound must not exceed the upper bound")
     end
-    (length(p.size) in (2, 3) && all(>=(1), p.size)) || fail("the image size must have 2 or 3 positive numbers")
-    (p.size[1] > 2 && p.size[2] > 2) || fail("the image needs at least 3 voxels in x and y")
-    n = prod(p.size); nc = size(p.maps, 2)
-    (p.frames >= 1 && nc >= 1) || fail("the k-space is empty")
-    size(p.maps, 1) == n || fail("the coil maps do not fit the image size")
-    samples = isempty(p.trajectory) ? n : size(p.trajectory, 2)
-    length(p.kspace) == samples * nc * p.frames || fail("the k-space does not fit the image, the coil maps or the trajectory")
-    if !isempty(p.trajectory)
-        (size(p.trajectory, 1) == length(p.size) && size(p.trajectory, 3) in (1, p.frames)) || fail("the trajectory does not fit the k-space")
-        all(v -> abs(v) <= 0.5f0, p.trajectory) || fail("the trajectory leaves the k-space of the image size")
-    end
-    BLAS.set_num_threads(1)
+    check(p); check_maps(p)
     length(p.size) == 2 && return reconstruct(p, o, (p.size[1], p.size[2]), nt)
     return reconstruct(p, o, (p.size[1], p.size[2], p.size[3]), nt)
 end

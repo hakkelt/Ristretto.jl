@@ -1,23 +1,66 @@
+function load_problem(kspace::String, maps::Union{Nothing, String}, trajectory::Union{Nothing, String})
+    k, kd = read_cfl(kspace)
+    check_dims(kd, (1, 2, 3, 4, 11), "k-space")
+    if maps === nothing
+        s = CF[]; sd = kd
+    else
+        s, sd = read_cfl(maps)
+        check_dims(sd, (1, 2, 3, 4), "coil maps")
+        kd[4] == sd[4] || fail("k-space and coil maps differ in the number of coils")
+    end
+    sz = sd[3] == 1 ? sd[1:2] : sd[1:3]
+    if trajectory === nothing
+        kd[1:3] == sd[1:3] || fail("k-space and coil maps differ in size")
+        points = zeros(Float32, 0, 0, 0)
+    else
+        points = read_bart_trajectory(trajectory, sz, kd)
+    end
+    return Problem(sz, kd[11], k, reshape(s, :, sd[4]), points)
+end
+function write_images(name::String, x::Vector{CF}, p::Problem)
+    dims = ones(Int, 16); dims[1:length(p.size)] = p.size; dims[11] = p.frames
+    return write_cfl(name, x, dims)
+end
+
 function run_command(o::ReconOptions)
     nt = Threads.nthreads(); t = time_ns()
-    k, kd = read_cfl(o.kspace); s, sd = read_cfl(o.maps)
-    check_dims(kd, (1, 2, 3, 4, 11), "k-space"); check_dims(sd, (1, 2, 3, 4), "coil maps")
-    kd[4] == sd[4] || fail("k-space and coil maps differ in the number of coils")
-    sz = sd[3] == 1 ? sd[1:2] : sd[1:3]
-    if o.trajectory === nothing
-        kd[1:3] == sd[1:3] || fail("k-space and coil maps differ in size")
-        trajectory = zeros(Float32, 0, 0, 0)
-    else
-        trajectory = read_bart_trajectory(o.trajectory, sz, kd)
-    end
+    problem = load_problem(o.kspace, o.maps, o.trajectory)
     o.verbose && println(Core.stderr, "threads ", nt, "\nload ", ms(t))
-    problem = Problem(sz, kd[11], k, reshape(s, :, sd[4]), trajectory)
     settings = Settings(read_terms(o), o.maxit, o.scaling == "noise", o.verbose)
-    x = reconstruct(problem, settings, nt)
-    od = copy(sd); od[4] = 1; od[11] = kd[11]
-    write_cfl(o.output, x, od)
+    write_images(o.output, reconstruct(problem, settings, nt), problem)
     o.verbose && println(Core.stderr, "total ", ms(t))
     return 0
+end
+function run_command(o::EspiritOptions)
+    p = load_problem(o.kspace, nothing, nothing)
+    settings = Espirit(read_sizes(o.calibration, "--calib-size"), read_sizes(o.kernel, "--kernel-size"), o.eigenvalue_threshold, o.subspace_threshold)
+    maps = espirit(p, settings)
+    dims = ones(Int, 16); dims[1:length(p.size)] = p.size; dims[4] = size(maps, 2)
+    write_cfl(o.output, vec(maps), dims)
+    return 0
+end
+function run_command(o::GrappaOptions)
+    nt = Threads.nthreads()
+    p = load_problem(o.kspace, o.maps, nothing)
+    method = grappa_method(read_sizes(o.kernel, "--kernel-size"), read_sizes(o.calibration, "--calib-size"), o.lambda)
+    filled = grappa(p, method, common_points(p), nt)
+    write_images(o.output, o.maps === nothing ? CF.(root_sum_of_squares(filled, nt)) : adjoint_image(filled, nt), p)
+    return 0
+end
+function run_command(o::AdjointOptions)
+    p = load_problem(o.kspace, o.maps, o.trajectory)
+    write_images(o.output, adjoint_image(p, Threads.nthreads()), p)
+    return 0
+end
+
+function read_sizes(text::String, option::String)
+    sizes = Int[]
+    for part in split_list(text)
+        n = tryparse(Int, part)
+        n === nothing && fail(option * " must be a whole number or whole numbers separated by commas")
+        push!(sizes, n)
+    end
+    return sizes
 end
 
 function read_terms(o::ReconOptions)
@@ -68,7 +111,13 @@ function main(args::Vector{String})::Cint
             code == 0 && println(Core.stdout, "This program is experimental: options and file formats may change between versions.")
             return code
         end
-        return Cint(run_command(options))
+        # A chain of tests, because trimming follows a call only for a few possible types of its argument.
+        options isa ReconOptions && return Cint(run_command(options))
+        options isa EspiritOptions && return Cint(run_command(options))
+        options isa GrappaOptions && return Cint(run_command(options))
+        options isa AdjointOptions && return Cint(run_command(options))
+        options isa EvaluateOptions && return Cint(run_command(options))
+        return Cint(run_command(Val(:info)))
     catch e
         println(Core.stderr, "error: ", error_text(e))
         return 1

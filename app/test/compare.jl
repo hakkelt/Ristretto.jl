@@ -120,8 +120,123 @@ spatial(tol; l2 = 0.3, l1 = 0.5) = [
             ("tfourier", 1.0, λ -> L1TemporalFourier(λ), [], 5.0e-3),
             ("joint", 1.0, λ -> JointSparsity(λ; group_dim = :time), [], 5.0e-3),
             ("llr", 2.0, λ -> LocallyLowRank(λ; block_size = 8), [], 5.0e-3),
+            ("lowrank", 5.0, λ -> LowRank(λ), [], 5.0e-3),
             ("wavelet", 1.0, λ -> L1Wavelet(λ), [], 5.0e-3),
             ("llr,ttv", (1.0, 0.5), λ -> (LocallyLowRank(λ[1]; block_size = 8), TemporalTotalVariation(λ[2])), [], 5.0e-3),
         ]
     )
+end
+
+# Runs a command on arrays that are saved as files; `arguments` maps the paths to the command line.
+function run_direct(arguments, outsize, inputs...)
+    return mktempdir() do dir
+        files = [save(joinpath(dir, "in$i"), a, dims) for (i, (a, dims)) in enumerate(inputs)]
+        out = joinpath(dir, "out")
+        run_cli(String[arguments(files..., out)...]) || return nothing
+        return load(out, outsize)
+    end
+end
+difference(a, b) = isnothing(b) ? Inf : norm(a - b) / norm(a)
+
+# Noisy k-space of `nf` frames (grid, coils, frames) and the coil maps
+function coil_data(sz, nf; nc = 6)
+    rng = Xoshiro(2)
+    maps = ComplexF32.(coil_sensitivities(sz, nc))
+    frames = map(1:nf) do f
+        acq = AcquisitionInfo(zeros(ComplexF32, sz..., nc); sensitivity_maps = maps, image_size = sz, is3D = length(sz) == 3)
+        unname(Ristretto.get_encoding_operator(acq) * disk(sz, (f - 1) / nf))
+    end
+    k = stack(frames)
+    return k .+ 0.02f0 * sqrt(Float32(prod(sz))) .* randn(rng, ComplexF32, size(k)), maps
+end
+kspace_dims(sz, nc, nf) = (padded(sz)..., nc, ntuple(_ -> 1, 6)..., nf)
+scaled(k, sz) = k ./ Float32(sqrt(prod(sz)))
+
+function compare_grappa(sz, nf, R; kwargs...)
+    k, maps = coil_data(sz, nf); nc = size(maps, 3)
+    mask = [mod(j - 1, R) == 0 || abs(j - sz[2] ÷ 2 - 1) < 12 for j in 1:sz[2]]
+    filled = k .* reshape(mask, 1, :)
+    input = scaled(filled, sz), kspace_dims(sz, nc, nf)
+    names = nf == 1 ? (:kx, :ky, :coil) : (:kx, :ky, :coil, :time)
+    data = NamedDimsArray{names}(nf == 1 ? k[:, mask, :, 1] : k[:, mask, :, :])
+    acq = AcquisitionInfo(data; subsampling = (:, mask), image_size = sz)
+    outsize = nf == 1 ? sz : (sz..., nf)
+    options = isempty(kwargs) ? String[] : ["--kernel-size", join(kwargs[:kernel_size], ','), "--calib-size", join(kwargs[:calib_size], ',')]
+    x = unname(reconstruct(acq, GRAPPA(; kwargs...)))
+    y = run_direct((k, out) -> ["grappa"; options; k; out], outsize, input)
+    @test difference(x, y) < 1.0e-3
+    with_maps = AcquisitionInfo(data; subsampling = (:, mask), image_size = sz, sensitivity_maps = NamedDimsArray{(:x, :y, :coil)}(maps))
+    x = unname(reconstruct(with_maps, GRAPPA(; coil_combination = AdjointSensitivity(), kwargs...)))
+    y = run_direct((k, s, out) -> ["grappa"; options; "--maps"; s; k; out], outsize, input, (maps, (sz..., 1, nc)))
+    @test difference(x, y) < 1.0e-3
+    return filled
+end
+@testset "GRAPPA" begin
+    compare_grappa((64, 60), 1, 2)
+    compare_grappa((64, 63), 3, 3)
+    compare_grappa((63, 64), 1, 2; kernel_size = (5, 2), calib_size = (30, 20))
+
+    k, _ = coil_data((64, 60), 2)
+    lines(keep) = reshape([keep(j) for j in 1:60], 1, :)
+    grappa(k) = run_direct((k, out) -> ["grappa", k, out], (64, 60, 2), (k, kspace_dims((64, 60), 6, 2)))
+    center(j) = abs(j - 31) < 12
+    # The frames together have all lines.
+    shifted = cat((k[:, :, :, f:f] .* lines(j -> isodd(j + f) || center(j)) for f in 1:2)...; dims = 4)
+    @test isnothing(grappa(shifted))
+    @test isnothing(grappa(k .* lines(j -> isodd(j))))                  # no calibration region
+    @test isnothing(grappa(k .* lines(j -> j in (1, 3, 8, 50) || center(j))))
+end
+
+function compare_espirit(sz; nf = 1, options = String[], kwargs...)
+    k, maps = coil_data(sz, nf); nc = size(k, length(sz) + 1)
+    average = dropdims(sum(k; dims = length(sz) + 2); dims = length(sz) + 2) ./ nf
+    x = unname(estimate_sensitivities(average; method = ESPIRiT(; kwargs...), is3D = length(sz) == 3))
+    y = run_direct((k, out) -> ["espirit"; options; k; out], size(x), (scaled(k, sz), kspace_dims(sz, nc, nf)))
+    @test !isnothing(y)
+    isnothing(y) && return
+    # Rounding decides on which side of the threshold a voxel falls.
+    inside = .!iszero.(x) .& .!iszero.(y)
+    @test count(iszero.(x) .!= iszero.(y)) < 0.005 * length(x)
+    @test 0.1 < count(inside) / length(x) < 0.95
+    @test difference(x[inside], y[inside]) < 1.0e-2
+    return
+end
+@testset "ESPIRiT" begin
+    compare_espirit((64, 48))
+    compare_espirit((45, 64); nf = 3)
+    compare_espirit(
+        (64, 64); options = ["--calib-size", "20,16", "--kernel-size", "5", "--eigenvalue-threshold", "0.9", "--subspace-threshold", "0.02"],
+        calib_size = (20, 16), kernel_size = 5, eigenvalue_threshold = 0.9, subspace_threshold = 0.02
+    )
+    compare_espirit((32, 32, 20); options = ["--calib-size", "16", "--kernel-size", "4"], calib_size = 16, kernel_size = 4)
+end
+
+@testset "adjoint" begin
+    for (sz, nf) in (((64, 48), 1), ((45, 64), 3), ((32, 32, 16), 1))
+        k, maps = coil_data(sz, nf); nc = size(maps)[end]; D = length(sz)
+        knames = (:kx, :ky, :kz)[1:D]; names = (:x, :y, :z)[1:D]
+        data = NamedDimsArray{nf == 1 ? (knames..., :coil) : (knames..., :coil, :time)}(nf == 1 ? dropdims(k; dims = D + 2) : k)
+        acq = AcquisitionInfo(data; image_size = sz, sensitivity_maps = NamedDimsArray{(names..., :coil)}(maps))
+        x = unname(reconstruct(acq, DirectReconstruction()))
+        y = run_direct((k, s, out) -> ["adjoint", k, s, out], size(x), (scaled(k, sz), kspace_dims(sz, nc, nf)), (maps, (padded(sz)..., nc)))
+        @test difference(x, y) < 1.0e-5
+    end
+    n = 64; nc = 4
+    maps = ComplexF32.(coil_sensitivities((n, n), nc)); t = radial_trajectory(2n, 40)
+    k = randn(Xoshiro(1), ComplexF32, 2n, 40, nc)
+    acq = AcquisitionInfo(NamedDimsArray{(:sample, :spoke, :coil)}(k); trajectory = t, image_size = (n, n), sensitivity_maps = NamedDimsArray{(:x, :y, :coil)}(maps))
+    x = unname(reconstruct(acq, DirectReconstruction())) ./ n       # unitary scaling in the files
+    points = [d == 3 ? 0.0f0 : n * unname(t)[d, i, j] for d in 1:3, i in 1:2n, j in 1:40]
+    y = run_direct((k, s, t, out) -> ["adjoint", "-t", t, k, s, out], (n, n), (k, (1, 2n, 40, nc)), (maps, (n, n, 1, nc)), (points, (3, 2n, 40)))
+    @test difference(x, y) < 1.0e-2
+end
+
+@testset "maps of the application in a reconstruction" begin
+    sz = (64, 48); k, _ = coil_data(sz, 1); truth = disk(sz)
+    input = scaled(k, sz), kspace_dims(sz, 6, 1)
+    maps = run_direct((k, out) -> ["espirit", k, out], (sz..., 6), input)
+    x = run_direct((k, s, out) -> ["recon", "-R", "tv", k, s, out], sz, input, (maps, (sz..., 1, 6)))
+    inside = .!iszero.(truth) .& .!iszero.(maps[:, :, 1])
+    reference = abs.(truth) .* sqrt.(dropdims(sum(abs2, coil_sensitivities(sz, 6); dims = 3); dims = 3))
+    @test difference(reference[inside], abs.(x[inside])) < 0.1
 end

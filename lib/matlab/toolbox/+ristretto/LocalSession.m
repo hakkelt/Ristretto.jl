@@ -1,6 +1,7 @@
 classdef LocalSession < handle
 %LOCALSESSION  Reconstruction with the command-line application; made by ristretto.local.
-%   IMAGE = RUN(SESSION, 'reconstruct', ACQ, METHOD) takes the expressions a ristretto.Session takes.
+%   IMAGE = RUN(SESSION, 'reconstruct', ACQ, METHOD) and MAPS = RUN(SESSION, 'estimate_sensitivities', KSPACE, ...)
+%   take the expressions a ristretto.Session takes.
 %   The application has a part of Ristretto; everything else needs a server, see ristretto.start.
     properties (SetAccess = private)
         executable

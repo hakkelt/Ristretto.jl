@@ -22,9 +22,9 @@ class UnsupportedError(RuntimeError):
 
 
 class LocalSession:
-    """Runs ``reconstruct`` with the command-line application, which has a part of Ristretto.
+    """Runs ``reconstruct`` and ``estimate_sensitivities`` with the command-line application.
 
-    It takes the expressions a :class:`Session` takes.
+    They take the expressions they take in a :class:`Session`, and refuse what the application lacks.
     """
 
     def __init__(self, executable, threads=None):
@@ -34,11 +34,18 @@ class LocalSession:
         self.version = self._run("info").split()[1]
 
     def reconstruct(self, *args, **kwargs):
-        """Reconstruct ``rs.AcquisitionInfo(...)`` with ``rs.IterativeReconstruction(...)``."""
+        """Reconstruct ``rs.AcquisitionInfo(...)``.
+
+        The method is ``rs.IterativeReconstruction(...)``, ``rs.GRAPPA(...)`` or ``rs.DirectReconstruction(...)``.
+        """
         return self.evaluate(Call("reconstruct", args, kwargs))
 
+    def estimate_sensitivities(self, *args, **kwargs):
+        """Coil maps from a k-space array with ``method=rs.ESPIRiT(...)``."""
+        return self.evaluate(Call("estimate_sensitivities", args, kwargs))
+
     def evaluate(self, expression):
-        """Run a call of ``reconstruct``; no other function is available."""
+        """Run a call of ``reconstruct`` or ``estimate_sensitivities``; no other function is available."""
         arrays = []
         content = encode(expression, arrays)
         with tempfile.TemporaryDirectory(prefix="ristretto-") as directory:
@@ -81,7 +88,7 @@ class LocalSession:
 
 
 def local(executable=None, *, threads=None):
-    """Session without a server or Julia, for reconstructions with one regularizer of a fixed list.
+    """Session without a server or Julia, limited to a part of the methods and regularizers.
 
     ``executable`` is the command-line application, by default the value of the environment variable
     RISTRETTO_CLI, or else ``ristretto`` on the PATH. ``threads`` defaults to all processor cores.

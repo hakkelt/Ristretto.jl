@@ -55,7 +55,7 @@ function Operator(t::Term, sz::NTuple{D, Int}, nf::Int, scale::Float32) where {D
     extra = zeros(CF, transform == TGV_GRADIENT ? (n, D, nf) : ismargin && t.free_margin ? (n, 1, nf) : (0, 0, 0))
     return Operator{D}(
         transform, penalty, sz, padded, λ, λ * Float32(t.ratio), Float32(t.lower), Float32(t.upper),
-        t.levels, t.block, t.free_margin, transform == WAVELET ? [Filter(t.wavelet)] : Filter[],
+        t.levels, t.name == "lowrank" ? maximum(sz) : t.block, t.free_margin, transform == WAVELET ? [Filter(t.wavelet)] : Filter[],
         transform == TIME_FOURIER ? [TFT(n, nf, 1)] : TFT[], work, extra, copy(extra), copy(extra)
     )
 end
@@ -64,7 +64,7 @@ function kinds(name::String)::Tuple{TransformKind, PenaltyKind}
     name == "l1" && return IDENTITY, ELEMENTS
     name == "nonneg" && return IDENTITY, BOX
     name == "joint" && return IDENTITY, FRAMES
-    name == "llr" && return IDENTITY, LOW_RANK
+    name in ("llr", "lowrank") && return IDENTITY, LOW_RANK
     name == "wavelet" && return WAVELET, ELEMENTS
     name == "jointwavelet" && return WAVELET, FRAMES
     name == "tv" && return GRADIENT, COMPONENTS

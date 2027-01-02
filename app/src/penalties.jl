@@ -50,6 +50,7 @@ function prox!(u, p::Joint, t::Float32, nt)
     end
 end
 function prox!(u, p::LLR{D}, t::Float32, nt) where {D}
+    p.block >= maximum(p.sz) && return shrink_singular_values!(u, t * p.λ, nt)
     nf = size(u, 3); LI = LinearIndices(p.sz); CB = CartesianIndices(map(s -> cld(s, p.block), p.sz)); τ = t * p.λ
     return blocks(length(CB), nt) do _, bs
         for b in bs
@@ -67,6 +68,31 @@ function prox!(u, p::LLR{D}, t::Float32, nt) where {D}
                 end
                 u[LI[I], 1, f] = v
             end
+        end
+    end
+end
+# Soft thresholding of the singular values of the matrix A of all voxels (rows) and frames. It has few columns,
+# so it is the product of A with a small matrix made from the eigenvectors of A'A, which is formed in double
+# precision because its eigenvalues are the squares of the singular values.
+function shrink_singular_values!(u, τ::Float32, nt)
+    n = size(u, 1); nf = size(u, 3); nb = cld(n, 1024)
+    rows(b) = ((b - 1) * 1024 + 1):min(b * 1024, n)
+    grams = [zeros(ComplexF64, nf, nf) for _ in 1:nt]
+    blocks(nb, nt) do w, bs
+        for b in bs
+            BLAS.herk!('U', 'C', 1.0, ComplexF64.(u[rows(b), 1, :]), 1.0, grams[w])
+        end
+    end
+    gram = grams[1]
+    for w in 2:nt
+        gram .+= grams[w]
+    end
+    E = eigen!(Hermitian(gram, :U))
+    weights = [v > Float64(τ)^2 ? 1 - τ / sqrt(v) : 0.0 for v in E.values]
+    M = CF.((E.vectors .* permutedims(weights)) * E.vectors')
+    return blocks(nb, nt) do _, bs
+        for b in bs
+            u[rows(b), 1, :] = BLAS.gemm('N', 'N', u[rows(b), 1, :], M)
         end
     end
 end

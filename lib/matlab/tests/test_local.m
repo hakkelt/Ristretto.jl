@@ -39,7 +39,7 @@ function testFrames(t)
     kspace = single(kspace + complex(randn(16, 16, 5), randn(16, 16, 5)));
     acq = expr('AcquisitionInfo', ristretto.array(kspace, {'kx', 'ky', 'time'}), ristretto.kw('image_size', {16, 16}));
     for term = {expr('TemporalTotalVariation', 1), expr('LocallyLowRank', 1, ristretto.kw('block_size', 8)), ...
-                expr('L1TemporalFourier', 1)}
+                expr('LowRank', 1), expr('L1TemporalFourier', 1)}
         verifySame(t, acq, term{1}, 1e-2);
     end
 end
@@ -64,12 +64,43 @@ function testRadial(t)
     verifySame(t, acq, ristretto.expr('TotalVariation', 1), 2e-2);
 end
 
+function testDirectMethods(t)
+    import ristretto.expr
+    method = expr('DirectReconstruction');
+    verifyClose(t, 'reconstruct', {t.TestData.acq, method});
+
+    % Coil images of the object, with noise
+    kspace = double(t.TestData.truth .* t.TestData.maps);
+    for d = 1:2
+        kspace = fftshift(fft(ifftshift(kspace, d), [], d), d);
+    end
+    rng(1);
+    kspace = single(kspace + complex(randn(size(kspace)), randn(size(kspace))));
+    n = size(kspace, 2);
+    mask = mod(0:n - 1, 2) == 0 | abs((0:n - 1) - n / 2) < 12;
+    acq = expr('AcquisitionInfo', ristretto.array(kspace(:, mask, :), {'kx', 'ky', 'coil'}), ...
+        ristretto.kw('subsampling', {':', mask}, 'image_size', {size(kspace, 1), n}));
+    verifyClose(t, 'reconstruct', {acq, expr('GRAPPA')});
+
+    method = ristretto.kw('method', expr('ESPIRiT', ristretto.kw('eigenvalue_threshold', 0)));
+    verifyClose(t, 'estimate_sensitivities', {ristretto.array(kspace, {'kx', 'ky', 'coil'}), method});
+end
+
+function verifyClose(t, name, arguments)
+    a = t.TestData.s.run(name, arguments{:});
+    b = t.TestData.local.run(name, arguments{:});
+    verifyEqual(t, b.dims, a.dims);
+    verifyEqual(t, size(b.data), size(a.data));
+    verifyEqual(t, isreal(b.data), isreal(a.data));
+    verifyLessThan(t, norm(a.data(:) - b.data(:)) / norm(a.data(:)), 2e-2);
+end
+
 function testUnsupported(t)
     s = t.TestData.local;
     run = @(term) s.run('reconstruct', t.TestData.acq, ristretto.expr('IterativeReconstruction', term));
-    verifyError(t, @() run(ristretto.expr('LowRank', 1)), 'ristretto:unsupported');
+    verifyError(t, @() run(ristretto.expr('LowRank', ristretto.kw('max_rank', 2))), 'ristretto:unsupported');
     verifyError(t, @() run(ristretto.expr('L1Wavelet', 1, ristretto.kw('wavelet', ristretto.name('WT.cdf97')))), 'ristretto:unsupported');
     verifyError(t, @() s.run('reconstruct', t.TestData.acq), 'ristretto:unsupported');
-    verifyError(t, @() s.run('espirit', t.TestData.acq), 'ristretto:unsupported');
+    verifyError(t, @() s.run('compress_coils', t.TestData.acq), 'ristretto:unsupported');
     verifyError(t, @() run(ristretto.expr('NonNegative')), 'ristretto:ArgumentError');
 end
