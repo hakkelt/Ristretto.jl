@@ -628,73 +628,82 @@ function estimate_sensitivities(
     ksp_trailing = permutedims(kspace, perm)
 
     spatial_dims = size(ksp_trailing)[1:(N - 1)]
-    Nc = size(ksp_trailing, N)
     cal_size = method.calib_size
     K = method.kernel_size
 
     ranges = _calibration_ranges(spatial_dims, cal_size)
-    calib = ksp_trailing[ranges..., :]
-
     cal_dims = map(length, ranges)
     @argcheck !(K isa Tuple) || length(K) == length(spatial_dims) "kernel_size $K must have one entry per spatial dimension ($(length(spatial_dims)))"
     kernel_dims = ntuple(i -> K isa Tuple ? K[i] : K, length(spatial_dims))
     @argcheck all(cal_dims .>= kernel_dims) "ESPIRiT kernel_size $kernel_dims does not fit in the calibration region $cal_dims (calib_size = $cal_size, clamped to the k-space size $spatial_dims)"
-    num_patches_per_dim = ntuple(i -> cal_dims[i] - kernel_dims[i] + 1, length(spatial_dims))
-    num_patches = prod(num_patches_per_dim)
-    patch_dim = prod(kernel_dims) * Nc
 
-    C = zeros(complex(T), num_patches, patch_dim)
-    p_idx = 1
-    for p_offset in CartesianIndices(num_patches_per_dim)
-        patch_box = ntuple(i -> (p_offset[i]):(p_offset[i] + kernel_dims[i] - 1), length(spatial_dims))
-        patch = calib[patch_box..., :]
-        C[p_idx, :] = reshape(patch, :)
-        p_idx += 1
+    ℱ = _axis_dft_op(zeros(complex(T), spatial_dims...), ntuple(identity, length(spatial_dims)))
+    sens_trailing = _espirit_maps(
+        a -> ℱ * a, ksp_trailing, ranges, kernel_dims, method.eigenvalue_threshold, method.subspace_threshold
+    )
+    return permutedims(sens_trailing, inv_perm)
+end
+
+"""
+    _espirit_maps(forward, ksp, ranges, kernel_dims, eigenvalue_threshold, subspace_threshold)
+
+ESPIRiT maps, in FFT order, of the k-space `ksp` with the coils along its last axis, calibrated on
+`ksp[ranges..., :]`. `forward(a)` returns the unnormalized DFT of the array `a` and may overwrite it.
+
+The command-line application in `app/` compiles this function with `juliac --trim`, so the type of
+every call in it must be inferrable from the types of its arguments.
+"""
+function _espirit_maps(
+        forward::F, ksp::AbstractArray{T, N}, ranges::NTuple{D, UnitRange{Int}}, kernel_dims::NTuple{D, Int},
+        eigenvalue_threshold::Real, subspace_threshold::Real,
+    ) where {F, T, N, D}
+    spatial_dims = ntuple(d -> size(ksp, d), Val(D))
+    Nc = size(ksp, N)
+    calib = ksp[ranges..., :]
+    num_patches_per_dim = map((r, k) -> length(r) - k + 1, ranges, kernel_dims)
+
+    C = zeros(complex(T), prod(num_patches_per_dim), prod(kernel_dims) * Nc)
+    for (p_idx, p_offset) in enumerate(CartesianIndices(num_patches_per_dim))
+        patch_box = map((o, k) -> o:(o + k - 1), Tuple(p_offset), kernel_dims)
+        C[p_idx, :] = vec(calib[patch_box..., :])
     end
 
     F_svd = svd(C)
-    s_thresh = F_svd.S[1] * method.subspace_threshold
-    num_vecs = count(s -> s >= s_thresh, F_svd.S)
-    num_vecs = max(1, num_vecs)
+    num_vecs = max(1, count(>=(F_svd.S[1] * subspace_threshold), F_svd.S))
     V_sub = F_svd.V[:, 1:num_vecs]
 
-    f_dims = ntuple(identity, length(spatial_dims))
-    ℱ = _axis_dft_op(zeros(complex(T), spatial_dims...), f_dims)
+    f_dims = ntuple(identity, Val(D))
+    colons = ntuple(_ -> Colon(), Val(D))
+    kernel_box = map(k -> 1:k, kernel_dims)
+    # The center of the kernel, at k ÷ 2 + 1, goes to the first sample.
+    wrapped_box = map((k, n) -> mod1.((1:k) .- k ÷ 2, n), kernel_dims, spatial_dims)
     V_img = zeros(complex(T), spatial_dims..., Nc, num_vecs)
     for v_idx in 1:num_vecs
-        kernel_arr = reshape(V_sub[:, v_idx], kernel_dims..., Nc)
-        flipped = reverse(conj(kernel_arr), dims = f_dims)
+        flipped = reverse(conj(reshape(V_sub[:, v_idx], kernel_dims..., Nc)); dims = f_dims)
         for c in 1:Nc
-            padded = zeros(complex(T), spatial_dims...)
-            init_ranges = ntuple(i -> 1:kernel_dims[i], length(spatial_dims))
-            padded[init_ranges...] = flipped[init_ranges..., c]
-            shift_amounts = ntuple(i -> -(kernel_dims[i] ÷ 2), length(spatial_dims))
-            padded = circshift(padded, shift_amounts)
-            V_img[fill(:, length(spatial_dims))..., c, v_idx] .= ℱ * padded
+            padded = zeros(complex(T), spatial_dims)
+            padded[wrapped_box...] = flipped[kernel_box..., c]
+            V_img[colons..., c, v_idx] = forward(padded)
         end
     end
 
-    # `ℱ` is the unnormalized DFT, so `V_r V_rᴴ` is the image-space projection operator times the
+    # `forward` is the unnormalized DFT, so `V_r V_rᴴ` is the image-space projection operator times the
     # kernel volume; dividing by it puts the eigenvalues on [0, 1].
     kernel_volume = prod(kernel_dims)
-    sens_trailing = zeros(complex(T), size(ksp_trailing))
+    maps = zeros(complex(T), size(ksp))
     for idx in CartesianIndices(spatial_dims)
-        V_r = reshape(V_img[idx, :, :], Nc, num_vecs)
-        W = (V_r * V_r') ./ kernel_volume
-        F_eig = eigen(Hermitian(W))
-        val = F_eig.values[end]
+        V_r = V_img[idx, :, :]
+        F_eig = eigen(Hermitian((V_r * V_r') ./ kernel_volume))
+        F_eig.values[end] >= eigenvalue_threshold || continue
         vec_max = F_eig.vectors[:, end]
-        if val >= method.eigenvalue_threshold
-            # An eigenvector is only defined up to a phase, and LAPACK's choice of it varies from
-            # pixel to pixel and from run to run, which would leave the maps — and the phase of
-            # every image reconstructed with them — arbitrary. Reference the phase to the first
-            # coil, as `AdaptiveCombine` does.
-            if abs(vec_max[1]) > 1.0e-6
-                vec_max = vec_max .* cis(-angle(vec_max[1]))
-            end
-            sens_trailing[idx, :] = vec_max
+        # An eigenvector is only defined up to a phase, and LAPACK's choice of it varies from
+        # pixel to pixel and from run to run, which would leave the maps — and the phase of
+        # every image reconstructed with them — arbitrary. Reference the phase to the first
+        # coil, as `AdaptiveCombine` does.
+        if abs(vec_max[1]) > 1.0e-6
+            vec_max = vec_max .* cis(-angle(vec_max[1]))
         end
+        maps[idx, :] = vec_max
     end
-
-    return permutedims(sens_trailing, inv_perm)
+    return maps
 end
