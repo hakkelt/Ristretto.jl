@@ -41,8 +41,10 @@ struct GRAPPA{C <: CoilCombination} <: DirectMethod
             calib_λ::Real = 1.0e-4,
             coil_combination::CoilCombination = RootSumSquares(),
         )
-        @argcheck calib_λ >= 0 "GRAPPA calib_λ must be non-negative"
-        @argcheck calibration in (nothing, :kspace, :extra_profiles) "GRAPPA calibration must be :kspace or :extra_profiles, got $(repr(calibration))"
+        # Not `@argcheck`, which `juliac --trim` cannot compile.
+        calib_λ >= 0 || throw(ArgumentError("GRAPPA calib_λ must be non-negative"))
+        calibration in (nothing, :kspace, :extra_profiles) ||
+            throw(ArgumentError("GRAPPA calibration must be :kspace or :extra_profiles, got $(repr(calibration))"))
         return new{typeof(coil_combination)}(
             (kernel_size[1], kernel_size[2]),
             (calib_size[1], calib_size[2]),
@@ -73,7 +75,12 @@ function _grappa_ky_pattern(acq::CartesianAcquisitionInfo)
     # would report only that it cannot read the spec. Say what is actually unsupported.
     _reject_partitioned(acq.kspace_data, "GRAPPA/SPIRiT kernel calibration")
     Nx, Ny = get_image_size(acq)[1], get_image_size(acq)[2]
-    mask = to_displayable_mask(acq.subsampling, (Nx, Ny))
+    return _grappa_ky_pattern(to_displayable_mask(acq.subsampling, (Nx, Ny)))
+end
+# The command-line application in `app/` compiles this method, the checks below and `_grappa_frame!`
+# with `juliac --trim`: the type of every call in them must be inferrable from the argument types.
+function _grappa_ky_pattern(mask::AbstractMatrix{Bool})
+    Ny = size(mask, 2)
     acquired = vec(any(mask; dims = 1))
     all(ky -> !acquired[ky] || all(@view mask[:, ky]), 1:Ny) ||
         throw(ArgumentError("GRAPPA requires fully sampled readout (kx) lines, but the sampling pattern subsamples the frequency-encoding direction as well."))
@@ -137,6 +144,15 @@ function check_applicable(method::GRAPPA, acq::CartesianAcquisitionInfo)
     source = _calibration_source(acq, method.calibration, "calibrate the GRAPPA kernel on")
     R == 1 && return nothing   # fully sampled along ky: nothing to synthesize
 
+    _check_grappa_lattice(acquired, R, acs, gaps)
+    source === :kspace && isempty(acs) &&
+        throw(ArgumentError("GRAPPA requires a fully sampled autocalibration (ACS) region, but the sampling mask has no run of consecutive phase-encoding lines."))
+    _check_grappa_patches(method, R, _calibration_mask(acq, source), _coil_count(acq), source)
+    return nothing
+end
+
+# Throws unless the acquired lines outside the calibration block lie on one lattice of stride `R`.
+function _check_grappa_lattice(acquired, R, acs, gaps)
     # The kernel is fitted once per missing-line offset `t = 1 … R-1` and reused everywhere, so
     # outside the ACS block every acquired line must sit on one lattice of stride `R`. A random or
     # variable-density mask has no such lattice: the kernel would be applied to source lines it was
@@ -150,23 +166,25 @@ function check_applicable(method::GRAPPA, acq::CartesianAcquisitionInfo)
         ArgumentError(
             "GRAPPA requires a regularly undersampled phase-encoding pattern (a fixed stride R plus a contiguous ACS block), " *
                 "but $(length(off_lattice)) of the $(length(lattice)) acquired lines outside the ACS block do not lie on the " *
-                "stride-$R lattice (line-to-line gaps $(sort(unique(gaps)))). " *
+                "stride-$R lattice (line-to-line gaps [$(join(sort(unique(gaps)), ", "))]). " *
                 "Random / variable-density patterns are not GRAPPA-reconstructible; use a calibrationless or compressed-sensing method instead."
         ),
     )
-    source === :kspace && isempty(acs) &&
-        throw(ArgumentError("GRAPPA requires a fully sampled autocalibration (ACS) region, but the sampling mask has no run of consecutive phase-encoding lines."))
+    return nothing
+end
 
-    rx, ry = _calibration_region(_calibration_mask(acq, source), method.calib_size)
+# Throws unless the fully sampled part of the calibration window of `mask` determines the kernel weights.
+function _check_grappa_patches(method::GRAPPA, R, mask, coils, source)
+    rx, ry = _calibration_region(mask, method.calib_size)
     Kx, Ky_src = method.kernel_size[1], max(2, method.kernel_size[2])
     n_patches = isempty(ry) ? 0 : _grappa_patch_count(Kx, Ky_src, R, length(rx), length(ry))
-    n_weights = Kx * Ky_src * _coil_count(acq)
+    n_weights = Kx * Ky_src * coils
     n_patches > n_weights ||
         throw(
         ArgumentError(
             "GRAPPA's calibration region is $(length(rx))×$(length(ry)) samples (the fully sampled part of the " *
-                (source === :kspace ? "" : "calibration profiles in the ") * "calib_size = $(method.calib_size) window around the k-space center), which gives $n_patches " *
-                "calibration patches for the $n_weights weights of a kernel_size = $(method.kernel_size) kernel at R = $R. " *
+                (source === :kspace ? "" : "calibration profiles in the ") * "calib_size = ($(join(method.calib_size, ", "))) window around the k-space center), which gives $n_patches " *
+                "calibration patches for the $n_weights weights of a kernel_size = ($(join(method.kernel_size, ", "))) kernel at R = $R. " *
                 "Acquire a longer ACS block, or use a larger calib_size or a smaller kernel_size."
         ),
     )

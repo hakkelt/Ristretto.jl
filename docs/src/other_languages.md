@@ -8,7 +8,7 @@ Ristretto can be used without writing Julia, in two ways:
 | Contents | one compiled program, about 50 MB compressed | Julia with all of Ristretto |
 | Setup | none | one command, about ten minutes; or a container image of about 600 MB |
 | Regularizers | the list below, and their sums | all, and their sums |
-| Other functions | none | all that Ristretto exports |
+| Other methods | GRAPPA, ESPIRiT coil maps, the adjoint | all that Ristretto exports |
 | Computes on | the processor | the processor or a GPU |
 | First result | at once | after 10 to 20 s for the start; a kind of problem that was not prepared for adds up to a minute of compilation, once per session |
 | Used from | a shell, Python, MATLAB | Python, MATLAB, [reconstruction pipelines](@ref "Gadgetron and other MRD clients") |
@@ -61,6 +61,7 @@ anywhere and run `bin/ristretto`. It is not signed: on a Mac,
 `xattr -dr com.apple.quarantine <directory>` lets a downloaded copy start.
 
 ```sh
+ristretto espirit kspace maps
 ristretto recon --regularizer tv --lambda 1 --maxit 100 kspace maps image
 ```
 
@@ -77,6 +78,7 @@ BART.
 | `tv`, `atv`, `tv2` | [`TotalVariation`](@ref), [`AnisotropicTotalVariation`](@ref), [`SecondOrderTotalVariation`](@ref) |
 | `tgv` | [`TotalGeneralizedVariation`](@ref) |
 | `l1`, `l2`, `nonneg` | [`L1Image`](@ref), [`L2Image`](@ref), non-negative real image |
+| `lowrank` | [`LowRank`](@ref) over the frames |
 | `llr` | [`LocallyLowRank`](@ref) over the frames with `--block` (default 8) |
 | `ttv`, `tfourier` | [`TemporalTotalVariation`](@ref), [`L1TemporalFourier`](@ref) |
 | `joint`, `jointwavelet` | [`JointSparsity`](@ref) over the frames, of the image or of its wavelet coefficients |
@@ -84,6 +86,14 @@ BART.
 
 Several terms are separated by commas, with one weight for all or one for each:
 `--regularizer wavelet,tv --lambda 1,0.5`.
+
+Three commands reconstruct without iterations or prepare the data:
+
+| Command | Computes |
+|---|---|
+| `espirit KSPACE MAPS` | coil maps with [`ESPIRiT`](@ref) from the center of Cartesian k-space, averaged over the frames |
+| `grappa KSPACE IMAGE` | [`GRAPPA`](@ref) of regularly undersampled 2D k-space with a fully sampled center; `--maps MAPS` combines the coils with maps, otherwise it is the root of their sum of squares |
+| `adjoint KSPACE MAPS IMAGE` | the adjoint of the encoding, as [`DirectReconstruction`](@ref): for fully sampled Cartesian data the image, for non-Cartesian data (`--trajectory`) without density compensation |
 
 `--lambda` has the meaning it has in [`reconstruct`](@ref): it counts in units of the image noise,
 unless `--scaling none` is given. The environment variable `JULIA_NUM_THREADS` sets the number of
@@ -107,10 +117,11 @@ method = rs.IterativeReconstruction(rs.TotalVariation(1.0), maxit=100)
 
 with rs.local("/path/to/ristretto") as session:      # the command-line application
     image = session.reconstruct(acq, method)
+    maps = session.estimate_sensitivities(rs.named(calibration, "kx", "ky", "coil"), method=rs.ESPIRiT())
 
 with rs.start() as session:                          # the server; rs.start(gpu=True) computes on a GPU
-    image = session.reconstruct(acq, rs.IterativeReconstruction(rs.LowRank(1.0)))
-    maps = session.espirit(calibration)
+    image = session.reconstruct(acq, rs.IterativeReconstruction(rs.L1Wavelet(1.0), maxit=100, reltol=1e-4))
+    acq = session.estimate_sensitivities(acq, method=rs.ESPIRiT())
 
 np.abs(image.data)
 ```

@@ -1,5 +1,6 @@
-# Interpretation of a message: the call `reconstruct(AcquisitionInfo(...), IterativeReconstruction(...))`
-# as the clients send it to the server. Whatever is not understood is an UnsupportedError, never ignored.
+# Interpretation of a message: a call of `reconstruct(AcquisitionInfo(...), method)` or
+# `estimate_sensitivities(kspace; method = ESPIRiT(...))` as the clients send it to the server.
+# Whatever is not understood is an UnsupportedError, never ignored.
 
 kind(x::Node) = entry(x, "kind").text
 is_call(x::Node) = kind(x) == "call"
@@ -61,7 +62,7 @@ end
 
 const TERMS = [
     ("L2Image", "l2"), ("Tikhonov", "l2"), ("L1Image", "l1"), ("NonNegative", "nonneg"), ("BoxConstraint", "nonneg"),
-    ("JointSparsity", "joint"), ("LocallyLowRank", "llr"), ("LLR", "llr"), ("L1Wavelet", "wavelet"),
+    ("JointSparsity", "joint"), ("LocallyLowRank", "llr"), ("LLR", "llr"), ("LowRank", "lowrank"), ("L1Wavelet", "wavelet"),
     ("TotalVariation", "tv"), ("AnisotropicTotalVariation", "atv"), ("SecondOrderTotalVariation", "tv2"),
     ("TotalGeneralizedVariation", "tgv"), ("TemporalTotalVariation", "ttv"), ("L1TemporalFourier", "tfourier"),
 ]
@@ -101,6 +102,9 @@ function read_term(x::Node, arrays::Vector{MessageArray}, D::Int)::Term
         value = take_keyword!(keywords, "block_size")
         value.kind == NULL && fail("LocallyLowRank needs block_size")
         block = integer_value(value, arrays, "block_size")
+    elseif name == "lowrank"
+        value = take_keyword!(keywords, "column_dim")
+        value.kind == NULL || symbol(value) == "time" || unsupported("LowRank with another column_dim than time")
     elseif name in ("joint", "ttv", "tfourier")
         keyword = name == "joint" ? "group_dim" : "time_dim"
         value = take_keyword!(keywords, keyword)
@@ -157,7 +161,13 @@ function check_names(a::MessageArray, what::String, expected::Vector{String})
     return fail(what * " must have the dimension names " * join(expected, ", ") * ", not " * given)
 end
 
-function read_problem(x::Node, arrays::Vector{MessageArray})
+struct Acquisition
+    problem::Problem
+    sampled::Vector{Bool}       # the points of the grid with samples; empty for non-Cartesian data
+    timed::Bool                 # the k-space has a dimension for the frames
+    header::Node
+end
+function read_acquisition(x::Node, arrays::Vector{MessageArray})::Acquisition
     (is_call(x) && entry(x, "name").text == "AcquisitionInfo" && length(arguments(x)) == 1) ||
         unsupported("an acquisition other than AcquisitionInfo(kspace, ...)")
     keywords = Keywords(x)
@@ -183,8 +193,7 @@ function read_problem(x::Node, arrays::Vector{MessageArray})
     frames = "time" in batch ? k.shape[end] : 1
 
     if maps_node.kind == NULL
-        "coil" in batch && fail("k-space with coils needs sensitivity_maps")
-        maps = ones(CF, n, 1)
+        maps = "coil" in batch ? zeros(CF, 0, coils) : ones(CF, n, 1)
     else
         a = array(maps_node, arrays, "sensitivity_maps")
         check_names(a, "sensitivity_maps", "coil" in batch ? [IMAGE_DIMS[1:D]; "coil"] : IMAGE_DIMS[1:D])
@@ -195,13 +204,26 @@ function read_problem(x::Node, arrays::Vector{MessageArray})
     data = complex_elements(k)
     if cartesian
         trajectory = zeros(Float32, 0, 0, 0)
-        data = fill_grid(data, samples, sz, sampled_indices(subsampling, arrays, sz))
+        index = sampled_indices(subsampling, arrays, sz)
+        data = fill_grid(data, samples, sz, index)
+        points = sampled_grid(index, sz)
     else
         subsampling.kind == NULL || fail("subsampling is for Cartesian k-space only")
+        points = Bool[]
         trajectory = read_trajectory(array(trajectory_node, arrays, "trajectory"), D, samples, spatial, frames)
     end
     data .*= 1 / sqrt(Float32(n))       # the transform of Ristretto has no scaling
-    return Problem(sz, frames, data, maps, trajectory), "time" in batch, header
+    return Acquisition(Problem(sz, frames, data, maps, trajectory), points, "time" in batch, header)
+end
+
+# Which points of the grid have samples
+function sampled_grid(index::Vector{Vector{Int}}, sz::Vector{Int})
+    points = trues(1)
+    for d in eachindex(sz)
+        line = zeros(Bool, sz[d]); line[index[d]] .= true
+        points = vec(points .& permutedims(line))
+    end
+    return Vector{Bool}(points)
 end
 
 function sampled_indices(x::Node, arrays::Vector{MessageArray}, sz::Vector{Int})
@@ -263,30 +285,103 @@ function has_array(x::Node)::Bool
     return false
 end
 
+function reconstruct_message(args::Vector{Node}, arrays::Vector{MessageArray}, nt::Int)::Vector{UInt8}
+    method = length(args) == 2 && is_call(args[2]) ? entry(args[2], "name").text : ""
+    method in ("IterativeReconstruction", "GRAPPA", "DirectReconstruction") || unsupported(
+        "a reconstruction without IterativeReconstruction(regularizer), GRAPPA() or DirectReconstruction()"
+    )
+    a = read_acquisition(args[1], arrays); p = a.problem
+    has_array(a.header) && unsupported("a header with arrays")
+    method == "IterativeReconstruction" && return image_message(reconstruct(p, read_settings(args[2], arrays, length(p.size)), nt), a)
+    keywords = Keywords(args[2]); combination = read_combination(keywords, arguments(args[2]), method)
+    if method == "GRAPPA"
+        kernel = take_keyword!(keywords, "kernel_size"); calibration = take_keyword!(keywords, "calib_size")
+        λ = take_keyword!(keywords, "calib_λ"); source = take_keyword!(keywords, "calibration")
+        source.kind == NULL || symbol(source) == "kspace" || unsupported("GRAPPA with another calibration than kspace")
+        check_empty(keywords)
+        m = grappa_method(
+            kernel.kind == NULL ? [4, 3] : integers(kernel, arrays, "kernel_size"),
+            calibration.kind == NULL ? [24, 24] : integers(calibration, arrays, "calib_size"),
+            λ.kind == NULL ? 1.0e-4 : number(λ, arrays, "calib_λ")
+        )
+        p = grappa(p, m, a.sampled, nt)
+        isempty(combination) && (combination = "RootSumSquares")
+    else
+        check_empty(keywords)
+        isempty(combination) && isempty(p.maps) && unsupported("a direct reconstruction that leaves the coils uncombined")
+    end
+    # The transform of Ristretto for non-Cartesian data has no scaling, also in the adjoint.
+    scale = isempty(p.trajectory) ? 1.0f0 : Float32(prod(p.size))
+    combination == "RootSumSquares" && return image_message(scale .* root_sum_of_squares(p, nt), a)
+    return image_message(scale .* adjoint_image(p, nt), a)
+end
+function read_combination(keywords::Keywords, args::Vector{Node}, method::String)::String
+    value = take_keyword!(keywords, "coil_combination")
+    isempty(args) || (method == "DirectReconstruction" && length(args) == 1 && value.kind == NULL) || fail(method * " has too many arguments")
+    isempty(args) || (value = args[1])
+    value.kind == NULL && return ""
+    name = is_call(value) ? entry(value, "name").text : ""
+    name in ("RootSumSquares", "AdjointSensitivity") || unsupported(method * " with another coil_combination than RootSumSquares() or AdjointSensitivity()")
+    return name
+end
+function image_message(x::Vector{T}, a::Acquisition)::Vector{UInt8} where {T}
+    shape = copy(a.problem.size); names = IMAGE_DIMS[1:length(shape)]
+    a.timed && (push!(shape, a.problem.frames); push!(names, "time"))
+    return write_message(Node(["kind", "data", "header", "components"], [Node("image"), ARRAY, a.header, NOTHING]), x, shape, names)
+end
+const ARRAY = Node(["kind", "index"], [Node("array"), Node(0)])
+
+function sensitivities_message(x::Node, arrays::Vector{MessageArray})::Vector{UInt8}
+    args = arguments(x); keywords = Keywords(x)
+    length(args) == 1 && kind(args[1]) == "array" || unsupported("estimate_sensitivities of anything but one k-space array")
+    value = take_keyword!(keywords, "is3D")
+    value.kind in (NULL, BOOLEAN) || unsupported("estimate_sensitivities with is3D other than true or false")
+    D = value.kind == BOOLEAN && !iszero(value.number) ? 3 : 2
+    method = take_keyword!(keywords, "method")
+    is_call(method) && entry(method, "name").text == "ESPIRiT" && isempty(arguments(method)) ||
+        unsupported("estimate_sensitivities with another method than ESPIRiT()")
+    check_empty(keywords)
+    keywords = Keywords(method)
+    calibration = take_keyword!(keywords, "calib_size"); kernel = take_keyword!(keywords, "kernel_size")
+    eigenvalue = take_keyword!(keywords, "eigenvalue_threshold"); subspace = take_keyword!(keywords, "subspace_threshold")
+    check_empty(keywords)
+    settings = Espirit(
+        sizes(calibration, 24, arrays, "calib_size"), sizes(kernel, 6, arrays, "kernel_size"),
+        eigenvalue.kind == NULL ? 0.8 : number(eigenvalue, arrays, "eigenvalue_threshold"),
+        subspace.kind == NULL ? 0.05 : number(subspace, arrays, "subspace_threshold")
+    )
+    k = array(args[1], arrays, "k-space")
+    check_names(k, "k-space", [KSPACE_DIMS[1:D]; "coil"])
+    p = Problem(k.shape[1:D], 1, complex_elements(k), zeros(CF, 0, k.shape[D + 1]), zeros(Float32, 0, 0, 0))
+    return write_message(ARRAY, vec(espirit(p, settings)), k.shape, [IMAGE_DIMS[1:D]; "coil"])
+end
+# One whole number or several; `default` when it is not given
+function sizes(x::Node, default::Int, arrays::Vector{MessageArray}, what::String)::Vector{Int}
+    x.kind == NULL && return [default]
+    x.kind == NUMBER && return [integer_value(x, arrays, what)]
+    return integers(x, arrays, what)
+end
+
 "Response to a message, also a message. An error is answered with `{\"kind\": \"error\"}` as its content."
 function evaluate_message(body::Vector{UInt8}, nt::Int)::Vector{UInt8}
     try
         content, arrays = read_message(body)
-        name = entry(content, "name").text
-        (is_call(content) && name == "reconstruct") || unsupported(isempty(name) ? "evaluating anything but a call" : "the function " * name)
+        name = is_call(content) ? entry(content, "name").text : ""
+        name == "estimate_sensitivities" && return sensitivities_message(content, arrays)
+        name == "reconstruct" || unsupported(isempty(name) ? "evaluating anything but a call" : "the function " * name)
         check_empty(Keywords(content))
-        args = arguments(content)
-        length(args) == 2 || unsupported("a reconstruction without IterativeReconstruction(regularizer)")
-        problem, timed, header = read_problem(args[1], arrays)
-        settings = read_settings(args[2], arrays, length(problem.size))
-        has_array(header) && unsupported("a header with arrays")
-        x = reconstruct(problem, settings, nt)
-        shape = copy(problem.size); names = IMAGE_DIMS[1:length(shape)]
-        timed && (push!(shape, problem.frames); push!(names, "time"))
-        data = Node(["kind", "index"], [Node("array"), Node(0)])
-        return write_message(Node(["kind", "data", "header", "components"], [Node("image"), data, header, NOTHING]), x, shape, names)
+        return reconstruct_message(arguments(content), arrays, nt)
     catch e
         return write_message(Node(["kind", "error", "message"], [Node("error"), Node(error_kind(e)), Node(error_text(e))]), CF[], Int[], String[])
     end
 end
 error_kind(@nospecialize e) = e isa UnsupportedError ? "UnsupportedError" : e isa ProtocolError ? "ProtocolError" : e isa CLIError ? "ArgumentError" : string(nameof(typeof(e)))
-function error_text(@nospecialize e)
+function error_text(@nospecialize e)::String
     e isa Union{CLIError, UnsupportedError, ProtocolError} && return e.message
+    if e isa ArgumentError
+        message = e.msg
+        message isa String && return message
+    end
     e isa SystemError && return e.prefix * ": " * Libc.strerror(e.errnum)
     return string("unexpected ", nameof(typeof(e)))
 end

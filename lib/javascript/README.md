@@ -17,7 +17,8 @@ const { data } = await session.reconstruct(acquisition, method);
 ```
 
 `kspace`, `maps` and `data.data` are typed arrays in column-major order (the first index changes
-fastest) with real and imaginary parts one after the other. The regularizers are those of the
+fastest) with real and imaginary parts one after the other. `session.estimateSensitivities(kspace)` computes coil
+maps with ESPIRiT, and `call('GRAPPA')` is another method. The methods and regularizers are those of the
 [command-line application](https://hakkelt.github.io/Ristretto.jl/dev/other_languages/). The computation
 runs in a Web Worker on one thread; `session.cancel()` ends it.
 

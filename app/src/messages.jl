@@ -234,11 +234,11 @@ function complex_elements(a::MessageArray)::Vector{CF}
     return real_elements(CF, a, "")
 end
 
-# Message with `content` and at most one array, the data of an image
-function write_message(content::Node, data::Vector{CF}, shape::Vector{Int}, names::Vector{String})
+# Message with `content` and at most one array, the data of an image or of coil maps
+function write_message(content::Node, data::Vector{T}, shape::Vector{Int}, names::Vector{String}) where {T <: Union{Float32, CF}}
     arrays = Node[]
     if !isempty(shape)
-        spec = Node(["dtype", "shape", "offset", "names"], [Node("complex64"), Node([Node(n) for n in shape]), Node(0), Node([Node(n) for n in names])])
+        spec = Node(["dtype", "shape", "offset", "names"], [Node(T == CF ? "complex64" : "float32"), Node([Node(n) for n in shape]), Node(0), Node([Node(n) for n in names])])
         push!(arrays, spec)
     end
     json = IOBuffer()
